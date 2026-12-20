@@ -60,8 +60,9 @@ class PairingTest {
                     val source = RGBLuminanceSource(w,h,pixels)
                     val raw = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source)),
                         mapOf(DecodeHintType.PURE_BARCODE to true)).text
-                    val host = JSONObject(raw).getJSONArray("hosts").getString(0)
-                    check(host == "https://127.0.0.1:18463")
+                    val hosts = JSONObject(raw).getJSONArray("hosts")
+                    check(hosts.length()==2 && hosts.getString(0)=="https://127.0.0.1:18463" &&
+                        hosts.getString(1)=="https://127.0.0.1:18464")
                     check(prefs.edit().putBoolean("pairFixture",true).commit())
                     c.session(1)
                     val status = try { c.sync(raw) } finally { c.session(0) }
@@ -95,7 +96,8 @@ class PairingTest {
                     check(c.sync(request=id)=="Approval request expired")
                     check(!c.active())
                 }
-                "revoked" -> {
+                "offline","revoked" -> {
+                    if(op=="offline")check(c.policy().getInt("weekday")==fixture.getInt("expected"))
                     val saved=c.policy().toString()
                     check(c.sync().startsWith("Unavailable"))
                     check(c.policy().toString()==saved && !c.active())

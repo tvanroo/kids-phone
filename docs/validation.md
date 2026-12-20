@@ -70,3 +70,9 @@ The local browser run logged in through the Home Assistant sign-in screen, desig
 ## Recovering administrative access
 
 If all users with the full Kids Phone permission set have been deactivated or deleted, the active Home Assistant owner can open Kids Phone and explicitly recover access. Recovery rechecks the directory under the household lock and records the action. Previously confirmed phones retain access. The panel preserves active delegated users and removes inactive grants and their pending enrollment records. Tests cover changed directory state and two simultaneous attempts.
+
+## Two addresses and offline recovery
+
+The HTTPS exercise forwards two emulator ports independently to one isolated Home Assistant instance. The phone saved the initial limit, lost both routes while a parent changed the policy and kept the initial limit offline. Restoring only the second route delivered the new limit. Restoring the first route and removing the second kept sync working. Both emulators still used loopback. Real Wi-Fi, cellular, external routing and captive portals remain unverified.
+
+Set KIDS_PHONE_ZIP to the checked integration archive to also compare the installed agent and launcher APKs on each disposable emulator against the sibling package files before pairing. Install those exact APKs first, then the agent instrumentation APK from the same debug build. A fresh Gradle build can produce different debug bytes.

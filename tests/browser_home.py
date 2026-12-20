@@ -21,6 +21,10 @@ async def exercise(root):
         version=4,minor_version=1,key="onboarding",
         data={"done":["user","core_config","analytics","integration"]})))
     _,archive=integration(ROOT)
+    if os.environ.get("KIDS_PHONE_ZIP"):
+        checked=Path(os.environ["KIDS_PHONE_ZIP"]).read_bytes()
+        if checked!=archive: raise ValueError("Unexpected integration archive")
+        archive=checked
     with ZipFile(io.BytesIO(archive)) as bundle:
         bundle.extractall(root/"custom_components"/"kids_phone")
     async with instance(root,claim=False) as (hass,call,ca,port):

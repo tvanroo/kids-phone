@@ -76,4 +76,20 @@ Take an isolated server backup and a matching emulator snapshot before an upgrad
 
 For rehearsal, stop the test server, preserve its existing component directory outside custom_components, and extract the new ZIP into a fresh directory. Restart and inspect integration loading before installing the two verified APKs with adb install -r on the disposable emulator. Confirm policy revision, parent recovery, roles and message visibility before resuming tests.
 
-If an upgrade fails, isolate the test network and restore the matching pre-upgrade server and emulator snapshots together. Never force an APK downgrade or reuse a rolled-back server against a live household. Recheck connectivity, policy revision, offline PIN, parent expiry and device revocations. Revoked credentials must stay revoked. If that cannot be demonstrated, keep the snapshot isolated. This procedure is a test plan until verified on the exact upgrade path. Production rollback, signing and unattended updates remain separate gates.
+If an upgrade fails, isolate the test network and restore the matching pre-upgrade server and emulator snapshots together. Never force an APK downgrade or reuse a rolled-back server against a live household. Recheck connectivity, policy revision, offline PIN, parent expiry and device revocations. Revoked credentials must stay revoked. If that cannot be demonstrated, keep the snapshot isolated. Only the synthetic server rehearsal below has been exercised. A coordinated phone and server rollback is still open. Production rollback, signing and unattended updates remain separate gates.
+
+## Reproduce the server tests
+
+Use a full checkout and a fresh Python 3.13 environment. The upgrade test reads the reviewed legacy integration from commit `a1b41ee`. All test servers bind only to loopback and run in disposable directories. Keep the debug package bundle local.
+
+```sh
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r tests/requirements.txt playwright==1.58.0
+.venv/bin/python -m playwright install chromium
+export KIDS_PHONE_ZIP="$bundle/kids_phone-0.1.0.zip"
+.venv/bin/python tests/live_home.py
+.venv/bin/python tests/browser_home.py
+.venv/bin/python tests/upgrade_home.py
+```
+
+The live install and browser checks require a byte-for-byte match between the archive and the checkout. The migration rehearsal installs the earlier component, creates a synthetic household, saves the closed household store, installs the current integration, updates a profile and restarts. It then restores the earlier integration and matching household store. The test verifies that both the integration and its policy module load from the temporary server. It does not roll back Android, production data, or revoked device permissions.

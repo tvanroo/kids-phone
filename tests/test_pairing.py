@@ -1,6 +1,7 @@
 """Optional Android to Home Assistant device endpoint test on two disposable AVDs."""
 import asyncio
 import json
+import hashlib
 import os
 from pathlib import Path
 import secrets
@@ -27,7 +28,12 @@ async def test_pair(tmp_path):
     process=await asyncio.create_subprocess_exec(
         sys.executable,str(Path(__file__).with_name("live_home.py")),
         str(tmp_path),"android",stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
-    output,_=await asyncio.wait_for(process.communicate(),240)
+    try:
+        output,_=await asyncio.wait_for(process.communicate(),360)
+    except asyncio.TimeoutError:
+        process.terminate()
+        await process.wait()
+        raise
     if process.returncode or b"PASS live Home Assistant" not in output or b" ERROR " in output:
         import re
         frames=re.findall(rb'(?:test_pairing.py|live_home.py)", line [0-9]+|PairingTest.kt:[0-9]+|[a-zA-Z.]+Exception',output)
@@ -40,9 +46,32 @@ async def exercise(hass,admin,ca,server_port):
         assert (await adb(port, "emu", "avd", "name")).splitlines()[0] == b"KidsPair"
         assert (await adb(port, "shell", "getprop", "sys.boot_completed")).strip() == b"1"
 
+    if os.environ.get("KIDS_PHONE_ZIP"):
+        archive=Path(os.environ["KIDS_PHONE_ZIP"]).resolve()
+        version=archive.stem.removeprefix("kids_phone-")
+        for app in ("agent","launcher"):
+            apk=archive.with_name(f"kids-phone-{app}-{version}-dev.apk")
+            expected=hashlib.sha256(await asyncio.to_thread(apk.read_bytes)).hexdigest()
+            for port in (a,b):
+                path=(await adb(port,"shell","pm","path",f"org.kidsphone.{app}")).decode().strip().removeprefix("package:")
+                if not path.startswith("/data/app/") or not path.endswith("/base.apk"):
+                    raise RuntimeError("Unexpected test package path")
+                import re
+                if not re.fullmatch(r"/[a-zA-Z0-9._+/=~-]+",path): raise RuntimeError("Unsafe test package path")
+                actual=(await adb(port,"shell","sha256sum",path)).split()[0].decode()
+                if actual!=expected: raise RuntimeError(f"Install the packaged {app} on KidsPair {port}")
+
     target=f"tcp:{server_port}"
     forwarded = []
     run = secrets.token_hex(8)
+
+    async def forward(port,endpoint):
+        await adb(port,"reverse","--no-rebind",endpoint,target)
+        forwarded.append((port,endpoint))
+
+    async def disconnect(port,endpoint):
+        await adb(port,"reverse","--remove",endpoint)
+        forwarded.remove((port,endpoint))
 
     async def step(port, op, **values):
         payload = json.dumps(dict(run=run, ca=ca.cert_pem.bytes().decode(), **values)).encode()
@@ -56,13 +85,13 @@ async def exercise(hass,admin,ca,server_port):
             raise RuntimeError(f"Pair step {op} failed {locations[:2]}")
 
     async def code(child):
-        qr = await admin("pair", child=child, hosts=["https://127.0.0.1:18463"])
+        qr = await admin("pair", child=child, hosts=["https://127.0.0.1:18463","https://127.0.0.1:18464"])
         return qr["qr"].split(",", 1)[1]
 
     try:
         for port in (a,b):
-            await adb(port, "reverse", "--no-rebind", "tcp:18463", target)
-            forwarded.append(port)
+            await forward(port,"tcp:18463")
+            await forward(port,"tcp:18464")
         await admin("family", numbers=["+1"+"2025550100"])
         await admin("child", name="A", profile="Young Kids")
         await admin("child", name="B", profile="Young Kids", overrides={"weekday": 20})
@@ -96,7 +125,14 @@ async def exercise(hass,admin,ca,server_port):
         hass.states.async_set("zone.test","0",{"latitude":0,"longitude":0,"radius":125})
         await admin("profile", name="Young Kids", settings={"weekday": 40, "zones":["zone.test"],
                                                             "school":{"zone":"zone.test"}})
+        await disconnect(a,"tcp:18463")
+        await disconnect(a,"tcp:18464")
+        await step(a,"offline",expected=60)
+        await forward(a,"tcp:18464")
         await step(a, "sync", expected=40)
+        await forward(a,"tcp:18463")
+        await disconnect(a,"tcp:18464")
+        await step(a,"sync",expected=40)
         await step(b, "sync", expected=20)
         await step(a, "request")
         rid, = (await admin("read"))["requests"]
@@ -106,5 +142,5 @@ async def exercise(hass,admin,ca,server_port):
         await step(a, "revoked")
         await step(b, "sync", expected=20)
     finally:
-        for port in forwarded:
-            await adb(port, "reverse", "--remove", "tcp:18463")
+        for port,endpoint in forwarded:
+            await adb(port, "reverse", "--remove", endpoint)

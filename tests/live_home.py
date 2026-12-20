@@ -16,8 +16,11 @@ import trustme
 from homeassistant import bootstrap
 from homeassistant.runner import RuntimeConfig
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from scripts.package_preview import integration, ROOT
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+from package_preview import integration, ROOT, COMPONENT, FILES
+sys.path.pop(0)
+# The package being tested must come from the disposable server, never the checkout.
+sys.path[:]=[p for p in sys.path if Path(p).resolve()!=ROOT]
 
 
 @asynccontextmanager
@@ -49,6 +52,8 @@ async def instance(root,claim=True):
             assert result["type"]=="create_entry"
         await hass.async_block_till_done()
         assert "kids_phone" in hass.data
+        for name in ("custom_components.kids_phone","custom_components.kids_phone.policy"):
+            assert Path(sys.modules[name].__file__).resolve().parent == (root/COMPONENT).resolve()
         origin=f"https://127.0.0.1:{port}"
         users=await hass.auth.async_get_users()
         parent=next((u for u in users if u.is_owner),None) or await hass.auth.async_create_user("Test Parent")

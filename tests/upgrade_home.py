@@ -1,0 +1,78 @@
+"""Offline component upgrade and rollback rehearsal using only synthetic household data."""
+import asyncio
+import io
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from zipfile import ZipFile
+
+from live_home import instance, integration, ROOT
+from live_home import COMPONENT, FILES
+
+BASELINE = "a1b41ee989c16b0ea0535f3be1b7d553eaf7d243"
+
+
+def install_baseline(root):
+    for relative in FILES:
+        path=COMPONENT/relative
+        content=subprocess.check_output(["git","--no-replace-objects","show",f"{BASELINE}:{path.as_posix()}"],cwd=ROOT)
+        destination=root/path
+        destination.parent.mkdir(exist_ok=True,parents=True)
+        destination.write_bytes(content)
+
+
+def install_current(root):
+    _, archive=integration(ROOT)
+    with ZipFile(io.BytesIO(archive)) as package:
+        package.extractall(root/COMPONENT)
+
+
+async def exercise(root, phase):
+    async with instance(root) as (hass,call,_,_):
+        if phase=="baseline":
+            await call("child",name="Test",profile="Young Kids",overrides={"weekday":26})
+            await call("family",numbers=["+1"+"2025550100"])
+        data=await call("read")
+        assert data["children"]["Test"]["overrides"]["weekday"]==26
+        assert len(data["family"])==1
+        assert data["profiles"]["Young Kids"]["weekday"]==(43 if phase=="restart" else 60)
+        if phase=="upgrade":
+            await call("profile",name="Young Kids",settings={"weekday":43})
+        if phase in ("restart","upgrade"):
+            assert len(hass.data["kids_phone"].state["approvalPeriods"]["Test"])==1
+        if phase in ("baseline","restore"):
+            assert "approvalPeriods" not in hass.data["kids_phone"].state
+    print("PASS",phase,flush=True)
+
+
+def rehearse(root):
+    config=root/"isolated"
+    config.mkdir()
+    def launch(phase):
+        subprocess.run([sys.executable,__file__,str(config),phase],check=True,timeout=120)
+    (config/".upgrade-fixture").touch()
+    install_baseline(config)
+    launch("baseline")
+    # The servers never run simultaneously. Keep the authentication store in place.
+    store=config/".storage"/"kids_phone.household"
+    (root/"before").write_bytes(store.read_bytes())
+    (config/COMPONENT).rename(root/"old-component")
+    install_current(config)
+    launch("upgrade")
+    launch("restart")
+    (config/COMPONENT).rename(root/"new-component")
+    (root/"old-component").rename(config/COMPONENT)
+    store.rename(root/"after")
+    (root/"before").rename(store)
+    launch("restore")
+
+
+if __name__=="__main__":
+    if len(sys.argv)==1:
+        with tempfile.TemporaryDirectory() as tmp:
+            rehearse(Path(tmp))
+    else:
+        target=Path(sys.argv[1])
+        if not (target/".upgrade-fixture").exists(): raise ValueError("Test directory required")
+        asyncio.run(exercise(target,sys.argv[2]))

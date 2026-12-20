@@ -9,7 +9,7 @@
 | 03 | Ordinary install | Launcher and limited-protection message | Confirm loss of defaults is detected and reported on each supported Android version. |
 | 04 | Home Assistant | Config flow, dashboard, storage, commands and device endpoint | Verify recovery from a backup. Browser sign-in and first-parent setup passed. Authenticated server setup and restart passed. |
 | 05 | Enrollment | Short-lived QR, separate phone code, protected device proof and HTTPS | Verify camera, interrupted pairing, replacement and device identity recovery. |
-| 06 | Remote connectivity | Two HTTPS origins accepted by agent | Verify independent paths, invalid certificates, network transitions and failover. |
+| 06 | Remote connectivity | Dual loopback outage, local cache, secondary routing and primary recovery | Verify actual external routing, invalid certificates and network transitions. |
 | 07 | Households and children | Per-instance state, profiles and two-emulator pairing | Demonstrate isolation across two servers, multiple devices per child and household recovery. |
 | 08 | Editable defaults | Three starter profiles with editable fields | Validate every default, hide ineffective options and finish first run without raw JSON. |
 | 09 | Inheritance | Profile edits, app overrides and clearing overrides | Verify migration, reset, previews and conflicting edits across open dashboards. |
