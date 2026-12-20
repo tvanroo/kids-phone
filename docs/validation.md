@@ -19,3 +19,15 @@ This record covers one disposable Android API 36 emulator and synthetic data. It
 * Measure the first visible screen on cold boot, after OS updates and with a secure keyguard. Confirm policy and SMS delivery before first unlock. Check the dialer, incoming calls, system notices and emergency access under supervision without placing test calls to emergency services.
 * Verify expiry while another app is foregrounded, process death, time changes and loss of Home or SMS roles. Check notifications, badges, share sheets, Bluetooth, wearables and other apps with SMS access.
 * Before any family pilot, test the remaining enforcement features and the complete recovery procedure on a dedicated spare device. Keep ordinary installation clearly identified as limited.
+
+## Reproducing the two-phone pairing test
+
+Use two fresh, disposable API 36 Android emulators named KidsPair on ports 5586 and 5588. Install the debug agent and its Android test APK on each. Install trustme 1.2.1 in the local Python test environment. Run the following from the repository root with adb on PATH.
+
+```sh
+KIDS_PHONE_PAIR_TEST=1 .venv/bin/python -m pytest -q tests/test_pairing.py
+```
+
+The test registers the integration against a temporary Home Assistant store with simulated panel, web registration and administrator connection. It serves the actual device view over loopback HTTPS. A temporary test certificate authority is trusted only by the instrumentation process for each step. ADB reverse forwarding is scoped to the two test emulators. The harness sends the QR image through app-private test storage and decodes it with ZXing. This excludes the physical camera, production certificate chain, live Home Assistant login and browser.
+
+The two-emulator run passed. It verified refusal of a reused QR, separate pairing, parent confirmation, family approval delivery, a profile change with a preserved sibling override, one-time application of an approved parent session, and continued access for the other phone after revocation. The disconnected device retained its cached policy.

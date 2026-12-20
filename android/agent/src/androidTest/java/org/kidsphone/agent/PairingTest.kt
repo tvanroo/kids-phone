@@ -1,0 +1,99 @@
+package org.kidsphone.agent
+
+import android.content.ContextWrapper
+import android.graphics.BitmapFactory
+import com.google.zxing.DecodeHintType
+import android.os.Build
+import android.util.Base64
+import androidx.test.platform.app.InstrumentationRegistry
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
+import java.security.KeyStore
+import java.security.cert.CertificateFactory
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import org.json.JSONObject
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+/** Only run through the local TLS harness with a fresh disposable emulator. */
+class PairingTest {
+    @Test fun exchange() {
+        val op = InstrumentationRegistry.getArguments().getString("pairStep")
+        assumeTrue(op != null)
+        check(Build.MODEL.contains("sdk") || Build.FINGERPRINT.contains("generic"))
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = target.getFileStreamPath("pair-test")
+        val fixture = try { JSONObject(file.readText()) } finally { file.delete() }
+        val run = fixture.getString("run")
+        check(run.matches(Regex("[a-f0-9]{16}")))
+        val c = object : ContextWrapper(target) {
+            override fun getSharedPreferences(name: String, mode: Int) =
+                target.getSharedPreferences("fixture-$run-$name", mode)
+        }
+        val cert = CertificateFactory.getInstance("X.509")
+            .generateCertificate(fixture.getString("ca").byteInputStream())
+        val store = KeyStore.getInstance(KeyStore.getDefaultType())
+        store.load(null)
+        store.setCertificateEntry("local",cert)
+        val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+        trust.init(store)
+        val tls = SSLContext.getInstance("TLS")
+        tls.init(null, trust.trustManagers, null)
+        val previous = HttpsURLConnection.getDefaultSSLSocketFactory()
+        try {
+            HttpsURLConnection.setDefaultSSLSocketFactory(tls.socketFactory)
+            val prefs = c.prefs()
+            check(!prefs.contains("hosts") || prefs.getBoolean("pairFixture",false))
+            when (op) {
+                "pair", "replay" -> {
+                    check(!prefs.contains("policy") && !prefs.contains("hosts"))
+                    val bytes = Base64.decode(fixture.getString("png"), Base64.DEFAULT)
+                    val bitmap = BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+                    val w = bitmap.width
+                    val h = bitmap.height
+                    val pixels = IntArray(w*h)
+                    bitmap.getPixels(pixels,0,w,0,0,w,h)
+                    val source = RGBLuminanceSource(w,h,pixels)
+                    val raw = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source)),
+                        mapOf(DecodeHintType.PURE_BARCODE to true)).text
+                    val host = JSONObject(raw).getJSONArray("hosts").getString(0)
+                    check(host == "https://127.0.0.1:18463")
+                    check(prefs.edit().putBoolean("pairFixture",true).commit())
+                    c.session(1)
+                    val status = try { c.sync(raw) } finally { c.session(0) }
+                    check(status.startsWith(if(op=="pair") "Confirm " else "Pairing rejected"))
+                    check(!prefs.contains("policy"))
+                }
+                "sync" -> {
+                    check(c.sync().startsWith("Received policy"))
+                    check(c.policy().getInt("weekday")==fixture.getInt("expected"))
+                    check(c.policy().getJSONArray("numbers").length()==1)
+                }
+                "request" -> {
+                    val id=randomHex(16)
+                    check(prefs.edit().putString("request",id).commit())
+                    check(c.sync(request=id)=="pending" && !c.active())
+                }
+                "accept" -> {
+                    val id=requireNotNull(prefs.getString("request",null))
+                    check(c.sync(request=id)=="Parent access granted" && c.active())
+                    c.session(0)
+                    c.sync(request=id)
+                    check(!c.active())
+                }
+                "revoked" -> {
+                    val saved=c.policy().toString()
+                    check(c.sync().startsWith("Unavailable"))
+                    check(c.policy().toString()==saved && !c.active())
+                }
+                else -> error("Unexpected fixture step")
+            }
+        } finally {
+            HttpsURLConnection.setDefaultSSLSocketFactory(previous)
+        }
+    }
+}
