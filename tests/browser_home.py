@@ -71,6 +71,18 @@ async def exercise(root):
                             break
                         await asyncio.sleep(.1)
                     else: raise AssertionError
+                    stage="extra time settings"
+                    await page.locator("summary").filter(has_text="Young Kids ·").first.click()
+                    await page.get_by_label("Maximum extra minutes").first.fill("12")
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await page.get_by_role("button",name="Review changes").first.click()
+                    for _ in range(50):
+                        rule=(await call("read"))["profiles"]["Young Kids"]["requests"]["time"]
+                        if rule["minutes"]==12 and rule["enabled"]:
+                            break
+                        await asyncio.sleep(.1)
+                    else: raise AssertionError
+                    await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
                     stage="mobile pairing"
                     await page.set_viewport_size({"width":375,"height":812})
                     await page.get_by_role("button",name="Pair phone").click()

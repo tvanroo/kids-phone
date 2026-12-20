@@ -6,6 +6,9 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- Added profile and child controls for extra time, per-phone requests, parent decisions and shared budget expiry.
+- Added test kiosk checks during optional app use and a CI check for missing Android test reports.
+
 - `297920f` introduced separate Android agent and launcher apps, the Home Assistant management component, starter policies, offline access, a filtered SMS inbox and public-content checks.
 - `191c3a4` added an isolated two-emulator HTTPS enrollment test covering QR reuse, policy delivery, approval and revocation.
 - `dbd7756` added editable child limits and app rules, profile inheritance and checks for conflicting revisions.

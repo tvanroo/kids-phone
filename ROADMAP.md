@@ -20,7 +20,7 @@ A milestone closes only when its exit evidence is recorded for a specific build.
 
 ## Work that can proceed before hardware
 
-1. Replace simulated registration boundaries with a clean-server test covering authenticated onboarding, pairing, policy changes and recovery. Keep the two-emulator harness as a fast regression check.
+1. Extend the isolated browser onboarding, two-emulator pairing and backup restoration tests to cover interrupted enrollment and key loss during upgrades.
 2. Exercise a permission-limited guardian, a second household and stale devices. Ensure Android reports requested, received and applied versions independently and alerts on drift.
 3. Close active-session gaps across app switches, role loss and process death. Test budget expiry, grants and offline operation without interrupting calling.
 4. Validate application sources, filtering and network recovery using disposable applications and networks. Keep unsupported configurations visible to parents.

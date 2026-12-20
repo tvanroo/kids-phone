@@ -58,6 +58,7 @@ class PolicyProvider:ContentProvider(){
             putBoolean("owner",c.owner())
             val current=c.policy()
             c.prefs().getString("boundary",null)?.let { current.put("boundary",JSONObject(it)) }
+            current.put("extraMinutes",c.extraMinutes())
             putString("policy",current.toString())
             putString("periods",c.prefs().getString("periods","{}"))
         }
@@ -107,8 +108,8 @@ fun Context.restartPairing():String = synchronized(transportLock) {
     check(prefs().edit().remove("hosts").remove("proof").remove("id").commit())
     "Scan a fresh code. Revoke the old pending enrollment in Home Assistant."
 }
-fun Context.sync(qr:String?=null, request:String?=null):String =
-    synchronized(transportLock) { exchange(qr,request) }
+fun Context.sync(qr:String?=null, request:String?=null, timeRequest:String?=null):String =
+    synchronized(transportLock) { exchange(qr,request,timeRequest) }
 
 @Synchronized private fun Context.consumeApproval(request:String, minutes:Int):Boolean {
     if(active() || pendingRequest()!=request || minutes !in 1..1440) return false
@@ -116,7 +117,9 @@ fun Context.sync(qr:String?=null, request:String?=null):String =
     return true
 }
 
-private fun Context.exchange(qr:String?, request:String?):String {
+private fun Context.exchange(qr:String?, request:String?, extra:String?):String {
+    require(listOfNotNull(qr,request,extra).size<=1)
+    if(extra!=null && (extra!=timeRequest() || active())) return "Time request expired"
     val pref=prefs()
     if(request!=null && pendingRequest()!=request) return "Approval request expired"
     val message=JSONObject()
@@ -136,6 +139,7 @@ private fun Context.exchange(qr:String?, request:String?):String {
     val hosts=JSONArray(pref.getString("hosts","[]"))
     val id=pref.getString("id","")!!
     if(request!=null) message.put("request",request).put("kind","unlock")
+    if(extra!=null) message.put("request",extra).put("kind","time")
     val report=JSONObject().put("owner",owner()).put("revision",policy().optLong("revision",0)).put("agent",1)
     val launcher="org.kidsphone.launcher"
     val home=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -148,6 +152,7 @@ private fun Context.exchange(qr:String?, request:String?):String {
     KioskSupervisor(this).report(report)
     message.put("status",report)
     for(i in 0 until hosts.length()) {
+        val started=SystemClock.elapsedRealtime()
         val con=URL(hosts.getString(i)+"/api/kids_phone/sync").openConnection() as HttpsURLConnection
         try {
             con.instanceFollowRedirects=false
@@ -173,7 +178,24 @@ private fun Context.exchange(qr:String?, request:String?):String {
                 return "Waiting for confirmation. Restart pairing if the code is lost."
             }
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"))
+            updateTime(data,started)
+            KioskSupervisor(this).reconcile()
             val d=data.optJSONObject("decision")
+            if(extra!=null){
+                require(d!=null && d.getString("id")==extra && d.getString("kind")=="time" &&
+                    d.getString("device")==id)
+                val state=d.getString("state")
+                if(state!="pending") check(pref.edit().remove("timeRequest").commit())
+                return when(state){
+                    "approved" -> if(extraMinutes()>0) "Extra time approved" else "Time request expired"
+                    "pending" -> "Waiting for a parent"
+                    "denied" -> "Extra time declined"
+                    "cooldown" -> "Please wait before asking again"
+                    "busy" -> "An earlier request is still pending"
+                    "disabled" -> "Time requests are off"
+                    else -> "Time request expired"
+                }
+            }
             if(request!=null && d!=null && d.getString("id")==request && d.getString("state")=="approved" &&
                 d.getLong("until")*1000L>System.currentTimeMillis() && pendingRequest()==request &&
                 d.getString("device")==id && d.getString("kind")=="unlock" && consumeApproval(request,d.getInt("minutes"))) {

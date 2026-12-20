@@ -12,10 +12,10 @@ A Home Assistant integration and two Android apps for a family-managed phone. Th
 
 | Component | Implemented in this preview | Still requires work |
 | --- | --- | --- |
-| Home Assistant | Household claim, permission checks, editable starter profiles, child overrides, approved numbers, QR generation, device confirmation, revocation and unlock requests | Live household validation, full dashboard, request automation, physical Companion checks, location permissions and release management |
+| Home Assistant | Household claim, permission checks, editable starter profiles, child overrides, approved numbers, QR generation, device confirmation, revocation, unlock and extra-time requests | Live household validation, full dashboard, request automation, physical Companion checks, location permissions and release management |
 | Agent | HTTPS sync, cached policy, Android Keystore protection for device proof, recovery PIN with backoff, timed sessions, manual kiosk setup and reversible Private DNS settings | Production enrollment, policy authenticity beyond transport, automatic reconciliation, recovery after data loss, relocking across tasks and lifecycle transitions |
 | Launcher | Clock, dialer shortcut, approved app shortcuts, contacts and calendar readers, default SMS receiver, text composer and inbox filtering | Real carrier testing, notifications and alternate surfaces, MMS, RCS, Workspace sync and isolation, per-child media controls |
-| Rules | Text approval periods, session expiry, foreground time estimates, launch schedules and local school-zone checks | Mid-session enforcement, multi-window accuracy, real GPS testing, family-wide budgeting, VPN outage testing and network policy reconciliation, package management and approved updates |
+| Rules | Text approval periods, session expiry, foreground time estimates, launch schedules and local school-zone checks | Mid-session reliability across devices, multi-window accuracy, real GPS testing, family-wide budgeting, VPN outage testing and network policy reconciliation, package management and approved updates |
 
 Ordinary installation provides a replacement home screen. Users can switch apps and defaults. Device Owner is experimental. The test allowlist includes the agent, launcher, system dialer and explicitly allowed packages at setup time. Withdrawal removes managed entries automatically. Reapply manually to approve additions. Hiding an icon does not prevent other apps from opening it. Treat all unsupported settings as unenforced.
 
@@ -50,7 +50,16 @@ The phone reports its cached revision, Android roles and observed settings at sy
 
 ## App launch restrictions
 
-Configure apps in a profile or add a child override. Choose Allow for an installed package. New rules default to Hide. In parent mode grant usage access to the launcher. Missing usage access pauses managed shortcuts. Phone, approved texts, clock, calendar and contacts stay outside app budgets. Schedules use the local day and reset at local midnight. Estimates can include parent usage and can be inaccurate after clock changes or missing OS events.
+Configure apps in a profile or add a child override. Choose Allow for an installed package. New rules default to Hide. In parent mode grant usage access to the launcher and, for the Device Owner test kiosk, the agent. Missing usage access pauses managed shortcuts. Phone, approved texts, clock, calendar and contacts stay outside app budgets. Schedules use the local day and reset at local midnight. Estimates can include parent usage and can be inaccurate after clock changes or missing OS events.
+
+The Device Owner test kiosk checks scheduled hours and shared and individual budgets during use. When a limit is reached it removes affected optional apps from Android lock task. The launcher checks the school zone when opening an app. Android can delay checks after process death, especially without exact alarm access. Ordinary installation checks shortcuts only.
+
+### Extra time
+
+In Starter profiles, expand a profile to edit the maximum grant, request expiry and wait after a decline. Young Kids starts with a 15-minute maximum, 30-minute expiry and 30-minute wait. Save a child override to enable or disable requests for that child. In kids mode, open the agent and choose Ask for extra time. A parent with both Manage and Unlock permissions can refresh the panel, review the request and approve a shorter duration or decline. Check the request on the phone.
+
+Approval increases the shared allowance on that phone for a fixed window starting when the parent approves. The timer runs even if the phone is offline. Grants do not stack. A repeated sync cannot refresh a received grant. The bonus ends at expiry, a local date change or reboot. A disabled rule cancels the bonus on the next successful sync. App caps, school launch rules and bedtime continue to apply. Parent access follows a separate approval process.
+
 
 To add a weekday school rule, choose a Home Assistant zone in the profile and grant precise location on the launcher in parent mode. The launcher checks recent location fixes locally at app launch. It does not create a separate location history. With no reliable fix the normal schedule applies. Home Assistant Companion remains separate. The launcher cannot stop an already running app when a boundary is crossed or time expires.
 

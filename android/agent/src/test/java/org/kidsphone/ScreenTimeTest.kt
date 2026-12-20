@@ -25,4 +25,14 @@ class ScreenTimeTest {
         assertFalse(insideZone(10.0,2.0,100.0,1800001,30))
         assertFalse(insideZone(Double.NaN,2.0,100.0,0,30))
     }
+
+    @Test fun bonusOnlyExtendsSharedTime() {
+        val start=java.time.LocalTime.of(8,0)
+        val end=java.time.LocalTime.of(16,0)
+        val rule=Budget(60,20,start,end)
+        assertEquals(300L,rule.remaining(start,3600L,0L,5))
+        assertEquals(0L,rule.remaining(start,3600L,1200L,5))
+        assertEquals(0L,rule.remaining(end,3600L,0L,5))
+        assertEquals(0L,rule.remaining(start,3600L,0L,5,school=true))
+    }
 }

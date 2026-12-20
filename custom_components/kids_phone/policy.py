@@ -153,6 +153,68 @@ def endpoint(value):
             and not url.query and not url.fragment and url.path in ("","/"))
     return value.rstrip("/")
 
+def reconcile_time_requests(state, now):
+    """An accepted ID can never refresh its own expiry or renew an allowance."""
+    for rid, req in list(state["requests"].items()):
+        if req["kind"] != "time":
+            continue
+        device = state["devices"].get(req["device"])
+        if not device or req["until"] <= now or req.get("created", now + 1) > now:
+            del state["requests"][rid]
+            continue
+        rule = effective(state, device["child"])["requests"]["time"]
+        if req["state"] == "denied":
+            continue
+        if not rule["enabled"]:
+            del state["requests"][rid]
+        elif req["state"] == "pending":
+            req["minutes"] = min(req["minutes"], rule["minutes"])
+            req["until"] = min(req["until"], req["created"] + 60 * rule["expires"])
+            if req["until"] <= now:
+                del state["requests"][rid]
+        elif (req["state"] != "approved" or req["minutes"] > rule["minutes"]
+              or req.get("approvedAt", now + 1) > now
+              or req["until"] != req["approvedAt"] + req["minutes"] * 60):
+            del state["requests"][rid]
+
+
+def time_response(state, device, rid, policy, now, reply):
+    """Return a device-only grant independently of polling for any request."""
+    record = state["devices"][device]
+    seen = {key: until for key, until in record.get("timeHistory", {}).items() if until > now}
+    if seen or "timeHistory" in record:
+        record["timeHistory"] = seen
+    existing = next(((key, req) for key, req in state["requests"].items()
+                     if req["device"] == device and req["kind"] == "time"), None)
+    reply["serverTime"] = now
+    if existing and existing[1]["state"] == "approved":
+        key, grant = existing
+        reply["timeGrant"] = {"id": key, "minutes": grant["minutes"], "until": grant["until"]}
+    if rid is None:
+        return
+    require(isinstance(rid, str) and re.fullmatch("[a-f0-9]{32}", rid))
+    rule = policy["requests"]["time"]
+    decision = dict(id=rid, device=device, kind="time", minutes=0, until=now)
+    if not rule["enabled"]:
+        decision["state"] = "disabled"
+    elif existing and existing[0] == rid:
+        decision.update(existing[1])
+    elif digest(rid) in seen:
+        decision["state"] = "expired"
+    elif existing:
+        decision["state"] = "cooldown" if existing[1]["state"] == "denied" else "busy"
+        decision["until"] = existing[1]["until"]
+    else:
+        require(rid not in state["requests"])
+        decision.update(state="pending", created=now, minutes=rule["minutes"],
+                        until=now + 60 * rule["expires"])
+        state["requests"][rid] = {k: v for k, v in decision.items() if k != "id"}
+        # Retain only an opaque digest for retry suppression after expiry.
+        seen[digest(rid)] = now + 30 * 86400
+        record["timeHistory"] = seen
+    reply["decision"] = decision
+
+
 class Household:
     def __init__(self,state):
         self.state=state
@@ -267,11 +329,27 @@ class Household:
             require(req["until"]>now and req["state"]=="pending")
             minutes=args.get("minutes",req["minutes"])
             require(type(minutes) is int and 1<=minutes<=1440 and type(args["approve"]) is bool)
+            if req["kind"]=="unlock" and args["approve"]:
+                child=s["devices"][req["device"]]["child"]
+                require(minutes<=min(req["minutes"],effective(s,child)["onlineMinutes"]))
+            if req["kind"]=="time":
+                reconcile_time_requests(s,now)
+                require(args["id"] in s["requests"] and req["until"]>now)
+                d=s["devices"][req["device"]]
+                rule=effective(s,d["child"])["requests"]["time"]
+                require(d["confirmed"] and rule["enabled"])
+                if args["approve"]:
+                    require(minutes<=req["minutes"])
+                    req.update(approvedAt=now,until=now+60*minutes)
+                else:
+                    minutes=0
+                    req["until"]=now+60*rule["cooldown"]
             req.update(state="approved" if args["approve"] else "denied",minutes=minutes)
         else:
             raise ValueError("Unsupported operation")
         if op in ("child","family","profile","reset"):
             refresh_approval_periods(s)
+            reconcile_time_requests(s,now)
             s["revision"]+=1
         s["events"]=[e for e in s["events"] if e["at"]>now-2592000][-499:]
         s["events"].append({"at":now,"actor":user,"operation":op})
@@ -297,11 +375,15 @@ class Household:
             return {"pending":True}
         d["last"]=now
         status=body.get("status",{})
-        d["status"]={k:v for k,v in status.items() if k in ("owner","sms","home","revision","kiosk","agent","launcher","dns","vpn") and type(v) in (bool,int)}
+        d["status"]={k:v for k,v in status.items() if k in ("owner","sms","home","revision","kiosk","agent","launcher","dns","vpn","usage") and type(v) in (bool,int)}
         p=effective(s,d["child"])
         out={"policy":p}
         s["requests"]={k:v for k,v in s["requests"].items() if v["until"]>now}
-        if "request" in body:
+        reconcile_time_requests(s,now)
+        asking_time="request" in body and body.get("kind")=="time"
+        if asking_time: require(isinstance(body["request"],str))
+        time_response(s,device,body["request"] if asking_time else None,p,now,out)
+        if "request" in body and not asking_time:
             rid=body["request"]
             kind=body["kind"]
             require(re.fullmatch("[a-f0-9]{32}",rid))

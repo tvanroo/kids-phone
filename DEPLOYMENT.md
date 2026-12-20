@@ -11,6 +11,7 @@ set -eu
 test -z "$(git status --porcelain)"
 python3 scripts/public_check.py
 (cd android && gradle --no-daemon --rerun-tasks assembleDebug assembleDebugAndroidTest testDebugUnitTest)
+python3 scripts/check_android_tests.py
 bundle="$(python3 scripts/package_preview.py)"
 python3 scripts/package_preview.py --verify "$bundle"
 (cd "$bundle" && shasum -a 256 -c SHA256SUMS)
@@ -67,7 +68,7 @@ adb -s "$ANDROID_SERIAL" shell dpm list-owners
 Stop if the owner differs or provisioning fails. Never remove another controller or reset a phone to continue.
 
 1. In the agent set a unique recovery PIN, then unlock offline. Generate a pairing QR for the child in the household panel. Scan it in the agent and enter the separate one-time confirmation code from the agent in the panel. Sync and confirm the expected revision on both sides.
-2. Open Kids Phone in parent mode and set the Home and SMS roles. Grant only the permissions being tested. Confirm that an approved synthetic SMS is visible and an unapproved one remains private. Test recovery before selecting Prepare test kiosk on the Device Owner emulator.
+2. Open Kids Phone in parent mode and set the Home and SMS roles. For app budgets, grant Usage access to the launcher and, in Device Owner mode, the agent. Check the parent dashboard after syncing. Without agent usage access optional packages should leave the kiosk allowlist. Confirm that an approved synthetic SMS is visible and an unapproved one remains private. Test recovery before selecting Prepare test kiosk on the Device Owner emulator.
 3. Confirm the launcher returns to kids mode at expiry. Disconnect the isolated server and repeat offline recovery. Verify reboot, calling access without placing real calls, and the remaining checks in [validation](docs/validation.md). A revision report alone is insufficient evidence of enforcement.
 
 ## Upgrade and rollback drill

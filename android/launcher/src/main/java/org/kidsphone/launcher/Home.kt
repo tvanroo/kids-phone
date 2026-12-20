@@ -155,7 +155,7 @@ class Home:ComponentActivity(){
                                     Uri.parse("package:"+packageName)))}.onFailure{notice="Usage access unavailable"}
                             }){Text("Set up app usage access")}
                             if(state.parent && !roles.isRoleHeld(RoleManager.ROLE_HOME))TextButton(onClick={role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))}){Text("Set home app")}
-                            TextButton(onClick={runCatching{startActivity(Intent().setClassName("org.kidsphone.agent","org.kidsphone.agent.Main"))}.onFailure{notice="Install Kids Phone Agent to manage this phone"}}){Text("Parent access")}
+                            TextButton(onClick={runCatching{startActivity(Intent().setClassName("org.kidsphone.agent","org.kidsphone.agent.Main"))}.onFailure{notice="Install Kids Phone Agent to manage this phone"}}){Text(if(!state.parent && state.settings.optJSONObject("requests")?.optJSONObject("time")?.optBoolean("enabled")==true) "Ask for time or parent access" else "Parent access")}
                             Text(notice)
                         }else{
                             TextButton(onClick={page="Home";lines=emptyList()}){Text("Back home")}

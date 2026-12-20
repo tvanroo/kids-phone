@@ -50,6 +50,8 @@ def test_device_lifecycle(home):
     home.admin("parent", "confirm", dict(device=device, confirmation=confirmation))
     request = dict(kind="unlock", request=rid)
     assert home.phone(device, key, request)["decision"]["state"] == "pending"
+    with pytest.raises(ValueError):
+        home.admin("parent", "decision", dict(id=rid, approve=True, minutes=1440))
     decision = dict(id=rid, approve=True, minutes=5)
     home.admin("parent", "decision", decision)
     assert home.phone(device, key, request)["decision"]["minutes"] == 5

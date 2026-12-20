@@ -56,3 +56,32 @@ test("show separate policy, agent and companion health",async()=>{
   assert.match(content,/kiosk locked no/);
   assert.doesNotMatch(content,/Save tracker link/);
 });
+
+test("extra time is capped and needs both permissions",async()=>{
+  const data={rights:["manage","unlock"],permissions:{},devices:{phone:{child:"Demo",confirmed:true}},
+    profiles:{},children:{},requests:{one:{kind:"time",device:"phone",minutes:15,state:"pending",until:1800000000}}};
+  const {calls,click,input,root}=await render(data);
+  assert.match(root.textContent,/Demo requests extra time/);
+  input("Minutes").value=16;
+  await click("Approve");
+  assert.equal(calls.length,0);
+  input("Minutes").value=7;
+  await click("Approve");
+  assert.deepEqual(calls,[["decision",{id:"one",minutes:7,approve:true}]]);
+  for(const right of data.rights){
+    const limited=await render({...data,rights:[right]});
+    assert.doesNotMatch(limited.root.textContent,/Demo requests extra time/);
+  }
+});
+
+test("restore inherited requests while keeping child caps",async()=>{
+  const {calls,click,input}=await render({
+    revision:5,rights:["manage","profiles"],permissions:{},devices:{},
+    profiles:{Primary:{school:{zone:""},apps:{},dns:"example.org"}},
+    children:{Demo:{profile:"Primary",overrides:{requests:{time:{enabled:false,minutes:8}}}}}
+  });
+  assert.equal(input("Extra time requests").value,"no");
+  input("Extra time requests").value="";
+  await click("Save child");
+  assert.deepEqual(calls[0][1].overrides,{requests:{time:{minutes:8}}});
+});

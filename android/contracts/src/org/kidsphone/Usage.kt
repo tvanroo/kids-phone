@@ -1,0 +1,48 @@
+package org.kidsphone
+
+import android.app.AppOpsManager
+import android.app.usage.UsageEvents.Event
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.os.Process
+import java.time.LocalTime
+import java.time.ZonedDateTime
+import org.json.JSONObject
+
+@Suppress("DEPRECATION")
+fun Context.hasBudgetAccess() = getSystemService(AppOpsManager::class.java)
+    .unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(),packageName) ==
+    AppOpsManager.MODE_ALLOWED
+
+fun Context.budgetSeconds(p:JSONObject, now:ZonedDateTime, school:Boolean):Map<String,Long> {
+    val rules=p.optJSONObject("apps") ?: return emptyMap()
+    val apps=rules.keys().asSequence().filter { rules.optString(it)=="allow" }.toSet()
+    if(apps.isEmpty() || !hasBudgetAccess())return emptyMap()
+    val day=if(now.dayOfWeek.value>=6)"weekend" else "weekday"
+    val budget=Budget(p.getInt(day),p.getInt("individual"),LocalTime.parse(p.getString(day+"Start")),
+        LocalTime.parse(p.getString("end")))
+    val start=now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()
+    val end=now.toInstant().toEpochMilli()
+    val history=getSystemService(UsageStatsManager::class.java).queryEvents(start-86400000L,end)
+        ?: return emptyMap()
+    val events=sequence {
+        val e=Event()
+        while(history.hasNextEvent()){
+            if(!history.getNextEvent(e))break
+            val kind=when(e.eventType) {
+                Event.ACTIVITY_RESUMED -> Use.RESUME
+                Event.ACTIVITY_PAUSED -> Use.PAUSE
+                Event.SCREEN_INTERACTIVE -> Use.SCREEN_ON
+                Event.SCREEN_NON_INTERACTIVE -> Use.SCREEN_OFF
+                Event.KEYGUARD_SHOWN -> Use.LOCK
+                Event.KEYGUARD_HIDDEN -> Use.UNLOCK
+                Event.DEVICE_SHUTDOWN,Event.DEVICE_STARTUP -> Use.RESTART
+                else -> continue
+            }
+            yield(UseEvent(e.timeStamp,kind,e.packageName.orEmpty()))
+        }
+    }
+    val times=foregroundMillis(start,end,apps,events)
+    val shared=times.values.sum()/1000
+    return apps.associateWith{budget.remaining(now.toLocalTime(),shared,times.getOrDefault(it,0L)/1000,bonus=p.optInt("extraMinutes",0),school=school)}
+}

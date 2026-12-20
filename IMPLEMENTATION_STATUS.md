@@ -26,18 +26,18 @@
 | 20 | App lifecycle | Per-package rules and manual kiosk allowlist | Enforce block and hide across entry points, install, remove and reconcile changes automatically. |
 | 21 | App sources | Source requirements documented | Complete parent-assisted Play and verified APK workflows with publisher checks. |
 | 22 | Apple Music | Generic app visibility and launch controls | Test per-child behavior, playback and available content restrictions. Mark unavailable provider features explicitly. |
-| 23 | Companion | Local zone logic is separate from Companion | Bind each device, show sensor freshness and distinguish stale telemetry from agent loss. Prevent child access. |
-| 24 | Foreground time | Local usage-event estimates and launch checks | Enforce while running and test screen lock, multi-window, clock changes and parent time. |
+| 23 | Companion | Link an existing tracker per phone and compare tracker and sensor freshness with agent reports | Verify live Companion, permissions and stale reports on hardware. Prevent child access. |
+| 24 | Foreground time | Shared Android usage-event accounting, launch checks and Device Owner allowlist timer | Verify mid-session behavior, screen lock, multi-window, clock changes, delayed alarms and parent time. |
 | 25 | Budgets | Shared daily minutes and individual cap on allowed apps | Verify per-app exceptions, duplicate grants, warnings and overlapping caps. |
 | 26 | Schedules | Local weekday and weekend windows | Validate bedtime transitions, temporary grants, holidays and active expiry offline. |
 | 27 | Zones | Selected school boundary synced and evaluated against a recent fix | Verify arrival, departure, permission loss, stale fixes and schedule fallback in the field. |
-| 28 | Child requests | Parent unlock workflow and request configuration | Implement child-facing request types, routing, cooldowns, denials and temporary grants. |
+| 28 | Child requests | Parent unlock and per-phone shared time requests with approval, expiry and denial cooldown | Add app, contact, installation and schedule requests and routing. |
 | 29 | Private DNS | Manual strict hostname, Android readback and recovery | Verify resolver behavior and drift on Wi-Fi, cellular, IPv4 and IPv6. |
 | 30 | VPN | Optional installed VPN lockdown configuration with agent exception | Test disconnection, system exemptions, Companion policy, reconnect and local recovery. |
 | 31 | Device safeguards | Test lock task, persistent Home and DNS/VPN restrictions | Verify user profiles, settings, external intents, accessibility, app stores and notification isolation. |
 | 32 | Automations | Management commands available to panel | Add bounded actions and events with authorization, idempotence and explicit parent decisions. |
 | 33 | Updates | Separate Android builds | Approve exact release, verify signers, stage paired updates and recover interrupted upgrades. |
-| 34 | Compliance | Last report, received revision, network settings and management event history in storage | Show desired versus observed state, drift, redacted audit trail and actionable recovery guidance. |
+| 34 | Compliance | Requested and cached revisions, settings, roles, freshness and recent administrative actions in the dashboard | Add enforcement drift checks and actionable recovery guidance. |
 | 35 | Recovery | Offline PIN, manual network and kiosk release, server revocation | Demonstrate offline recovery, full unenrollment, replacement, supported repair and server rollback. |
 
 ## Release decision

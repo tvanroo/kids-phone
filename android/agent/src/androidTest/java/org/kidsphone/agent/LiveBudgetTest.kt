@@ -1,0 +1,75 @@
+package org.kidsphone.agent
+
+import android.app.ActivityManager
+import android.app.ActivityOptions
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Intent
+import android.os.Build
+import android.os.SystemClock
+import android.telecom.TelecomManager
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.kidsphone.budgetSeconds
+import org.kidsphone.hasBudgetAccess
+import java.time.ZonedDateTime
+
+class LiveBudgetTest {
+    @Test fun foregroundCutoff() {
+        val mode=InstrumentationRegistry.getArguments().getString("budgetTest")
+        assumeTrue(mode=="allow" || mode=="deny")
+        val i=InstrumentationRegistry.getInstrumentation()
+        val c=i.targetContext
+        check(Build.MODEL.contains("sdk") && c.owner())
+        check(c.hasBudgetAccess()==(mode=="allow"))
+        val prefs=c.prefs()
+        check(prefs.all.isEmpty() || prefs.getBoolean("fixture",false))
+        check(!prefs.contains("hosts") && !prefs.contains("managedKiosk"))
+        val dpm=c.getSystemService(DevicePolicyManager::class.java)
+        val admin=ComponentName(c,Admin::class.java)
+        check(dpm.getLockTaskPackages(admin).isEmpty())
+        val dialer=requireNotNull(c.getSystemService(TelecomManager::class.java).defaultDialerPackage)
+        check(prefs.edit().putBoolean("fixture",true).commit())
+        val app=i.context.packageName
+        check(app!=c.packageName)
+        val policy=JSONObject().put("schema",1).put("numbers",JSONArray())
+            .put("revision",c.policy().optLong("revision")+1)
+            .put("apps",JSONObject().put(app,"allow"))
+            .put("weekdayStart","00:00").put("weekendStart","00:00").put("end","23:59:59")
+            .put("weekday",1440).put("weekend",1440).put("individual",0)
+        if(mode=="allow") {
+            val used=86400L-c.budgetSeconds(policy,ZonedDateTime.now(),false).getValue(app)
+            policy.put("individual",used/60+1)
+        }
+        c.applyPolicy(policy)
+        val kiosk=KioskSupervisor(c)
+        try {
+            c.session(1)
+            kiosk.configure(true)
+            c.session(0)
+            SystemClock.sleep(1500)
+            check(dialer in dpm.getLockTaskPackages(admin))
+            if(mode=="allow") {
+                check(app in dpm.getLockTaskPackages(admin))
+                val activity=ComponentName(app,BudgetFixtureActivity::class.java.name)
+                c.startActivity(Intent().setComponent(activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    ActivityOptions.makeBasic().setLockTaskEnabled(true).toBundle())
+                val deadline=SystemClock.elapsedRealtime()+80000L
+                while(app in dpm.getLockTaskPackages(admin) && SystemClock.elapsedRealtime()<deadline)
+                    SystemClock.sleep(500)
+                check(c.budgetSeconds(policy,ZonedDateTime.now(),false).getValue(app)==0L)
+            }
+            check(app !in dpm.getLockTaskPackages(admin))
+            check(dialer in dpm.getLockTaskPackages(admin))
+            check("org.kidsphone.launcher" in dpm.getLockTaskPackages(admin))
+            check(c.getSystemService(ActivityManager::class.java).lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED)
+        } finally {
+            c.session(1)
+            if(prefs.getBoolean("managedKiosk",false))kiosk.configure(false)
+            c.session(0)
+        }
+    }
+}

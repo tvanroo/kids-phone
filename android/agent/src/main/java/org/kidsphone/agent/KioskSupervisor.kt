@@ -12,6 +12,12 @@ import android.os.Looper
 import android.os.SystemClock
 import android.telecom.TelecomManager
 import org.json.JSONObject
+import org.kidsphone.budgetSeconds
+import org.kidsphone.hasBudgetAccess
+import java.time.Duration
+import java.time.LocalTime
+import java.time.ZonedDateTime
+import java.util.concurrent.Executors
 
 /** Manage only a kiosk explicitly enabled on this phone. Never silently enable new apps. */
 class KioskSupervisor(private val c: Context) {
@@ -30,6 +36,7 @@ class KioskSupervisor(private val c: Context) {
         val monitor = Any()
         val timer = Handler(Looper.getMainLooper())
         var callback: Runnable? = null
+        var budgetTimer: Runnable? = null
     }
 
     private fun packages(): Set<String> {
@@ -71,6 +78,63 @@ class KioskSupervisor(private val c: Context) {
         if (!exact) alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,deadline,pending())
     }
 
+    private fun budgetAlarm() = PendingIntent.getBroadcast(c,74,
+        Intent(c,KioskReceiver::class.java).setAction(KioskReceiver.BUDGET),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    private fun cancelBudget() {
+        budgetTimer?.let { timer.removeCallbacks(it) }
+        budgetTimer=null
+        alarms.cancel(budgetAlarm())
+    }
+
+    // The handler covers a running process. The elapsed alarm survives ordinary process death.
+    // Non-wakeup delivery lets the phone sleep during background playback.
+    private fun checkAgain(delayMs: Long) {
+        val app=c.applicationContext
+        val delay=delayMs.coerceIn(1000L,60000L)
+        budgetTimer?.let { timer.removeCallbacks(it) }
+        val task=Runnable {
+            KioskReceiver.worker.execute { KioskSupervisor(app).reconcile() }
+        }
+        budgetTimer=task
+        timer.postDelayed(task,delay)
+        val deadline=SystemClock.elapsedRealtime()+delay
+        val exact=runCatching {
+            if(alarms.canScheduleExactAlarms()) {
+                alarms.setExact(AlarmManager.ELAPSED_REALTIME,deadline,budgetAlarm())
+                true
+            } else false
+        }.getOrDefault(false)
+        if(!exact) alarms.set(AlarmManager.ELAPSED_REALTIME,deadline,budgetAlarm())
+    }
+
+    private fun eligible(retained:Set<String>):Set<String> {
+        if(retained.isEmpty() || c.active()) {
+            cancelBudget()
+            return retained
+        }
+        return runCatching {
+            val now=ZonedDateTime.now()
+            val policy=c.policy().put("extraMinutes",c.extraMinutes())
+            val times=c.budgetSeconds(policy,now,school=false)
+            val allowed=retained.filter { (times[it] ?: 0L)>0L }.toSet()
+            val end=LocalTime.parse(policy.getString("end"))
+            val key=if(now.dayOfWeek.value>=6)"weekendStart" else "weekdayStart"
+            val start=LocalTime.parse(policy.getString(key))
+            val boundary=listOf(start,end).filter { it>now.toLocalTime() }.minOrNull()
+            val untilBoundary=boundary?.let { Duration.between(now.toLocalTime(),it).toMillis() } ?: 60000L
+            val untilUsage=allowed.minOfOrNull { times.getValue(it)*1000L } ?: 60000L
+            val untilBonus=if(c.extraMinutes()>0)
+                prefs.getLong("bonusDeadline",0)-SystemClock.elapsedRealtime() else 60000L
+            checkAgain(minOf(untilBoundary,untilUsage,untilBonus))
+            allowed
+        }.getOrElse {
+            runCatching { checkAgain(60000L) }
+            emptySet()
+        }
+    }
+
     fun configure(enable: Boolean): String = synchronized(monitor) {
         check(c.owner() && c.active())
         if (!enable) {
@@ -79,6 +143,7 @@ class KioskSupervisor(private val c: Context) {
             check(dpm.getLockTaskPackages(admin).isEmpty())
             check(prefs.edit().remove(ENABLED).remove(APPROVED).remove(EXACT).remove(FAILED).commit())
             cancel()
+            cancelBudget()
             return@synchronized "Test restrictions released. Check the default home app."
         }
         val filter=IntentFilter(Intent.ACTION_MAIN).apply {
@@ -112,13 +177,18 @@ class KioskSupervisor(private val c: Context) {
             val old = prefs.getStringSet(APPROVED,emptySet()).orEmpty()
             val retained = old.intersect(packages())
             if (retained != old) check(prefs.edit().putStringSet(APPROVED,retained).commit())
-            val desired = base() + retained
+            val essential=base()
+            val desired = essential + eligible(retained-essential)
             val actual = dpm.getLockTaskPackages(admin).toSet()
             if (actual != desired) {
                 dpm.setLockTaskPackages(admin,desired.toTypedArray())
                 check(dpm.getLockTaskPackages(admin).toSet()==desired)
             }
-            if (!c.active() && (forceHome || (actual-desired).isNotEmpty())) {
+            // Android removes withdrawn lock-task packages. Never foreground Home over a call
+            // merely because an unrelated optional app exhausted its budget.
+            val locked=c.getSystemService(ActivityManager::class.java).lockTaskModeState ==
+                ActivityManager.LOCK_TASK_MODE_LOCKED
+            if (!c.active() && (forceHome || (!locked && (actual-desired).isNotEmpty()))) {
                 val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
                     .setComponent(home).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 val options = ActivityOptions.makeBasic().apply { setLockTaskEnabled(true) }
@@ -132,12 +202,15 @@ class KioskSupervisor(private val c: Context) {
         !prefs.getBoolean(ENABLED,false) -> null
         prefs.getBoolean(FAILED,false) -> "Kiosk update failed. Check launcher, owner and dialer."
         c.active() && !prefs.getBoolean(EXACT,false) -> "Android may delay automatic return. End the session before handoff."
+        !prefs.getStringSet(APPROVED,emptySet()).isNullOrEmpty() && !c.hasBudgetAccess() ->
+            "Optional apps pause in kids mode until usage access is enabled for the agent."
         else -> null
     }
 
     fun report(status:JSONObject) {
         if (!prefs.getBoolean(ENABLED,false)) return
         runCatching {
+            status.put("usage",c.hasBudgetAccess())
             status.put("kiosk",c.getSystemService(ActivityManager::class.java).lockTaskModeState ==
                 ActivityManager.LOCK_TASK_MODE_LOCKED)
         }
@@ -145,7 +218,21 @@ class KioskSupervisor(private val c: Context) {
 }
 
 class KioskReceiver : BroadcastReceiver() {
+    companion object {
+        const val BUDGET="org.kidsphone.agent.CHECK_BUDGET"
+        internal val worker=Executors.newSingleThreadExecutor()
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
-        KioskSupervisor(context).reconcile(forceHome=true)
+        val pending=goAsync()
+        worker.execute {
+            try {
+                val home=intent.action in setOf(Intent.ACTION_BOOT_COMPLETED,Intent.ACTION_MY_PACKAGE_REPLACED,
+                    "org.kidsphone.agent.END_SESSION")
+                KioskSupervisor(context.applicationContext).reconcile(forceHome=home)
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }

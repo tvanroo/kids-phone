@@ -1,5 +1,6 @@
 package org.kidsphone.agent
 
+import org.kidsphone.hasBudgetAccess
 import android.app.job.*
 import android.content.*
 import android.os.*
@@ -135,6 +136,12 @@ class Main:ComponentActivity(){
                         }
                         Button(enabled=!busy,onClick={task{sync()}}){Text("Sync now")}
                         if(!active() && pref.contains("policy")){
+                            if(timeRule()?.optBoolean("enabled")==true){
+                                if(extraMinutes()>0) Text("Shared budget increased by "+extraMinutes()+" minutes")
+                                else Button(enabled=!busy,onClick={task{askForTime()}}){
+                                    Text(if(timeRequest()==null)"Ask for extra time" else "Check time request")
+                                }
+                            }
                             Button(enabled=!busy,onClick={
                                 task{sync(request=beginRequest())}
                             }){Text("Request parent access")}
@@ -144,6 +151,16 @@ class Main:ComponentActivity(){
                         }
                     }
                     if(owner() && active() && pref.contains("policy")){
+                        if(!hasBudgetAccess()){
+                            Text("Optional apps need usage access for both Kids Phone apps. This lets the agent check time limits while an app is open.")
+                            OutlinedButton(onClick={
+                                runCatching {
+                                    check(active())
+                                    startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS,
+                                        android.net.Uri.parse("package:"+packageName)))
+                                }.onFailure { status="Open Usage access in Android settings for the agent." }
+                            }) { Text("Grant agent usage access") }
+                        }
                         val dns=policy().optString("dns")
                         val vpn=policy().optString("vpn")
                         if(pref.contains("networkChange")){

@@ -36,7 +36,7 @@ async def test_pair(tmp_path):
         raise
     if process.returncode or b"PASS live Home Assistant" not in output or b" ERROR " in output:
         import re
-        frames=re.findall(rb'(?:test_pairing.py|live_home.py)", line [0-9]+|PairingTest.kt:[0-9]+|[a-zA-Z.]+Exception',output)
+        frames=re.findall(rb'(?:test_pairing.py|live_home.py)", line [0-9]+|PairingTest.kt:[0-9]+|[a-zA-Z.]+Exception|[a-zA-Z.]+Error|Process crashed|INSTRUMENTATION_FAILED',output)
         raise RuntimeError(f"Device integration failed at {frames[-5:]}")
 
 
@@ -82,6 +82,8 @@ async def exercise(hass,admin,ca,server_port):
         if b"OK (1 test)" not in result:
             import re
             locations = re.findall(rb"PairingTest.kt:[0-9]+|[a-zA-Z.]+Exception|[a-zA-Z.]+Error", result)
+            if b"Process crashed" in result: locations.append(b"Process crashed")
+            if b"INSTRUMENTATION_FAILED" in result: locations.append(b"INSTRUMENTATION_FAILED")
             raise RuntimeError(f"Pair step {op} failed {locations[:2]}")
 
     async def code(child):
@@ -138,6 +140,11 @@ async def exercise(hass,admin,ca,server_port):
         rid, = (await admin("read"))["requests"]
         await admin("decision", id=rid, approve=True, minutes=1)
         await step(a, "accept")
+        await step(a, "askTime")
+        pending=(await admin("read"))["requests"]
+        time_id,=(key for key,r in pending.items() if r["kind"]=="time" and r["state"]=="pending")
+        await admin("decision",id=time_id,approve=True,minutes=5)
+        await step(a, "grantTime")
         await admin("revoke", device=devices["A"])
         await step(a, "revoked")
         await step(b, "sync", expected=20)

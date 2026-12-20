@@ -39,6 +39,7 @@ jobs:
             fi
             sleep "$((attempt * 15))"
           done
+      - run: python3 scripts/check_android_tests.py
       - name: Verify local artifacts without publishing
         run: |
           set -eu

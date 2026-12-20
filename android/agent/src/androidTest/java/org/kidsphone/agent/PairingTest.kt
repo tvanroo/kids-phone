@@ -81,6 +81,21 @@ class PairingTest {
                         check(boundary.getString("id")=="zone.test" && boundary.getInt("radius")==125)
                     } else check(!prefs.contains("boundary"))
                 }
+                "askTime" -> {
+                    check(c.askForTime()=="Waiting for a parent")
+                    check(!c.active() && c.extraMinutes()==0)
+                }
+                "grantTime" -> {
+                    check(c.askForTime()=="Extra time approved")
+                    check(!c.active() && c.extraMinutes()==5)
+                    val deadline=prefs.getLong("bonusDeadline",0)
+                    check(c.sync().startsWith("Received policy"))
+                    check(c.extraMinutes()==5 && prefs.getLong("bonusDeadline",0)<=deadline)
+                    check(prefs.edit().putLong("bonusDeadline",0).commit())
+                    check(c.extraMinutes()==0)
+                    c.sync()
+                    check(c.extraMinutes()==0 && !c.active())
+                }
                 "request" -> {
                     val abandoned=c.beginRequest()
                     check(prefs.edit().putInt("requestBoot",-1).commit())
