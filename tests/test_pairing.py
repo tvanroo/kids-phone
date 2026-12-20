@@ -76,8 +76,8 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         await adb(port,"reverse","--remove",endpoint)
         forwarded.remove((port,endpoint))
 
-    async def step(port, op, **values):
-        payload = json.dumps(dict(run=run, ca=ca.cert_pem.bytes().decode(), **values)).encode()
+    async def step(port, op, *, trust=ca, **values):
+        payload = json.dumps(dict(run=run, ca=trust.cert_pem.bytes().decode(), **values)).encode()
         await adb(port, "exec-in", "run-as org.kidsphone.agent sh -c 'umask 077; mkdir -p files && cat > files/pair-test'", data=payload)
         result = await adb(port, "shell", "am", "instrument", "-w", "-e", "class",
                            "org.kidsphone.agent.PairingTest", "-e", "pairStep", op,
@@ -151,11 +151,26 @@ async def exercise(hass,admin,ca,server_port,run,resume):
                                                             "apps":{"com.android.settings":"hide",
                                                                     "org.example.uninstalled":"block"},
                                                             "school":{"zone":"zone.test"}})
-        await disconnect(a,"tcp:18463")
-        await disconnect(a,"tcp:18464")
-        await step(a,"offline",expected=60)
-        await forward(a,"tcp:18464")
-        await step(a, "sync", expected=40)
+        # Both forwarding routes are live. Trust an unrelated CA while a new revision is waiting.
+        import trustme
+        from unittest.mock import patch
+        household=type(hass.data["kids_phone"])
+        phone=household.phone
+        arrivals=0
+        def observe(instance,*args,**kwargs):
+            nonlocal arrivals
+            arrivals+=1
+            return phone(instance,*args,**kwargs)
+        with patch.object(household,"phone",observe):
+            await step(a,"offline",expected=60,trust=trustme.CA())
+            await step(a,"credentialUnavailable")
+            assert arrivals==0
+            await disconnect(a,"tcp:18463")
+            await disconnect(a,"tcp:18464")
+            await step(a,"offline",expected=60)
+            await forward(a,"tcp:18464")
+            await step(a,"sync",expected=40)
+            assert arrivals==1
         await forward(a,"tcp:18463")
         await disconnect(a,"tcp:18464")
         await step(a,"sync",expected=40)

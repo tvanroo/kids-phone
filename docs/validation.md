@@ -178,3 +178,9 @@ The two-phone run injects a single HTTP 503 after Home Assistant commits a pendi
 The agent refuses replacement outside a parent session. Ordinary sync returns pending without a code. The test unlocks a synthetic parent session, requests a replacement, checks that an ordinary sync leaves it valid and enters the replacement through the parent WebSocket. After confirmation the original phone receives its assigned policy. The local directory and Android test profiles are disposable.
 
 The browser test uses a generated in-memory ticket and the real HTTPS phone endpoint. It checks malformed input, one wrong code, remaining attempts, clearing the input, an uppercase retry and subsequent policy delivery. Separate integration tests cover storage failure, disabled issuer, legacy error responses and removal after the last attempt. These tests do not exercise the camera or recovery after loss of the Android Keystore key.
+
+## Untrusted server and missing credential
+
+The two-phone rehearsal changes a weekday budget from 60 to 40 minutes while the first phone still has the older policy. With both HTTPS routes live, it trusts an unrelated temporary certificate authority for one sync. It then hides the stored enrollment proof using a test-only Android preferences wrapper, checks both parent and child responses and verifies that an enrolled phone cannot restart pairing or issue a replacement code.
+
+The harness counts calls to the real household phone handler without retaining arguments. It expects zero calls across both failures. It then disconnects both routes and checks the original policy again. Reconnecting the secondary route with the original credential and trust settings must deliver the new policy in one call. This simulates an unreadable proof. It does not remove or invalidate an Android Keystore key.

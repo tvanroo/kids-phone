@@ -6,6 +6,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- The agent reports unavailable enrollment credentials in parent mode and retains the existing policy. The two-phone rehearsal checks failed certificate trust and restoration of authenticated sync.
+
 - An unlocked parent can request a new confirmation code after interrupted enrollment. Pending setup survives an ambiguous endpoint failure. The original expiry and attempt limit remain in force.
 
 - A two-app VPN outage test checks both blocked and permitted connections against an isolated host endpoint and verifies local recovery.

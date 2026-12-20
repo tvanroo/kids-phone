@@ -194,6 +194,29 @@ class PairingTest {
                     check(c.sync(request=id)=="Approval request expired")
                     check(!c.active())
                 }
+                "credentialUnavailable" -> {
+                    // Hide the fixture credential from this context only. Never modify the key.
+                    val masked=object:ContextWrapper(c) {
+                        override fun getSharedPreferences(name:String,mode:Int):android.content.SharedPreferences {
+                            val source=c.getSharedPreferences(name,mode)
+                            return object:android.content.SharedPreferences by source {
+                                override fun getString(key:String?,defValue:String?)=
+                                    if(key=="proof")null else source.getString(key,defValue)
+                            }
+                        }
+                    }
+                    val saved=c.policy().toString()
+                    val original=requireNotNull(prefs.getString("id",null))
+                    check(!c.active() && masked.sync().startsWith("Sync unavailable"))
+                    c.session(1)
+                    try {
+                        check(masked.sync().startsWith("Phone credential unavailable"))
+                        check(runCatching { masked.restartPairing() }.isFailure)
+                        check(runCatching { masked.renewConfirmation() }.isFailure)
+                    } finally { c.session(0) }
+                    check(saved==c.policy().toString() && original==prefs.getString("id",null))
+                    check(prefs.contains("proof") && !c.active())
+                }
                 "offline","revoked" -> {
                     if(op=="offline")check(c.policy().getInt("weekday")==fixture.getInt("expected"))
                     val saved=c.policy().toString()

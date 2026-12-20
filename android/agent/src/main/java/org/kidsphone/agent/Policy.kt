@@ -167,6 +167,17 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     NetworkPolicy(this).report(report)
     KioskSupervisor(this).report(report)
     message.put("status",report)
+    if(hosts.length()==0)return "Unavailable · keeping saved policy"
+    val proof=try {
+        DeviceProof.open(id,requireNotNull(pref.getString("proof",null)))
+    } catch (_:Exception) {
+        // Credential access can be transient. Never replace an enrolled identity automatically.
+        return when {
+            !active() -> "Sync unavailable. Ask a parent to check setup."
+            pref.contains("policy") -> "Phone credential unavailable. Saved restrictions remain. Unlock Android and retry. Keep this phone with a parent if the problem persists."
+            else -> "Phone credential unavailable. Unlock Android and retry before restarting pairing."
+        }
+    }
     var rejected=0
     for(i in 0 until hosts.length()) {
         val started=SystemClock.elapsedRealtime()
@@ -178,7 +189,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             con.requestMethod="POST"
             con.setRequestProperty("Content-Type","application/json")
             con.setRequestProperty("X-Device",id)
-            con.setRequestProperty("X-Device-Proof",DeviceProof.open(id, pref.getString("proof","")!!))
+            con.setRequestProperty("X-Device-Proof",proof)
             val body=message.toString().toByteArray()
             con.doOutput=true
             con.setFixedLengthStreamingMode(body.size)
@@ -228,7 +239,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             continue
         } finally { con.disconnect() }
     }
-    if(!pref.contains("policy") && hosts.length()>0) {
+    if(!pref.contains("policy")) {
         if(rejected==hosts.length()) {
             return "Pairing rejected or expired. Sync again or unlock and restart pairing."
         }

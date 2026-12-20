@@ -110,3 +110,9 @@ If the phone closes or loses its connection during setup, reopen the agent and c
 If a phone is still awaiting confirmation and the code is gone, unlock parent mode on that phone and choose **Get replacement code**. Match the phone suffix shown in the agent with the device row in Home Assistant. Enter the latest eight-character code and sync again. Each replacement invalidates the previous code. The three-minute window starts at QR creation and allows three failed confirmation attempts in total. Ordinary sync never shows or replaces the code.
 
 If the window expired, the QR never reached the server, or the issuer lost access, revoke any abandoned pending entry, choose **Restart pairing** while unlocked and generate a fresh QR. Only use restart on a phone with no saved policy. The phone retains pending setup after a rejected request because the other endpoint may have accepted enrollment. Check both addresses before starting over. Never paste a QR, confirmation code or recovery PIN into a support ticket.
+
+## When an enrolled phone cannot sync
+
+Check both configured HTTPS addresses and their trusted certificates. Keep certificate verification enabled. Unlock Android after a restart, enter parent mode and choose **Sync now**. If the agent reports that its credential is unavailable, keep the device with a parent. The last saved restrictions remain local and new policies cannot reach the device until authentication succeeds.
+
+Retry after Android is fully unlocked. Compare the phone and dashboard revisions after a successful sync. Do not clear app storage or uninstall the agent. That can destroy the information needed to release restrictions. Permanent loss of the enrollment key has no verified in-place recovery procedure in this preview. Keep affected test devices out of use.
