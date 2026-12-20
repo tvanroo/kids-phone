@@ -103,7 +103,7 @@ class Home:ComponentActivity(){
                         Text(if(state.parent)"PARENT MODE" else "KIDS PHONE",letterSpacing=2.sp)
                         Text(if(title=="Home")clock else title,fontSize=44.sp)
                         if(title=="Home"){
-                            Text("Family location sharing · status unknown")
+                            if(state.settings.has("boundary")) Text("School rules use this phone’s location when available")
                             Button(onClick={runCatching{startActivity(Intent(Intent.ACTION_DIAL))}.onFailure{notice="Dialer unavailable"}},modifier=Modifier.fillMaxWidth().height(68.dp)){Text("Phone",fontSize=22.sp)}
                             listOf("Messages","Contacts","Calendar").forEach { item->
                                 val granted=when(item){
@@ -155,7 +155,7 @@ class Home:ComponentActivity(){
                                     Uri.parse("package:"+packageName)))}.onFailure{notice="Usage access unavailable"}
                             }){Text("Set up app usage access")}
                             if(state.parent && !roles.isRoleHeld(RoleManager.ROLE_HOME))TextButton(onClick={role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))}){Text("Set home app")}
-                            TextButton(onClick={startActivity(Intent().setClassName("org.kidsphone.agent","org.kidsphone.agent.Main"))}){Text("Parent access")}
+                            TextButton(onClick={runCatching{startActivity(Intent().setClassName("org.kidsphone.agent","org.kidsphone.agent.Main"))}.onFailure{notice="Install Kids Phone Agent to manage this phone"}}){Text("Parent access")}
                             Text(notice)
                         }else{
                             TextButton(onClick={page="Home";lines=emptyList()}){Text("Back home")}

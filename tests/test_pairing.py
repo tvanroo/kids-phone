@@ -75,6 +75,23 @@ async def exercise(hass,admin,ca,server_port):
         for child,port in (("A",a),("B",b)):
             confirmation=await adb(port,"exec-out","run-as","org.kidsphone.agent","cat","files/fixture-confirm")
             await admin("confirm", device=devices[child], confirmation=confirmation.decode())
+        from homeassistant.helpers import entity_registry, device_registry
+        entry=hass.config_entries.async_entries("kids_phone")[0]
+        device=device_registry.async_get(hass).async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={("mobile_app","demo")})
+        registry=entity_registry.async_get(hass)
+        def entity(domain):
+            return registry.async_get_or_create(domain,"mobile_app","demo_"+domain,
+                device_id=device.id,config_entry=entry).entity_id
+        tracker=entity("device_tracker")
+        sensor=entity("sensor")
+        hass.states.async_set(tracker,"home",{"latitude":0,"longitude":0})
+        hass.states.async_set(sensor,"unavailable")
+        await admin("companion",device=devices["A"],tracker=tracker)
+        report=(await admin("read"))["devices"][devices["A"]]
+        assert report["companionHealth"]["tracker"]["status"]=="recent"
+        assert report["companionHealth"]["sensors"]==[{"status":"unavailable"}]
+        assert "latitude" not in str(report)
         await step(a, "sync", expected=60)
         hass.states.async_set("zone.test","0",{"latitude":0,"longitude":0,"radius":125})
         await admin("profile", name="Young Kids", settings={"weekday": 40, "zones":["zone.test"],

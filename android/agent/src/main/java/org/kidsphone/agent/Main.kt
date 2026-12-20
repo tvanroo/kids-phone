@@ -34,12 +34,24 @@ private fun derive(pin:String,salt:String):String {
         check(p.edit().putString("salt",salt).putString("verifier",derive(pin,salt)).commit())
         return "Recovery PIN saved. Unlock to pair before handoff."
     }
-    if(System.currentTimeMillis()<p.getLong("retry",0)) return "Try again later"
-    val count=p.getInt("fails",0)+1
-    check(p.edit().putInt("fails",count).putLong("retry",System.currentTimeMillis()+(1000L shl minOf(10,count))).commit())
+    val failures=p.getInt("fails",0).coerceIn(0,10)
+    val now=SystemClock.elapsedRealtime()
+    val currentBoot=boot()
+    if(failures>0) {
+        val retryAt=if(p.getInt("retryBoot",-2)==currentBoot) p.getLong("retryElapsed",0)
+            else 1000L shl failures
+        if(now<retryAt) return "Try again later"
+    }
+    val count=minOf(10,failures+1)
+    check(p.edit().putInt("fails",count).putInt("retryBoot",currentBoot)
+        .putLong("retryElapsed",now+(1000L shl count)).remove("retry").commit())
     val hash=derive(pin,p.getString("salt","")!!)
-    if(!MessageDigest.isEqual(hash.toByteArray(),p.getString("verifier","")!!.toByteArray())) return "Access denied"
-    check(p.edit().remove("fails").remove("retry").commit())
+    if(!MessageDigest.isEqual(hash.toByteArray(),p.getString("verifier","")!!.toByteArray())) {
+        // Keep the pre-check charge for process interruption and start the full delay at failure.
+        check(p.edit().putLong("retryElapsed",SystemClock.elapsedRealtime()+(1000L shl count)).commit())
+        return "Access denied"
+    }
+    check(p.edit().remove("fails").remove("retry").remove("retryBoot").remove("retryElapsed").commit())
     session(policy().optInt("offlineMinutes",15))
     return "Parent session active"
 }

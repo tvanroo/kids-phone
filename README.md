@@ -12,7 +12,7 @@ A Home Assistant integration and two Android apps for a family-managed phone. Th
 
 | Component | Implemented in this preview | Still requires work |
 | --- | --- | --- |
-| Home Assistant | Household claim, permission checks, editable starter profiles, child overrides, approved numbers, QR generation, device confirmation, revocation and unlock requests | Live household validation, full dashboard, request automation, Companion status, location permissions and release management |
+| Home Assistant | Household claim, permission checks, editable starter profiles, child overrides, approved numbers, QR generation, device confirmation, revocation and unlock requests | Live household validation, full dashboard, request automation, physical Companion checks, location permissions and release management |
 | Agent | HTTPS sync, cached policy, Android Keystore protection for device proof, recovery PIN with backoff, timed sessions, manual kiosk setup and reversible Private DNS settings | Production enrollment, policy authenticity beyond transport, automatic reconciliation, recovery after data loss, relocking across tasks and lifecycle transitions |
 | Launcher | Clock, dialer shortcut, approved app shortcuts, contacts and calendar readers, default SMS receiver, text composer and inbox filtering | Real carrier testing, notifications and alternate surfaces, MMS, RCS, Workspace sync and isolation, per-child media controls |
 | Rules | Text approval periods, session expiry, foreground time estimates, launch schedules and local school-zone checks | Mid-session enforcement, multi-window accuracy, real GPS testing, family-wide budgeting, VPN outage testing and network policy reconciliation, package management and approved updates |
@@ -33,13 +33,20 @@ Run the integration tests with Python 3.13 in a disposable virtual environment. 
 
 ```sh
 python3.13 -m venv .venv
-.venv/bin/python -m pip install homeassistant==2026.2.3 segno==1.6.6 pytest pytest-asyncio
+.venv/bin/python -m pip install -r tests/requirements.txt
+.venv/bin/python tests/live_home.py
 .venv/bin/python -m pytest -q tests
 node --check custom_components/kids_phone/panel.js
 python3 scripts/public_check.py
 ```
 
 For a test instance, copy the kids_phone directory under Home Assistant's custom_components folder. Restart the isolated instance, add Kids Phone through Integrations, open its sidebar panel and claim the household as an administrator. Add a synthetic child and choose a starter profile. The phone requires reachable HTTPS addresses with trusted certificates. Set and verify an offline PIN on the agent before scanning. Enter the one-time code displayed by the agent in the panel. Refresh the phone and compare policy revisions. Two emulators exercised the HTTPS exchange using generated QR images. Physical camera setup and a live Home Assistant login still need validation.
+
+## Companion and device reports
+
+A parent with location and device permissions can link a confirmed phone to an existing Home Assistant Companion device tracker. Choose the tracker under Devices and save. Refresh to see tracker freshness, the number of recently reporting Companion sensors on that device, and the independent agent report. The interval defaults to 30 minutes. Kids Phone stores the linked entity ID. It reads report timestamps without copying tracker coordinates or sensor values into the management history. Use Home Assistant for location and history.
+
+The phone reports its cached revision, Android roles and observed settings at sync time. A stale or missing report cannot confirm the current state. A parent with management access can review the last 50 administrative operations.
 
 ## App launch restrictions
 
@@ -56,4 +63,4 @@ Use a fresh emulator without accounts or a SIM. Keep real handsets disconnected.
 3. Run InboxFixture with the instrumentation argument demoStep set to parent. Confirm both texts are visible. Use approve to return to kids mode and approve the second sender. A new text from that sender should appear while the earlier one stays hidden.
 4. On a separate Device Owner test run, select the launcher for Home. During a parent session use Prepare test kiosk and open the launcher. Check Android lock task state at expiry and after a reboot. Record any time spent outside the kiosk. Never use the instrumentation APK on an everyday device.
 
-The local hooks are opt-in for each clone. Review [contribution instructions](CONTRIBUTING.md) before the first commit. The included CI workflow checks source content, panel syntax and standalone Python tests. It does not publish a release.
+The local hooks are opt-in for each clone. Review [contribution instructions](CONTRIBUTING.md) before the first commit. CI checks public content, panel behavior, policy tests, a temporary Home Assistant installation and restart, Android builds and packaging. It does not publish a release.

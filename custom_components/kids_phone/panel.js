@@ -67,10 +67,39 @@ class KidsPanel extends HTMLElement {
       for(const [id,v] of Object.entries(d.devices)){
         const b=block(v.child+" · "+id.slice(-8));
         el(b,"p",v.confirmed?"Last report "+(v.last?new Date(v.last*1000).toLocaleString():"pending"):"Confirm using the separate code shown once on the phone.");
-        if(v.status) el(b,"p","Device Owner "+(v.status.owner?"yes":"no")+" · policy received "+(v.status.revision||"pending")+" · enforcement unverified");
-        if(v.status?.owner)el(b,"small","Last Android settings check · DNS "+(v.status.dns?"matched":"unverified")+" · VPN lockdown "+(v.status.vpn?"matched":"unverified"));
+        if(v.confirmed)el(b,"p","Agent report · "+v.freshness+" (stale after "+v.staleMinutes+" min)");
+        if(v.status){
+          const answer=k=>v.status[k]===true?"yes":v.status[k]===false?"no":"unknown";
+          const rev=v.status.revision||0;
+          el(b,"p","Requested policy "+d.revision+" · saved on device "+(rev||"pending")+
+            (rev===d.revision?" · in sync":" · check sync"));
+          el(b,"small","Reported by phone · Device Owner "+answer("owner")+" · kiosk locked "+answer("kiosk")+
+            " · default launcher "+answer("home")+" · default SMS "+answer("sms"));
+          if(v.status.owner)el(b,"small","Android settings matched · DNS "+answer("dns")+" · VPN lockdown "+answer("vpn"));
+          el(b,"small","A saved policy or settings match alone cannot verify enforcement.");
+        }
+        if(v.confirmed && can("location")){
+          const health=v.companionHealth;
+          if(health){
+            const count=health.sensors.filter(s=>s.status==="recent").length;
+            el(b,"p","Companion tracker · "+health.tracker.status+" · recent sensors "+count+" of "+health.sensors.length);
+            if(health.tracker.last)el(b,"small","Tracker last reported "+new Date(health.tracker.last*1000).toLocaleString());
+          }else el(b,"p","Companion tracker · unlinked");
+          if(can("devices")){
+            const choices={"":"No linked tracker"};
+            for(const key of d.trackers||[])choices[key]=key;
+            const tracker=select(b,"Companion device",choices,v.companion||"");
+            btn(b,"Save tracker link",()=>save("companion",{device:id,tracker:tracker.value}));
+          }
+        }
         if(enroll&&!v.confirmed)btn(b,"Confirm phone",()=>save("confirm",{device:id,confirmation:prompt("Enter the eight characters displayed on the phone")}));
         if(can("devices"))btn(b,"Revoke access",()=>confirm("Disconnect this phone? Local restrictions will remain.")&&save("revoke",{device:id}));
+      }
+      if(d.events?.length){
+        const history=el(main,"details");
+        el(history,"summary","Administrative history · latest 50 changes");
+        for(const event of [...d.events].reverse())el(history,"p",
+          new Date(event.at*1000).toLocaleString()+" · "+event.operation+" · user "+event.actor.slice(-8));
       }
       for(const [id,r] of Object.entries(d.requests||{}))if(r.state==="pending"){
         const b=block(d.devices[r.device].child+" requests "+r.kind);
@@ -166,7 +195,7 @@ class KidsPanel extends HTMLElement {
           });
           const readApps=appEditor(b,p.apps);
           el(b,"small","Parent session lengths apply on the phone. Schedules limit launcher shortcuts only. Apply DNS and VPN manually in the Device Owner agent.");
-          for(const [k,title] of Object.entries({vpn:"Installed VPN package (optional)",onlineMinutes:"Online parent minutes",weekday:"Weekday minutes",weekend:"Weekend minutes",offlineMinutes:"Offline parent minutes",weekdayStart:"Weekday start",weekendStart:"Weekend start",end:"End time",individual:"Per-app minutes (0 means shared only)",dns:"Private DNS host"}))
+          for(const [k,title] of Object.entries({staleMinutes:"Mark reports stale after minutes",vpn:"Installed VPN package (optional)",onlineMinutes:"Online parent minutes",weekday:"Weekday minutes",weekend:"Weekend minutes",offlineMinutes:"Offline parent minutes",weekdayStart:"Weekday start",weekendStart:"Weekend start",end:"End time",individual:"Per-app minutes (0 means shared only)",dns:"Private DNS host"}))
             f[k]=field(b,title,p[k],typeof p[k]==="number"?"number":"text");
           const zoneOptions={"":"No school restriction"};
           for(const id of d.availableZones||[])zoneOptions[id]=id;

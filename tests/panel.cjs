@@ -44,3 +44,15 @@ test("edit and clear child overrides without replacing unrelated settings",async
   assert.deepEqual(calls[0],["child",{name:"Demo",profile:"Primary",numbers:[],expectedRevision:7,
     overrides:{offlineMinutes:10,media:{links:false},apps:{"org.example.music":"allow"}}}]);
 });
+
+test("show separate policy, agent and companion health",async()=>{
+  const device={child:"Test",confirmed:true,last:1,staleMinutes:30,freshness:"stale",
+    status:{revision:4,kiosk:false},companionHealth:{tracker:{status:"recent"},sensors:[{status:"stale"}]}};
+  const {root}=await render({rights:["location"],devices:{one:device},revision:5,children:{}});
+  const content=root.textContent;
+  assert.match(content,/Agent report · stale/);
+  assert.match(content,/Companion tracker · recent/);
+  assert.match(content,/Requested policy 5 · saved on device 4/);
+  assert.match(content,/kiosk locked no/);
+  assert.doesNotMatch(content,/Save tracker link/);
+});

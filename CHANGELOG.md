@@ -24,3 +24,9 @@ These changes describe development builds. No family deployment or production re
 - `a1b41ee` bound pending parent requests to the current boot and a two-minute elapsed-time window. Local relocking no longer shares the network transport lock.
 
 See [validation notes](docs/validation.md) for observed behavior and [open requirements](IMPLEMENTATION_STATUS.md) before evaluating a build.
+
+### Device reporting
+
+- Separated saved policy revision, Android role reports, lock task state, DNS and VPN readback from actual enforcement evidence.
+- Added Companion tracker linking and sensor freshness summaries for authorized users, plus recent administrative history.
+- Switched recovery PIN throttling to elapsed time with a retry delay after unsuccessful verification.

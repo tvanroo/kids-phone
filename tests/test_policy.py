@@ -140,3 +140,27 @@ def test_confirmation_attempt_limit(home):
     for _ in range(3):
         assert not home.admin("parent","confirm",dict(device=uid,confirmation="wrong"))["ok"]
     assert uid not in home.state["devices"]
+
+
+def test_companion_reports_independent_freshness_without_location_values(home):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from custom_components.kids_phone.policy import companion_health
+    def lookup(key):
+        if key=="sensor.offline": return None
+        ts=10 if key=="device_tracker.test" else 3590
+        return SimpleNamespace(state="private",attributes={"latitude":0,"longitude":0},
+                               last_reported=datetime.fromtimestamp(ts,timezone.utc))
+    health=companion_health("device_tracker.test",["sensor.test","sensor.offline"],lookup,30,3600)
+    assert health=={"tracker":{"status":"stale","last":10},
+                    "sensors":[{"status":"unavailable"},{"status":"recent","last":3590}]}
+    device=token_hex(16)
+    home.state["devices"][device]={"child":"Demo","confirmed":True,"last":0}
+    home.admin("parent","companion",dict(device=device,tracker="device_tracker.test"))
+    home.admin("parent","permissions",dict(user="helper",rights=["devices"]))
+    with pytest.raises(PermissionError):
+        home.admin("helper","companion",dict(device=device,tracker=""))
+    view=home.admin("helper","read",{})
+    assert "companion" not in view["devices"][device]
+    assert "events" not in view
+    assert home.admin("parent","read",{})["devices"][device]["freshness"]=="stale"

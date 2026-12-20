@@ -54,3 +54,9 @@ Run the panel tests with Node and jsdom 26.1.0 available using `node --test test
 ## Parent request lifetime
 
 The phone binds each online unlock request to a boot count and a two-minute elapsed-time window. It checks the device, request ID, decision kind, server expiry and session duration before consumption. Starting or ending a parent session clears the request. Offline PIN recovery and relocking use a separate lock from network transport. The two-phone test simulates an invalid boot count, confirms the abandoned request is rejected, accepts a fresh approval, and verifies that ending the session prevents reuse.
+
+## Device health and parent recovery
+
+The live two-emulator test created synthetic tracker and sensor registry entries under the mobile app platform, linked the tracker to the first phone and checked that the tracker was recent while its sensor was unavailable. Coordinates did not appear in the device summary. This exercises the integration only. Companion installation, real sensor reporting, permissions and background delivery remain physical pilot tasks.
+
+The Device Owner emulator test removed a managed app, made sure a later policy addition alone could not reinstate it, and started Android Settings in a parent session. With three seconds left in a compressed session, Android returned to the locked launcher. The test released the allowlist afterwards. This covers a running agent. Process death, long idle periods and the inexact alarm fallback require separate validation.

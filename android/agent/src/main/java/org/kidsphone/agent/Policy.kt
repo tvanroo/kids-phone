@@ -137,6 +137,13 @@ private fun Context.exchange(qr:String?, request:String?):String {
     val id=pref.getString("id","")!!
     if(request!=null) message.put("request",request).put("kind","unlock")
     val report=JSONObject().put("owner",owner()).put("revision",policy().optLong("revision",0)).put("agent",1)
+    val launcher="org.kidsphone.launcher"
+    val home=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+    packageManager.resolveActivity(home,android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.let {
+        report.put("home",it.packageName==launcher)
+    }
+    android.provider.Telephony.Sms.getDefaultSmsPackage(this)?.let { report.put("sms",it==launcher) }
+    runCatching { report.put("launcher",packageManager.getPackageInfo(launcher,0).longVersionCode) }
     NetworkPolicy(this).report(report)
     KioskSupervisor(this).report(report)
     message.put("status",report)

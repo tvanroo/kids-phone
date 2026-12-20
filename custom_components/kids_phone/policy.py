@@ -120,6 +120,25 @@ def attach_boundary(reply, lookup):
     reply["boundary"]=dict(id=zone,**values)
 
 
+def report_health(last, now, minutes):
+    if last is None:
+        return "missing"
+    if last > now+60:
+        return "clock mismatch"
+    return "stale" if now-last > minutes*60 else "recent"
+
+
+def companion_health(tracker, sensors, lookup, minutes, now):
+    """Project freshness only. Values, attributes and coordinates stay in Home Assistant."""
+    def summary(entity):
+        state=lookup(entity)
+        if state is None or state.state in ("unknown","unavailable"):
+            return {"status":"unavailable"}
+        last=int(state.last_reported.timestamp())
+        return {"status":report_health(last,now,minutes),"last":last}
+    return {"tracker":summary(tracker),"sensors":[summary(key) for key in sorted(sensors)]}
+
+
 def authorize(state, user, permission):
     if permission not in state["permissions"].get(user,[]):
         raise PermissionError
@@ -141,7 +160,7 @@ class Household:
 
     def admin(self,user,op,args):
         s=self.state
-        right={"family":"contacts","profile":"profiles","child":"manage","pair":"devices",
+        right={"companion":"devices","family":"contacts","profile":"profiles","child":"manage","pair":"devices",
                "confirm":"devices","revoke":"devices","permissions":"manage","decision":"unlock",
                "update":"updates","preview":"profiles","reset":"profiles"}.get(op)
         if op=="read":
@@ -157,8 +176,19 @@ class Household:
                 if "manage" in rights and "profiles" in rights: visible["overrides"]=c["overrides"]
                 if "contacts" in rights: visible["numbers"]=c["numbers"]
                 response["children"][name]=visible
+            now=int(time.time())
             for device,d in s["devices"].items():
-                response["devices"][device]={k:d.get(k) for k in ("child","confirmed","last","status")}
+                if not d["confirmed"] and d["expires"]<=now: continue
+                info={k:d.get(k) for k in ("child","confirmed","last","status")}
+                if d["confirmed"]:
+                    minutes=effective(s,d["child"])["staleMinutes"]
+                    info["freshness"]=report_health(d.get("last"),now,minutes)
+                    info["staleMinutes"]=minutes
+                    if "location" in rights and d.get("companion"):
+                        info["companion"]=d["companion"]
+                response["devices"][device]=info
+            if "manage" in rights:
+                response["events"]=[{"at":e["at"],"operation":e["operation"],"actor":e["actor"]} for e in s["events"][-50:] if e["at"]>now-2592000]
             if "unlock" in rights or "manage" in rights:
                 response["requests"]={k:v for k,v in s["requests"].items() if v["until"]>time.time()}
             return deepcopy(response)
@@ -209,6 +239,14 @@ class Household:
             code=secrets.token_urlsafe(32)
             self.tickets[digest(code)]=(args["child"],now+180,user)
             return {"hosts":hosts,"ticket":code}
+        elif op=="companion":
+            authorize(s,user,"location")
+            device=s["devices"][args["device"]]
+            require(device["confirmed"])
+            tracker=args["tracker"]
+            require(isinstance(tracker,str) and (not tracker or re.fullmatch(r"device_tracker\.[a-z0-9_]+",tracker)))
+            require(not tracker or not any(d is not device and d.get("companion")==tracker for d in s["devices"].values()))
+            device["companion"]=tracker
         elif op=="confirm":
             d=s["devices"][args["device"]]
             require(not d["confirmed"] and d["expires"]>now)

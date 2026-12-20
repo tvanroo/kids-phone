@@ -1,0 +1,6 @@
+homeassistant==2026.2.3
+home-assistant-frontend==20260128.6
+segno==1.6.6
+trustme==1.2.1
+pytest==8.4.2
+pytest-asyncio==1.2.0
