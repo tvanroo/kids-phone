@@ -1,0 +1,20 @@
+# Security and privacy
+
+This is experimental software. Use disposable emulators and synthetic households. Keep all test services isolated. Never expose the development endpoint to the internet or depend on this build for child safety, emergency access or data retention.
+
+## Reporting
+
+Use private vulnerability reporting once enabled for this project. Until a private channel is available, withhold exploit details and personal information. A public issue can ask for a private channel without identifying the affected household. Do not upload recordings, device exports, HTTP traces, screenshots, databases, real phone numbers, QR codes, credentials or message bodies.
+
+## Trust boundaries
+
+* The Home Assistant operator controls household storage. Only a server administrator can claim initial access. Treat management, profile editing and pairing rights as highly privileged. Give helpers the minimum permissions. Restrict access to backups, reverse proxies and request logging.
+* Pairing uses short-lived QR tickets and a separate device credential protected with Android Keystore. A device confirms its identity using a bearer credential over HTTPS. A compromised endpoint or intercepted credential can impersonate a device. Device revocation prevents future sync. It cannot erase an offline copy.
+* The launcher reads policy through a signature-protected provider. Both packages need a common signing identity. Local debug identities are unsuitable for distribution. The phone retains policy, contacts and texts locally. Other SMS-capable apps, backups, notification mirrors, alternative dialers and connected devices require separate review.
+* Time limits and location rules require independent testing on each supported OS. A parent session expiring in memory does not demonstrate that an arbitrary foreground app has been closed. Network and app control settings in the panel are proposed configuration until verified on the device.
+
+## Publication controls
+
+The local hooks scan staged blobs and outgoing Git history. They reject several credential patterns, common local paths, personal identifiers, binary files, unexpected file modes and non-noreply commit addresses. They cannot detect every private detail, catch data already shared or prevent a deliberate bypass. Review names, addresses, commit messages, diffs, screenshots and newly added dependencies manually before sharing.
+
+Keep production credentials outside the repository. Never include signing material, recovery PINs, private fixtures or household configuration in builds, logs, tests or pull requests. Use separate signing infrastructure with human approval. Before publication enable host-side secret scanning, push protection, private reporting, protected branches, required checks and review of workflow changes. Do not automatically publish artifacts or execute untrusted contributions with credentials.

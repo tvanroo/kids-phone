@@ -1,0 +1,39 @@
+package org.kidsphone.agent
+
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Test
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+
+/** Opt-in steps for an emulator with synthetic SMS only. */
+class InboxFixture {
+    @Test fun step() {
+        val op = InstrumentationRegistry.getArguments().getString("demoStep")
+        assumeTrue(op != null)
+        val c = InstrumentationRegistry.getInstrumentation().targetContext
+        check(android.os.Build.MODEL.contains("sdk"))
+        check(!c.prefs().contains("hosts"))
+        val first = "+1"+"2025550100"
+        val second = "+1"+"2025550101"
+        check(c.policy().getJSONArray("numbers").getString(0)==first)
+        when (op) {
+            "parent" -> {
+                val proof=randomHex(32)
+                val encrypted=DeviceProof.seal("test",proof)
+                assertTrue(DeviceProof.open("test",encrypted)==proof)
+                assertTrue(runCatching { DeviceProof.open("other",encrypted) }.isFailure)
+                c.session(1)
+                assertTrue(c.active())
+            }
+            "approve" -> {
+                c.session(0)
+                c.applyPolicy(JSONObject().put("revision",4).put("schema",1)
+                    .put("numbers",JSONArray().put(first).put(second)))
+            }
+            "expired" -> assertFalse(c.active())
+            else -> error("Unknown step")
+        }
+    }
+}

@@ -1,0 +1,128 @@
+package org.kidsphone.agent
+
+import android.app.admin.DeviceAdminReceiver
+import android.app.admin.DevicePolicyManager
+import android.app.job.*
+import android.content.*
+import android.net.Uri
+import android.os.*
+import android.provider.Settings
+import java.net.URL
+import java.security.SecureRandom
+import javax.net.ssl.HttpsURLConnection
+import org.json.*
+import org.kidsphone.*
+
+class Admin:DeviceAdminReceiver()
+
+fun Context.prefs() = getSharedPreferences("private",Context.MODE_PRIVATE)
+fun Context.owner() = getSystemService(DevicePolicyManager::class.java).isDeviceOwnerApp(packageName)
+fun Context.boot() = Settings.Global.getInt(contentResolver,Settings.Global.BOOT_COUNT,-1)
+fun Context.active():Boolean = prefs().run {
+    parentActive(getLong("start",0), SystemClock.elapsedRealtime(),getInt("minutes",0),getInt("boot",-1),boot())
+}
+fun Context.session(minutes:Int) {
+    check(prefs().edit().putLong("start",SystemClock.elapsedRealtime()).putInt("boot",boot())
+        .putInt("minutes",minutes).commit())
+}
+fun Context.policy()=JSONObject(prefs().getString("policy","{}")!!)
+fun randomHex(bytes:Int)=ByteArray(bytes).also { SecureRandom().nextBytes(it) }.joinToString(""){"%02x".format(it)}
+
+class PolicyProvider:ContentProvider(){
+    override fun onCreate()=true
+    override fun call(method:String,arg:String?,extras:Bundle?):Bundle {
+        val c=requireNotNull(context)
+        c.enforceCallingPermission("org.kidsphone.POLICY","Restricted")
+        check(callingPackage=="org.kidsphone.launcher" && method=="read")
+        return Bundle().apply {
+            putBoolean("parent",c.active())
+            putBoolean("owner",c.owner())
+            putString("policy",c.policy().toString())
+            putString("periods",c.prefs().getString("periods","{}"))
+        }
+    }
+    override fun query(u:Uri,p:Array<out String>?,s:String?,a:Array<out String>?,o:String?)=null
+    override fun getType(u:Uri)=null
+    override fun insert(u:Uri,v:ContentValues?)=null
+    override fun delete(u:Uri,s:String?,a:Array<out String>?)=0
+    override fun update(u:Uri,v:ContentValues?,s:String?,a:Array<out String>?)=0
+}
+
+@Synchronized fun Context.applyPolicy(p:JSONObject){
+    val rev=p.getLong("revision")
+    require(rev>0 && p.optInt("offlineMinutes",15) in 1..1440)
+    require(p.getInt("schema")==1 && rev>=policy().optLong("revision",0))
+    val numbers=p.getJSONArray("numbers")
+    val next=(0 until numbers.length()).map { numbers.getString(it) }.toSet()
+    require(next.all { it.matches(Regex("""\+[1-9][0-9]{7,14}""")) })
+    if(rev==policy().optLong("revision",0)) require(policy().toString()==p.toString())
+    val old=JSONObject(prefs().getString("periods","{}")!!)
+    val previous=old.keys().asSequence().associateWith { old.getLong(it) }
+    val periods=JSONObject(approvalPeriods(previous,next,rev))
+    check(prefs().edit().putString("policy",p.toString()).putString("periods",periods.toString()).commit())
+}
+
+@Synchronized fun Context.sync(qr:String?=null, request:String?=null):String {
+    val pref=prefs()
+    val message=JSONObject()
+    if(qr!=null) {
+        require(active() && !pref.contains("hosts"))
+        val data=JSONObject(qr)
+        val hosts=data.getJSONArray("hosts")
+        require(hosts.length() in 1..2)
+        for(i in 0 until hosts.length()) URL(hosts.getString(i)).run {
+            require(protocol=="https" && userInfo==null && file.isEmpty() && ref==null)
+        }
+        val id=randomHex(16)
+        message.put("ticket",data.getString("ticket"))
+        check(pref.edit().putString("hosts",hosts.toString()).putString("id",id)
+            .putString("proof",DeviceProof.seal(id,randomHex(32))).commit())
+    }
+    val hosts=JSONArray(pref.getString("hosts","[]"))
+    val id=pref.getString("id","")!!
+    if(request!=null) message.put("request",request).put("kind","unlock")
+    message.put("status",JSONObject().put("owner",owner()).put("revision",policy().optLong("revision",0)).put("agent",1))
+    for(i in 0 until hosts.length()) {
+        val con=URL(hosts.getString(i)+"/api/kids_phone/sync").openConnection() as HttpsURLConnection
+        try {
+            con.instanceFollowRedirects=false
+            con.connectTimeout=4500
+            con.readTimeout=6000
+            con.requestMethod="POST"
+            con.setRequestProperty("Content-Type","application/json")
+            con.setRequestProperty("X-Device",id)
+            con.setRequestProperty("X-Device-Proof",DeviceProof.open(id, pref.getString("proof","")!!))
+            val body=message.toString().toByteArray()
+            con.doOutput=true
+            con.setFixedLengthStreamingMode(body.size)
+            con.outputStream.use{it.write(body)}
+            if(con.responseCode==403 && !pref.contains("policy")) {
+                pref.edit().remove("hosts").remove("proof").remove("id").commit()
+                return "Pairing rejected or expired. Scan a new code."
+            }
+            if(con.responseCode!=200) continue
+            val data=JSONObject(con.inputStream.bufferedReader().use{it.readText()})
+            if(data.optBoolean("pending")) return "Confirm "+id.takeLast(8)+" in Home Assistant, then sync."
+            applyPolicy(data.getJSONObject("policy"))
+            val d=data.optJSONObject("decision")
+            if(request!=null && d!=null && d.getString("id")==request && d.getString("state")=="approved" &&
+                d.getLong("until")*1000L>System.currentTimeMillis() && pref.getString("request",null)==request) {
+                check(pref.edit().remove("request").commit())
+                session(d.getInt("minutes"))
+                return "Parent access granted"
+            }
+            return d?.optString("state") ?: "Received policy "+policy().getLong("revision")
+        } catch(e:java.io.IOException) {
+            continue
+        } finally { con.disconnect() }
+    }
+    return "Unavailable · keeping saved policy"
+}
+
+class SyncJob:JobService(){
+    override fun onStartJob(params:JobParameters):Boolean {
+        Thread { runCatching{sync()}; jobFinished(params,false) }.start()
+        return true
+    }
+    override fun onStopJob(params:JobParameters)=true
+}

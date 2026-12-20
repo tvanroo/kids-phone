@@ -1,0 +1,39 @@
+package org.kidsphone.agent
+
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Test
+import org.junit.Assert.*
+import org.json.JSONObject
+import org.json.JSONArray
+import java.security.SecureRandom
+
+class OfflineTest {
+    @Test fun recoveryAndApproval() {
+        val c=InstrumentationRegistry.getInstrumentation().targetContext
+        check(android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.MODEL.contains("sdk"))
+        check(!c.prefs().contains("hosts"))
+        check(c.prefs().all.isEmpty() || c.prefs().getBoolean("fixture",false))
+        check(c.prefs().edit().clear().putBoolean("fixture",true).commit())
+        val proof=randomHex(32)
+        val sealed=DeviceProof.seal("demo",proof)
+        assertTrue(proof==DeviceProof.open("demo",sealed))
+        assertTrue(runCatching { DeviceProof.open("different",sealed) }.isFailure)
+        val pin=SecureRandom().nextInt(90000000).plus(10000000).toString()
+        val number="+1"+"2025550100"
+        fun change(rev:Int,approved:Boolean) {
+            c.applyPolicy(JSONObject().put("schema",1).put("revision",rev)
+                .put("numbers",if(approved) JSONArray().put(number) else JSONArray()))
+        }
+        c.verifyPin(pin,pin)
+        assertFalse(c.active())
+        change(1,true)
+        change(2,false)
+        change(3,true)
+        assertTrue(runCatching { change(1,false) }.isFailure)
+        assertEquals(3,JSONObject(c.prefs().getString("periods","{}")!!).getInt(number))
+        c.verifyPin(pin,"")
+        assertTrue(c.active())
+        c.session(0)
+        assertFalse(c.active())
+    }
+}

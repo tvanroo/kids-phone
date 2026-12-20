@@ -1,0 +1,83 @@
+from secrets import token_hex
+
+import pytest
+
+from custom_components.kids_phone.policy import Household, initial, effective, validate, endpoint
+
+
+@pytest.fixture
+def home():
+    h = Household(initial("parent"))
+    for p in h.state["profiles"].values():
+        validate(p)
+    h.admin("parent", "child", dict(name="Demo", profile="Young Kids",
+                                    numbers=["+1" + "2025550101"], overrides={"weekday": 10}))
+    return h
+
+
+def test_inheritance(home):
+    home.admin("parent", "family", dict(numbers=["+1" + "2025550100"]))
+    home.admin("parent", "profile", dict(name="Young Kids", settings={"weekday": 30, "weekend": 45}))
+    p = effective(home.state, "Demo")
+    assert len(p["numbers"]) == 2
+    assert (p["weekday"], p["weekend"]) == (10, 45)
+    assert not p["media"]["groups"]
+    with pytest.raises(ValueError):
+        home.admin("parent", "preview", dict(name="Young Kids", settings={"offlineMinutes": True}))
+
+
+def test_privileges(home):
+    with pytest.raises(PermissionError):
+        home.admin("guest", "read", {})
+    home.admin("parent", "permissions", dict(user="helper", rights=["unlock"]))
+    view = home.admin("helper", "read", {})
+    assert "numbers" not in view["children"]["Demo"]
+    assert "family" not in view
+    with pytest.raises(PermissionError):
+        home.admin("helper", "permissions", dict(user="guest", rights=["manage"]))
+
+
+def test_device_lifecycle(home):
+    device, key, rid = token_hex(16), token_hex(32), token_hex(16)
+    ticket = home.admin("parent", "pair", dict(child="Demo", hosts=["https://example.org"]))
+    assert home.phone(device, key, ticket) == {"pending": True}
+    with pytest.raises(KeyError):
+        home.phone(token_hex(16), token_hex(32), ticket)
+    with pytest.raises(ValueError):
+        home.phone(device, token_hex(32), {})
+    with pytest.raises(ValueError):
+        home.admin("parent", "confirm", dict(device=device))
+    home.admin("parent", "confirm", dict(device=device, suffix=device[-8:]))
+    request = dict(kind="unlock", request=rid)
+    assert home.phone(device, key, request)["decision"]["state"] == "pending"
+    decision = dict(id=rid, approve=True, minutes=5)
+    home.admin("parent", "decision", decision)
+    assert home.phone(device, key, request)["decision"]["minutes"] == 5
+    with pytest.raises(ValueError):
+        home.admin("parent", "decision", decision)
+    home.admin("parent", "revoke", dict(device=device))
+    with pytest.raises(KeyError):
+        home.phone(device, key, {})
+
+
+def test_expired_ticket(home, monkeypatch):
+    ticket = home.admin("parent", "pair", dict(child="Demo", hosts=["https://example.org"]))
+    monkeypatch.setattr("custom_components.kids_phone.policy.time.time", lambda: 10**11)
+    with pytest.raises(ValueError):
+        home.phone(token_hex(16), token_hex(32), ticket)
+
+
+@pytest.mark.parametrize("url", ["http://example.org", "https://example.org/path", "https://example.org?x"])
+def test_unsafe_urls(url):
+    with pytest.raises(ValueError):
+        endpoint(url)
+
+
+def test_delegated_management_cannot_grant_missing_right(home):
+    home.admin("parent", "permissions", dict(user="helper", rights=["manage"]))
+    with pytest.raises(ValueError):
+        home.admin("helper", "permissions", dict(user="guest", rights=["unlock"]))
+    with pytest.raises(ValueError):
+        home.admin("helper", "permissions", dict(user="parent", rights=[]))
+    with pytest.raises(PermissionError):
+        home.admin("helper", "child", dict(name="Demo", profile="Young Kids"))

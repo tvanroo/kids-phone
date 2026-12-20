@@ -1,0 +1,22 @@
+package org.kidsphone
+
+import java.time.LocalTime
+
+/** An approval period survives changes to unrelated fields and overlapping lists. */
+fun approvalPeriods(old: Map<String,Long>, allowed: Set<String>, revision: Long) =
+    allowed.associateWith { old[it] ?: revision }
+
+fun visible(parent: Boolean, approvedAtReceipt: Long, current: Long) =
+    parent || (current > 0 && approvedAtReceipt == current)
+
+fun parentActive(start: Long, now: Long, minutes: Int, boot: Int, currentBoot: Int): Boolean =
+    boot >= 0 && boot == currentBoot && minutes in 1..1440 && now >= start &&
+        now - start < minutes * 60000L
+
+data class Budget(val daily:Int, val individual:Int, val start:LocalTime, val end:LocalTime) {
+    fun remaining(now:LocalTime, sharedSeconds:Long, appSeconds:Long, bonus:Int=0, school:Boolean=false):Long {
+        if (school || now < start || now >= end) return 0
+        val app = if (individual==0) Long.MAX_VALUE else individual*60L-appSeconds
+        return minOf((daily+bonus)*60L-sharedSeconds,app).coerceAtLeast(0)
+    }
+}

@@ -1,0 +1,214 @@
+"""Household policy and device lifecycle. All persisted values are JSON primitives."""
+from copy import deepcopy
+import hashlib
+import re
+import secrets
+import time
+from urllib.parse import urlsplit
+
+PRESETS = ("Young Kids", "Older Kids", "Teens")
+RIGHTS = ("manage", "profiles", "unlock", "location", "updates", "devices", "contacts")
+REQUESTS = ("time", "app", "contact", "install", "schedule")
+PACKAGE = re.compile(r"[A-Za-z]\w*(?:\.[A-Za-z]\w*)+")
+NUMBER = re.compile(r"\+[1-9][0-9]{7,14}")
+
+def preset(i):
+    enabled = (("time",), ("time","app","contact"), REQUESTS)[i]
+    return {
+        "weekday": [60,90,120][i], "weekend": [90,120,180][i],
+        "individual": [30,60,0][i], "weekdayStart": "15:00", "weekendStart": "08:00",
+        "end": ["19:30","20:30","22:00"][i], "warnings": [5,1],
+        "offlineMinutes": 15, "onlineMinutes": 15, "bonus": [15,30,30][i],
+        "requests": {key: {"enabled": key in enabled, "cooldown": 30, "expires": 30,
+            "permanent": False, "minutes": [15,30,30][i] if key=="time" else 15}
+            for key in REQUESTS},
+        "media": {key:False for key in ("pictures","video","files","groups","links","delete")},
+        "apps": {}, "dns": "family.cloudflare-dns.com", "vpn": "",
+        "school": {"zone": "", "start":"08:00","end":"15:00"},
+        "zones": [], "explicitFilter": True, "staleMinutes": 30
+    }
+
+def initial(owner):
+    return {"profiles": {name:preset(i) for i,name in enumerate(PRESETS)},
+        "permissions":{owner:list(RIGHTS)}, "children":{}, "family":[], "devices":{},
+        "revision":1, "requests":{}, "events":[]}
+
+def require(condition):
+    if not condition:
+        raise ValueError("Invalid setting or expired request")
+
+def label(value):
+    require(isinstance(value,str) and 0 < len(value.strip()) <= 64 and not value.startswith("_"))
+    return value.strip()
+
+def numbers(values):
+    require(isinstance(values,list) and len(values)<=500)
+    require(all(isinstance(x,str) and NUMBER.fullmatch(x) for x in values))
+    return sorted(set(values))
+
+def merge(base, patch):
+    require(type(patch) is dict and patch.keys() <= base.keys())
+    result = deepcopy(base)
+    for k,v in patch.items():
+        require(type(v) is type(base[k]))
+        result[k] = merge(base[k],v) if isinstance(v,dict) and k!="apps" else deepcopy(v)
+    return result
+
+def validate(p):
+    for k in ("weekday","weekend","individual","bonus","onlineMinutes","offlineMinutes","staleMinutes"):
+        require((0 if k=="individual" else 1) <= p[k] <= 1440)
+    for t in (p['weekdayStart'],p['weekendStart'],p['end'],p['school']['start'],p['school']['end']):
+        require(re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", t))
+    require(p["weekdayStart"] < p["end"] and p["weekendStart"] < p["end"])
+    require(p["school"]["start"] < p["school"]["end"])
+    require(all(type(n) is int and 0<n<=1440 for n in p["warnings"]))
+    require(re.fullmatch(r"(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,63}",p["dns"]))
+    require(not p["vpn"] or PACKAGE.fullmatch(p["vpn"]))
+    require(len(p["apps"])<=200)
+    for pkg,mode in p["apps"].items():
+        require(PACKAGE.fullmatch(pkg) and not pkg.startswith("org.kidsphone."))
+        require(mode in ("allow","hide","block"))
+    for rule in p["requests"].values():
+        require(all(1<=rule[k]<=1440 for k in ("cooldown","expires","minutes")))
+    require(len(p["zones"])<=100)
+    for zone in p["zones"]:
+        require(re.fullmatch(r"zone\.\w+",zone))
+    require(not p["school"]["zone"] or p["school"]["zone"] in p["zones"])
+    return p
+
+def effective(state,child):
+    c=state["children"][child]
+    settings=validate(merge(state["profiles"][c["profile"]],c["overrides"]))
+    return dict(settings, schema=1, revision=state["revision"],
+                numbers=sorted(set(state["family"]+c["numbers"])))
+
+def authorize(state, user, permission):
+    if permission not in state["permissions"].get(user,[]):
+        raise PermissionError
+
+def digest(s):
+    return hashlib.sha256(s.encode()).hexdigest()
+
+def endpoint(value):
+    url=urlsplit(value)
+    require(url.scheme=="https" and url.hostname and url.username is None and url.password is None
+            and not any(ch.isspace() or ch==chr(92) for ch in value) and url.port!=0
+            and not url.query and not url.fragment and url.path in ("","/"))
+    return value.rstrip("/")
+
+class Household:
+    def __init__(self,state):
+        self.state=state
+        self.tickets={}
+
+    def admin(self,user,op,args):
+        s=self.state
+        right={"family":"contacts","profile":"profiles","child":"manage","pair":"devices",
+               "confirm":"devices","revoke":"devices","permissions":"manage","decision":"unlock",
+               "update":"updates","preview":"profiles","reset":"profiles"}.get(op)
+        if op=="read":
+            rights=s["permissions"].get(user,[])
+            if not rights: raise PermissionError
+            response={"rights":rights,"revision":s["revision"],"children":{},"devices":{}}
+            if "profiles" in rights or "manage" in rights:
+                response["profiles"]=s["profiles"]
+            if "contacts" in rights: response["family"]=s["family"]
+            if "manage" in rights: response["permissions"]=s["permissions"]
+            for name,c in s["children"].items():
+                response["children"][name]=c if "manage" in rights else {"profile":c["profile"]}
+            for device,d in s["devices"].items():
+                response["devices"][device]={k:d.get(k) for k in ("child","confirmed","last","status")}
+            if "unlock" in rights or "manage" in rights:
+                response["requests"]={k:v for k,v in s["requests"].items() if v["until"]>time.time()}
+            return deepcopy(response)
+        authorize(s,user,right)
+        now=int(time.time())
+        if op=="family":
+            s["family"]=numbers(args["numbers"])
+        elif op=="permissions":
+            uid=label(args["user"])
+            require(uid!=user and type(args["rights"]) is list)
+            require(set(args["rights"]) <= set(s["permissions"][user]))
+            require(set(s["permissions"].get(uid,[])) <= set(s["permissions"][user]))
+            s["permissions"][uid]=list(args["rights"])
+        elif op in ("profile","reset","preview"):
+            name=label(args["name"])
+            base=s["profiles"][args.get("source",name)]
+            p=preset(PRESETS.index(name)) if op=="reset" else validate(merge(base,args["settings"]))
+            affected=[n for n,c in s["children"].items() if c["profile"]==name]
+            if op=="preview": return {"affected":affected,"profile":p}
+            s["profiles"][name]=p
+        elif op=="child":
+            name=label(args["name"])
+            require(args["profile"] in s["profiles"])
+            previous=s["children"].get(name,{})
+            if args.get("numbers",[])!=previous.get("numbers",[]): authorize(s,user,"contacts")
+            if args.get("overrides",{})!=previous.get("overrides",{}): authorize(s,user,"profiles")
+            s["children"][name]={"profile":args["profile"],"numbers":numbers(args.get("numbers",[])),
+                                  "overrides":args.get("overrides",{})}
+        elif op=="pair":
+            require(args["child"] in s["children"])
+            hosts=list(dict.fromkeys(endpoint(h) for h in args["hosts"] if h))
+            require(1<=len(hosts)<=2)
+            self.tickets={k:v for k,v in self.tickets.items() if v[1]>now and v[0]!=args["child"]}
+            code=secrets.token_urlsafe(32)
+            self.tickets[digest(code)]=(args["child"],now+180)
+            return {"hosts":hosts,"ticket":code}
+        elif op=="confirm":
+            d=s["devices"][args["device"]]
+            require(not d["confirmed"] and d["expires"]>now)
+            require(args.get("suffix")==args["device"][-8:])
+            d["confirmed"]=True
+        elif op=="revoke":
+            del s["devices"][args["device"]]
+            s["requests"]={k:v for k,v in s["requests"].items() if v["device"]!=args["device"]}
+        elif op=="decision":
+            req=s["requests"][args["id"]]
+            if req["kind"]!="unlock": authorize(s,user,"manage")
+            require(req["until"]>now and req["state"]=="pending")
+            minutes=args.get("minutes",req["minutes"])
+            require(type(minutes) is int and 1<=minutes<=1440 and type(args["approve"]) is bool)
+            req.update(state="approved" if args["approve"] else "denied",minutes=minutes)
+        else:
+            raise ValueError("Unsupported operation")
+        if op in ("child","family","profile","reset"):
+            for child in s["children"]: effective(s,child)
+            s["revision"]+=1
+        s["events"]=[e for e in s["events"] if e["at"]>now-2592000][-499:]
+        s["events"].append({"at":now,"actor":user,"operation":op})
+        return {"ok":True}
+
+    def phone(self,device,key,body):
+        s=self.state
+        now=int(time.time())
+        require(re.fullmatch("[a-f0-9]{32}",device) and re.fullmatch("[a-f0-9]{64}",key))
+        require(isinstance(body,dict))
+        if "ticket" in body:
+            require(device not in s["devices"])
+            child,expiry=self.tickets.pop(digest(body["ticket"]))
+            require(expiry>now)
+            s["devices"][device]={"child":child,"keyHash":digest(key),"confirmed":False,"expires":expiry}
+        d=s["devices"][device]
+        require(secrets.compare_digest(digest(key),d["keyHash"]))
+        if not d["confirmed"]:
+            require(d["expires"]>now)
+            return {"pending":True}
+        d["last"]=now
+        status=body.get("status",{})
+        d["status"]={k:v for k,v in status.items() if k in ("owner","sms","home","revision","kiosk","agent","launcher","dns","vpn") and type(v) in (bool,int)}
+        p=effective(s,d["child"])
+        out={"policy":p}
+        s["requests"]={k:v for k,v in s["requests"].items() if v["until"]>now}
+        if "request" in body:
+            rid=body["request"]
+            kind=body["kind"]
+            require(re.fullmatch("[a-f0-9]{32}",rid))
+            rule={"enabled":True,"expires":2} if kind=="unlock" else p["requests"][kind]
+            require(rule["enabled"])
+            if rid not in s["requests"]:
+                require(not any(r["device"]==device and r["kind"]==kind and r["state"]=="pending" for r in s["requests"].values()))
+                s["requests"][rid]={"device":device,"kind":kind,"until":now+60*rule["expires"],"state":"pending","minutes":p["onlineMinutes"] if kind=="unlock" else rule["minutes"]}
+            req=s["requests"][rid]
+            require(req["device"]==device and req["kind"]==kind)
+            out["decision"]=dict(req,id=rid)
+        return out

@@ -1,0 +1,113 @@
+class KidsPanel extends HTMLElement {
+  set hass(h) {
+    this.h = h;
+    if (!this.root) {
+      this.root = this.attachShadow({mode:"open"});
+      this.refresh();
+    }
+  }
+  async call(op,args={}) {
+    return this.h.callWS({type:"kids_phone/manage",op,args});
+  }
+  async refresh(){
+    const root=this.root;
+    root.innerHTML=`<style>
+    :host{display:block;background:var(--primary-background-color);color:var(--primary-text-color);height:100%;overflow:auto}
+    main{max-width:880px;margin:auto;padding:24px;font:16px/1.5 system-ui}
+    h1{letter-spacing:-1px;margin-bottom:4px}h2{margin:24px 0 8px;font-size:19px}
+    section{padding:16px 20px;border-radius:16px;background:var(--card-background-color);margin:12px 0;border:1px solid var(--divider-color)}
+    button,input,select,textarea{margin:5px 5px 5px 0;border:1px solid var(--divider-color);border-radius:9px;font:inherit;color:inherit;background:transparent;padding:9px;max-width:100%;box-sizing:border-box}
+    button{cursor:pointer;background:#135952;color:white;padding:10px 16px}label{display:block}textarea{width:100%;font:14px monospace}
+    #error{color:var(--error-color)}img{max-width:100%}small{display:block}</style>
+    <main><h1>Kids Phone</h1><small>Development preview · Synthetic test households only</small><p id="error" role="alert"></p></main>`;
+    const el=(parent,tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;parent.append(node);return node};
+    const main=root.querySelector("main");
+    const err=()=>root.querySelector("#error").textContent="Check your permissions, connection and input. The action could not be confirmed.";
+    const btn=(parent,text,onclick)=>{const b=el(parent,"button",text);b.onclick=async()=>{b.disabled=true;try{await onclick()}catch{err()}finally{b.disabled=false}}};
+    const field=(parent,title,value="",type="text")=>{const l=el(parent,"label",title+" ");const n=el(l,"input");n.type=type;n.value=value;return n};
+    const save=async(op,args)=>{await this.call(op,args);await this.refresh()};
+    const block=title=>{const item=el(main,"section");el(item,"strong",title);return item};
+    try{
+      const d=await this.call("read");
+      if(d.setup){btn(main,"Designate me as first parent",()=>save("claim"));return}
+      const can=r=>d.rights.includes(r);
+      btn(main,"Refresh status",()=>this.refresh());
+      el(main,"h2","Devices · policy "+d.revision);
+      for(const [id,v] of Object.entries(d.devices)){
+        const b=block(v.child+" · "+id.slice(-8));
+        el(b,"p",v.confirmed?"Last report "+(v.last?new Date(v.last*1000).toLocaleString():"pending"):"Compare these 8 characters with the phone before confirming.");
+        if(v.status) el(b,"p","Device Owner "+(v.status.owner?"yes":"no")+" · policy received "+(v.status.revision||"pending")+" · enforcement unverified");
+        if(can("devices")&&!v.confirmed)btn(b,"Confirm phone",()=>save("confirm",{device:id,suffix:prompt("Enter the eight characters displayed on the phone")}));
+        if(can("devices"))btn(b,"Revoke access",()=>confirm("Disconnect this phone? Local restrictions will remain.")&&save("revoke",{device:id}));
+      }
+      for(const [id,r] of Object.entries(d.requests||{}))if(r.state==="pending"){
+        const b=block(d.devices[r.device].child+" requests "+r.kind);
+        const m=field(b,"Minutes",r.minutes,"number");
+        for(const approve of [true,false])btn(b,approve?"Approve":"Decline",()=>save("decision",{id,minutes:+m.value,approve}));
+      }
+      const parse=v=>v.split(",").map(x=>x.trim()).filter(Boolean);
+      if(can("contacts")){
+        const b=block("Shared family contacts");
+        const n=field(b,"International numbers separated by commas",d.family.join(", "));
+        btn(b,"Save family list",()=>save("family",{numbers:parse(n.value)}));
+      }
+      el(main,"h2","Children");
+      for(const [name,c] of Object.entries(d.children)){
+        const b=block(name+" · "+c.profile);
+        if(can("manage")){
+          const n=field(b,"Additional approved numbers",c.numbers.join(", "));
+          const o=el(b,"details");el(o,"summary","Child overrides");const t=el(o,"textarea");t.value=JSON.stringify(c.overrides,null,2);
+          btn(b,"Save child",()=>save("child",{name,profile:c.profile,numbers:parse(n.value),overrides:JSON.parse(t.value)}));
+        }
+        if(can("devices")){
+          const l=field(b,"Local HTTPS address",location.origin);
+          const e=field(b,"External HTTPS address");
+          btn(b,"Pair phone",async()=>{
+            const {qr}=await this.call("pair",{child:name,hosts:[l.value,e.value]});
+            b.querySelector("img")?.remove();const img=el(b,"img");img.src=qr;img.alt="Single-use pairing code. Refresh status after scanning.";setTimeout(()=>img.remove(),180000);
+          })
+        }
+      }
+      if(can("manage")){
+        const access=block("Parent permissions");
+        const user=field(access,"Home Assistant user ID");
+        const choices=d.rights.map(right=>{
+          const box=field(access,right,"","checkbox");
+          return {right,box};
+        });
+        const load=()=>choices.forEach(({right,box})=>box.checked=(d.permissions[user.value.trim()]||[]).includes(right));
+        user.oninput=load;
+        for(const uid of Object.keys(d.permissions))btn(access,uid,()=>{user.value=uid;load()});
+        btn(access,"Apply permissions",async()=>{
+          const rights=choices.filter(c=>c.box.checked).map(c=>c.right);
+          if(confirm("Replace permissions for this user?"))await save("permissions",{user:user.value.trim(),rights});
+        });
+        const b=block("Add a child");const n=field(b,"Display name");
+        const p=el(b,"select");p.ariaLabel="Profile";
+        Object.keys(d.profiles).forEach(x=>el(p,"option",x));
+        btn(b,"Add child",()=>{if(d.children[n.value.trim()])throw Error();return save("child",{name:n.value.trim(),profile:p.value})});
+      }
+      if(can("profiles")){
+        el(main,"h2","Starter profiles");
+        for(const [name,p] of Object.entries(d.profiles)){
+          const b=block(name);const f={};
+          btn(b,"Duplicate",async()=>{
+            const copy=prompt("New profile name")?.trim();
+            if(copy && !Object.hasOwn(d.profiles,copy))await save("profile",{name:copy,source:name,settings:{}});
+          });
+          if(["Young Kids","Older Kids","Teens"].includes(name))btn(b,"Restore defaults",async()=>{
+            if(confirm("Restore defaults for every child using this profile?"))await save("reset",{name});
+          });
+          for(const [k,title] of Object.entries({weekday:"Weekday minutes",weekend:"Weekend minutes",offlineMinutes:"Offline parent minutes",dns:"Private DNS host"}))
+            f[k]=field(b,title,p[k],typeof p[k]==="number"?"number":"text");
+          const details=el(b,"details");el(details,"summary","Advanced settings");
+          const t=el(details,"textarea");t.rows=15;t.value=JSON.stringify(Object.fromEntries(Object.entries(p).filter(([k])=>!f[k])),null,2);
+          btn(b,"Review changes",async()=>{const settings=JSON.parse(t.value);for(const [k,x] of Object.entries(f))settings[k]=x.type==="number"?+x.value:x.value;
+            const preview=await this.call("preview",{name,settings});
+            if(confirm("Apply to "+(preview.affected.join(", ")||"this profile")+"?"))await save("profile",{name,settings})});
+        }
+      }
+    }catch{err()}
+  }
+}
+customElements.define("kids-phone-panel",KidsPanel);
