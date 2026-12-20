@@ -115,3 +115,14 @@ done
 ```
 
 Both suites passed on both emulators. The owner run checked package suspension through Android's package manager, parent restoration, reapplication, Hide, preservation of a pre-existing suspension and dialer access. The ordinary run checked that the requested block left the test app unsuspended. The app details action resolved to an explicit system target only during a valid parent session for an eligible configured package. The emulator image supplied a license checker without a Play listing handler. A store installation, uninstallation, publisher verification and third-party behavior remain separate tests.
+
+## Local APK installation rehearsal
+
+Use only the disposable two-phone setup above, with the first emulator provisioned as Device Owner and the second an ordinary install. Start with no fixture installed. The optional Gradle project builds an unrelated, no-permission application. The preview bundle excludes it.
+
+```sh
+(cd android && gradle --no-daemon -PwithInstallFixture :fixture:assembleDebug)
+KIDS_PHONE_PAIR_TEST=1 KIDS_PHONE_INSTALL_FIXTURE=1 .venv/bin/python -m pytest -q tests/test_pairing.py
+```
+
+The test derives the fixture fingerprints locally with apksigner and SHA-256. This is synthetic test evidence only. Parents must verify publisher information independently as described in [the installation guide](local-apk.md). The harness delivers bytes through instrumentation and enters a synthetic parent session. It does not exercise the file picker or enter a real recovery PIN. It checks that the first emulator receives the hidden app rule, an altered file fails, wrong signer and version checks fail, and Android confirms the exact installation. It verifies the second device never receives the app. Start fresh disposable emulators for a repeat run.

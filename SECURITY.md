@@ -2,6 +2,12 @@
 
 This is experimental software. Use disposable emulators and synthetic households. Keep all test services isolated. Never expose the development endpoint to the internet or depend on this build for child safety, emergency access or data retention.
 
+## App installation trust
+
+The self-hosted management agent requests Android package visibility to distinguish existing packages, including non-launchable packages, from new installations during publisher checks. This grants broad visibility. The agent looks up individual package names and reports up to 40 configured app states per phone. It does not upload a full installed-app inventory. The install permission allows the agent to submit files to Android. Review both permissions before deployment or distribution.
+
+A designated administrator approves the exact file, publisher certificate, version and target phone. Any adult holding a valid local parent session can then submit that approved file. Keep physical control of an unlocked device and any Android confirmation screen. Approval is consumed on the server before Android commits, even if the response is lost. Android remains responsible for final package signature verification. A matching signer does not guarantee safe behavior. Do not trust an APK solely because it is hosted on a familiar site.
+
 ## Reporting
 
 Use private vulnerability reporting once enabled for this project. Until a private channel is available, withhold exploit details and personal information. A public issue can ask for a private channel without identifying the affected household. Do not upload recordings, device exports, HTTP traces, screenshots, databases, real phone numbers, QR codes, credentials or message bodies.

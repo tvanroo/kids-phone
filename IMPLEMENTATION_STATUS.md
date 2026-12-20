@@ -23,8 +23,8 @@
 | 17 | Messaging options | Approval periods and basic individual texts | Missed-revision revocation tested in isolation. Verify real carrier behavior. Establish supported media, group and RCS behavior. |
 | 18 | Read-only views | Contacts and calendar provider readers | Validate event details, invitations and contact links cannot open editing or mail. |
 | 19 | Workspace | Relies on existing Android account sync | Demonstrate writable parent apps, sync continuity and no child access to email or account settings. |
-| 20 | App lifecycle | Owner suspension, parent restoration, lock task withdrawal and per-app observations | Verify alternate entry points, install and removal outcomes, package changes and recovery after process death. |
-| 21 | App sources | Parent-only system Play listings and removal settings for configured apps | Verify actual Play installation and implement trusted APK installation with publisher checks. |
+| 20 | App lifecycle | Owner suspension, parent restoration, lock task withdrawal and per-app observations | Verify alternate entry points, removal outcomes, package changes and recovery after process death. |
+| 21 | App sources | Parent-only system Play and removal settings, device-specific local APK approval and verified owner installation | Verify actual Play flow, file picker, ordinary confirmation and update recovery. |
 | 22 | Apple Music | Generic app visibility and launch controls | Test per-child behavior, playback and available content restrictions. Mark unavailable provider features explicitly. |
 | 23 | Companion | Link an existing tracker per phone and compare tracker and sensor freshness with agent reports | Verify live Companion, permissions and stale reports on hardware. Prevent child access. |
 | 24 | Foreground time | Shared Android usage-event accounting, launch checks and Device Owner allowlist timer | Repeat the one-minute emulator cutoff across screen lock, multi-window, clock changes, delayed alarms and parent time. |

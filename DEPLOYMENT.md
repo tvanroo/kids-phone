@@ -71,6 +71,8 @@ Stop if the owner differs or provisioning fails. Never remove another controller
 2. Open Kids Phone in parent mode and set the Home and SMS roles. For app budgets, grant Usage access to the launcher and, in Device Owner mode, the agent. Check the parent dashboard after syncing. Without agent usage access optional packages should leave the kiosk allowlist. Confirm that an approved synthetic SMS is visible and an unapproved one remains private. Test recovery before selecting Prepare test kiosk on the Device Owner emulator.
 3. Confirm the launcher returns to kids mode at expiry. Disconnect the isolated server and repeat offline recovery. Verify reboot, calling access without placing real calls, and the remaining checks in [validation](docs/validation.md). A revision report alone is insufficient evidence of enforcement.
 
+For optional third-party APK testing follow the [approval procedure](docs/local-apk.md) and [isolated rehearsal](docs/validation.md#local-apk-installation-rehearsal). Keep the test fixture outside the deployment bundle.
+
 ## Upgrade and rollback drill
 
 Take an isolated server backup and a matching emulator snapshot before an upgrade. Include data and software versions for both sides. Keep every backup out of Git. Build the candidate from another clean checkout with the same signing identity and verify the complete bundle. Reject mismatched signers, components or unsupported data migrations. Test any server and app compatibility window in isolation.

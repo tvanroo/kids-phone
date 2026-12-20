@@ -64,6 +64,8 @@ The agent skips suspension for system apps, non-launchable packages and protecte
 
 Parents with both management and profile permissions can expand **Configured apps** on a confirmed device. The phone reports observations for up to 40 configured package names in alphabetical order. After a change, sync once to receive the policy and again to send observations. Unreported or stale data needs a fresh check. Android package visibility can make an installed package appear missing. A package name does not establish publisher trust.
 
+For an independently verified publisher file, follow the [local APK approval procedure](docs/local-apk.md). The phone needs a parent session and a fresh, device-specific approval before submission.
+
 ## App launch restrictions
 
 Configure apps in a profile or add a child override. Choose Allow for an installed package. New rules default to Hide. In parent mode grant usage access to the launcher and, for the Device Owner test kiosk, the agent. Missing usage access pauses managed shortcuts. Phone, approved texts, clock, calendar and contacts stay outside app budgets. Schedules use the local day and reset at local midnight. Estimates can include parent usage and can be inaccurate after clock changes or missing OS events.

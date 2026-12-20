@@ -1,0 +1,192 @@
+package org.kidsphone.agent
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.SystemClock
+import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
+import org.json.JSONObject
+
+private const val MAX_BYTES=256L*1024*1024
+private val digestPattern=Regex("[a-f0-9]{64}")
+private fun ByteArray.hex()=joinToString(""){"%02x".format(it)}
+private fun PackageInfo.publisher():String {
+    val signer=requireNotNull(signingInfo).apkContentsSigners.single()
+    return MessageDigest.getInstance("SHA-256").digest(signer.toByteArray()).hex()
+}
+
+internal data class ApprovedApk(val id:String,val pkg:String,val version:Long,val sha:String,val signer:String,
+                               val revision:Long,val until:Long) {
+    fun validate(policy:JSONObject) {
+        require(id.matches(Regex("[a-f0-9]{32}")) && revision==policy.getLong("revision"))
+        require(pkg.length<=255 && pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")))
+        require(!pkg.startsWith("org.kidsphone.") && !pkg.startsWith("io.homeassistant.companion.android"))
+        require(pkg !in setOf("com.android.vending","com.android.settings","com.google.android.gm",
+            "com.google.android.gm.lite",policy.optString("vpn")))
+        require(policy.getJSONObject("apps").optString(pkg)=="hide")
+        require(version in 1L..9007199254740991L && digestPattern.matches(sha) && digestPattern.matches(signer))
+    }
+}
+
+private fun approval(j:JSONObject)=ApprovedApk(j.getString("id"),j.getString("package"),
+    j.getLong("version"),j.getString("sha256"),j.getString("signer"),j.getLong("revision"),j.getLong("until"))
+
+internal fun Context.updateApkApproval(data:JSONObject,started:Long) {
+    val p=prefs()
+    val edit=p.edit().remove("apkApproval")
+    val raw=data.optJSONObject("apkApproval")
+    val grant=raw?.let { runCatching { approval(it).also { g->g.validate(policy()) } }.getOrNull() }
+    val left=(grant?.until ?: 0)-data.optLong("serverTime",0)
+    if(grant!=null && data.optLong("serverTime",0)>0 && boot()>=0 && left in 1L..900L &&
+        grant.id!=p.getString("submittedApk",null)) {
+        val same=grant.id==p.getString("apkId",null)
+        val limit=started+left*1000L
+        if(!same || p.getInt("apkBoot",-1)==boot()){
+            edit.putString("apkApproval",raw.toString()).putString("apkId",grant.id)
+                .putLong("apkEnd",if(same)minOf(limit,p.getLong("apkEnd",0)) else limit)
+                .putInt("apkBoot",boot())
+        }
+    }
+    check(edit.commit())
+}
+
+internal fun Context.apkApproval():ApprovedApk? = runCatching {
+    val p=prefs()
+    check(active() && boot()>=0 && p.getInt("apkBoot",-1)==boot() &&
+        SystemClock.elapsedRealtime()<p.getLong("apkEnd",0))
+    approval(JSONObject(requireNotNull(p.getString("apkApproval",null)))).also {
+        check(it.id!=p.getString("submittedApk",null))
+        it.validate(policy())
+    }
+}.getOrNull()
+
+/** Parse only bytes already matched to the approved artifact. Android verifies the APK at commit. */
+internal fun Context.checkArchive(file:File,grant:ApprovedApk) {
+    grant.validate(policy())
+    val pm=packageManager
+    check(checkSelfPermission(android.Manifest.permission.QUERY_ALL_PACKAGES)==PackageManager.PERMISSION_GRANTED)
+    val flags=PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_ACTIVITIES
+    val archive=requireNotNull(pm.getPackageArchiveInfo(file.absolutePath,flags))
+    require(archive.packageName==grant.pkg && archive.longVersionCode==grant.version &&
+        archive.publisher()==grant.signer && archive.splitNames.isNullOrEmpty())
+    require(archive.activities?.any { it.enabled && it.exported }==true)
+    val existing=try { pm.getPackageInfo(grant.pkg,flags) } catch(_:PackageManager.NameNotFoundException){ null }
+    if(existing!=null) require(!protectedPackage(grant.pkg) && existing.publisher()==grant.signer &&
+        existing.longVersionCode<grant.version)
+}
+
+internal fun Context.stageApproved(input:InputStream, grant:ApprovedApk, sessionStart:Long,
+                                   submit:(File)->Unit) {
+    val file=File.createTempFile("approved-", ".apk",cacheDir)
+    try {
+        val digest=MessageDigest.getInstance("SHA-256")
+        file.outputStream().use { out->
+            val buffer=ByteArray(65536)
+            var size=0L
+            while(true) {
+                val n=input.read(buffer)
+                if(n<0)break
+                size+=n
+                require(n>0 && size<=MAX_BYTES)
+                digest.update(buffer,0,n)
+                out.write(buffer,0,n)
+            }
+        }
+        require(digest.digest().hex()==grant.sha)
+        checkArchive(file,grant)
+        check(apkApproval()==grant && prefs().getLong("start",-1)==sessionStart)
+        submit(file)
+    } finally { file.delete() }
+}
+
+internal fun Context.installPrefs()=applicationContext.getSharedPreferences("install",Context.MODE_PRIVATE)
+
+private fun Context.validInstall(start:Long,end:Long,bootId:Int)=
+    active() && bootId>=0 && boot()==bootId && SystemClock.elapsedRealtime()<end &&
+        prefs().getLong("start",-1)==start
+
+internal fun Context.expireInstall() {
+    val p=installPrefs()
+    val id=p.getInt("installSession",-1)
+    if(id<0 || validInstall(p.getLong("installParent",-2),p.getLong("installEnd",0),p.getInt("installBoot",-1)))return
+    val installer=packageManager.packageInstaller
+    runCatching { installer.abandonSession(id) }
+    if(installer.getSessionInfo(id)==null && p.getInt("installSession",-1)==id)
+        p.edit().remove("installSession").putString("installState","Session ended. Check installation status.").commit()
+}
+
+internal fun Context.installApproved(input:InputStream,grant:ApprovedApk,sessionStart:Long) {
+    val installer=packageManager.packageInstaller
+    expireInstall()
+    val journal=installPrefs()
+    check(!journal.contains("installSession"))
+    check(owner() || packageManager.canRequestPackageInstalls())
+    check(grant==apkApproval() && prefs().getLong("start",-1)==sessionStart)
+    stageApproved(input,grant,sessionStart) { file->
+        val params=PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(grant.pkg)
+        params.setSize(file.length())
+        if(!owner())params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+        val id=installer.createSession(params)
+        try {
+            installer.openSession(id).use { session->
+                session.openWrite("base.apk",0,file.length()).use { output->
+                    file.inputStream().use { it.copyTo(output) }
+                    session.fsync(output)
+                }
+                val callback=Intent(this,InstallResult::class.java).setData(Uri.parse("kidsphone:install/$id"))
+                val result=PendingIntent.getBroadcast(this,id,callback,PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                synchronized(transportLock) {
+                    // Offline policy remains usable. Installing requires a fresh server decision.
+                    check(!journal.contains("installSession") && apkApproval()==grant)
+                    check(prefs().getLong("start",-1)==sessionStart && claimApk(grant))
+                    check(grant==apkApproval() && prefs().getLong("start",-1)==sessionStart)
+                    checkArchive(file,grant)
+                    val end=prefs().getLong("apkEnd",0)
+                    val bootId=prefs().getInt("apkBoot",-1)
+                    check(prefs().edit().putString("submittedApk",grant.id).remove("apkApproval").commit())
+                    check(journal.edit().putInt("installSession",id).putLong("installParent",sessionStart)
+                        .putLong("installEnd",end).putInt("installBoot",bootId)
+                        .putString("installState","Waiting for Android").commit())
+                    check(validInstall(sessionStart,end,bootId))
+                    session.commit(result.intentSender)
+                }
+            }
+        } catch(e:Exception) {
+            runCatching { installer.abandonSession(id) }
+            if(journal.getInt("installSession",-1)==id)
+                journal.edit().remove("installSession").putString("installState","Submission failed. Review the approval.").apply()
+            throw e
+        }
+    }
+}
+
+class InstallResult:BroadcastReceiver(){
+    override fun onReceive(context:Context,intent:Intent){
+        val p=context.installPrefs()
+        val id=p.getInt("installSession",-1)
+        if(id<0 || intent.dataString!="kidsphone:install/$id" ||
+            intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1)!=id)return
+        val status=intent.getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE)
+        if(status==PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            val opened=runCatching {
+                check(context.validInstall(p.getLong("installParent",-2),p.getLong("installEnd",0),p.getInt("installBoot",-1)))
+                @Suppress("DEPRECATION")
+                val prompt=requireNotNull(intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))
+                context.startActivity(prompt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.isSuccess
+            if(opened)return
+            runCatching { context.packageManager.packageInstaller.abandonSession(id) }
+        }
+        p.edit().remove("installSession").putString("installState",
+            if(status==PackageInstaller.STATUS_SUCCESS)"Android confirmed installation"
+            else "Installation did not complete. Review the approval.").commit()
+    }
+}

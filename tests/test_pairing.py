@@ -162,6 +162,26 @@ async def exercise(hass,admin,ca,server_port):
         assert events==[{"kind":"time"}]
         unsubscribe()
         await admin("request_events",enabled=False)
+        if os.environ.get("KIDS_PHONE_INSTALL_FIXTURE")=="1":
+            import base64
+            import re
+            fixture=Path(__file__).resolve().parents[1]/"android/fixture/build/outputs/apk/debug/fixture-debug.apk"
+            tool=Path(os.environ["ANDROID_HOME"])/"build-tools"/"37.0.0"/"apksigner"
+            verify=await asyncio.create_subprocess_exec(str(tool),"verify","--print-certs",str(fixture),
+                stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
+            output,_=await verify.communicate()
+            assert verify.returncode==0
+            cert,=re.findall(rb"certificate SHA-256 digest: ([0-9a-f]{64})",output)
+            content=await asyncio.to_thread(fixture.read_bytes)
+            pkg="org.example.kidsfixture"
+            await admin("child",name="A",profile="Young Kids",overrides={"apps":{pkg:"hide"}})
+            revision=(await admin("read"))["revision"]
+            await admin("apk_approval",device=devices["A"],package=pkg,version=1,
+                sha256=hashlib.sha256(content).hexdigest(),signer=cert.decode(),expectedRevision=revision)
+            await step(a,"install",apk=base64.b64encode(content).decode())
+            assert "apkApproval" not in (await admin("read"))["devices"][devices["A"]]
+            assert (await adb(a,"shell","pm","path",pkg)).startswith(b"package:")
+            assert not (await adb(b,"shell","pm","list","packages",pkg)).strip()
         await admin("revoke", device=devices["A"])
         await step(a, "revoked")
         await step(b, "sync", expected=20)

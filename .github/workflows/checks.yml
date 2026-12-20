@@ -13,7 +13,7 @@ jobs:
       - run: python3 scripts/public_check.py
       - run: node --check custom_components/kids_phone/panel.js
       - run: python3 -m pip install pytest==8.4.2
-      - run: python3 -m pytest -q tests/test_policy.py tests/test_app_reports.py tests/test_time_requests.py tests/test_approval_history.py tests/test_public_check.py
+      - run: python3 -m pytest -q tests/test_policy.py tests/test_apk_approval.py tests/test_app_reports.py tests/test_time_requests.py tests/test_approval_history.py tests/test_public_check.py
       - name: Exercise the management panel with a simulated connection
         run: |
           npm install --prefix "$RUNNER_TEMP/panel" --no-audit --no-fund --ignore-scripts jsdom@26.1.0
@@ -31,7 +31,7 @@ jobs:
       - name: Install isolated Home Assistant dependencies
         run: python -m pip install -r tests/requirements.txt
       - name: Test integration registration
-        run: python -m pytest -q tests/test_integration.py tests/test_recovery.py tests/test_automation.py
+        run: python -m pytest -q tests/test_integration.py tests/test_recovery.py tests/test_automation.py tests/test_apk_claim.py
       - name: Validate clean installation and restart on loopback
         run: python tests/live_home.py
       - name: Exercise the packaged dashboard in isolated Chrome

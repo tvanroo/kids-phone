@@ -127,6 +127,76 @@ class KidsPanel extends HTMLElement {
             }
           }
         }
+        if(v.confirmed && ["manage","profiles","updates","devices"].every(can)){
+          const child=d.children[v.child];
+          const vpn=child?.overrides?.vpn??d.profiles?.[child?.profile]?.vpn;
+          const reserved=new Set(["com.android.vending","com.android.settings","com.google.android.gm",
+            "com.google.android.gm.lite",vpn]);
+          const eligible=Object.keys(v.requestedApps||{}).filter(pkg=>
+            v.requestedApps[pkg]==="hide" && pkg.length<=255 &&
+            /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg) &&
+            !pkg.startsWith("org.kidsphone.") && !pkg.startsWith("io.homeassistant.companion.android") &&
+            !reserved.has(pkg)
+          ).sort();
+          const approval=v.apkApproval;
+          const area=el(b,"details");
+          el(area,"summary",approval?"Local APK approval · review or cancel":"Approve a local APK");
+          el(area,"small","Approval lasts 15 minutes and does not transfer the APK. Sync this phone, unlock a parent session and select the file on the phone. The shortcut stays hidden in kids mode. Submission consumes the approval even if installation fails. Installation is pending until Android confirms it.");
+          const target=v.child+" · "+id.slice(-8);
+          const args={device:id,expectedRevision:d.revision};
+          if(approval){
+            el(area,"p",approval.package+" · version code "+approval.version);
+            el(area,"small","File SHA-256 · "+approval.sha256);
+            el(area,"small","Signing certificate SHA-256 · "+approval.signer);
+            el(area,"p","Expires "+new Date(approval.until*1000).toLocaleString()+". Refresh after expiry or cancel before replacing this approval.");
+            el(area,"small","Cancel before submission. Cancellation cannot stop a submitted installation or undo a completed one.");
+            btn(area,"Cancel APK approval",async()=>{
+              if(confirm("Cancel approval for "+approval.package+" on "+target+"? Cancellation is only possible before submission."))
+                await save("apk_approval",{...args,cancel:true,id:approval.id});
+            });
+          }else if(!eligible.length){
+            el(area,"small","Set an eligible app to Hide in the profile or child overrides and save before approving a file.");
+          }else{
+            el(area,"p","Verify the source independently. Obtain the exact version code, APK file hash and signing certificate fingerprint from a trusted publisher through a separate channel.");
+            const group=el(area,"fieldset");
+            group.style.minWidth="0";
+            el(group,"legend","Approval for "+target);
+            const pkg=select(group,"Hidden app",Object.fromEntries([["","Choose an app"],...eligible.map(x=>[x,x])]),"");
+            pkg.required=true;
+            const version=field(group,"Android version code");
+            version.inputMode="numeric";
+            version.required=true;
+            version.pattern="[1-9][0-9]*";
+            const file=field(group,"APK file SHA-256");
+            const cert=field(group,"Signing certificate SHA-256");
+            for(const input of [file,cert]){
+              input.required=true;
+              input.autocomplete="off";
+              input.spellcheck=false;
+              input.pattern="[0-9a-f]{64}";
+            }
+            el(group,"small","Use 64 lowercase hexadecimal characters for each SHA-256 value, without spaces or colons.");
+            const warning=el(group,"p");
+            warning.setAttribute("role","alert");
+            btn(group,"Approve APK for 15 minutes",async()=>{
+              warning.textContent="";
+              const code=Number(version.value);
+              version.setCustomValidity(Number.isSafeInteger(code)&&code>0?"":"Enter a positive whole number up to "+Number.MAX_SAFE_INTEGER+".");
+              for(const input of [pkg,version,file,cert]){
+                if(!input.reportValidity()){
+                  warning.textContent=input.parentElement.firstChild.textContent.trim()+" · "+input.validationMessage;
+                  input.focus();
+                  return;
+                }
+              }
+              if(!eligible.includes(pkg.value))return;
+              const review=["Approve this APK for 15 minutes on "+target+"?",pkg.value+" · version code "+code,
+                "File SHA-256 · "+file.value,"Signing certificate SHA-256 · "+cert.value,
+                "Confirm that you verified both fingerprints independently."];
+              if(confirm(review.join("\n")))await save("apk_approval",{...args,package:pkg.value,version:code,sha256:file.value,signer:cert.value});
+            });
+          }
+        }
         if(v.confirmed && can("location")){
           const health=v.companionHealth;
           if(health){

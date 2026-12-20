@@ -150,7 +150,18 @@ class Main:ComponentActivity(){
                             }
                         }
                     }
-                    if(active() && pref.contains("policy")) ParentApps(this@Main,busy)
+                    if(active() && pref.contains("policy")) {
+                        ParentApps(this@Main,busy)
+                        ApprovedInstall(this@Main,busy,version) { grant,start,uri->
+                            task {
+                                runCatching {
+                                    check(active() && uri.scheme=="content" && apkApproval()==grant)
+                                    requireNotNull(contentResolver.openInputStream(uri)).use { installApproved(it,grant,start) }
+                                    "Submitted to Android. Check installation status."
+                                }.getOrDefault("Could not install. Check the file, approval, connection and parent session.")
+                            }
+                        }
+                    }
                     if(owner() && active() && pref.contains("policy")){
                         if(!hasBudgetAccess()){
                             Text("Optional apps need usage access for both Kids Phone apps. This lets the agent check time limits while an app is open.")

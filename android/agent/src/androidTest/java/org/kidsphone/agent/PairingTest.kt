@@ -81,6 +81,41 @@ class PairingTest {
                         check(boundary.getString("id")=="zone.test" && boundary.getInt("radius")==125)
                     } else check(!prefs.contains("boundary"))
                 }
+                "install" -> {
+                    check(c.owner() && !c.active())
+                    c.session(3)
+                    try {
+                        check(c.sync().startsWith("Received policy"))
+                        val grant=requireNotNull(c.apkApproval())
+                        check(grant.pkg=="org.example.kidsfixture" && grant.version==1L)
+                        val apk=Base64.decode(fixture.getString("apk"),Base64.DEFAULT)
+                        val start=prefs.getLong("start",-1)
+                        fun rejected(bytes:ByteArray,test:ApprovedApk) {
+                            var reached=false
+                            check(runCatching { c.stageApproved(bytes.inputStream(),test,start){ reached=true } }.isFailure)
+                            check(!reached)
+                        }
+                        rejected(apk+byteArrayOf(1),grant)
+                        c.stageApproved(apk.inputStream(),grant,start) { file->
+                            c.checkArchive(file,grant)
+                            check(runCatching { c.checkArchive(file,grant.copy(signer="0".repeat(64))) }.isFailure)
+                            check(runCatching { c.checkArchive(file,grant.copy(version=2)) }.isFailure)
+                        }
+                        check(runCatching { c.packageManager.getPackageInfo(grant.pkg,0) }.isFailure)
+                        c.installApproved(apk.inputStream(),grant,start)
+                        check(c.apkApproval()==null)
+                        val deadline=android.os.SystemClock.elapsedRealtime()+30000
+                        while(android.os.SystemClock.elapsedRealtime()<deadline &&
+                            runCatching { c.packageManager.getPackageInfo(grant.pkg,0) }.isFailure)
+                            Thread.sleep(300)
+                        check(c.packageManager.getPackageInfo(grant.pkg,0).longVersionCode==1L)
+                        while(android.os.SystemClock.elapsedRealtime()<deadline && c.installPrefs().contains("installSession"))
+                            Thread.sleep(100)
+                        check(c.installPrefs().getString("installState",null)=="Android confirmed installation")
+                        check(c.sync().startsWith("Received policy") && c.apkApproval()==null)
+                        check(c.policy().getJSONObject("apps").getString(grant.pkg)=="hide")
+                    } finally { c.session(0) }
+                }
                 "askTime" -> {
                     check(c.askForTime()=="Waiting for a parent")
                     check(!c.active() && c.extraMinutes()==0)

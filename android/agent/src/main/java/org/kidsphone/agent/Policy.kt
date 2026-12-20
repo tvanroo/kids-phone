@@ -102,7 +102,7 @@ class PolicyProvider:ContentProvider(){
 }
 
 // Serialize network exchanges separately so local relocking never waits on HTTPS.
-private val transportLock=Any()
+internal val transportLock=Any()
 fun Context.restartPairing():String = synchronized(transportLock) {
     check(active() && !prefs().contains("policy"))
     check(prefs().edit().remove("hosts").remove("proof").remove("id").commit())
@@ -117,12 +117,16 @@ fun Context.sync(qr:String?=null, request:String?=null, timeRequest:String?=null
     return true
 }
 
-private fun Context.exchange(qr:String?, request:String?, extra:String?):String {
+internal fun Context.claimApk(grant:ApprovedApk):Boolean =
+    exchange(null,null,null,grant.id)=="Approval claimed"
+
+private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:String?=null):String {
     require(listOfNotNull(qr,request,extra).size<=1)
     if(extra!=null && (extra!=timeRequest() || active())) return "Time request expired"
     val pref=prefs()
     if(request!=null && pendingRequest()!=request) return "Approval request expired"
     val message=JSONObject()
+    if(claim!=null)message.put("apkClaim",claim)
     if(qr!=null) {
         require(active() && !pref.contains("hosts"))
         val data=JSONObject(qr)
@@ -178,8 +182,10 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?):String 
                 return "Waiting for confirmation. Restart pairing if the code is lost."
             }
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"))
+            updateApkApproval(data,started)
             updateTime(data,started)
             KioskSupervisor(this).reconcile()
+            if(claim!=null)return if(data.optString("apkClaimed")==claim) "Approval claimed" else "Approval unavailable"
             val d=data.optJSONObject("decision")
             if(extra!=null){
                 require(d!=null && d.getString("id")==extra && d.getString("kind")=="time" &&

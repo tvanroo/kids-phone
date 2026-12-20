@@ -124,3 +124,85 @@ test("app editor explains platform restrictions and installation",async()=>{
   assert.match(root.textContent,/Ordinary installations control shortcuts only/);
   assert.match(root.textContent,/open Google Play/);
 });
+
+function approvalData(){
+  return {
+    revision:12,rights:["manage","profiles","devices","updates"],permissions:{},
+    children:{Demo:{profile:"Primary",overrides:{vpn:"org.example.vpn"}}},
+    profiles:{Primary:{school:{zone:""},apps:{},dns:"example.org"}},
+    devices:{phone:{child:"Demo",confirmed:true,requestedApps:{
+      "org.example.book":"hide","org.example.music":"allow","org.example.blocked":"block",
+      "org.kidsphone.agent":"hide","com.android.vending":"hide","com.android.settings":"hide",
+      "io.homeassistant.companion.android":"hide","io.homeassistant.companion.android.minimal":"hide",
+      "com.google.android.gm":"hide","com.google.android.gm.lite":"hide","org.example.vpn":"hide"
+    }}}
+  };
+}
+
+test("local APK approval requires a confirmed phone and all four rights",async()=>{
+  const data=approvalData();
+  for(const role of data.rights){
+    const {root}=await render({...data,rights:data.rights.filter(x=>x!==role)});
+    assert.doesNotMatch(root.textContent,/Approve a local APK/);
+  }
+  data.devices.phone.confirmed=false;
+  assert.doesNotMatch((await render(data)).root.textContent,/Approve a local APK/);
+});
+
+test("local APK approval confirms an exact hidden package, version and two digests",async()=>{
+  const data=approvalData();
+  const {root,input,click,calls}=await render(data);
+  const pkg=input("Hidden app"),version=input("Android version code");
+  const file=input("APK file SHA-256"),cert=input("Signing certificate SHA-256");
+  assert.deepEqual(Array.from(pkg.options,x=>x.value),["","org.example.book"]);
+  assert.match(root.textContent,/does not transfer the APK/);
+  let review="";
+  root.ownerDocument.defaultView.confirm=msg=>{review=msg;return false};
+  const submit=()=>click("Approve APK for");
+  pkg.value="org.example.book";
+  file.value="a".repeat(64);
+  cert.value="b".repeat(64);
+  for(const bad of ["","0","1.2","1e3","9007199254740992"]){
+    version.value=bad;
+    await submit();
+    assert.equal(review,"");
+  }
+  version.value="42";
+  for(const digest of [file,cert]){
+    const good=digest.value;
+    for(const bad of ["g".repeat(64),"A".repeat(64),"a".repeat(63)]){
+      digest.value=bad;
+      await submit();
+      assert.equal(review,"");
+    }
+    digest.value=good;
+  }
+  await submit();
+  assert.match(review,/Demo · phone/);
+  assert.match(review,/org.example.book · version code 42/);
+  assert.ok(review.includes(file.value)&&review.includes(cert.value));
+  assert.equal(calls.length,0);
+  root.ownerDocument.defaultView.confirm=()=>true;
+  await submit();
+  assert.deepEqual(calls,[["apk_approval",{device:"phone",expectedRevision:12,package:"org.example.book",
+    version:42,sha256:file.value,signer:cert.value}]]);
+});
+
+test("existing APK grant only permits confirmed cancellation, including after rule changes",async()=>{
+  const data=approvalData();
+  data.devices.phone.apkApproval={id:"d".repeat(32),package:"org.example.book",version:42,sha256:"a".repeat(64),signer:"b".repeat(64),until:1800000000};
+  data.devices.phone.requestedApps={};
+  const {root,click,calls}=await render(data);
+  assert.match(root.textContent,/org.example.book · version code 42/);
+  assert.match(root.textContent,/Cancel before submission/);
+  assert.match(root.textContent,/shortcut stays hidden/);
+  assert.match(root.textContent,/Submission consumes the approval even if installation fails/);
+  assert.match(root.textContent,/pending until Android confirms/);
+  assert.doesNotMatch(root.textContent,/Approve APK for 15 minutes/);
+  root.ownerDocument.defaultView.confirm=()=>false;
+  await click("Cancel APK approval");
+  assert.equal(calls.length,0);
+  root.ownerDocument.defaultView.confirm=()=>true;
+  await click("Cancel APK approval");
+  assert.deepEqual(calls,[["apk_approval",{device:"phone",expectedRevision:12,cancel:true,id:"d".repeat(32)}]]);
+});

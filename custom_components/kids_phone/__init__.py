@@ -60,13 +60,28 @@ async def async_setup_entry(hass, entry):
     class StorageError(Exception):
         """The transaction could not be verified."""
 
-    async def change(callback, *, phone=False):
+    async def change(callback, *, phone=False, request_device=None, claim=None):
         async with lock:
             candidate=Household(deepcopy(household.state))
             candidate.tickets=household.tickets.copy()
             response=callback(candidate)
             if isawaitable(response):
                 response=await response
+            if phone and "apkApproval" in response:
+                # A directory disable must take effect even if the household rights remain.
+                issuer=candidate.state["devices"][request_device]["apkApproval"]["issuer"]
+                user=await hass.auth.async_get_user(issuer)
+                if not user or not user.is_active or user.system_generated:
+                    response.pop("apkApproval")
+                    candidate.state["devices"][request_device].pop("apkApproval")
+                elif claim == response["apkApproval"]["id"]:
+                    # Persist consumption under the household lock before returning authority.
+                    # An interrupted response requires another explicit approval.
+                    candidate.state["devices"][request_device].pop("apkApproval")
+                    response["apkClaimed"]=claim
+                    now=int(time.time())
+                    events=[e for e in candidate.state["events"] if e["at"]>now-2592000][-499:]
+                    candidate.state["events"]=events+[{"at":now,"actor":issuer,"operation":"apk_claim"}]
             notify=pending_event(household.state,candidate.state,response) if phone else None
             if candidate.state!=household.state:
                 try:
@@ -185,7 +200,8 @@ async def async_setup_entry(hass, entry):
             try:
                 body=await request.json()
                 reply=await change(lambda h:h.phone(request.headers["X-Device"],
-                                  request.headers["X-Device-Proof"],body),phone=True)
+                                  request.headers["X-Device-Proof"],body),phone=True,request_device=request.headers.get("X-Device"),
+                                  claim=body.get("apkClaim"))
                 attach_boundary(reply,hass.states.get)
             except StorageError:
                 return web.Response(status=503)

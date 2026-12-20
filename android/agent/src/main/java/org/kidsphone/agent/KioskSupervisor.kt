@@ -172,6 +172,7 @@ class KioskSupervisor(private val c: Context) {
 
     /** Re-read session state for every delivery, including late alarms from an older session. */
     fun reconcile(forceHome:Boolean=false) = synchronized(monitor) {
+        runCatching { c.expireInstall() }
         if (!prefs.getBoolean(ENABLED,false)) return@synchronized
         val result = runCatching {
             check(c.owner())
