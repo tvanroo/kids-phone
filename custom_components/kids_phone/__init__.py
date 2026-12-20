@@ -47,7 +47,11 @@ async def async_setup_entry(hass, entry):
                 return {"ok":True}
             return h.admin(connection.user.id,msg["op"],msg["args"])
         try:
+            if msg["op"]=="permissions":
+                target=await hass.auth.async_get_user(msg["args"]["user"])
+                if not target or not target.is_active or target.system_generated: raise PermissionError
             data=await change(action)
+            if data.get("ok") is False: raise ValueError
             if msg["op"]=="read" and "location" in data.get("rights",[]):
                 data["availableZones"]=sorted(hass.states.async_entity_ids("zone"))
             if msg["op"]=="pair":

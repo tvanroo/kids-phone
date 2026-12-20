@@ -1,0 +1,130 @@
+"""Start a disposable real Home Assistant server with no production configuration."""
+import asyncio
+import subprocess
+import sys
+from pathlib import Path
+import io
+import os
+from zipfile import ZipFile
+import socket
+import ssl
+import tempfile
+from contextlib import asynccontextmanager
+
+import aiohttp
+import trustme
+from homeassistant import bootstrap
+from homeassistant.runner import RuntimeConfig
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from scripts.package_preview import integration, ROOT
+
+
+@asynccontextmanager
+async def instance(root):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1",0))
+        port=sock.getsockname()[1]
+    ca=trustme.CA()
+    cert=ca.issue_cert("127.0.0.1")
+    cert.cert_chain_pems[0].write_to_path(root/"test.crt")
+    cert.private_key_pem.write_to_path(root/"test.key")
+    (root/"configuration.yaml").write_text(
+        f"homeassistant:\n  internal_url: https://127.0.0.1:{port}\nfrontend:\nconfig:\nhttp:\n  server_host: 127.0.0.1\n  server_port: {port}\n"
+        f"  ssl_certificate: {root}/test.crt\n  ssl_key: {root}/test.key\n"
+    )
+    tls=ssl.create_default_context()
+    ca.configure_trust(tls)
+    print("Stage boot",flush=True)
+    hass=await bootstrap.async_setup_hass(RuntimeConfig(str(root),skip_pip=True))
+    assert hass and not hass.config.safe_mode
+    try:
+        await hass.async_start()
+        await hass.async_block_till_done()
+        print("Stage config flow",flush=True)
+        if not hass.config_entries.async_entries("kids_phone"):
+            flow=await hass.config_entries.flow.async_init("kids_phone",context={"source":"user"})
+            assert flow["type"]=="form"
+            result=await hass.config_entries.flow.async_configure(flow["flow_id"],{})
+            assert result["type"]=="create_entry"
+        await hass.async_block_till_done()
+        assert "kids_phone" in hass.data
+        origin=f"https://127.0.0.1:{port}"
+        users=await hass.auth.async_get_users()
+        parent=next((u for u in users if u.is_owner),None) or await hass.auth.async_create_user("Test Parent")
+        helper=await hass.auth.async_create_user("Test Guest")
+        async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=tls)) as client:
+            print("Stage HTTP",flush=True)
+            async with client.get(origin+"/kids-phone-assets/panel.js") as response:
+                assert response.status==200 and "kids-phone-panel" in await response.text()
+            async with client.post(origin+"/api/kids_phone/sync",json={}) as response:
+                assert response.status==403
+            async def connect(user):
+                refresh=await hass.auth.async_create_refresh_token(user,client_id=origin+"/")
+                ws=await client.ws_connect(origin+"/api/websocket")
+                assert (await ws.receive_json())["type"]=="auth_required"
+                await ws.send_json(dict(type="auth",access_token=hass.auth.async_create_access_token(refresh)))
+                assert (await ws.receive_json())["type"]=="auth_ok"
+                return ws
+            ws=await connect(parent)
+            guest=await connect(helper)
+            count=0
+            async def call(op, *, denied=False, **args):
+                nonlocal count
+                count+=1
+                channel=guest if denied else ws
+                await channel.send_json(dict(id=count,type="kids_phone/manage",op=op,args=args))
+                result=await channel.receive_json(timeout=10)
+                assert result["id"]==count and result["success"]!=denied
+                return result.get("result")
+            print("Stage WebSocket",flush=True)
+            await call("read",denied=True)
+            if (await call("read")).get("setup"):
+                await call("claim")
+            await call("read",denied=True)
+            try:
+                yield hass,call,ca,port
+            finally:
+                await guest.close()
+                await ws.close()
+    finally:
+        await hass.async_stop()
+
+
+async def run(root,second=False,android=False):
+    if not second:
+        _, archive = await asyncio.to_thread(integration,ROOT)
+        if os.environ.get("KIDS_PHONE_ZIP"):
+            actual=Path(os.environ["KIDS_PHONE_ZIP"]).read_bytes()
+            if actual!=archive: raise ValueError("Unexpected integration archive")
+            archive=actual
+        with ZipFile(io.BytesIO(archive)) as bundle:
+            bundle.extractall(root/"custom_components"/"kids_phone")
+    async with instance(root) as (hass,call,ca,port):
+        if android:
+            await exercise(hass,call,ca,port)
+        elif not second:
+            await call("child",name="Test",profile="Young Kids")
+            qr=await call("pair",child="Test",hosts=[f"https://127.0.0.1:{port}"])
+            assert qr["qr"].startswith("data:image/png")
+        if not android: assert (await call("read"))["children"]["Test"]["profile"]=="Young Kids"
+    print("PASS live Home Assistant",flush=True)
+
+
+if __name__=="__main__":
+    if len(sys.argv)==1:
+        with tempfile.TemporaryDirectory() as tmp:
+            for mode in ("setup","restart"):
+                subprocess.run([sys.executable,__file__,tmp,mode],check=True,timeout=90)
+    else:
+        if len(sys.argv)!=3 or sys.argv[2] not in {"android","setup","restart"}:
+            raise ValueError("Run without arguments")
+        target=Path(sys.argv[1]).resolve()
+        if sys.argv[2]!="restart" and any(target.iterdir()):
+            raise ValueError("Use only a fresh temporary directory")
+        if sys.argv[2]=="restart" and not (target/".kids-phone-test").exists():
+            raise ValueError("Unknown test directory")
+        if sys.argv[2]=="setup": (target/".kids-phone-test").touch()
+        if sys.argv[2]=="android":
+            from test_pairing import exercise
+        asyncio.run(run(Path(sys.argv[1]),sys.argv[2]=="restart",sys.argv[2]=="android"))

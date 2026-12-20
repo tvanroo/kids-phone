@@ -1,0 +1,26 @@
+# Changelog
+
+## Unreleased · development preview
+
+These changes describe development builds. No family deployment or production release is implied.
+
+### Added
+
+- `297920f` introduced separate Android agent and launcher apps, the Home Assistant management component, starter policies, offline access, a filtered SMS inbox and public-content checks.
+- `191c3a4` added an isolated two-emulator HTTPS enrollment test covering QR reuse, policy delivery, approval and revocation.
+- `dbd7756` added editable child limits and app rules, profile inheritance and checks for conflicting revisions.
+- `930b98f` added explicit test controls for strict Private DNS, optional VPN lockdown, readback and recovery.
+- `a481f84` added app launch checks for budgets, local schedules and a synchronized school boundary.
+
+- Added versioned APK and integration packaging with signer and checksum checks.
+- Added an isolated Home Assistant server test with real WebSocket authorization, HTTPS enrollment and restart validation.
+
+### Security
+
+- Enrollment now requires explicit access to household, device, contact and location settings and a separate phone code.
+- Revoking SMS approval changes its history window even across missed syncs. Rows are bound to message details. Old unverified entries stay parent-only.
+- Device Owner watches for session expiry and app withdrawals. Automatic re-entry is still subject to Android alarm and process limits.
+
+- `a1b41ee` bound pending parent requests to the current boot and a two-minute elapsed-time window. Local relocking no longer shares the network transport lock.
+
+See [validation notes](docs/validation.md) for observed behavior and [open requirements](IMPLEMENTATION_STATUS.md) before evaluating a build.

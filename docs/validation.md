@@ -28,7 +28,10 @@ Use two fresh, disposable API 36 Android emulators named KidsPair on ports 5586 
 KIDS_PHONE_PAIR_TEST=1 .venv/bin/python -m pytest -q tests/test_pairing.py
 ```
 
-The test registers the integration against a temporary Home Assistant store with simulated panel, web registration and administrator connection. It serves the actual device view over loopback HTTPS. A temporary test certificate authority is trusted only by the instrumentation process for each step. ADB reverse forwarding is scoped to the two test emulators. The harness sends the QR image through app-private test storage and decodes it with ZXing. This excludes the physical camera, production certificate chain, live Home Assistant login and browser.
+The test starts a temporary Home Assistant instance and installs the integration ZIP through the config flow. It verifies the panel module is available over loopback HTTPS and uses an authenticated parent WebSocket to claim the household, generate QR images and apply policies. A guest connection is denied. A temporary certificate authority is trusted only in each instrumentation step. ADB reverse forwarding is scoped to the two test emulators. The harness passes the QR image through app-private test storage and decodes it with ZXing. It reads the separate confirmation code from the test-only app and submits it over the parent connection. This excludes the physical camera, browser sign-in and production certificate chain.
+
+For an independent clean install and restart check, run `.venv/bin/python tests/live_home.py` with the same dependencies. Both tests can use `KIDS_PHONE_ZIP` to specify the packaged ZIP. The harness checks its bytes against the current source and uses a fresh temporary directory. An isolated local run verified a synthetic child survived the restart.
+
 
 The two-emulator run passed. It verified refusal of a reused QR, separate pairing, parent confirmation, family approval delivery, a profile change with a preserved sibling override, one-time application of an approved parent session, and continued access for the other phone after revocation. The disconnected device retained its cached policy.
 

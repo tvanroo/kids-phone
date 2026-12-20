@@ -1,0 +1,29 @@
+# Kids Phone roadmap
+
+The first delivery target is an installable, reproducible **test release candidate**. Until the physical and production gates pass, keep the system on disposable devices and isolated servers. See the [product specification](docs/kids-phone-kiosk.md), [engineering phases](docs/kids-phone-engineering.md), [implementation checklist](IMPLEMENTATION_STATUS.md) and [test matrix](TEST_MATRIX.md).
+
+## Release gates
+
+A milestone closes only when its exit evidence is recorded for a specific build. Work may advance on independent tracks while earlier gates remain open.
+
+| Milestone | Engineering phases | Evidence needed to close |
+| --- | --- | --- |
+| 1. Functional foundation | 0–1 | Enroll two emulators from a running Home Assistant dashboard, deliver different policies and recover through offline unlock, reboot and revocation. Test both local and external addresses. |
+| 2. Complete management | 2, 7 | A first-time administrator configures two siblings through ordinary controls. Demonstrate defaults, inheritance, permission boundaries, Companion health, requests, automations and audit history. |
+| 3. Complete enforcement | 3–6 | Compare each requested rule against observed Android behavior, including expiry in other apps, blocked routes, communications, app lifecycle, DNS, VPN and recovery. Document unsupported controls per mode. |
+| 4. Security hardening | 3–8 | Close privacy and recovery defects from independent review. Verify failed role grants, lost connectivity, key loss, permission changes, interrupted updates and rollback. |
+| 5. Emulator acceptance | 0–8 | Repeat the supported scenarios from a clean environment on the minimum and current target API levels. Preserve sanitized results with build identities. |
+| 6. Deployable test candidate | 8 | Rebuild and verify versioned artifacts, install the integration using the documented HACS path, install both apps, complete first run, then demonstrate update and restoration. |
+| 7. Controlled Home Assistant deployment | 8–9 | Obtain explicit approval, verify a backup and restore procedure, deploy the approved build, and confirm dashboard, access controls, connectivity and rollback readiness. |
+| 8. Dedicated phone pilot | 9 | Obtain approval for the spare device and complete [hardware acceptance](PHYSICAL_DEVICE_TESTING.md) for each intended mode and carrier. |
+| 9. Production acceptance | 9 | Resolve critical issues, publish accurate support boundaries, obtain release and migration approval separately and verify the approved deployment in use. |
+
+## Work that can proceed before hardware
+
+1. Replace simulated registration boundaries with a clean-server test covering authenticated onboarding, pairing, policy changes and recovery. Keep the two-emulator harness as a fast regression check.
+2. Exercise a permission-limited guardian, a second household and stale devices. Ensure Android reports requested, received and applied versions independently and alerts on drift.
+3. Close active-session gaps across app switches, role loss and process death. Test budget expiry, grants and offline operation without interrupting calling.
+4. Validate application sources, filtering and network recovery using disposable applications and networks. Keep unsupported configurations visible to parents.
+5. Build, install, upgrade and restore the exact candidate in isolation. Repeat setup from the written instructions with no existing developer state.
+
+A missing handset delays carrier, OEM and field checks. It does not delay dashboard work, emulator coverage, automation, packaging or recovery rehearsals.

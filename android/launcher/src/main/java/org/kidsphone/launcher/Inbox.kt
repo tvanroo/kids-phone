@@ -1,5 +1,7 @@
 package org.kidsphone.launcher
 
+import android.app.Activity
+import android.app.PendingIntent
 import android.app.Service
 import android.content.*
 import android.net.Uri
@@ -8,7 +10,8 @@ import android.telephony.SmsManager
 import android.telephony.TelephonyManager
 import com.google.i18n.phonenumbers.PhoneNumberUtil
 import org.json.JSONObject
-import org.kidsphone.visible
+import android.provider.Telephony.Sms
+import java.util.UUID
 
 data class Snapshot(val parent:Boolean=false,val settings:JSONObject=JSONObject(),val periods:JSONObject=JSONObject()) {
     fun allows(number:String) = number.isNotBlank() && (parent || periods.optLong(number,0)>0)
@@ -27,16 +30,25 @@ fun Context.number(raw:String):String = runCatching {
     util.format(parsed,PhoneNumberUtil.PhoneNumberFormat.E164)
 }.getOrDefault("")
 
-private fun Context.record(address:String,body:String,outgoing:Boolean,policy:Snapshot){
-    val recipient=number(address)
-    val period=if(policy.parent) 0L else policy.periods.optLong(recipient,0)
+private val columns = arrayOf("_id","address","body","type","date")
+private val Context.history get() = getSharedPreferences("sms-bindings-v2", Context.MODE_PRIVATE)
+
+private fun Context.record(address:String,body:String,outgoing:Boolean,policy:Snapshot,date:Long=System.currentTimeMillis()):Long {
+    val canonical=number(address)
+    val period=if(policy.parent || canonical.isEmpty()) 0L else policy.periods.optLong(canonical,0)
     val values=ContentValues().apply{
-        put("address",address);put("body",body);put("date",System.currentTimeMillis())
+        put("address",address);put("body",body);put("date",date)
         put("read",1);put("seen",1)
     }
-    val uri=if(outgoing) Telephony.Sms.Sent.CONTENT_URI else Telephony.Sms.Inbox.CONTENT_URI
-    val row=contentResolver.insert(uri,values) ?: return
-    if(period>0) getSharedPreferences("periods",0).edit().putLong(row.lastPathSegment!!,period).commit()
+    val uri=if(outgoing) Sms.Outbox.CONTENT_URI else Sms.Inbox.CONTENT_URI
+    val id=ContentUris.parseId(requireNotNull(contentResolver.insert(uri,values)))
+    val editor=history.edit().remove("pending/$id")
+    if(period>0) {
+        val fingerprint=smsFingerprint(id,date,address,canonical,body,outgoing)
+        editor.putString("row/$id","$period/$fingerprint")
+    } else editor.remove("row/$id")
+    check(editor.commit())
+    return id
 }
 
 class Inbox:BroadcastReceiver(){
@@ -46,22 +58,78 @@ class Inbox:BroadcastReceiver(){
         if(parts.isEmpty())return
         val sender=parts.first().originatingAddress.orEmpty()
         val state=if(parts.all{it.originatingAddress==sender}) context.snapshot() else Snapshot()
-        context.record(sender,parts.joinToString(""){it.messageBody.orEmpty()},false,state)
+        runCatching { context.record(sender,parts.joinToString(""){it.messageBody.orEmpty()},false,state) }
     }
 }
 
 fun Context.messages():List<String>{
     val p=snapshot()
-    val history=getSharedPreferences("periods",0)
     return buildList {
-        contentResolver.query(Telephony.Sms.CONTENT_URI,arrayOf("_id","address","body","type"),
-            "type IN (1,2)",null,"date DESC")?.use { cursor->
+        contentResolver.query(Sms.CONTENT_URI,columns,"type IN (1,2,4,5)",null,"date DESC")?.use { cursor->
             while(cursor.moveToNext() && size<100){
+                val id=cursor.getLong(0)
                 val sender=cursor.getString(1).orEmpty()
-                if(visible(p.parent,history.getLong(cursor.getString(0),0),p.periods.optLong(number(sender),0))){
-                    val prefix=if(cursor.getInt(3)==2)"To " else "From "
-                    add(prefix+sender+"\n"+cursor.getString(2).orEmpty())
+                val body=cursor.getString(2).orEmpty()
+                val type=cursor.getInt(3)
+                if(!p.parent){
+                    val binding=history.getString("row/$id",null) ?: continue
+                    val canonical=number(sender)
+                    if(canonical.isEmpty()) continue
+                    val fingerprint=smsFingerprint(id,cursor.getLong(4),sender,canonical,body,type!=Sms.MESSAGE_TYPE_INBOX)
+                    if(!matchesGrant(binding,p.periods.optLong(canonical,0),fingerprint))continue
                 }
+                val prefix=when(type){
+                    Sms.MESSAGE_TYPE_INBOX -> "From "
+                    Sms.MESSAGE_TYPE_SENT -> "To "
+                    Sms.MESSAGE_TYPE_OUTBOX -> "Pending · To "
+                    Sms.MESSAGE_TYPE_FAILED -> "Send failed · To "
+                    else -> continue
+                }
+                add(prefix+sender+"\n"+body)
+            }
+        }
+    }
+}
+
+private const val RESULT_ACTION="org.kidsphone.launcher.SMS_SENT"
+
+private fun Context.setState(id:Long, date:Long, state:SendState) {
+    val type=when(state) {
+        SendState.SENT -> Sms.MESSAGE_TYPE_SENT
+        SendState.FAILED -> Sms.MESSAGE_TYPE_FAILED
+        SendState.PENDING -> return
+    }
+    val values=ContentValues().apply { put("type",type) }
+    contentResolver.update(Sms.CONTENT_URI,values,"_id=? AND date=? AND type=?",
+        arrayOf(id.toString(),date.toString(),Sms.MESSAGE_TYPE_OUTBOX.toString()))
+    history.edit().remove("pending/$id").commit()
+}
+
+/** Non-exported and invoked by explicit one-shot PendingIntents, one per part. */
+class SmsResult : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if(intent.action!=RESULT_ACTION)return
+        val data=intent.data ?: return
+        val id=data.host?.toLongOrNull() ?: return
+        val job=data.pathSegments.getOrNull(0) ?: return
+        val part=data.pathSegments.getOrNull(1)?.toIntOrNull() ?: return
+        runCatching {
+            val record=JSONObject(context.history.getString("pending/$id",null) ?: return)
+            if(record.getString("job")!=job)return
+            val date=record.getLong("date")
+            val remaining=record.getString("remaining").split(",").map { it.toInt() }.toSet()
+            val next=Submission(remaining).result(part,resultCode==Activity.RESULT_OK)
+            if(next.state==SendState.PENDING){
+                record.put("remaining",next.remaining.joinToString(","))
+                context.history.edit().putString("pending/$id",record.toString()).commit()
+            } else {
+                val row=ContentUris.withAppendedId(Sms.CONTENT_URI,id)
+                val same=context.contentResolver.query(row,columns,null,null,null)?.use { c->
+                    if(!c.moveToFirst() || c.getInt(3)!=Sms.MESSAGE_TYPE_OUTBOX)return@use false
+                    val address=c.getString(1).orEmpty()
+                    smsFingerprint(id,c.getLong(4),address,address,c.getString(2).orEmpty(),true)==record.getString("fingerprint")
+                }
+                if(same==true)context.setState(id,date,next.state)
             }
         }
     }
@@ -70,10 +138,30 @@ fun Context.messages():List<String>{
 fun Context.send(raw:String,text:String){
     val n=number(raw)
     val p=snapshot()
-    require(Telephony.Sms.getDefaultSmsPackage(this)==packageName && p.allows(n) && text.isNotBlank() && text.length<=1000)
+    require(Sms.getDefaultSmsPackage(this)==packageName && p.allows(n) && text.isNotBlank() && text.length<=1000)
     val sms=getSystemService(SmsManager::class.java)
-    sms.sendMultipartTextMessage(n,null,sms.divideMessage(text),null,null)
-    record(n,text,true,p)
+    val parts=sms.divideMessage(text)
+    require(parts.isNotEmpty())
+    val job=UUID.randomUUID().toString()
+    val date=System.currentTimeMillis()
+    val id=record(n,text,true,p,date)
+    try {
+        val record=JSONObject().put("job",job).put("date",date)
+            .put("fingerprint",smsFingerprint(id,date,n,n,text,true))
+            .put("remaining",parts.indices.joinToString(","))
+        check(history.edit().putString("pending/$id",record.toString()).commit())
+        val callbacks=parts.indices.mapTo(ArrayList<PendingIntent>()) { index ->
+            val intent=Intent(this,SmsResult::class.java).setAction(RESULT_ACTION)
+                .setData(Uri.parse("sms-result://$id/$job/$index"))
+            PendingIntent.getBroadcast(this,0,intent,PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE)
+        }
+        val fresh=snapshot()
+        check(fresh.parent==p.parent && fresh.allows(n) && fresh.periods.optLong(n)==p.periods.optLong(n))
+        sms.sendMultipartTextMessage(n,null,parts,callbacks,null)
+    } catch(failure:Exception){
+        setState(id,date,SendState.FAILED)
+        throw failure
+    }
 }
 
 // Preview: decline alternate reply paths. Preserve MMS notifications locally for future handling.

@@ -6,6 +6,8 @@ A Home Assistant integration and two Android apps for a family-managed phone. Th
 
 [Product defaults](docs/kids-phone-kiosk.md) · [Engineering plan](docs/kids-phone-engineering.md) · [Validation](docs/validation.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
+[Roadmap](ROADMAP.md) · [Implementation checklist](IMPLEMENTATION_STATUS.md) · [Test matrix](TEST_MATRIX.md) · [Deployment](DEPLOYMENT.md) · [Physical pilot](PHYSICAL_DEVICE_TESTING.md) · [Changelog](CHANGELOG.md)
+
 ## Current implementation
 
 | Component | Implemented in this preview | Still requires work |
@@ -15,7 +17,7 @@ A Home Assistant integration and two Android apps for a family-managed phone. Th
 | Launcher | Clock, dialer shortcut, approved app shortcuts, contacts and calendar readers, default SMS receiver, text composer and inbox filtering | Real carrier testing, notifications and alternate surfaces, MMS, RCS, Workspace sync and isolation, per-child media controls |
 | Rules | Text approval periods, session expiry, foreground time estimates, launch schedules and local school-zone checks | Mid-session enforcement, multi-window accuracy, real GPS testing, family-wide budgeting, VPN outage testing and network policy reconciliation, package management and approved updates |
 
-Ordinary installation provides a replacement home screen. Users can switch apps and defaults. Device Owner is experimental. The test allowlist includes the agent, launcher, system dialer and explicitly allowed packages at setup time. Reapply it manually after policy changes. Hiding an icon does not prevent other apps from opening it. Treat all unsupported settings as unenforced.
+Ordinary installation provides a replacement home screen. Users can switch apps and defaults. Device Owner is experimental. The test allowlist includes the agent, launcher, system dialer and explicitly allowed packages at setup time. Withdrawal removes managed entries automatically. Reapply manually to approve additions. Hiding an icon does not prevent other apps from opening it. Treat all unsupported settings as unenforced.
 
 ## Build and test
 
@@ -37,7 +39,7 @@ node --check custom_components/kids_phone/panel.js
 python3 scripts/public_check.py
 ```
 
-For a test instance, copy the kids_phone directory under Home Assistant's custom_components folder. Restart the isolated instance, add Kids Phone through Integrations, open its sidebar panel and claim the household as an administrator. Add a synthetic child and choose a starter profile. The phone requires reachable HTTPS addresses with trusted certificates. Set and verify an offline PIN on the agent before scanning. Check the phone identifier before confirming it in the panel. Refresh the phone and compare policy revisions. Two emulators exercised the HTTPS exchange using generated QR images. Physical camera setup and a live Home Assistant login still need validation.
+For a test instance, copy the kids_phone directory under Home Assistant's custom_components folder. Restart the isolated instance, add Kids Phone through Integrations, open its sidebar panel and claim the household as an administrator. Add a synthetic child and choose a starter profile. The phone requires reachable HTTPS addresses with trusted certificates. Set and verify an offline PIN on the agent before scanning. Enter the one-time code displayed by the agent in the panel. Refresh the phone and compare policy revisions. Two emulators exercised the HTTPS exchange using generated QR images. Physical camera setup and a live Home Assistant login still need validation.
 
 ## App launch restrictions
 

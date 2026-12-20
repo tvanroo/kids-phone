@@ -21,6 +21,7 @@
                 <data android:scheme="sms"/><data android:scheme="smsto"/><data android:scheme="mms"/><data android:scheme="mmsto"/>
             </intent-filter>
         </activity>
+        <receiver android:name=".SmsResult" android:exported="false"/>
         <receiver android:name=".Inbox" android:permission="android.permission.BROADCAST_SMS" android:exported="true">
             <intent-filter><action android:name="android.provider.Telephony.SMS_DELIVER"/></intent-filter>
         </receiver>

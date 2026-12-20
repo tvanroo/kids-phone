@@ -40,14 +40,14 @@ def test_privileges(home):
 def test_device_lifecycle(home):
     device, key, rid = token_hex(16), token_hex(32), token_hex(16)
     ticket = home.admin("parent", "pair", dict(child="Demo", hosts=["https://example.org"]))
-    assert home.phone(device, key, ticket) == {"pending": True}
+    confirmation=home.phone(device, key, ticket)["confirmation"]
+    assert home.phone(device,key,{})=={"pending":True}
     with pytest.raises(KeyError):
         home.phone(token_hex(16), token_hex(32), ticket)
     with pytest.raises(ValueError):
         home.phone(device, token_hex(32), {})
-    with pytest.raises(ValueError):
-        home.admin("parent", "confirm", dict(device=device))
-    home.admin("parent", "confirm", dict(device=device, suffix=device[-8:]))
+    assert not home.admin("parent","confirm",dict(device=device,confirmation="wrong"))["ok"]
+    home.admin("parent", "confirm", dict(device=device, confirmation=confirmation))
     request = dict(kind="unlock", request=rid)
     assert home.phone(device, key, request)["decision"]["state"] == "pending"
     decision = dict(id=rid, approve=True, minutes=5)
@@ -119,3 +119,24 @@ def test_school_zone_scope_and_fallback(home):
     state=SimpleNamespace(state="0",attributes=dict(latitude=0,longitude=0,radius=90,persons=["demo"]))
     attach_boundary(response,lambda name:state if name=="zone.test" else None)
     assert response["boundary"]==dict(id="zone.test",latitude=0,longitude=0,radius=90)
+
+
+def test_enrollment_needs_explicit_data_access(home):
+    home.admin("parent","permissions",dict(user="helper",rights=["devices"]))
+    args=dict(child="Demo",hosts=["https://example.org"])
+    with pytest.raises(PermissionError):
+        home.admin("helper","pair",args)
+    home.admin("parent","permissions",dict(user="helper",rights=["devices","manage","location","contacts"]))
+    ticket=home.admin("helper","pair",args)
+    home.admin("parent","permissions",dict(user="helper",rights=[]))
+    with pytest.raises(KeyError):
+        home.phone(token_hex(16),token_hex(32),ticket)
+
+
+def test_confirmation_attempt_limit(home):
+    ticket=home.admin("parent","pair",dict(child="Demo",hosts=["https://example.org"]))
+    uid=token_hex(16)
+    home.phone(uid,token_hex(32),ticket)
+    for _ in range(3):
+        assert not home.admin("parent","confirm",dict(device=uid,confirmation="wrong"))["ok"]
+    assert uid not in home.state["devices"]

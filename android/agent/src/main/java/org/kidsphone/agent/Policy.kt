@@ -42,6 +42,7 @@ fun Context.pendingRequest():String? = prefs().run {
     require(minutes in 0..1440)
     check(prefs().edit().putLong("start",SystemClock.elapsedRealtime()).putInt("boot",boot())
         .putInt("minutes",minutes).remove("request").remove("requestStart").remove("requestBoot").commit())
+    KioskSupervisor(this).reconcile(forceHome = minutes == 0)
 }
 fun Context.policy()=JSONObject(prefs().getString("policy","{}")!!)
 fun randomHex(bytes:Int)=ByteArray(bytes).also { SecureRandom().nextBytes(it) }.joinToString(""){"%02x".format(it)}
@@ -75,16 +76,37 @@ class PolicyProvider:ContentProvider(){
     val numbers=p.getJSONArray("numbers")
     val next=(0 until numbers.length()).map { numbers.getString(it) }.toSet()
     require(next.all { it.matches(Regex("""\+[1-9][0-9]{7,14}""")) })
-    if(rev==policy().optLong("revision",0)) require(policy().toString()==p.toString())
-    val old=JSONObject(prefs().getString("periods","{}")!!)
-    val previous=old.keys().asSequence().associateWith { old.getLong(it) }
-    val periods=JSONObject(approvalPeriods(previous,next,rev))
+    val cached=policy()
+    val previousRev=cached.optLong("revision",0)
+    if(rev==previousRev) require(cached.toString()==p.toString())
+    val periods=if(p.has("approvalPeriods")) {
+        val supplied=p.getJSONObject("approvalPeriods")
+        require(supplied.keys().asSequence().toSet()==next)
+        for(number in next) {
+            val epoch=supplied.get(number)
+            require(epoch is Long && epoch >= (1L shl 51) && epoch < (1L shl 52))
+        }
+        supplied
+    } else {
+        // Once the server tracks grants, do not silently downgrade to local guesses.
+        require(!cached.has("approvalPeriods"))
+        val old=JSONObject(prefs().getString("periods","{}")!!)
+        val previous=if(rev-previousRev<=1) old.keys().asSequence().associateWith { old.getLong(it) }
+            else emptyMap()
+        JSONObject(approvalPeriods(previous,next,rev))
+    }
     check(prefs().edit().putString("policy",p.toString()).putString("periods",periods.toString())
         .putString("boundary",boundary?.toString()).commit())
+    KioskSupervisor(this).reconcile()
 }
 
 // Serialize network exchanges separately so local relocking never waits on HTTPS.
 private val transportLock=Any()
+fun Context.restartPairing():String = synchronized(transportLock) {
+    check(active() && !prefs().contains("policy"))
+    check(prefs().edit().remove("hosts").remove("proof").remove("id").commit())
+    "Scan a fresh code. Revoke the old pending enrollment in Home Assistant."
+}
 fun Context.sync(qr:String?=null, request:String?=null):String =
     synchronized(transportLock) { exchange(qr,request) }
 
@@ -116,6 +138,7 @@ private fun Context.exchange(qr:String?, request:String?):String {
     if(request!=null) message.put("request",request).put("kind","unlock")
     val report=JSONObject().put("owner",owner()).put("revision",policy().optLong("revision",0)).put("agent",1)
     NetworkPolicy(this).report(report)
+    KioskSupervisor(this).report(report)
     message.put("status",report)
     for(i in 0 until hosts.length()) {
         val con=URL(hosts.getString(i)+"/api/kids_phone/sync").openConnection() as HttpsURLConnection
@@ -137,7 +160,11 @@ private fun Context.exchange(qr:String?, request:String?):String {
             }
             if(con.responseCode!=200) continue
             val data=JSONObject(con.inputStream.bufferedReader().use{it.readText()})
-            if(data.optBoolean("pending")) return "Confirm "+id.takeLast(8)+" in Home Assistant, then sync."
+            if(data.optBoolean("pending")) {
+                if(qr!=null && active() && data.has("confirmation"))
+                    return "Confirm "+data.getString("confirmation")+" in Home Assistant, then sync."
+                return "Waiting for confirmation. Restart pairing if the code is lost."
+            }
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"))
             val d=data.optJSONObject("decision")
             if(request!=null && d!=null && d.getString("id")==request && d.getString("state")=="approved" &&

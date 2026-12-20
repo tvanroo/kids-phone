@@ -83,8 +83,29 @@ def effective(state,child):
     settings=merge(profile,c["overrides"])
     settings["apps"]={**profile["apps"],**settings["apps"]}
     validate(settings)
-    return dict(settings, schema=1, revision=state["revision"],
-                numbers=sorted(set(state["family"]+c["numbers"])))
+    allowed=sorted(set(state["family"]+c["numbers"]))
+    result=dict(settings, schema=1, revision=state["revision"], numbers=allowed)
+    # Old stores keep their original wire representation until the first edit.
+    # Never infer uninterrupted approval from a phone's last observed revision.
+    if "approvalPeriods" in state:
+        previous=state["approvalPeriods"].get(child,{})
+        result["approvalPeriods"]={number:previous[number] for number in allowed if number in previous}
+    return result
+
+
+def refresh_approval_periods(state):
+    """Preserve each uninterrupted grant across edits, even with offline devices."""
+    periods={}
+    for child in state["children"]:
+        policy=effective(state,child)
+        current=policy.get("approvalPeriods",{})
+        for number in policy["numbers"]:
+            if number not in current:
+                # Distinct from legacy small revision counters and safe for JSON integers.
+                current[number]=(1 << 51) | secrets.randbits(51)
+        periods[child]=current
+    state["approvalPeriods"]=periods
+
 
 def attach_boundary(reply, lookup):
     policy=reply.get("policy",{})
@@ -142,6 +163,9 @@ class Household:
                 response["requests"]={k:v for k,v in s["requests"].items() if v["until"]>time.time()}
             return deepcopy(response)
         authorize(s,user,right)
+        if op in ("pair","confirm"):
+            for needed in ("contacts","location","manage"):
+                authorize(s,user,needed)
         now=int(time.time())
         if "expectedRevision" in args:
             require(args["expectedRevision"]==s["revision"])
@@ -153,6 +177,8 @@ class Household:
             require(set(args["rights"]) <= set(s["permissions"][user]))
             require(set(s["permissions"].get(uid,[])) <= set(s["permissions"][user]))
             s["permissions"][uid]=list(args["rights"])
+            self.tickets={k:v for k,v in self.tickets.items() if v[2]!=uid}
+            s["devices"]={k:d for k,d in s["devices"].items() if d["confirmed"] or d.get("issuer")!=uid}
         elif op in ("profile","reset","preview"):
             name=label(args["name"])
             base=s["profiles"][args.get("source",name)]
@@ -181,12 +207,18 @@ class Household:
             require(1<=len(hosts)<=2)
             self.tickets={k:v for k,v in self.tickets.items() if v[1]>now and v[0]!=args["child"]}
             code=secrets.token_urlsafe(32)
-            self.tickets[digest(code)]=(args["child"],now+180)
+            self.tickets[digest(code)]=(args["child"],now+180,user)
             return {"hosts":hosts,"ticket":code}
         elif op=="confirm":
             d=s["devices"][args["device"]]
             require(not d["confirmed"] and d["expires"]>now)
-            require(args.get("suffix")==args["device"][-8:])
+            proof=args["confirmation"]
+            require(isinstance(proof,str) and len(proof)<=32 and "challenge" in d)
+            if not secrets.compare_digest(d["challenge"],digest(proof.strip().lower())):
+                d["attempts"]+=1
+                if d["attempts"]>=3: del s["devices"][args["device"]]
+                return {"ok":False}
+            for field in ("challenge","attempts","issuer","expires"): del d[field]
             d["confirmed"]=True
         elif op=="revoke":
             del s["devices"][args["device"]]
@@ -201,7 +233,7 @@ class Household:
         else:
             raise ValueError("Unsupported operation")
         if op in ("child","family","profile","reset"):
-            for child in s["children"]: effective(s,child)
+            refresh_approval_periods(s)
             s["revision"]+=1
         s["events"]=[e for e in s["events"] if e["at"]>now-2592000][-499:]
         s["events"].append({"at":now,"actor":user,"operation":op})
@@ -214,9 +246,12 @@ class Household:
         require(isinstance(body,dict))
         if "ticket" in body:
             require(device not in s["devices"])
-            child,expiry=self.tickets.pop(digest(body["ticket"]))
+            child,expiry,issuer=self.tickets.pop(digest(body["ticket"]))
             require(expiry>now)
-            s["devices"][device]={"child":child,"keyHash":digest(key),"confirmed":False,"expires":expiry}
+            confirmation=secrets.token_hex(4)
+            s["devices"][device]={"child":child,"keyHash":digest(key),"confirmed":False,"expires":expiry,
+                                  "issuer":issuer,"attempts":0,"challenge":digest(confirmation)}
+            return {"pending":True,"confirmation":confirmation}
         d=s["devices"][device]
         require(secrets.compare_digest(digest(key),d["keyHash"]))
         if not d["confirmed"]:

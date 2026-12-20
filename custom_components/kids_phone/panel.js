@@ -56,6 +56,7 @@ class KidsPanel extends HTMLElement {
       const d=await this.call("read");
       if(d.setup){btn(main,"Designate me as first parent",async()=>{await this.call("claim");await this.refresh()});return}
       const can=r=>d.rights.includes(r);
+      const enroll=["manage","devices","contacts","location"].every(can);
       const save=async(op,args)=>{
         if(["child","family","profile","reset"].includes(op))args.expectedRevision=d.revision;
         await this.call(op,args);
@@ -65,10 +66,10 @@ class KidsPanel extends HTMLElement {
       el(main,"h2","Devices · policy "+d.revision);
       for(const [id,v] of Object.entries(d.devices)){
         const b=block(v.child+" · "+id.slice(-8));
-        el(b,"p",v.confirmed?"Last report "+(v.last?new Date(v.last*1000).toLocaleString():"pending"):"Compare these 8 characters with the phone before confirming.");
+        el(b,"p",v.confirmed?"Last report "+(v.last?new Date(v.last*1000).toLocaleString():"pending"):"Confirm using the separate code shown once on the phone.");
         if(v.status) el(b,"p","Device Owner "+(v.status.owner?"yes":"no")+" · policy received "+(v.status.revision||"pending")+" · enforcement unverified");
         if(v.status?.owner)el(b,"small","Last Android settings check · DNS "+(v.status.dns?"matched":"unverified")+" · VPN lockdown "+(v.status.vpn?"matched":"unverified"));
-        if(can("devices")&&!v.confirmed)btn(b,"Confirm phone",()=>save("confirm",{device:id,suffix:prompt("Enter the eight characters displayed on the phone")}));
+        if(enroll&&!v.confirmed)btn(b,"Confirm phone",()=>save("confirm",{device:id,confirmation:prompt("Enter the eight characters displayed on the phone")}));
         if(can("devices"))btn(b,"Revoke access",()=>confirm("Disconnect this phone? Local restrictions will remain.")&&save("revoke",{device:id}));
       }
       for(const [id,r] of Object.entries(d.requests||{}))if(r.state==="pending"){
@@ -124,7 +125,7 @@ class KidsPanel extends HTMLElement {
             await save("child",args);
           });
         }
-        if(can("devices")){
+        if(enroll){
           const l=field(b,"Local HTTPS address",location.origin);
           const e=field(b,"External HTTPS address");
           btn(b,"Pair phone",async()=>{

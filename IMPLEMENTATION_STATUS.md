@@ -1,0 +1,45 @@
+# Implementation checklist
+
+**Development preview.** This checklist covers the development preview, including packaged integration and kiosk recovery tests. The numbered rows match the product requirements. Each open row includes the next acceptance condition. A working subfeature does not close a whole requirement. Update this record alongside [test evidence](TEST_MATRIX.md) when behavior changes.
+
+| ID | Requirement | Available at baseline | Remaining acceptance |
+| --- | --- | --- | --- |
+| 01 | Device Owner | Agent, admin receiver and manual kiosk controls on an emulator | Verify supported provisioning, unattended reconciliation and safe removal. |
+| 02 | Separate apps | Agent and launcher debug APKs with a signature-protected provider | Verify signer mismatch rejection, partial upgrades and independent failure recovery. |
+| 03 | Ordinary install | Launcher and limited-protection message | Confirm loss of defaults is detected and reported on each supported Android version. |
+| 04 | Home Assistant | Config flow, dashboard, storage, commands and device endpoint | Verify browser onboarding and recovery from a backup. Authenticated server setup and restart passed. |
+| 05 | Enrollment | Short-lived QR, separate phone code, protected device proof and HTTPS | Verify camera, interrupted pairing, replacement and device identity recovery. |
+| 06 | Remote connectivity | Two HTTPS origins accepted by agent | Verify independent paths, invalid certificates, network transitions and failover. |
+| 07 | Households and children | Per-instance state, profiles and two-emulator pairing | Demonstrate isolation across two servers, multiple devices per child and household recovery. |
+| 08 | Editable defaults | Three starter profiles with editable fields | Validate every default, hide ineffective options and finish first run without raw JSON. |
+| 09 | Inheritance | Profile edits, app overrides and clearing overrides | Verify migration, reset, previews and conflicting edits across open dashboards. |
+| 10 | Delegation | Explicit grants and server-side authorization | Test real users, access removal, limited reads and native Home Assistant permissions. |
+| 11 | Parent access | Online approval, local PIN, retry delay and request expiry | Verify failed attempts, changed time, unavailable server and safe PIN recovery. |
+| 12 | Timed return | Elapsed-time and boot checks with launcher relock | Relock reliably with another app open, after process death and during an update. |
+| 13 | Offline operation | Last received policy retained | Verify prolonged isolation, role changes and reconciliation without an unrestricted interval. |
+| 14 | Calling | Dialer shortcut and dialer included in test kiosk | Validate inbound, unrestricted outbound and emergency UI on each carrier and handset. |
+| 15 | Approved SMS | Default SMS role, normalized recipients, family and child lists | Verify outbound and inbound on carrier, number variants, short codes and alternate reply paths. |
+| 16 | Silent retention | Synthetic inbox filtering and parent review | Check every notification surface, backups, other readers, lock screen and connected devices. |
+| 17 | Messaging options | Approval periods and basic individual texts | Missed-revision revocation tested in isolation. Verify real carrier behavior. Establish supported media, group and RCS behavior. |
+| 18 | Read-only views | Contacts and calendar provider readers | Validate event details, invitations and contact links cannot open editing or mail. |
+| 19 | Workspace | Relies on existing Android account sync | Demonstrate writable parent apps, sync continuity and no child access to email or account settings. |
+| 20 | App lifecycle | Per-package rules and manual kiosk allowlist | Enforce block and hide across entry points, install, remove and reconcile changes automatically. |
+| 21 | App sources | Source requirements documented | Complete parent-assisted Play and verified APK workflows with publisher checks. |
+| 22 | Apple Music | Generic app visibility and launch controls | Test per-child behavior, playback and available content restrictions. Mark unavailable provider features explicitly. |
+| 23 | Companion | Local zone logic is separate from Companion | Bind each device, show sensor freshness and distinguish stale telemetry from agent loss. Prevent child access. |
+| 24 | Foreground time | Local usage-event estimates and launch checks | Enforce while running and test screen lock, multi-window, clock changes and parent time. |
+| 25 | Budgets | Shared daily minutes and individual cap on allowed apps | Verify per-app exceptions, duplicate grants, warnings and overlapping caps. |
+| 26 | Schedules | Local weekday and weekend windows | Validate bedtime transitions, temporary grants, holidays and active expiry offline. |
+| 27 | Zones | Selected school boundary synced and evaluated against a recent fix | Verify arrival, departure, permission loss, stale fixes and schedule fallback in the field. |
+| 28 | Child requests | Parent unlock workflow and request configuration | Implement child-facing request types, routing, cooldowns, denials and temporary grants. |
+| 29 | Private DNS | Manual strict hostname, Android readback and recovery | Verify resolver behavior and drift on Wi-Fi, cellular, IPv4 and IPv6. |
+| 30 | VPN | Optional installed VPN lockdown configuration with agent exception | Test disconnection, system exemptions, Companion policy, reconnect and local recovery. |
+| 31 | Device safeguards | Test lock task, persistent Home and DNS/VPN restrictions | Verify user profiles, settings, external intents, accessibility, app stores and notification isolation. |
+| 32 | Automations | Management commands available to panel | Add bounded actions and events with authorization, idempotence and explicit parent decisions. |
+| 33 | Updates | Separate Android builds | Approve exact release, verify signers, stage paired updates and recover interrupted upgrades. |
+| 34 | Compliance | Last report, received revision, network settings and management event history in storage | Show desired versus observed state, drift, redacted audit trail and actionable recovery guidance. |
+| 35 | Recovery | Offline PIN, manual network and kiosk release, server revocation | Demonstrate offline recovery, full unenrollment, replacement, supported repair and server rollback. |
+
+## Release decision
+
+The current evidence supports further isolated development. Do not transfer a family SIM, depend on this build for safety or treat an emulator Device Owner result as production authorization. See [release gates](ROADMAP.md) and [security guidance](SECURITY.md).

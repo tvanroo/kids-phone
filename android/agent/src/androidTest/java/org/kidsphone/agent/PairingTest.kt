@@ -66,6 +66,9 @@ class PairingTest {
                     c.session(1)
                     val status = try { c.sync(raw) } finally { c.session(0) }
                     check(status.startsWith(if(op=="pair") "Confirm " else "Pairing rejected"))
+                    if(op=="pair")target.openFileOutput("fixture-confirm",0).use {
+                        it.write(status.substringAfter("Confirm ").substringBefore(" ").toByteArray())
+                    }
                     check(!prefs.contains("policy"))
                 }
                 "sync" -> {
