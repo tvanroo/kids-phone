@@ -143,3 +143,20 @@ adb -s emulator-5588 shell am instrument -w \
 The owner test passed on a freshly enrolled emulator and an upgraded one after reboot. It opened an external activity in parent mode, checked removal of the old parent task on relock and saw Android's blocked-app activity on a new attempt. It verified the dialer opened while locked, repaired a removed installation restriction and preserved a pre-existing VPN restriction on restoration. HandlerTest checked package classification on the ordinary emulator. These tests leave real calls, secure lock screen previews, vendor UI and third-party apps unverified.
 
 Set `KIDS_PHONE_GUARD_TEST=1` alongside `KIDS_PHONE_PAIR_TEST=1` in the two-phone rehearsal to request Settings as an allowed app and verify the integration receives a reserved result, both protections and locked kids mode. Run only on fresh test profiles. The combined installation and protection run passed with the packaged integration. This temporarily sets a persistent Home preference on the first emulator and releases the test kiosk before revocation.
+
+## Read-only contacts and calendar
+
+Use a fresh KidsPair emulator with no accounts, in child mode with the test kiosk released. Install both apps and the launcher test APK. The opt-in test adds synthetic local records and grants read access to the launcher. Discard the ephemeral emulator after the test.
+
+```sh
+serial=emulator-5586
+adb -s "$serial" emu avd name | tr -d '\r' | grep -qx KidsPair || exit 1
+adb -s "$serial" shell dumpsys account | grep -q 'Accounts: 0$' || exit 1
+adb -s "$serial" shell am instrument -w -e workspaceTest disposable \
+  -e class org.kidsphone.launcher.WorkspaceTest \
+  org.kidsphone.launcher.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The test passed on both owner and ordinary emulators. The owner emulator started without either read permission. The ordinary emulator already had contact access through its SMS role. Missing access led to the parent setup prompt. After dropping fixture setup privileges, the test checked that the launcher had neither write permission. It read the child screen through Android accessibility and verified the contact name and number and the event title. Those rows were static and the separate contact email, event description and location were absent.
+
+Free text in a display name or event title is still visible verbatim. These checks use local provider data. Workspace account synchronization, parent editing and the contents of other apps still need separate verification.

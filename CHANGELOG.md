@@ -6,6 +6,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- An opt-in Android test checks read-only contact and calendar rows, private fields and parent setup prompts on disposable emulators.
+
 - Added reversible Device Owner kiosk restrictions, parent-only app exclusions and separate dashboard readings for lock task and system safeguards.
 
 - Added single-use local APK approval, publisher and version checks, explicit parent submission and Android installation status.
