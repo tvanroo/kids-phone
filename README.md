@@ -54,6 +54,8 @@ Configure apps in a profile or add a child override. Choose Allow for an install
 
 The Device Owner test kiosk checks scheduled hours and shared and individual budgets during use. When a limit is reached it removes affected optional apps from Android lock task. The launcher checks the school zone when opening an app. Android can delay checks after process death, especially without exact alarm access. Ordinary installation checks shortcuts only.
 
+[Optional Home Assistant notifications](docs/automation.md) can remind parents to review pending decisions. Sharing is off by default.
+
 ### Extra time
 
 In Starter profiles, expand a profile to edit the maximum grant, request expiry and wait after a decline. Young Kids starts with a 15-minute maximum, 30-minute expiry and 30-minute wait. Save a child override to enable or disable requests for that child. In kids mode, open the agent and choose Ask for extra time. A parent with both Manage and Unlock permissions can refresh the panel, review the request and approve a shorter duration or decline. Check the request on the phone.

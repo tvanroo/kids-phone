@@ -24,7 +24,7 @@ sys.path[:]=[p for p in sys.path if Path(p).resolve()!=ROOT]
 
 
 @asynccontextmanager
-async def instance(root,claim=True):
+async def instance(root,claim=True,with_reminder=False):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0))
         port=sock.getsockname()[1]
@@ -36,6 +36,13 @@ async def instance(root,claim=True):
         f"homeassistant:\n  internal_url: https://127.0.0.1:{port}\nfrontend:\nconfig:\nhttp:\n  server_host: 127.0.0.1\n  server_port: {port}\n"
         f"  ssl_certificate: {root}/test.crt\n  ssl_key: {root}/test.key\n"
     )
+    if with_reminder:
+        import yaml
+        guide=await asyncio.to_thread((ROOT/"docs"/"automation.md").read_text)
+        example=yaml.safe_load(guide.split("```yaml",1)[1].split("```",1)[0])
+        assert example["initial_state"] is False
+        with (root/"configuration.yaml").open("a") as config:
+            config.write(yaml.safe_dump({"automation":[example]}))
     tls=ssl.create_default_context()
     ca.configure_trust(tls)
     print("Stage boot",flush=True)
@@ -96,6 +103,33 @@ async def instance(root,claim=True):
         await hass.async_stop()
 
 
+async def reminder(hass):
+    """Run the documented reminder with synthetic events in this isolated instance."""
+    from homeassistant.core import callback
+    from homeassistant.helpers.dispatcher import async_dispatcher_connect
+    from homeassistant.components.persistent_notification import SIGNAL_PERSISTENT_NOTIFICATIONS_UPDATED
+
+    entity,=hass.states.async_entity_ids("automation")
+    assert hass.states.get(entity).state=="off"
+    reminders=[]
+    @callback
+    def received(change, notifications):
+        if "kids_phone_review" in notifications:
+            reminders.append(notifications["kids_phone_review"]["message"])
+    remove=async_dispatcher_connect(hass,SIGNAL_PERSISTENT_NOTIFICATIONS_UPDATED,received)
+    try:
+        hass.bus.async_fire("kids_phone_request_pending",{"kind":"time"})
+        await hass.async_block_till_done()
+        assert reminders==[]
+        await hass.services.async_call("automation","turn_on",{"entity_id":entity},blocking=True)
+        hass.bus.async_fire("kids_phone_request_pending",{"kind":"time"})
+        await hass.async_block_till_done()
+        assert reminders==["Open Kids Phone to review pending requests."]
+    finally:
+        remove()
+    print("PASS documented request reminder",flush=True)
+
+
 async def run(root,second=False,android=False):
     if not second:
         _, archive = await asyncio.to_thread(integration,ROOT)
@@ -105,10 +139,11 @@ async def run(root,second=False,android=False):
             archive=actual
         with ZipFile(io.BytesIO(archive)) as bundle:
             bundle.extractall(root/"custom_components"/"kids_phone")
-    async with instance(root) as (hass,call,ca,port):
+    async with instance(root,with_reminder=not android) as (hass,call,ca,port):
         if android:
             await exercise(hass,call,ca,port)
         elif not second:
+            await reminder(hass)
             await call("child",name="Test",profile="Young Kids")
             qr=await call("pair",child="Test",hosts=[f"https://127.0.0.1:{port}"])
             assert qr["qr"].startswith("data:image/png")

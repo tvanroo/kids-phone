@@ -85,3 +85,15 @@ test("restore inherited requests while keeping child caps",async()=>{
   await click("Save child");
   assert.deepEqual(calls[0][1].overrides,{requests:{time:{minutes:8}}});
 });
+
+test("event sharing requires explicit opt-in and both rights",async()=>{
+  const data={rights:["manage","unlock"],permissions:{},profiles:{},devices:{},children:{},requestEvents:false};
+  const {calls,input,click}=await render(data);
+  assert.equal(input("Send request events").value,"off");
+  assert.equal(calls.length,0);
+  input("Send request events").value="on";
+  await click("Save event preference");
+  assert.deepEqual(calls,[["request_events",{enabled:true}]]);
+  const {root}=await render({...data,rights:["manage"]});
+  assert.doesNotMatch(root.textContent,/Send request events/);
+});

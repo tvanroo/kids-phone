@@ -31,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in 1 2 3; do
-            if "$RUNNER_TEMP/gradle-9.5.1/bin/gradle" --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/gradle.log"; then
+            if "$RUNNER_TEMP/gradle-9.5.1/bin/gradle" --no-daemon --info assembleDebug assembleDebugAndroidTest testDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/gradle.log"; then
               break
             fi
             if [ "$attempt" = 3 ] || ! grep -Eq 'could not resolve plugin artifact|Could not (GET|HEAD|download)|Read timed out' "$RUNNER_TEMP/gradle.log"; then

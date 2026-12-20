@@ -136,15 +136,26 @@ async def exercise(hass,admin,ca,server_port):
         await disconnect(a,"tcp:18464")
         await step(a,"sync",expected=40)
         await step(b, "sync", expected=20)
+        events=[]
+        async def capture(event):
+            events.append(dict(event.data))
+        unsubscribe=hass.bus.async_listen("kids_phone_request_pending",capture)
+        assert (await admin("read"))["requestEvents"] is False
+        await admin("request_events",denied=True,enabled=True)
         await step(a, "request")
         rid, = (await admin("read"))["requests"]
         await admin("decision", id=rid, approve=True, minutes=1)
         await step(a, "accept")
+        assert not events
+        await admin("request_events",enabled=True)
         await step(a, "askTime")
         pending=(await admin("read"))["requests"]
         time_id,=(key for key,r in pending.items() if r["kind"]=="time" and r["state"]=="pending")
         await admin("decision",id=time_id,approve=True,minutes=5)
         await step(a, "grantTime")
+        assert events==[{"kind":"time"}]
+        unsubscribe()
+        await admin("request_events",enabled=False)
         await admin("revoke", device=devices["A"])
         await step(a, "revoked")
         await step(b, "sync", expected=20)

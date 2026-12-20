@@ -7,6 +7,13 @@ pluginManagement {
                 includeGroupByRegex("androidx[.].*")
             }
         }
+        // Hosted runners occasionally lose access to Central. Use its Google
+        // mirror for Kotlin first, with the same fixed coordinates.
+        if (System.getenv("GITHUB_ACTIONS") == "true") {
+            maven("https://maven-central.storage-download.googleapis.com/maven2/") {
+                content { includeGroupByRegex("org[.]jetbrains.*") }
+            }
+        }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -22,6 +29,13 @@ pluginManagement {
 dependencyResolutionManagement {
     repositories {
         google { content { excludeGroupByRegex("org[.]jetbrains.*") } }
+        // Hosted runners occasionally lose access to Central. Use its Google
+        // mirror for Kotlin first, with the same fixed coordinates.
+        if (System.getenv("GITHUB_ACTIONS") == "true") {
+            maven("https://maven-central.storage-download.googleapis.com/maven2/") {
+                content { includeGroupByRegex("org[.]jetbrains.*") }
+            }
+        }
         mavenCentral()
     }
 }

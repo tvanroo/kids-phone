@@ -82,3 +82,22 @@ Set KIDS_PHONE_ZIP to the checked integration archive to also compare the instal
 Both emulators were reinstalled from the same versioned debug bundle after an initial file comparison failed to confirm a launcher match. On-device SHA-256 checks matched all four installed files to the paired APKs. The subsequent two-phone test rechecked those hashes and passed enrollment, independent profiles, offline retention, route recovery, Companion freshness, one-time unlock and revocation. The browser and restart tests used the same integration archive. An assertion checks each imported component module resides in the temporary installation.
 
 A separate run of the packaged launcher with the emulator SMS role retained both synthetic texts. The child saw one, the parent saw both, and after approval the child saw the new text without the previously hidden one. The offline PIN test rejected an immediate retry after a failed check. It accepted the correct PIN after the full elapsed-time delay.
+
+## Foreground timer and extra-time requests
+
+On an API 36 disposable Device Owner emulator running the Android changes from `731d64f`, the synthetic optional activity was in the foreground with a one-minute individual cap. The instrumentation test observed the remaining time reach zero, removal from lock task packages, continued lock task, and retention of the dialer and launcher. A separate denial run checked optional app removal without usage access. Approval history and parent expiry from Settings passed again.
+
+Repeat on an empty disposable Device Owner emulator with the launcher, agent and agent debug test APK installed. Use the emulator selection checks in [deployment](../DEPLOYMENT.md). Keep the screen awake. These tests reject non-emulator models and non-fixture preferences. Do not run them on an enrolled phone.
+
+```sh
+for mode in deny allow; do
+  adb -s "$ANDROID_SERIAL" shell appops set org.kidsphone.agent GET_USAGE_STATS "$mode"
+  adb -s "$ANDROID_SERIAL" shell am instrument -w \
+    -e class org.kidsphone.agent.LiveBudgetTest -e budgetTest "$mode" \
+    org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+done
+```
+
+Expect two one-test passes. The allowed run can take over a minute. Delayed alarms, multiple windows, clock changes and physical app behavior remain open.
+
+The HTTPS pairing test requests extra time, approves five minutes and checks that the same phone receives the bonus without opening an adult session. It verifies a second sync cannot increase the deadline, then simulates expiry by advancing the fixture to the end of the grant. The phone stays in kids mode. Event sharing starts off and a guest cannot turn it on. After the parent opts in, the server emits one event containing only the request kind.

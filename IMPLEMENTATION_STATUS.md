@@ -27,7 +27,7 @@
 | 21 | App sources | Source requirements documented | Complete parent-assisted Play and verified APK workflows with publisher checks. |
 | 22 | Apple Music | Generic app visibility and launch controls | Test per-child behavior, playback and available content restrictions. Mark unavailable provider features explicitly. |
 | 23 | Companion | Link an existing tracker per phone and compare tracker and sensor freshness with agent reports | Verify live Companion, permissions and stale reports on hardware. Prevent child access. |
-| 24 | Foreground time | Shared Android usage-event accounting, launch checks and Device Owner allowlist timer | Verify mid-session behavior, screen lock, multi-window, clock changes, delayed alarms and parent time. |
+| 24 | Foreground time | Shared Android usage-event accounting, launch checks and Device Owner allowlist timer | Repeat the one-minute emulator cutoff across screen lock, multi-window, clock changes, delayed alarms and parent time. |
 | 25 | Budgets | Shared daily minutes and individual cap on allowed apps | Verify per-app exceptions, duplicate grants, warnings and overlapping caps. |
 | 26 | Schedules | Local weekday and weekend windows | Validate bedtime transitions, temporary grants, holidays and active expiry offline. |
 | 27 | Zones | Selected school boundary synced and evaluated against a recent fix | Verify arrival, departure, permission loss, stale fixes and schedule fallback in the field. |
@@ -35,7 +35,7 @@
 | 29 | Private DNS | Manual strict hostname, Android readback and recovery | Verify resolver behavior and drift on Wi-Fi, cellular, IPv4 and IPv6. |
 | 30 | VPN | Optional installed VPN lockdown configuration with agent exception | Test disconnection, system exemptions, Companion policy, reconnect and local recovery. |
 | 31 | Device safeguards | Test lock task, persistent Home and DNS/VPN restrictions | Verify user profiles, settings, external intents, accessibility, app stores and notification isolation. |
-| 32 | Automations | Management commands available to panel | Add bounded actions and events with authorization, idempotence and explicit parent decisions. |
+| 32 | Automations | Opt-in request reminders after verified storage with no approval capability | Add bounded policy actions and test automation limits. |
 | 33 | Updates | Separate Android builds | Approve exact release, verify signers, stage paired updates and recover interrupted upgrades. |
 | 34 | Compliance | Requested and cached revisions, settings, roles, freshness and recent administrative actions in the dashboard | Add enforcement drift checks and actionable recovery guidance. |
 | 35 | Recovery | Offline PIN, manual network and kiosk release, server revocation | Demonstrate offline recovery, full unenrollment, replacement, supported repair and server rollback. |

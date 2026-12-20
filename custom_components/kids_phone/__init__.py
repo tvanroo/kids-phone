@@ -15,7 +15,7 @@ async def async_setup_entry(hass, entry):
     from homeassistant.helpers.storage import Store
     from homeassistant.helpers import entity_registry
     from homeassistant.auth.permissions.const import POLICY_READ
-    from .policy import RIGHTS, Household, initial, attach_boundary, companion_health
+    from .policy import RIGHTS, Household, initial, attach_boundary, companion_health, digest
 
     def mobile_entities(user):
         registry=entity_registry.async_get(hass)
@@ -27,23 +27,61 @@ async def async_setup_entry(hass, entry):
 
     if "kids_phone" in hass.data:
         return False
-    store=Store(hass,1,"kids_phone.household",private=True)
+    store=Store(hass,1,"kids_phone.household",private=True,atomic_writes=True)
     state=await store.async_load()
     household=Household(state)
     lock=asyncio.Lock()
     errors=(KeyError,TypeError,ValueError,AttributeError,PermissionError,IndexError)
 
-    async def change(callback):
+    def pending_event(previous, state, reply):
+        """Called under the household lock, only for an authenticated phone sync."""
+        if not state.get("requestEvents"):
+            return None
+        decision=reply.get("decision",{})
+        rid=decision.get("id")
+        if not rid or rid in previous["requests"]:
+            return None
+        req=state["requests"].get(rid)
+        if not req or req["state"]!="pending" or req["kind"] not in ("time","unlock"):
+            return None
+        now=int(time.time())
+        if req["until"]<=now:
+            return None
+        # Keep retries silent even after normal request pruning or an HA restart.
+        device=state["devices"][req["device"]]
+        receipts={k:v for k,v in device.get("requestReceipts",{}).items() if v>now}
+        key=digest(rid)
+        if key in receipts:
+            return None
+        receipts[key]=now+86400
+        device["requestReceipts"]=receipts
+        return req["kind"]
+
+    class StorageError(Exception):
+        """The transaction could not be verified."""
+
+    async def change(callback, *, phone=False):
         async with lock:
             candidate=Household(deepcopy(household.state))
             candidate.tickets=household.tickets.copy()
             response=callback(candidate)
             if isawaitable(response):
                 response=await response
+            notify=pending_event(household.state,candidate.state,response) if phone else None
             if candidate.state!=household.state:
-                await store.async_save(candidate.state)
+                try:
+                    await store.async_save(candidate.state)
+                    # HA may log write failures without raising. A fresh reader
+                    # avoids returning the writer's queued data during shutdown.
+                    reader=Store(hass,1,"kids_phone.household",private=True,read_only=True)
+                    if await reader.async_load()!=candidate.state:
+                        raise StorageError
+                except OSError as err:
+                    raise StorageError from err
             household.state=candidate.state
             household.tickets=candidate.tickets
+            if notify:
+                hass.bus.async_fire("kids_phone_request_pending",{"kind":notify})
             return response
 
     @websocket_api.websocket_command({
@@ -64,6 +102,17 @@ async def async_setup_entry(hass, entry):
             uid=connection.user.id
             op=msg["op"]
             grants=h.state["permissions"]
+            can_notify={"manage","unlock"}.issubset(grants.get(uid,()))
+            if op=="request_events":
+                args=msg["args"]
+                if not can_notify or set(args)!={"enabled"} or type(args["enabled"]) is not bool:
+                    raise PermissionError
+                h.state["requestEvents"]=args["enabled"]
+                now=int(time.time())
+                events=[e for e in h.state["events"] if e["at"]>now-2592000][-499:]
+                operation="request_events_on" if args["enabled"] else "request_events_off"
+                h.state["events"]=events+[{"at":now,"actor":uid,"operation":operation}]
+                return {"ok":True}
             # Discovery grants no rights. Re-read HA's directory while holding
             # the same household lock for the explicit recovery operation.
             if op in ("read","recover") and connection.user.is_owner is True:
@@ -89,7 +138,10 @@ async def async_setup_entry(hass, entry):
                     data=h.admin(uid,"read",{}) if grants.get(uid) else {}
                     return dict(data,recovery=True)
             if op=="recover": raise PermissionError
-            return h.admin(uid,op,msg["args"])
+            data=h.admin(uid,op,msg["args"])
+            if op=="read" and can_notify:
+                data["requestEvents"]=h.state.get("requestEvents",False)
+            return data
         try:
             if msg["op"]=="companion" and msg["args"].get("tracker"):
                 if msg["args"]["tracker"] not in mobile_entities(connection.user): raise PermissionError
@@ -118,6 +170,8 @@ async def async_setup_entry(hass, entry):
                 raw=json.dumps(data,separators=(",",":"))
                 data={"qr":await hass.async_add_executor_job(lambda: segno.make(raw).png_data_uri(scale=5))}
             connection.send_result(msg["id"],data)
+        except StorageError:
+            connection.send_error(msg["id"],"storage_error","Could not save settings. Please retry.")
         except errors:
             connection.send_error(msg["id"],"invalid_request","Check permissions, settings and expiration.")
 
@@ -131,8 +185,10 @@ async def async_setup_entry(hass, entry):
             try:
                 body=await request.json()
                 reply=await change(lambda h:h.phone(request.headers["X-Device"],
-                                  request.headers["X-Device-Proof"],body))
+                                  request.headers["X-Device-Proof"],body),phone=True)
                 attach_boundary(reply,hass.states.get)
+            except StorageError:
+                return web.Response(status=503)
             except errors:
                 return web.Response(status=403)
             return web.json_response(reply,headers={"Cache-Control":"no-store"})

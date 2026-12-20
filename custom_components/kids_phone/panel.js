@@ -200,6 +200,12 @@ class KidsPanel extends HTMLElement {
         }
       }
       if(can("manage")){
+        if(can("unlock") && typeof d.requestEvents==="boolean"){
+          const events=block("Request notifications");
+          el(events,"small","Share new request types with Home Assistant automations. Other event listeners may see when a child asks for time or parent access. No name, message or device ID is included.");
+          const toggle=select(events,"Send request events",{off:"Off",on:"On"},d.requestEvents?"on":"off");
+          btn(events,"Save event preference",()=>save("request_events",{enabled:toggle.value==="on"}));
+        }
         const access=block("Parent permissions");
         const user=field(access,"Home Assistant user ID");
         const choices=d.rights.map(right=>{
