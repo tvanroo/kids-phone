@@ -1,6 +1,7 @@
 """Kids Phone. Preview for isolated households."""
 import asyncio
 from copy import deepcopy
+from inspect import isawaitable
 import json
 import time
 from pathlib import Path
@@ -14,7 +15,7 @@ async def async_setup_entry(hass, entry):
     from homeassistant.helpers.storage import Store
     from homeassistant.helpers import entity_registry
     from homeassistant.auth.permissions.const import POLICY_READ
-    from .policy import Household, initial, attach_boundary, companion_health
+    from .policy import RIGHTS, Household, initial, attach_boundary, companion_health
 
     def mobile_entities(user):
         registry=entity_registry.async_get(hass)
@@ -37,6 +38,8 @@ async def async_setup_entry(hass, entry):
             candidate=Household(deepcopy(household.state))
             candidate.tickets=household.tickets.copy()
             response=callback(candidate)
+            if isawaitable(response):
+                response=await response
             if candidate.state!=household.state:
                 await store.async_save(candidate.state)
             household.state=candidate.state
@@ -49,14 +52,44 @@ async def async_setup_entry(hass, entry):
     })
     @websocket_api.async_response
     async def manage(hass, connection, msg):
-        def action(h):
+        async def action(h):
+            if connection.user.is_active is False or connection.user.system_generated is True:
+                raise PermissionError
             if h.state is None:
                 if not connection.user.is_admin: raise PermissionError
                 if msg["op"]=="read": return {"setup":True}
                 if msg["op"]!="claim": raise PermissionError
                 h.state=initial(connection.user.id)
                 return {"ok":True}
-            return h.admin(connection.user.id,msg["op"],msg["args"])
+            uid=connection.user.id
+            op=msg["op"]
+            grants=h.state["permissions"]
+            # Discovery grants no rights. Re-read HA's directory while holding
+            # the same household lock for the explicit recovery operation.
+            if op in ("read","recover") and connection.user.is_owner is True:
+                users=await hass.auth.async_get_users()
+                active={u.id:u for u in users if u.is_active and not u.system_generated}
+                if uid not in active or not active[uid].is_owner:
+                    raise PermissionError
+                complete=set(RIGHTS)
+                orphaned=not any(complete.issubset(grants.get(user,())) for user in active)
+                if op=="recover":
+                    if not orphaned or set(msg["args"])!={"confirm"} or msg["args"]["confirm"] is not True:
+                        raise PermissionError
+                    h.state["permissions"]={key:v for key,v in grants.items() if key in active}
+                    h.state["permissions"][uid]=list(RIGHTS)
+                    h.tickets={key:v for key,v in h.tickets.items() if v[2] in active}
+                    h.state["devices"]={key:d for key,d in h.state["devices"].items()
+                                        if d["confirmed"] or d.get("issuer") in active}
+                    now=int(time.time())
+                    events=[e for e in h.state["events"] if e["at"]>now-2592000][-499:]
+                    h.state["events"]=events+[{"at":now,"actor":uid,"operation":"recover"}]
+                    return {"ok":True}
+                if orphaned:
+                    data=h.admin(uid,"read",{}) if grants.get(uid) else {}
+                    return dict(data,recovery=True)
+            if op=="recover": raise PermissionError
+            return h.admin(uid,op,msg["args"])
         try:
             if msg["op"]=="companion" and msg["args"].get("tracker"):
                 if msg["args"]["tracker"] not in mobile_entities(connection.user): raise PermissionError

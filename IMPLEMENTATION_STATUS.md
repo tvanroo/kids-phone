@@ -7,7 +7,7 @@
 | 01 | Device Owner | Agent, admin receiver and manual kiosk controls on an emulator | Verify supported provisioning, unattended reconciliation and safe removal. |
 | 02 | Separate apps | Agent and launcher debug APKs with a signature-protected provider | Verify signer mismatch rejection, partial upgrades and independent failure recovery. |
 | 03 | Ordinary install | Launcher and limited-protection message | Confirm loss of defaults is detected and reported on each supported Android version. |
-| 04 | Home Assistant | Config flow, dashboard, storage, commands and device endpoint | Verify browser onboarding and recovery from a backup. Authenticated server setup and restart passed. |
+| 04 | Home Assistant | Config flow, dashboard, storage, commands and device endpoint | Verify recovery from a backup. Browser sign-in and first-parent setup passed. Authenticated server setup and restart passed. |
 | 05 | Enrollment | Short-lived QR, separate phone code, protected device proof and HTTPS | Verify camera, interrupted pairing, replacement and device identity recovery. |
 | 06 | Remote connectivity | Two HTTPS origins accepted by agent | Verify independent paths, invalid certificates, network transitions and failover. |
 | 07 | Households and children | Per-instance state, profiles and two-emulator pairing | Demonstrate isolation across two servers, multiple devices per child and household recovery. |

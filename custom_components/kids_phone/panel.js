@@ -18,7 +18,17 @@ class KidsPanel extends HTMLElement {
     section{padding:16px 20px;border-radius:16px;background:var(--card-background-color);margin:12px 0;border:1px solid var(--divider-color)}
     button,input,select,textarea{margin:5px 5px 5px 0;border:1px solid var(--divider-color);border-radius:9px;font:inherit;color:inherit;background:transparent;padding:9px;max-width:100%;box-sizing:border-box}
     button{cursor:pointer;background:#135952;color:white;padding:10px 16px}label{display:block}textarea{width:100%;font:14px monospace}
-    #error{color:var(--error-color)}img{max-width:100%}small{display:block}</style>
+    #error{color:var(--error-color)}img{max-width:100%}small{display:block}
+    main{overflow-wrap:anywhere}h1{font-size:30px}summary{cursor:pointer;font-weight:600;padding:12px 0}
+    strong{display:block;font-size:18px;margin-bottom:10px}
+    small{color:var(--secondary-text-color);margin:6px 0 12px;line-height:1.5}
+    button:disabled{opacity:.6;cursor:wait}
+    input:not([type=checkbox]),select{display:block;width:100%;min-height:44px;background:var(--card-background-color)}
+    label{font-size:15px;font-weight:500}button{min-height:44px}
+    :focus-visible{outline:3px solid var(--primary-color);outline-offset:3px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px}
+    @media(max-width:540px){main{padding:14px}section{padding:16px}button{width:100%}}
+    </style>
     <main><h1>Kids Phone</h1><small>Development preview · Synthetic test households only</small><p id="error" role="alert"></p></main>`;
     const el=(parent,tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;parent.append(node);return node};
     const main=root.querySelector("main");
@@ -55,12 +65,25 @@ class KidsPanel extends HTMLElement {
     try{
       const d=await this.call("read");
       if(d.setup){btn(main,"Designate me as first parent",async()=>{await this.call("claim");await this.refresh()});return}
+      if(d.recovery){
+        const recovery=block("Recover parent access");
+        el(recovery,"p","No active parent has all permissions. As the Home Assistant owner, you can restore full access to your account. This removes inactive accounts’ grants and pending enrollments. Confirmed phones and child settings stay in place.");
+        btn(recovery,"Recover full access",async()=>{
+          if(!confirm("Grant full parent permissions to your Home Assistant owner account?"))return;
+          await this.call("recover",{confirm:true});
+          await this.refresh();
+        });
+        if(!d.rights)return;
+      }
       const can=r=>d.rights.includes(r);
       const enroll=["manage","devices","contacts","location"].every(can);
       const save=async(op,args)=>{
         if(["child","family","profile","reset"].includes(op))args.expectedRevision=d.revision;
         await this.call(op,args);
         await this.refresh();
+        const success=el(root.querySelector("main"),"p","Saved in Home Assistant. Phones report changes after sync.");
+        success.setAttribute("role","status");
+        root.querySelector("#error").after(success);
       };
       btn(main,"Refresh status",()=>this.refresh());
       el(main,"h2","Devices · policy "+d.revision);
@@ -122,7 +145,7 @@ class KidsPanel extends HTMLElement {
           const n=can("contacts")?field(b,"Additional approved numbers",c.numbers.join(", ")):null;
           const overrides=c.overrides||{};
           const fields={};
-          let apps,advanced;
+          let apps;
           if(can("profiles")){
             el(b,"small","Leave minutes blank to follow the selected profile. Launch limits require Android usage access.");
             for(const [key,label] of Object.entries({weekday:"Weekday minutes",weekend:"Weekend minutes",onlineMinutes:"Online parent minutes",offlineMinutes:"Offline parent minutes"})){
@@ -134,15 +157,16 @@ class KidsPanel extends HTMLElement {
             };
             profile.onchange();
             apps=appEditor(b,overrides.apps,true);
-            const o=el(b,"details");el(o,"summary","Other overrides");
-            advanced=el(o,"textarea");
-            advanced.value=JSON.stringify(Object.fromEntries(Object.entries(overrides).filter(([k])=>!fields[k]&&k!=="apps")),null,2);
+            if(Object.keys(overrides).length)btn(b,"Reset all overrides",async()=>{
+              if(confirm("Keep the child’s contacts and restore all profile settings?"))
+                await save("child",{name,profile:c.profile,overrides:{}});
+            });
           }
           btn(b,"Save child",async()=>{
             const args={name,profile:profile.value};
             if(n)args.numbers=parse(n.value);
-            if(advanced){
-              const patch=JSON.parse(advanced.value);
+            if(apps){
+              const patch=Object.fromEntries(Object.entries(overrides).filter(([k])=>!fields[k]&&k!=="apps"));
               for(const [key,x] of Object.entries(fields)){
                 if(!x.checkValidity())throw Error();
                 if(x.value!=="")patch[key]=Number(x.value);
@@ -185,7 +209,10 @@ class KidsPanel extends HTMLElement {
       if(can("profiles")){
         el(main,"h2","Starter profiles");
         for(const [name,p] of Object.entries(d.profiles)){
-          const b=block(name);const f={};
+          const holder=el(main,"section");
+          const b=el(holder,"details");
+          el(b,"summary",name+" · "+p.weekday+" min weekdays · "+p.weekend+" min weekends");
+          const f={};
           btn(b,"Duplicate",async()=>{
             const copy=prompt("New profile name")?.trim();
             if(copy && !Object.hasOwn(d.profiles,copy))await save("profile",{name:copy,source:name,settings:{}});
@@ -195,8 +222,14 @@ class KidsPanel extends HTMLElement {
           });
           const readApps=appEditor(b,p.apps);
           el(b,"small","Parent session lengths apply on the phone. Schedules limit launcher shortcuts only. Apply DNS and VPN manually in the Device Owner agent.");
+          const controls=el(b,"div");controls.className="grid";
           for(const [k,title] of Object.entries({staleMinutes:"Mark reports stale after minutes",vpn:"Installed VPN package (optional)",onlineMinutes:"Online parent minutes",weekday:"Weekday minutes",weekend:"Weekend minutes",offlineMinutes:"Offline parent minutes",weekdayStart:"Weekday start",weekendStart:"Weekend start",end:"End time",individual:"Per-app minutes (0 means shared only)",dns:"Private DNS host"}))
-            f[k]=field(b,title,p[k],typeof p[k]==="number"?"number":"text");
+          {
+            const input=field(controls,title,p[k],typeof p[k]==="number"?"number":(k.endsWith("Start")||k==="end")?"time":"text");
+            if(input.type==="number"){input.min=k==="individual"?0:1;input.max=1440}
+            input.required=k!=="vpn";
+            f[k]=input;
+          }
           const zoneOptions={"":"No school restriction"};
           for(const id of d.availableZones||[])zoneOptions[id]=id;
           if(p.school.zone)zoneOptions[p.school.zone]=p.school.zone;
@@ -208,11 +241,18 @@ class KidsPanel extends HTMLElement {
             [families,standard].includes(p.dns)?p.dns:"custom");
           resolver.onchange=()=>{if(resolver.value!=="custom")f.dns.value=resolver.value;else f.dns.focus()};
           f.dns.oninput=()=>{resolver.value=[families,standard].includes(f.dns.value)?f.dns.value:"custom"};
-          const details=el(b,"details");el(details,"summary","Advanced settings");
-          const t=el(details,"textarea");t.rows=15;t.value=JSON.stringify(Object.fromEntries(Object.entries(p).filter(([k])=>!f[k]&&k!=="apps")),null,2);
-          btn(b,"Review changes",async()=>{const settings=JSON.parse(t.value);settings.apps=readApps();for(const [k,x] of Object.entries(f))settings[k]=x.type==="number"?+x.value:x.value;
-            settings.school.zone=zone.value;
-            if(zone.value&&!settings.zones.includes(zone.value))settings.zones.push(zone.value);
+          const schoolStart=field(b,"School starts",p.school.start,"time");
+          const schoolEnd=field(b,"School ends",p.school.end,"time");
+          schoolStart.required=schoolEnd.required=true;
+          btn(b,"Review changes",async()=>{
+            const settings={apps:readApps()};
+            for(const [k,x] of Object.entries(f)){
+              if(!x.reportValidity())return;
+              settings[k]=x.type==="number"?+x.value:x.value;
+            }
+            if(!schoolStart.reportValidity()||!schoolEnd.reportValidity())return;
+            settings.school={zone:zone.value,start:schoolStart.value,end:schoolEnd.value};
+            settings.zones=zone.value?[zone.value]:[];
             const preview=await this.call("preview",{name,settings});
             if(confirm("Apply to "+(preview.affected.join(", ")||"this profile")+"?"))await save("profile",{name,settings})});
         }

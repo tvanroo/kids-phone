@@ -60,3 +60,13 @@ The phone binds each online unlock request to a boot count and a two-minute elap
 The live two-emulator test created synthetic tracker and sensor registry entries under the mobile app platform, linked the tracker to the first phone and checked that the tracker was recent while its sensor was unavailable. Coordinates did not appear in the device summary. This exercises the integration only. Companion installation, real sensor reporting, permissions and background delivery remain physical pilot tasks.
 
 The Device Owner emulator test removed a managed app, made sure a later policy addition alone could not reinstate it, and started Android Settings in a parent session. With three seconds left in a compressed session, Android returned to the locked launcher. The test released the allowlist afterwards. This covers a running agent. Process death, long idle periods and the inexact alarm fallback require separate validation.
+
+## First-parent browser workflow
+
+Run `python tests/browser_home.py` with the test requirements, Playwright 1.58.0 and an installed Chromium browser. Set PLAYWRIGHT_CHROMIUM to its executable path if needed. This test starts an ephemeral, already-onboarded Home Assistant installation and creates a disposable local user. Test credentials stay inside the temporary fixture. The browser context is restricted to the loopback server. Its local certificate exception is confined to this test.
+
+The local browser run logged in through the Home Assistant sign-in screen, designated the first parent, added a child, saved an override and verified the server received it. It opened the pairing image at 375 pixels wide and checked that the main content did not overflow. This does not validate a camera, screen reader or a production login provider.
+
+## Recovering administrative access
+
+If all users with the full Kids Phone permission set have been deactivated or deleted, the active Home Assistant owner can open Kids Phone and explicitly recover access. Recovery rechecks the directory under the household lock and records the action. Previously confirmed phones retain access. The panel preserves active delegated users and removes inactive grants and their pending enrollment records. Tests cover changed directory state and two simultaneous attempts.

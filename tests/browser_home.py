@@ -1,0 +1,90 @@
+"""Run the real packaged panel in an isolated Chromium context. No traces or screenshots."""
+import asyncio
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import tempfile
+from urllib.parse import urlsplit
+
+from playwright.async_api import async_playwright
+from live_home import instance, integration, ROOT, ZipFile, io
+
+
+async def exercise(root):
+    # A disposable, already-onboarded Home Assistant installation, without any logins.
+    storage=root/".storage"
+    storage.mkdir()
+    (storage/"onboarding").write_text(json.dumps(dict(
+        version=4,minor_version=1,key="onboarding",
+        data={"done":["user","core_config","analytics","integration"]})))
+    _,archive=integration(ROOT)
+    with ZipFile(io.BytesIO(archive)) as bundle:
+        bundle.extractall(root/"custom_components"/"kids_phone")
+    async with instance(root,claim=False) as (hass,call,ca,port):
+        provider=hass.auth.get_auth_provider("homeassistant",None)
+        await provider.async_initialize()
+        name="parent"
+        password=secrets.token_urlsafe(32)
+        await provider.async_add_auth(name,password)
+        credentials=await provider.async_get_or_create_credentials({"username":name})
+        owner=next(u for u in await hass.auth.async_get_users() if u.is_owner)
+        await hass.auth.async_link_user(owner,credentials)
+        async with async_playwright() as pw:
+            browser=await pw.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM") or None)
+            try:
+                context=await browser.new_context(ignore_https_errors=True,service_workers="block")
+                origin=f"https://127.0.0.1:{port}"
+                async def local_only(route):
+                    if urlsplit(route.request.url).netloc==urlsplit(origin).netloc:
+                        await route.continue_()
+                    else:
+                        await route.abort()
+                await context.route("**/*",local_only)
+                page=await context.new_page()
+                page.set_default_timeout(15000)
+                stage="login"
+                try:
+                    await page.goto(origin+"/kids-phone")
+                    await page.locator('input[name="username"]').fill(name)
+                    await page.locator('input[type="password"]').fill(password)
+                    await page.locator('input[type="password"]').press("Enter")
+                    stage="first parent"
+                    await page.get_by_role("button",name="Designate me as first parent").click()
+                    stage="create child"
+                    await page.get_by_label("Display name").fill("Demo")
+                    await page.get_by_role("button",name="Add child",exact=True).click()
+                    await page.get_by_text("Demo · Young Kids",exact=True).wait_for()
+                    assert "Demo" in (await call("read"))["children"]
+                    stage="child override"
+                    await page.get_by_label("Offline parent minutes").first.fill("8")
+                    await page.get_by_role("button",name="Save child").click()
+                    await page.get_by_label("Offline parent minutes").first.wait_for()
+                    for _ in range(30):
+                        if (await call("read"))["children"]["Demo"]["overrides"].get("offlineMinutes")==8:
+                            break
+                        await asyncio.sleep(.1)
+                    else: raise AssertionError
+                    stage="mobile pairing"
+                    await page.set_viewport_size({"width":375,"height":812})
+                    await page.get_by_role("button",name="Pair phone").click()
+                    await page.get_by_role("img",name="Single-use pairing code",exact=False).wait_for()
+                    assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
+                except Exception as err:
+                    print("Browser check failed",stage,type(err).__name__,flush=True)
+                    raise RuntimeError("Browser behavior failed") from None
+                print("PASS browser login, claim, edit, pairing and mobile width",flush=True)
+            finally:
+                await browser.close()
+
+
+if __name__=="__main__":
+    if len(sys.argv)==1:
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run([sys.executable,__file__,tmp],check=True,timeout=120)
+    else:
+        root=Path(sys.argv[1])
+        if any(root.iterdir()): raise ValueError("Requires fresh test directory")
+        asyncio.run(exercise(root))

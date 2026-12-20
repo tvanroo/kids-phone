@@ -21,7 +21,7 @@ from scripts.package_preview import integration, ROOT
 
 
 @asynccontextmanager
-async def instance(root):
+async def instance(root,claim=True):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0))
         port=sock.getsockname()[1]
@@ -79,7 +79,7 @@ async def instance(root):
                 return result.get("result")
             print("Stage WebSocket",flush=True)
             await call("read",denied=True)
-            if (await call("read")).get("setup"):
+            if claim and (await call("read")).get("setup"):
                 await call("claim")
             await call("read",denied=True)
             try:
