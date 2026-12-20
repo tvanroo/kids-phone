@@ -81,7 +81,9 @@ class PolicyProvider:ContentProvider(){
     val hosts=JSONArray(pref.getString("hosts","[]"))
     val id=pref.getString("id","")!!
     if(request!=null) message.put("request",request).put("kind","unlock")
-    message.put("status",JSONObject().put("owner",owner()).put("revision",policy().optLong("revision",0)).put("agent",1))
+    val report=JSONObject().put("owner",owner()).put("revision",policy().optLong("revision",0)).put("agent",1)
+    NetworkPolicy(this).report(report)
+    message.put("status",report)
     for(i in 0 until hosts.length()) {
         val con=URL(hosts.getString(i)+"/api/kids_phone/sync").openConnection() as HttpsURLConnection
         try {

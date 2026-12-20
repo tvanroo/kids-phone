@@ -137,6 +137,16 @@ class Main:ComponentActivity(){
                         }
                     }
                     if(owner() && active() && pref.contains("policy")){
+                        val dns=policy().optString("dns")
+                        val vpn=policy().optString("vpn")
+                        if(pref.contains("networkChange")){
+                            Button(enabled=!busy,onClick={task{NetworkPolicy(this@Main).release()}}){Text("Restore network settings")}
+                        } else if(dns.isNotEmpty()){
+                            Text("Strict DNS · "+dns)
+                            Text(if(vpn.isEmpty()) "No managed VPN" else "Always-on VPN · "+vpn+" · lockdown")
+                            Text("Blocks changes to DNS and VPN. May interrupt internet. Verify your recovery PIN first.")
+                            Button(enabled=!busy,onClick={task{NetworkPolicy(this@Main).apply(dns,vpn)}}){Text("Apply test network settings")}
+                        }
                         Button(onClick={
                             status=runCatching { configureKiosk(true) }.getOrDefault("Setup incomplete. Check the dialer and launcher.")
                         }){Text("Prepare test kiosk")}

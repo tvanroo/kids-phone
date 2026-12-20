@@ -67,6 +67,7 @@ class KidsPanel extends HTMLElement {
         const b=block(v.child+" · "+id.slice(-8));
         el(b,"p",v.confirmed?"Last report "+(v.last?new Date(v.last*1000).toLocaleString():"pending"):"Compare these 8 characters with the phone before confirming.");
         if(v.status) el(b,"p","Device Owner "+(v.status.owner?"yes":"no")+" · policy received "+(v.status.revision||"pending")+" · enforcement unverified");
+        if(v.status?.owner)el(b,"small","Last Android settings check · DNS "+(v.status.dns?"matched":"unverified")+" · VPN lockdown "+(v.status.vpn?"matched":"unverified"));
         if(can("devices")&&!v.confirmed)btn(b,"Confirm phone",()=>save("confirm",{device:id,suffix:prompt("Enter the eight characters displayed on the phone")}));
         if(can("devices"))btn(b,"Revoke access",()=>confirm("Disconnect this phone? Local restrictions will remain.")&&save("revoke",{device:id}));
       }
@@ -163,9 +164,14 @@ class KidsPanel extends HTMLElement {
             if(confirm("Restore defaults for every child using this profile?"))await save("reset",{name});
           });
           const readApps=appEditor(b,p.apps);
-          el(b,"small","Parent session lengths apply on the phone. Schedules and DNS are saved here but enforcement is pending.");
-          for(const [k,title] of Object.entries({onlineMinutes:"Online parent minutes",weekday:"Weekday minutes",weekend:"Weekend minutes",offlineMinutes:"Offline parent minutes",dns:"Private DNS host"}))
+          el(b,"small","Parent session lengths apply on the phone. Schedules are pending. Apply DNS and VPN manually in the Device Owner agent.");
+          for(const [k,title] of Object.entries({vpn:"Installed VPN package (optional)",onlineMinutes:"Online parent minutes",weekday:"Weekday minutes",weekend:"Weekend minutes",offlineMinutes:"Offline parent minutes",dns:"Private DNS host"}))
             f[k]=field(b,title,p[k],typeof p[k]==="number"?"number":"text");
+          const families="family.cloudflare-dns.com",standard="one.one.one.one";
+          const resolver=select(b,"DNS preset",{[families]:"Cloudflare Families",[standard]:"Cloudflare standard",custom:"Custom provider"},
+            [families,standard].includes(p.dns)?p.dns:"custom");
+          resolver.onchange=()=>{if(resolver.value!=="custom")f.dns.value=resolver.value;else f.dns.focus()};
+          f.dns.oninput=()=>{resolver.value=[families,standard].includes(f.dns.value)?f.dns.value:"custom"};
           const details=el(b,"details");el(details,"summary","Advanced settings");
           const t=el(details,"textarea");t.rows=15;t.value=JSON.stringify(Object.fromEntries(Object.entries(p).filter(([k])=>!f[k]&&k!=="apps")),null,2);
           btn(b,"Review changes",async()=>{const settings=JSON.parse(t.value);settings.apps=readApps();for(const [k,x] of Object.entries(f))settings[k]=x.type==="number"?+x.value:x.value;

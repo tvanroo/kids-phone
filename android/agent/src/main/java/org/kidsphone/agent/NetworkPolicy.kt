@@ -1,0 +1,94 @@
+package org.kidsphone.agent
+
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
+import android.os.UserManager
+import org.json.JSONObject
+
+/** Explicit test-device enrollment. Never claim network filtering based on policy delivery. */
+class NetworkPolicy(private val context: Context) {
+    private val manager = context.getSystemService(DevicePolicyManager::class.java)
+    private val admin = ComponentName(context, Admin::class.java)
+    private val prefs = context.prefs()
+    private val restrictions = listOf(UserManager.DISALLOW_CONFIG_PRIVATE_DNS, UserManager.DISALLOW_CONFIG_VPN)
+    private val journal = "networkChange"
+    private val bypass = setOf(context.packageName)
+
+    fun report(status: JSONObject) {
+        if (!context.owner()) return
+        runCatching {
+            val desired = context.policy()
+            val vpn = desired.optString("vpn")
+            status.put("dns", dnsMatches(desired.optString("dns")))
+            status.put("vpn", vpn.isNotEmpty() && vpnMatches(vpn))
+        }
+    }
+
+    private fun dnsMatches(host:String) =
+        host.isNotEmpty() && manager.getGlobalPrivateDnsMode(admin) == DevicePolicyManager.PRIVATE_DNS_MODE_PROVIDER_HOSTNAME &&
+            manager.getGlobalPrivateDnsHost(admin) == host &&
+            restrictions.all { manager.getUserRestrictions(admin).getBoolean(it) }
+
+    @Suppress("DEPRECATION")
+    private fun vpnMatches(pkg:String) =
+        manager.getAlwaysOnVpnPackage(admin) == pkg && manager.isAlwaysOnVpnLockdownEnabled(admin) &&
+            manager.getAlwaysOnVpnLockdownWhitelist(admin) == bypass
+
+    fun apply(host:String,vpn:String):String {
+        check(context.owner() && context.active())
+        check(!prefs.contains(journal))
+        val p = context.policy()
+        require(host == p.getString("dns") && vpn == p.optString("vpn"))
+        require(host.length <= 253 && host.matches(Regex("""([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,63}""")))
+        if (vpn.isNotEmpty()) {
+            require(vpn != context.packageName && vpn != "org.kidsphone.launcher")
+            check(context.packageManager.getApplicationInfo(vpn,0).enabled)
+        }
+        if (manager.getGlobalPrivateDnsMode(admin) != DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC ||
+            manager.getAlwaysOnVpnPackage(admin) != null ||
+            restrictions.any { manager.getUserRestrictions(admin).getBoolean(it) }) {
+            return "Preserving existing network settings. Start with automatic DNS and no managed VPN."
+        }
+        val target = JSONObject().put("dns",host).put("vpn",vpn)
+        check(prefs.edit().putString(journal,target.toString()).commit())
+        return try {
+            check(manager.setGlobalPrivateDnsModeSpecifiedHost(admin,host) == DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR)
+            check(context.active())
+            if (vpn.isNotEmpty()) {
+                manager.setAlwaysOnVpnPackage(admin,vpn,true,bypass)
+                check(vpnMatches(vpn))
+            }
+            for (rule in restrictions) manager.addUserRestriction(admin,rule)
+            check(dnsMatches(host))
+            "Network settings verified on Android. Test connectivity separately."
+        } catch (failure: Exception) {
+            if (runCatching { restore() }.isSuccess) "Network setup failed. Previous settings restored."
+            else "Network setup incomplete. Use Restore network settings."
+        }
+    }
+
+    fun release():String {
+        check(context.owner() && context.active())
+        restore()
+        return "Automatic DNS restored. Test network restrictions released."
+    }
+
+    private fun restore() {
+        val change = JSONObject(requireNotNull(prefs.getString(journal,null)))
+        val active = manager.getAlwaysOnVpnPackage(admin)
+        if (active != null) {
+            check(active == change.getString("vpn"))
+            manager.setAlwaysOnVpnPackage(admin,null,false)
+            check(manager.getAlwaysOnVpnPackage(admin)==null)
+        }
+        for (rule in restrictions) manager.clearUserRestriction(admin,rule)
+        check(restrictions.none { manager.getUserRestrictions(admin).getBoolean(it) })
+        if (manager.getGlobalPrivateDnsMode(admin)==DevicePolicyManager.PRIVATE_DNS_MODE_PROVIDER_HOSTNAME) {
+            check(manager.getGlobalPrivateDnsHost(admin)==change.getString("dns"))
+            check(manager.setGlobalPrivateDnsModeOpportunistic(admin)==DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR)
+        }
+        check(manager.getGlobalPrivateDnsMode(admin)==DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC)
+        check(prefs.edit().remove(journal).commit())
+    }
+}
