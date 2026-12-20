@@ -141,7 +141,8 @@ async def run(root,second=False,android=False):
             bundle.extractall(root/"custom_components"/"kids_phone")
     async with instance(root,with_reminder=not android) as (hass,call,ca,port):
         if android:
-            await exercise(hass,call,ca,port)
+            run_id=(root/".android-pair-test").read_text()
+            await exercise(hass,call,ca,port,run_id,second)
         elif not second:
             await reminder(hass)
             await call("child",name="Test",profile="Young Kids")
@@ -157,14 +158,18 @@ if __name__=="__main__":
             for mode in ("setup","restart"):
                 subprocess.run([sys.executable,__file__,tmp,mode],check=True,timeout=90)
     else:
-        if len(sys.argv)!=3 or sys.argv[2] not in {"android","setup","restart"}:
+        if len(sys.argv)!=3 or sys.argv[2] not in {"android","android-resume","setup","restart"}:
             raise ValueError("Run without arguments")
         target=Path(sys.argv[1]).resolve()
-        if sys.argv[2]!="restart" and any(target.iterdir()):
-            raise ValueError("Use only a fresh temporary directory")
-        if sys.argv[2]=="restart" and not (target/".kids-phone-test").exists():
-            raise ValueError("Unknown test directory")
-        if sys.argv[2]=="setup": (target/".kids-phone-test").touch()
-        if sys.argv[2]=="android":
+        android=sys.argv[2] in {"android","android-resume"}
+        second=sys.argv[2] in {"restart","android-resume"}
+        marker=target/(".android-pair-test" if android else ".kids-phone-test")
+        if second:
+            if not marker.is_file(): raise ValueError("Unknown test directory")
+        else:
+            if any(target.iterdir()): raise ValueError("Use only a fresh temporary directory")
+            import secrets
+            marker.write_text(secrets.token_hex(8) if android else "")
+        if android:
             from test_pairing import exercise
-        asyncio.run(run(Path(sys.argv[1]),sys.argv[2]=="restart",sys.argv[2]=="android"))
+        asyncio.run(run(target,second,android))

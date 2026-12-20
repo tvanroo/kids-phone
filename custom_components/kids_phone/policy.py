@@ -429,7 +429,7 @@ class Household:
             if not secrets.compare_digest(d["challenge"],digest(proof.strip().lower())):
                 d["attempts"]+=1
                 if d["attempts"]>=3: del s["devices"][args["device"]]
-                return {"ok":False}
+                return {"ok":False,"remaining":max(0,3-d["attempts"])}
             for field in ("challenge","attempts","issuer","expires"): del d[field]
             d["confirmed"]=True
         elif op=="revoke":
@@ -474,6 +474,8 @@ class Household:
         now=int(time.time())
         require(re.fullmatch("[a-f0-9]{32}",device) and re.fullmatch("[a-f0-9]{64}",key))
         require(isinstance(body,dict))
+        if "renewConfirmation" in body:
+            require(body["renewConfirmation"] is True and set(body)<= {"renewConfirmation","status"})
         if "ticket" in body:
             require(device not in s["devices"])
             child,expiry,issuer=self.tickets.pop(digest(body["ticket"]))
@@ -486,6 +488,12 @@ class Household:
         require(secrets.compare_digest(digest(key),d["keyHash"]))
         if not d["confirmed"]:
             require(d["expires"]>now)
+            if "renewConfirmation" in body:
+                require("challenge" in d and d["attempts"]<3)
+                # Keep the original enrollment deadline, attempt counter and issuer.
+                confirmation=secrets.token_hex(4)
+                d["challenge"]=digest(confirmation)
+                return {"pending":True,"confirmation":confirmation}
             return {"pending":True}
         d["last"]=now
         status=body.get("status",{})

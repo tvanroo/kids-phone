@@ -91,7 +91,7 @@ class KidsPanel extends HTMLElement {
       el(main,"h2","Devices · policy "+d.revision);
       for(const [id,v] of Object.entries(d.devices)){
         const b=block(v.child+" · "+id.slice(-8));
-        el(b,"p",v.confirmed?"Last report "+(v.last?new Date(v.last*1000).toLocaleString():"pending"):"Confirm using the separate code shown once on the phone.");
+        el(b,"p",v.confirmed?"Last report "+(v.last?new Date(v.last*1000).toLocaleString():"pending"):"Enter the latest code from the phone. If it disappeared, unlock parent mode on the phone and choose Get replacement code. The original three-minute deadline still applies.");
         if(v.confirmed)el(b,"p","Agent report · "+v.freshness+" (stale after "+v.staleMinutes+" min)");
         if(v.status){
           const answer=k=>v.status[k]===true?"yes":v.status[k]===false?"no":"unknown";
@@ -235,7 +235,39 @@ class KidsPanel extends HTMLElement {
             btn(b,"Save tracker link",()=>save("companion",{device:id,tracker:tracker.value}));
           }
         }
-        if(enroll&&!v.confirmed)btn(b,"Confirm phone",()=>save("confirm",{device:id,confirmation:prompt("Enter the eight characters displayed on the phone")}));
+        if(enroll&&!v.confirmed){
+          const entry=field(b,"Confirmation code","", "password");
+          entry.autocomplete="one-time-code";
+          entry.spellcheck=false;
+          entry.autocapitalize="none";
+          const message=el(b,"p","");
+          message.setAttribute("role","alert");
+          btn(b,"Confirm phone",async()=>{
+            const confirmation=entry.value.trim().toLowerCase();
+            if(!/^[0-9a-f]{8}$/.test(confirmation)){
+              message.textContent="Enter eight characters using 0–9 and A–F. No attempt was used.";
+              entry.focus();
+              return;
+            }
+            entry.value="";
+            message.textContent="";
+            const result=await this.call("confirm",{device:id,confirmation,reportAttempts:true});
+            if(result?.ok===false && result.remaining!==0){
+              message.textContent="Code did not match. Check the latest code on this phone."+
+                (result.remaining===1?" One attempt left.":result.remaining===2?" Two attempts left.":"");
+              entry.focus();
+              return;
+            }
+            if(result?.ok!==true && result?.ok!==false)throw Error();
+            await this.refresh();
+            const confirmed=result.ok===true;
+            const notice=el(root.querySelector("main"),"p",confirmed?
+              "Phone confirmed. Choose Sync now on the phone to receive its settings.":
+              "Pairing stopped after three incorrect codes. Restart pairing on the phone and generate a new QR.");
+            notice.setAttribute("role",confirmed?"status":"alert");
+            root.querySelector("#error").after(notice);
+          });
+        }
         if(can("devices"))btn(b,"Revoke access",()=>confirm("Disconnect this phone? Local restrictions will remain.")&&save("revoke",{device:id}));
       }
       if(d.events?.length){

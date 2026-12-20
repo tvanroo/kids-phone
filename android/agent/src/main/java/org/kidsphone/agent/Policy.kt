@@ -120,12 +120,24 @@ fun Context.sync(qr:String?=null, request:String?=null, timeRequest:String?=null
 internal fun Context.claimApk(grant:ApprovedApk):Boolean =
     exchange(null,null,null,grant.id)=="Approval claimed"
 
-private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:String?=null):String {
+internal fun Context.renewConfirmation():String {
+    val start=prefs().getLong("start",0)
+    check(active())
+    return synchronized(transportLock) {
+        check(active() && prefs().getLong("start",0)==start &&
+            prefs().contains("hosts") && !prefs().contains("policy"))
+        exchange(null,null,null,renew=true)
+    }
+}
+
+private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:String?=null, renew:Boolean=false):String {
     require(listOfNotNull(qr,request,extra).size<=1)
     if(extra!=null && (extra!=timeRequest() || active())) return "Time request expired"
     val pref=prefs()
+    val sessionStart=pref.getLong("start",0)
     if(request!=null && pendingRequest()!=request) return "Approval request expired"
     val message=JSONObject()
+    if(renew)message.put("renewConfirmation",true)
     if(claim!=null)message.put("apkClaim",claim)
     if(qr!=null) {
         require(active() && !pref.contains("hosts"))
@@ -155,6 +167,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     NetworkPolicy(this).report(report)
     KioskSupervisor(this).report(report)
     message.put("status",report)
+    var rejected=0
     for(i in 0 until hosts.length()) {
         val started=SystemClock.elapsedRealtime()
         val con=URL(hosts.getString(i)+"/api/kids_phone/sync").openConnection() as HttpsURLConnection
@@ -171,15 +184,16 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             con.setFixedLengthStreamingMode(body.size)
             con.outputStream.use{it.write(body)}
             if(con.responseCode==403 && !pref.contains("policy")) {
-                pref.edit().remove("hosts").remove("proof").remove("id").commit()
-                return "Pairing rejected or expired. Scan a new code."
+                // An earlier endpoint may have consumed the ticket before its reply was lost.
+                rejected++
+                continue
             }
             if(con.responseCode!=200) continue
             val data=JSONObject(con.inputStream.bufferedReader().use{it.readText()})
             if(data.optBoolean("pending")) {
-                if(qr!=null && active() && data.has("confirmation"))
-                    return "Confirm "+data.getString("confirmation")+" in Home Assistant, then sync."
-                return "Waiting for confirmation. Restart pairing if the code is lost."
+                if((qr!=null || renew) && active() && pref.getLong("start",0)==sessionStart && data.has("confirmation"))
+                    return "Confirm "+data.getString("confirmation")+" for phone "+id.takeLast(8)+" in Home Assistant, then sync."
+                return "Waiting for confirmation. Unlock parent mode for a replacement code."
             }
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"))
             updateApkApproval(data,started)
@@ -213,6 +227,12 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
         } catch(e:java.io.IOException) {
             continue
         } finally { con.disconnect() }
+    }
+    if(!pref.contains("policy") && hosts.length()>0) {
+        if(rejected==hosts.length()) {
+            return "Pairing rejected or expired. Sync again or unlock and restart pairing."
+        }
+        return "Pairing interrupted. Sync again before restarting setup."
     }
     return "Unavailable · keeping saved policy"
 }

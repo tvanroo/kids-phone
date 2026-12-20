@@ -102,3 +102,11 @@ The live install and browser checks require a byte-for-byte match between the ar
 On the upgraded Device Owner emulator, Android continued using the old admin policy declaration after the APK changed. Reboot the disposable emulator after updating both packages. Sync again after returning to kids mode. Verify the current phone report shows managed mode, locked launcher and both activity and system protections. Confirm that parent mode is off. Treat missing, old or failed readings as incomplete setup. Keep the device with the parent until [the checks](docs/validation.md#kiosk-protection) pass.
 
 To back out, authenticate locally, release the test kiosk and verify the original restrictions and Home behavior before changing packages. Do not uninstall an active administrator or clear its data to recover. The saved restriction baseline is needed for restoration.
+
+## Interrupted pairing
+
+If the phone closes or loses its connection during setup, reopen the agent and choose **Sync now**. Check the selected child and pending phone in Home Assistant. If the parent already confirmed the device, sync retrieves the policy.
+
+If a phone is still awaiting confirmation and the code is gone, unlock parent mode on that phone and choose **Get replacement code**. Match the phone suffix shown in the agent with the device row in Home Assistant. Enter the latest eight-character code and sync again. Each replacement invalidates the previous code. The three-minute window starts at QR creation and allows three failed confirmation attempts in total. Ordinary sync never shows or replaces the code.
+
+If the window expired, the QR never reached the server, or the issuer lost access, revoke any abandoned pending entry, choose **Restart pairing** while unlocked and generate a fresh QR. Only use restart on a phone with no saved policy. The phone retains pending setup after a rejected request because the other endpoint may have accepted enrollment. Check both addresses before starting over. Never paste a QR, confirmation code or recovery PIN into a support ticket.

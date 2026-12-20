@@ -166,3 +166,48 @@ def test_companion_reports_independent_freshness_without_location_values(home):
     assert "companion" not in view["devices"][device]
     assert "events" not in view
     assert home.admin("parent","read",{})["devices"][device]["freshness"]=="stale"
+
+
+def test_pending_replacement_preserves_deadline_attempts_and_device(home):
+    device,key=token_hex(16),token_hex(32)
+    ticket=home.admin("parent","pair",dict(child="Demo",hosts=["https://example.org"]))
+    original=home.phone(device,key,ticket)["confirmation"]
+    record=home.state["devices"][device]
+    deadline=record["expires"]
+    challenge=record["challenge"]
+    renew={"renewConfirmation":True}
+    for invalid in ({"renewConfirmation":1},dict(renew,request=token_hex(16)),dict(renew,**ticket)):
+        with pytest.raises(ValueError):
+            home.phone(device,key,invalid)
+    with pytest.raises(ValueError):
+        home.phone(device,token_hex(32),renew)
+    assert record["challenge"]==challenge
+    def confirm(value):
+        return home.admin("parent","confirm",dict(device=device,confirmation=value))["ok"]
+    assert not confirm("wrong")
+    replacement=home.phone(device,key,renew)["confirmation"]
+    assert record["expires"]==deadline and record["attempts"]==1
+    assert home.phone(device,key,{})=={"pending":True}
+    assert not confirm(original)
+    home.phone(device,key,renew)
+    assert record["attempts"]==2
+    assert not confirm(replacement)
+    assert device not in home.state["devices"]
+    with pytest.raises(KeyError):
+        home.phone(device,key,renew)
+
+
+def test_expired_and_confirmed_devices_cannot_renew(home,monkeypatch):
+    for confirmed in (True,False):
+        device,key=token_hex(16),token_hex(32)
+        ticket=home.admin("parent","pair",dict(child="Demo",hosts=["https://example.org"]))
+        code=home.phone(device,key,ticket)["confirmation"]
+        if confirmed:
+            home.admin("parent","confirm",dict(device=device,confirmation=code))
+            result=home.phone(device,key,{"renewConfirmation":True})
+            assert "policy" in result and "confirmation" not in result
+        else:
+            deadline=home.state["devices"][device]["expires"]
+            monkeypatch.setattr("custom_components.kids_phone.policy.time.time",lambda: deadline)
+            with pytest.raises(ValueError):
+                home.phone(device,key,{"renewConfirmation":True})

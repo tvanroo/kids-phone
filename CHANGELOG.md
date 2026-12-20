@@ -6,6 +6,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- An unlocked parent can request a new confirmation code after interrupted enrollment. Pending setup survives an ambiguous endpoint failure. The original expiry and attempt limit remain in force.
+
 - A two-app VPN outage test checks both blocked and permitted connections against an isolated host endpoint and verifies local recovery.
 
 - An opt-in Android test checks read-only contact and calendar rows, private fields and parent setup prompts on disposable emulators.

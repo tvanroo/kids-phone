@@ -170,3 +170,11 @@ The agent test APK supplies an Android VPN service that never establishes a tunn
 Both clients reached the endpoint initially. The agent applied strict DNS and always-on lockdown through the parent workflow. During the outage the ordinary test app failed all three connection attempts and the management agent succeeded three times. After local rollback Android reported automatic DNS and no managed VPN. Both clients connected again. The server independently counted seven connections.
 
 This checks one IPv4 TCP path. The exception applies to the entire agent package. It does not limit the agent to specific hosts. This run cannot establish filtering quality, working tunnel reconnection, traffic behavior during transitions, system exemptions, IPv6 or carrier behavior.
+
+## Enrollment recovery
+
+The two-phone run injects a single HTTP 503 after Home Assistant commits a pending device. The other address sees a consumed ticket. A second emulator cannot redeem it. The harness shuts down Home Assistant and starts a new process from the same test directory. Another Android instrumentation process resumes using the original agent preferences. A test run identifier selects those preferences. The server receives no copy of the phone's local credential from the harness.
+
+The agent refuses replacement outside a parent session. Ordinary sync returns pending without a code. The test unlocks a synthetic parent session, requests a replacement, checks that an ordinary sync leaves it valid and enters the replacement through the parent WebSocket. After confirmation the original phone receives its assigned policy. The local directory and Android test profiles are disposable.
+
+The browser test uses a generated in-memory ticket and the real HTTPS phone endpoint. It checks malformed input, one wrong code, remaining attempts, clearing the input, an uppercase retry and subsequent policy delivery. Separate integration tests cover storage failure, disabled issuer, legacy error responses and removal after the last attempt. These tests do not exercise the camera or recovery after loss of the Android Keystore key.

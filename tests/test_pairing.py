@@ -4,7 +4,6 @@ import json
 import hashlib
 import os
 from pathlib import Path
-import secrets
 import sys
 
 import pytest
@@ -25,9 +24,14 @@ async def adb(port, *args, data=None):
 
 @pytest.mark.asyncio
 async def test_pair(tmp_path):
+    for phase in ("android","android-resume"):
+        await run_phase(tmp_path,phase)
+
+
+async def run_phase(tmp_path,phase):
     process=await asyncio.create_subprocess_exec(
         sys.executable,str(Path(__file__).with_name("live_home.py")),
-        str(tmp_path),"android",stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
+        str(tmp_path),phase,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
     try:
         output,_=await asyncio.wait_for(process.communicate(),360)
     except asyncio.TimeoutError:
@@ -40,7 +44,7 @@ async def test_pair(tmp_path):
         raise RuntimeError(f"Device integration failed at {frames[-5:]}")
 
 
-async def exercise(hass,admin,ca,server_port):
+async def exercise(hass,admin,ca,server_port,run,resume):
     a, b = 5586, 5588
     for port in (a, b):
         assert (await adb(port, "emu", "avd", "name")).splitlines()[0] == b"KidsPair"
@@ -63,7 +67,6 @@ async def exercise(hass,admin,ca,server_port):
 
     target=f"tcp:{server_port}"
     forwarded = []
-    run = secrets.token_hex(8)
 
     async def forward(port,endpoint):
         await adb(port,"reverse","--no-rebind",endpoint,target)
@@ -94,12 +97,31 @@ async def exercise(hass,admin,ca,server_port):
         for port in (a,b):
             await forward(port,"tcp:18463")
             await forward(port,"tcp:18464")
-        await admin("family", numbers=["+1"+"2025550100"])
-        await admin("child", name="A", profile="Young Kids")
-        await admin("child", name="B", profile="Young Kids", overrides={"weekday": 20})
-        first = await code("A")
-        await step(a, "pair", png=first)
-        await step(b, "replay", png=first)
+        if not resume:
+            await admin("family", numbers=["+1"+"2025550100"])
+            await admin("child", name="A", profile="Young Kids")
+            await admin("child", name="B", profile="Young Kids", overrides={"weekday": 20})
+            first = await code("A")
+            # Fail the HTTP response only after the real integration committed the phone.
+            # The second endpoint then sees a consumed ticket. Resume in a new process.
+            from aiohttp import web
+            from unittest.mock import patch
+            original=web.json_response
+            interrupted=False
+            def interrupt(data=None, **kwargs):
+                nonlocal interrupted
+                if not interrupted and isinstance(data,dict) and "confirmation" in data:
+                    interrupted=True
+                    return web.Response(status=503)
+                return original(data,**kwargs)
+            with patch.object(web,"json_response",interrupt):
+                await step(a,"interrupted",png=first)
+            assert interrupted
+            await step(b,"replay",png=first)
+            return
+        pending,=(await admin("read"))["devices"].values()
+        assert not pending["confirmed"] and "challenge" not in pending
+        await step(a,"recover")
         await step(b, "pair", png=await code("B"))
         devices = {dev["child"]: uid for uid,dev in (await admin("read"))["devices"].items()}
         assert set(devices) == {"A","B"}

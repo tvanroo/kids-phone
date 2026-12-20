@@ -73,7 +73,7 @@ class Main:ComponentActivity(){
     override fun onPause() {
         foreground=false
         visibilityEpoch++
-        if(status.startsWith("Confirm "))status="Sync again to check pairing"
+        if(status.startsWith("Confirm "))status="Sync or unlock for a replacement code"
         super.onPause()
     }
 
@@ -85,7 +85,7 @@ class Main:ComponentActivity(){
             val result=runCatching(work).getOrDefault("Check setup or input and retry")
             runOnUiThread {
                 status=if(result.startsWith("Confirm ") && (!foreground || epoch!=visibilityEpoch || !active()))
-                    "Sync again to check pairing" else result
+                    "Sync or unlock for a replacement code" else result
                 busy=false
                 version++
             }
@@ -106,7 +106,7 @@ class Main:ComponentActivity(){
             LaunchedEffect(Unit){
                 while(true){
                     kotlinx.coroutines.delay(1000)
-                    if(!active() && status.startsWith("Confirm "))status="Unlock and sync again to check pairing"
+                    if(!active() && status.startsWith("Confirm "))status="Unlock for a replacement code"
                     version++
                 }
             }
@@ -132,6 +132,8 @@ class Main:ComponentActivity(){
                     }
                     if(pref.contains("hosts")){
                         if(active() && !pref.contains("policy")){
+                            Text("A replacement invalidates the previous code. The original three-minute deadline and attempt limit still apply.")
+                            OutlinedButton(enabled=!busy,onClick={task{renewConfirmation()}}){Text("Get replacement code")}
                             OutlinedButton(enabled=!busy,onClick={task{restartPairing()}}){Text("Restart pairing")}
                         }
                         Button(enabled=!busy,onClick={task{sync()}}){Text("Sync now")}

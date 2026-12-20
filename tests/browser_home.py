@@ -89,13 +89,49 @@ async def exercise(root):
                     await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
                     stage="mobile pairing"
                     await page.set_viewport_size({"width":375,"height":812})
-                    await page.get_by_role("button",name="Pair phone").click()
-                    await page.get_by_role("img",name="Single-use pairing code",exact=False).wait_for()
+                    # Keep the generated ticket in memory. Android independently exercises QR decoding.
+                    import segno
+                    from unittest.mock import patch
+                    make=segno.make
+                    tickets=[]
+                    def generate(payload,*args,**kwargs):
+                        if isinstance(payload,str) and '"ticket"' in payload:
+                            tickets.append(json.loads(payload)["ticket"])
+                        return make(payload,*args,**kwargs)
+                    with patch.object(segno,"make",generate):
+                        await page.get_by_role("button",name="Pair phone").click()
+                        await page.get_by_role("img",name="Single-use pairing code",exact=False).wait_for()
+                    assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
+                    stage="confirmation"
+                    device=secrets.token_hex(16)
+                    headers={"X-Device":device,"X-Device-Proof":secrets.token_hex(32)}
+                    async def phone(body):
+                        response=await context.request.post(origin+"/api/kids_phone/sync",headers=headers,data=body)
+                        assert response.ok
+                        return await response.json()
+                    ticket,=tickets
+                    code=(await phone({"ticket":ticket}))["confirmation"]
+                    await page.get_by_role("button",name="Refresh status").click()
+                    field=page.get_by_label("Confirmation code",exact=True)
+                    submit=page.get_by_role("button",name="Confirm phone")
+                    await field.fill("short")
+                    await submit.click()
+                    await page.get_by_text("No attempt was used.",exact=False).wait_for()
+                    await field.fill(("1" if code[0]=="0" else "0")+code[1:])
+                    await submit.click()
+                    await page.get_by_text("Two attempts left.",exact=False).wait_for()
+                    assert await field.input_value()==""
+                    assert not await page.get_by_text("Saved in Home Assistant.",exact=False).count()
+                    assert (await phone({}))=={"pending":True}
+                    await field.fill(code.upper())
+                    await submit.click()
+                    await page.get_by_text("Phone confirmed.",exact=False).wait_for()
+                    assert "policy" in await phone({})
                     assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
                 except Exception as err:
-                    print("Browser check failed",stage,type(err).__name__,flush=True)
+                    print("Browser check failed",stage,type(err).__name__,err.__traceback__.tb_lineno,flush=True)
                     raise RuntimeError("Browser behavior failed") from None
-                print("PASS browser login, claim, edit, pairing and mobile width",flush=True)
+                print("PASS browser login, claim, edit, pairing, rejected code, retry and mobile width",flush=True)
             finally:
                 await browser.close()
 

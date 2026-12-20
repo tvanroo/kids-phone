@@ -49,7 +49,7 @@ class PairingTest {
             val prefs = c.prefs()
             check(!prefs.contains("hosts") || prefs.getBoolean("pairFixture",false))
             when (op) {
-                "pair", "replay" -> {
+                "pair", "replay", "interrupted" -> {
                     check(!prefs.contains("policy") && !prefs.contains("hosts"))
                     val bytes = Base64.decode(fixture.getString("png"), Base64.DEFAULT)
                     val bitmap = BitmapFactory.decodeByteArray(bytes,0,bytes.size)
@@ -66,11 +66,33 @@ class PairingTest {
                     check(prefs.edit().putBoolean("pairFixture",true).commit())
                     c.session(1)
                     val status = try { c.sync(raw) } finally { c.session(0) }
-                    check(status.startsWith(if(op=="pair") "Confirm " else "Pairing rejected"))
+                    when(op) {
+                        "interrupted" -> check(status.startsWith("Pairing interrupted") && prefs.contains("proof"))
+                        "replay" -> {
+                            check(status.startsWith("Pairing rejected") && prefs.contains("proof"))
+                            check(runCatching { c.restartPairing() }.isFailure)
+                            c.session(1)
+                            try { c.restartPairing() } finally { c.session(0) }
+                            check(!prefs.contains("proof"))
+                        }
+                        else -> check(status.startsWith("Confirm "))
+                    }
                     if(op=="pair")target.openFileOutput("fixture-confirm",0).use {
                         it.write(status.substringAfter("Confirm ").substringBefore(" ").toByteArray())
                     }
                     check(!prefs.contains("policy"))
+                }
+                "recover" -> {
+                    check(!c.active() && !prefs.contains("policy"))
+                    check(runCatching { c.renewConfirmation() }.isFailure)
+                    check(c.sync().startsWith("Waiting for confirmation"))
+                    c.session(1)
+                    val status=try { c.renewConfirmation() } finally { c.session(0) }
+                    check(status.startsWith("Confirm ") && !prefs.contains("policy"))
+                    check(c.sync().startsWith("Waiting for confirmation"))
+                    target.openFileOutput("fixture-confirm",0).use {
+                        it.write(status.substringAfter("Confirm ").substringBefore(" ").toByteArray())
+                    }
                 }
                 "sync" -> {
                     check(c.sync().startsWith("Received policy"))

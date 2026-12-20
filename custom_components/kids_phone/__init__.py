@@ -60,6 +60,11 @@ async def async_setup_entry(hass, entry):
     class StorageError(Exception):
         """The transaction could not be verified."""
 
+    async def check_issuer(device):
+        issuer=await hass.auth.async_get_user(device["issuer"])
+        if not issuer or not issuer.is_active or issuer.system_generated:
+            raise PermissionError
+
     async def change(callback, *, phone=False, request_device=None, claim=None):
         async with lock:
             candidate=Household(deepcopy(household.state))
@@ -67,6 +72,8 @@ async def async_setup_entry(hass, entry):
             response=callback(candidate)
             if isawaitable(response):
                 response=await response
+            if phone and response.get("pending"):
+                await check_issuer(candidate.state["devices"][request_device])
             if phone and "apkApproval" in response:
                 # A directory disable must take effect even if the household rights remain.
                 issuer=candidate.state["devices"][request_device]["apkApproval"]["issuer"]
@@ -153,6 +160,8 @@ async def async_setup_entry(hass, entry):
                     data=h.admin(uid,"read",{}) if grants.get(uid) else {}
                     return dict(data,recovery=True)
             if op=="recover": raise PermissionError
+            if op=="confirm" and uid in grants and "devices" in grants[uid]:
+                await check_issuer(h.state["devices"][msg["args"]["device"]])
             data=h.admin(uid,op,msg["args"])
             if op=="read" and can_notify:
                 data["requestEvents"]=h.state.get("requestEvents",False)
@@ -164,7 +173,11 @@ async def async_setup_entry(hass, entry):
                 target=await hass.auth.async_get_user(msg["args"]["user"])
                 if not target or not target.is_active or target.system_generated: raise PermissionError
             data=await change(action)
-            if data.get("ok") is False: raise ValueError
+            # Legacy panels treat every successful WebSocket response as a saved change.
+            if data.get("ok") is False and not (
+                msg["op"]=="confirm" and msg["args"].get("reportAttempts") is True
+            ):
+                raise ValueError
             if msg["op"]=="read" and "location" in data.get("rights",[]):
                 data["availableZones"]=sorted(zone for zone in hass.states.async_entity_ids("zone")
                     if connection.user.permissions.check_entity(zone,POLICY_READ))

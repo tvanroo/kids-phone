@@ -43,3 +43,70 @@ async def test_registration(tmp_path):
         pair = await dispatch("pair", child="Demo", hosts=["https://example.org"])
         assert pair["qr"].startswith("data:image/png")
         assert len(hass.data["kids_phone"].tickets) == 1
+
+
+@pytest.mark.asyncio
+async def test_pending_issuer_and_durable_replacement(tmp_path):
+    pytest.importorskip("homeassistant")
+    import json
+    from secrets import token_hex
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.storage import Store
+    from custom_components.kids_phone import async_setup_entry
+    from custom_components.kids_phone.policy import initial, digest, RIGHTS
+
+    hass=HomeAssistant(str(tmp_path))
+    http=MagicMock(async_register_static_paths=AsyncMock())
+    issuer=MagicMock(is_active=False,system_generated=False)
+    auth=MagicMock(async_get_user=AsyncMock(return_value=issuer))
+    with patch.object(type(hass),"http",http,create=True), \
+         patch.object(type(hass),"auth",auth,create=True), \
+         patch("homeassistant.components.panel_custom.async_register_panel",new_callable=AsyncMock), \
+         patch("homeassistant.components.websocket_api.async_register_command") as ws:
+        assert await async_setup_entry(hass,None)
+        view=http.register_view.call_args.args[0]
+        home=hass.data["kids_phone"]
+        home.state=initial("parent")
+        home.admin("parent","child",dict(name="Demo",profile="Young Kids"))
+        home.admin("parent","permissions",dict(user="helper",rights=list(RIGHTS)))
+        ticket=home.admin("helper","pair",dict(child="Demo",hosts=["https://example.org"]))
+        device,key=token_hex(16),token_hex(32)
+
+        async def post(body):
+            req=MagicMock(content_length=120,headers={"X-Device":device,"X-Device-Proof":key},
+                          json=AsyncMock(return_value=body))
+            return await view.post(req)
+
+        assert (await post(ticket)).status==403
+        assert not home.state["devices"]
+        issuer.is_active=True
+        first=json.loads((await post(ticket)).body)["confirmation"]
+        renew={"renewConfirmation":True}
+        issuer.is_active=False
+        assert (await post(renew)).status==403
+        conn=MagicMock()
+        conn.user.id="parent"
+        args=dict(device=device,confirmation=first)
+        await ws.call_args.args[1].__wrapped__(hass,conn,dict(id=1,op="confirm",args=args))
+        conn.send_error.assert_called_once()
+        assert not home.state["devices"][device]["confirmed"]
+        issuer.is_active=True
+        with patch.object(Store,"async_save",side_effect=OSError):
+            assert (await post(renew)).status==503
+        assert home.state["devices"][device]["challenge"]==digest(first)
+        replacement=json.loads((await post(renew)).body)["confirmation"]
+        saved=await Store(hass,1,"kids_phone.household",private=True,read_only=True).async_load()
+        assert saved["devices"][device]["challenge"]==digest(replacement)
+        assert "confirmation" not in saved["devices"][device]
+        assert json.loads((await post({})).body)=={"pending":True}
+        wrong=dict(device=device,confirmation="wrong")
+        conn.reset_mock()
+        await ws.call_args.args[1].__wrapped__(hass,conn,dict(id=2,op="confirm",args=wrong))
+        conn.send_error.assert_called_once()
+        conn.send_result.assert_not_called()
+        for remaining in (1,0):
+            conn.reset_mock()
+            await ws.call_args.args[1].__wrapped__(hass,conn,dict(
+                id=3,op="confirm",args=dict(wrong,reportAttempts=True)))
+            conn.send_result.assert_called_once_with(3,{"ok":False,"remaining":remaining})
+        assert device not in home.state["devices"]
