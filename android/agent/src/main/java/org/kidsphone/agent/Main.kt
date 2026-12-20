@@ -127,11 +127,9 @@ class Main:ComponentActivity(){
                         Button(enabled=!busy,onClick={task{sync()}}){Text("Sync now")}
                         if(!active() && pref.contains("policy")){
                             Button(enabled=!busy,onClick={
-                                val id=pref.getString("request",null) ?: randomHex(16)
-                                pref.edit().putString("request",id).commit()
-                                task{sync(request=id)}
+                                task{sync(request=beginRequest())}
                             }){Text("Request parent access")}
-                            pref.getString("request",null)?.let{id->
+                            pendingRequest()?.let{id->
                                 Button(enabled=!busy,onClick={task{sync(request=id)}}){Text("Check approval")}
                             }
                         }

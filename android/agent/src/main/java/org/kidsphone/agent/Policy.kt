@@ -21,9 +21,27 @@ fun Context.boot() = Settings.Global.getInt(contentResolver,Settings.Global.BOOT
 fun Context.active():Boolean = prefs().run {
     parentActive(getLong("start",0), SystemClock.elapsedRealtime(),getInt("minutes",0),getInt("boot",-1),boot())
 }
-fun Context.session(minutes:Int) {
+fun Context.pendingRequest():String? = prefs().run {
+    val id=getString("request",null) ?: return@run null
+    if(parentActive(getLong("requestStart",0),SystemClock.elapsedRealtime(),2,
+            getInt("requestBoot",-1),boot())) id else null
+}
+
+@Synchronized fun Context.beginRequest():String {
+    check(!active() && prefs().contains("policy"))
+    pendingRequest()?.let { return it }
+    val id=randomHex(16)
+    val bootId=boot()
+    check(bootId>=0)
+    check(prefs().edit().putString("request",id).putInt("requestBoot",bootId)
+        .putLong("requestStart",SystemClock.elapsedRealtime()).commit())
+    return id
+}
+
+@Synchronized fun Context.session(minutes:Int) {
+    require(minutes in 0..1440)
     check(prefs().edit().putLong("start",SystemClock.elapsedRealtime()).putInt("boot",boot())
-        .putInt("minutes",minutes).commit())
+        .putInt("minutes",minutes).remove("request").remove("requestStart").remove("requestBoot").commit())
 }
 fun Context.policy()=JSONObject(prefs().getString("policy","{}")!!)
 fun randomHex(bytes:Int)=ByteArray(bytes).also { SecureRandom().nextBytes(it) }.joinToString(""){"%02x".format(it)}
@@ -65,8 +83,20 @@ class PolicyProvider:ContentProvider(){
         .putString("boundary",boundary?.toString()).commit())
 }
 
-@Synchronized fun Context.sync(qr:String?=null, request:String?=null):String {
+// Serialize network exchanges separately so local relocking never waits on HTTPS.
+private val transportLock=Any()
+fun Context.sync(qr:String?=null, request:String?=null):String =
+    synchronized(transportLock) { exchange(qr,request) }
+
+@Synchronized private fun Context.consumeApproval(request:String, minutes:Int):Boolean {
+    if(active() || pendingRequest()!=request || minutes !in 1..1440) return false
+    session(minutes)
+    return true
+}
+
+private fun Context.exchange(qr:String?, request:String?):String {
     val pref=prefs()
+    if(request!=null && pendingRequest()!=request) return "Approval request expired"
     val message=JSONObject()
     if(qr!=null) {
         require(active() && !pref.contains("hosts"))
@@ -111,11 +141,12 @@ class PolicyProvider:ContentProvider(){
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"))
             val d=data.optJSONObject("decision")
             if(request!=null && d!=null && d.getString("id")==request && d.getString("state")=="approved" &&
-                d.getLong("until")*1000L>System.currentTimeMillis() && pref.getString("request",null)==request) {
-                check(pref.edit().remove("request").commit())
-                session(d.getInt("minutes"))
+                d.getLong("until")*1000L>System.currentTimeMillis() && pendingRequest()==request &&
+                d.getString("device")==id && d.getString("kind")=="unlock" && consumeApproval(request,d.getInt("minutes"))) {
                 return "Parent access granted"
             }
+            if(request!=null && d?.optString("state")=="denied" && pendingRequest()==request)
+                check(pref.edit().remove("request").commit())
             return d?.optString("state") ?: "Received policy "+policy().getLong("revision")
         } catch(e:java.io.IOException) {
             continue

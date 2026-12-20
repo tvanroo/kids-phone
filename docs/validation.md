@@ -47,3 +47,7 @@ On an ordinary API 36 emulator, TimeLimitsTest exercised the Android usage servi
 The two-emulator HTTPS test also delivered an artificial zone boundary to both devices. The integration exports only the selected zone ID, latitude, longitude and radius. No real location or GPS transition was tested. The launcher checks a last known fix when visible and has no background location permission. Ongoing app termination, notification escape paths and multi-device totals remain open.
 
 Run the panel tests with Node and jsdom 26.1.0 available using `node --test tests/panel.cjs`. They exercise first-parent setup and child overrides with a simulated Home Assistant connection.
+
+## Parent request lifetime
+
+The phone binds each online unlock request to a boot count and a two-minute elapsed-time window. It checks the device, request ID, decision kind, server expiry and session duration before consumption. Starting or ending a parent session clears the request. Offline PIN recovery and relocking use a separate lock from network transport. The two-phone test simulates an invalid boot count, confirms the abandoned request is rejected, accepts a fresh approval, and verifies that ending the session prevents reuse.

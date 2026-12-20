@@ -78,15 +78,18 @@ class PairingTest {
                     } else check(!prefs.contains("boundary"))
                 }
                 "request" -> {
-                    val id=randomHex(16)
-                    check(prefs.edit().putString("request",id).commit())
+                    val abandoned=c.beginRequest()
+                    check(prefs.edit().putInt("requestBoot",-1).commit())
+                    check(c.sync(request=abandoned)=="Approval request expired")
+                    val id=c.beginRequest()
+                    check(id!=abandoned && c.beginRequest()==id)
                     check(c.sync(request=id)=="pending" && !c.active())
                 }
                 "accept" -> {
                     val id=requireNotNull(prefs.getString("request",null))
                     check(c.sync(request=id)=="Parent access granted" && c.active())
                     c.session(0)
-                    c.sync(request=id)
+                    check(c.sync(request=id)=="Approval request expired")
                     check(!c.active())
                 }
                 "revoked" -> {
