@@ -1,0 +1,79 @@
+# Deploying a Kids Phone development preview
+
+Use a disposable emulator with no SIM or personal account and a separate, disposable Home Assistant instance. Never expose this build publicly or depend on it for a child's safety. Production deployment, enrollment of a real device and distribution of a production release require separate approval.
+
+## Build a matched local bundle
+
+Start from a reviewed clean checkout of one commit. Use Python 3.13, JDK 21 and Gradle 9.5.1. Set ANDROID_HOME to an Android SDK with platform 37.0, build tools 37.0.0 and platform tools. Add adb to PATH. Keep both apps on one development signing identity. Never distribute its private key.
+
+```sh
+set -eu
+test -z "$(git status --porcelain)"
+python3 scripts/public_check.py
+(cd android && gradle --no-daemon --rerun-tasks assembleDebug assembleDebugAndroidTest testDebugUnitTest)
+bundle="$(python3 scripts/package_preview.py)"
+python3 scripts/package_preview.py --verify "$bundle"
+(cd "$bundle" && shasum -a 256 -c SHA256SUMS)
+```
+
+The local bundle under `.lab/packages/<version>-dev/<content-id>/` contains four files.
+
+- The agent and launcher debug APKs share a signer and version code. Their version names must match the integration version with a development suffix.
+- The versioned integration ZIP contains a fixed list of integration files rooted at manifest.json. Compiled caches, secrets and household state are excluded.
+- SHA256SUMS contains exactly three checksums and relative filenames.
+
+Verification checks the integration bytes against this checkout and examines the Android packages using aapt2 and apksigner. The integration archive is deterministic for identical inputs. Debug APKs can differ across builds and hosts. Matching signers and checksums cannot establish publisher identity. Only install your own freshly built previews. Keep the checkout revision and verified bundle together for rollback. CI builds and checks the pair without uploading binaries.
+
+## Install into isolated Home Assistant
+
+1. Start a private Home Assistant 2026.2.3 test instance with its own configuration directory. Enable the frontend and a trusted HTTPS endpoint reachable by the test phones. Keep authentication, certificates and local configuration outside this repository. Stop the test instance before installing the component.
+2. Set HA_TEST_CONFIG to the fresh test configuration directory. The commands below refuse to overwrite an existing integration.
+
+```sh
+component="${HA_TEST_CONFIG:?Choose an isolated test config}/custom_components/kids_phone"
+test ! -e "$component"
+mkdir -p "$(dirname "$component")"
+mkdir "$component"
+unzip -q "$bundle"/kids_phone-*.zip -d "$component"
+test -f "$component/manifest.json"
+```
+
+3. Restart the test instance. In Settings → Devices & services → Add integration choose Kids Phone. Open the sidebar panel, claim the household as the initial administrator and create a synthetic child with the Young Kids profile. Verify that an undesignated account cannot read the household.
+4. For [HACS custom repository testing](https://www.hacs.xyz/docs/faq/custom_repositories/), use a different test instance. Select the Integration category and enter `https://github.com/tvanroo/kids-phone`. This repository uses the [standard integration layout](https://www.hacs.xyz/docs/publish/integration/) and [root metadata](https://www.hacs.xyz/docs/publish/start/). Branch-based HACS installation can differ from a specific local bundle. Check the revision and manifest version before enrolling. Neither a default-store listing nor a successful HACS client installation is asserted here.
+
+## Install the Android pair
+
+Select a fresh API 36 Android emulator and confirm its AVD name before continuing. Set ANDROID_SERIAL to its emulator serial. Leave all real phones disconnected. Do not install either instrumentation APK.
+
+```sh
+case "${ANDROID_SERIAL:?Choose a disposable emulator}" in emulator-[0-9]*) ;; *) exit 1 ;; esac
+adb -s "$ANDROID_SERIAL" emu avd name
+```
+
+After verifying that the emulator is disposable, install the agent first and then the launcher.
+
+```sh
+adb -s "$ANDROID_SERIAL" install "$bundle"/kids-phone-agent-*-dev.apk
+adb -s "$ANDROID_SERIAL" install "$bundle"/kids-phone-launcher-*-dev.apk
+```
+
+Start with ordinary installation. For the separate experimental Device Owner run use a fresh disposable AVD without accounts, install the pair and run the following only against that emulator before setup.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell dpm set-device-owner org.kidsphone.agent/.Admin
+adb -s "$ANDROID_SERIAL" shell dpm list-owners
+```
+
+Stop if the owner differs or provisioning fails. Never remove another controller or reset a phone to continue.
+
+1. In the agent set a unique recovery PIN, then unlock offline. Generate a pairing QR for the child in the household panel. Scan it in the agent and enter the separate one-time confirmation code from the agent in the panel. Sync and confirm the expected revision on both sides.
+2. Open Kids Phone in parent mode and set the Home and SMS roles. Grant only the permissions being tested. Confirm that an approved synthetic SMS is visible and an unapproved one remains private. Test recovery before selecting Prepare test kiosk on the Device Owner emulator.
+3. Confirm the launcher returns to kids mode at expiry. Disconnect the isolated server and repeat offline recovery. Verify reboot, calling access without placing real calls, and the remaining checks in [validation](docs/validation.md). A revision report alone is insufficient evidence of enforcement.
+
+## Upgrade and rollback drill
+
+Take an isolated server backup and a matching emulator snapshot before an upgrade. Include data and software versions for both sides. Keep every backup out of Git. Build the candidate from another clean checkout with the same signing identity and verify the complete bundle. Reject mismatched signers, components or unsupported data migrations. Test any server and app compatibility window in isolation.
+
+For rehearsal, stop the test server, preserve its existing component directory outside custom_components, and extract the new ZIP into a fresh directory. Restart and inspect integration loading before installing the two verified APKs with adb install -r on the disposable emulator. Confirm policy revision, parent recovery, roles and message visibility before resuming tests.
+
+If an upgrade fails, isolate the test network and restore the matching pre-upgrade server and emulator snapshots together. Never force an APK downgrade or reuse a rolled-back server against a live household. Recheck connectivity, policy revision, offline PIN, parent expiry and device revocations. Revoked credentials must stay revoked. If that cannot be demonstrated, keep the snapshot isolated. This procedure is a test plan until verified on the exact upgrade path. Production rollback, signing and unattended updates remain separate gates.

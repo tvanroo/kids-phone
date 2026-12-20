@@ -53,3 +53,11 @@ def test_staged_and_outgoing(tmp_path):
     run("git","commit","-qm","Unsafe intermediate commit")
     run("git","commit","-qam","Restore")
     push(1)
+
+
+def test_only_reviewed_icon_allowed():
+    path = "custom_components/kids_phone/brand/icon.png"
+    icon = (Path(__file__).resolve().parents[1]/path).read_bytes()
+    assert audit(path,icon) is None
+    assert audit(path,icon+b"changed")
+    assert audit("screenshot.png",icon)

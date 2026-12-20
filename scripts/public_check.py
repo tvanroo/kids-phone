@@ -1,4 +1,5 @@
 """Inspect Git blobs directly. Never echo sensitive content, paths or matching lines."""
+import hashlib
 import os
 import re
 import subprocess
@@ -19,6 +20,9 @@ PATTERNS = {
     "phone": rb"\+[1-9]\d{9,14}\b",
 }
 def audit(path, body):
+    # Only this reviewed, project-generated icon may bypass the binary ban.
+    if path=="custom_components/kids_phone/brand/icon.png" and hashlib.sha256(body).hexdigest()=="6020bb0a18036ab6b3d157ab3c43305a51d8420b18589afa4208a757026da51f":
+        return None
     if BLOCKED.search(path) or '..' in PurePosixPath(path).parts:
         return "forbidden filename"
     if len(body) > 1_000_000 or b'\0' in body:

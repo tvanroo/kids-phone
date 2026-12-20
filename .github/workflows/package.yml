@@ -1,0 +1,38 @@
+name: Preview packaging
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check package controls
+        run: |
+          python3 scripts/public_check.py
+          python3 -m venv .venv
+          .venv/bin/python -m pip install pytest==8.4.2
+          .venv/bin/python -m pytest -q tests/test_packaging.py
+      - name: Provision pinned Gradle and Android tool versions
+        run: |
+          set -eu
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o gradle.zip https://services.gradle.org/distributions/gradle-9.5.1-bin.zip
+          echo "bafc141b619ad6350fd975fc903156dd5c151998cc8b058e8c1044ab5f7b031f  gradle.zip" | sha256sum -c -
+          unzip -q gradle.zip
+      - name: Build Android pair and tests
+        working-directory: android
+        run: |
+          "$RUNNER_TEMP/gradle-9.5.1/bin/gradle" --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
+      - name: Verify local artifacts without publishing
+        run: |
+          set -eu
+          bundle="$(python3 scripts/package_preview.py)"
+          python3 scripts/package_preview.py --verify "$bundle"
+          (cd "$bundle" && sha256sum -c SHA256SUMS)

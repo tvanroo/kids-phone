@@ -1,0 +1,82 @@
+"""Exercise artifact checks without bundling credentials or requiring an SDK."""
+import io
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
+
+from scripts import package_preview as pkg
+
+
+def source(root):
+    folder = root / pkg.COMPONENT
+    folder.mkdir(parents=True)
+    for name in pkg.FILES:
+        path = folder / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes((pkg.ROOT / pkg.COMPONENT / name).read_bytes())
+    return folder
+
+
+def test_archive_is_deterministic_and_excludes_state(tmp_path):
+    folder = source(tmp_path)
+    version, blob = pkg.integration(tmp_path)
+    (folder / "test.sqlite").write_bytes(b"private")
+    (folder / "local.log").write_text("local")
+    assert pkg.integration(tmp_path) == (version, blob)
+    with ZipFile(io.BytesIO(blob)) as archive:
+        assert archive.namelist() == sorted(pkg.FILES)
+        assert archive.testzip() is None
+    (folder / "unknown.py").write_text("")
+    with pytest.raises(pkg.PackageError):
+        pkg.integration(tmp_path)
+
+
+def test_no_linked_or_private_files(tmp_path):
+    folder = source(tmp_path)
+    target = folder / "panel.js"
+    target.write_text("example@" + "invalid.test")
+    with pytest.raises(pkg.PackageError):
+        pkg.integration(tmp_path)
+    moved = tmp_path / "other"
+    target.rename(moved)
+    moved.write_text("")
+    target.symlink_to(moved)
+    with pytest.raises(pkg.PackageError):
+        pkg.integration(tmp_path)
+
+
+def test_pair_and_checksums(tmp_path, monkeypatch):
+    source(tmp_path)
+    for module in pkg.MODULES:
+        debug = tmp_path / "android" / module / "build/outputs/apk/debug"
+        debug.mkdir(parents=True)
+        (debug / f"{module}-debug.apk").write_text(module)
+    version, archive = pkg.integration(tmp_path)
+    names = pkg.filenames(version)
+    monkeypatch.setattr(pkg, "inspect_apk", lambda path, module, v: (1, module))
+    with pytest.raises(pkg.PackageError, match="mismatch"):
+        pkg.package(tmp_path)
+    monkeypatch.setattr(pkg, "inspect_apk", lambda path, module, v: (1, "same"))
+    bundle = pkg.package(tmp_path)
+    assert pkg.package(tmp_path) == bundle
+    (bundle / names["integration"]).write_bytes(b"changed")
+    with pytest.raises(pkg.PackageError, match="Checksum"):
+        pkg.verify(bundle, version, archive)
+    (bundle / pkg.CHECKSUMS).write_bytes(pkg.sums(bundle, names.values()))
+    with pytest.raises(pkg.PackageError, match="source"):
+        pkg.verify(bundle, version, archive)
+
+
+@pytest.mark.parametrize("error", ["wrong.package", "release", "wrong.version", "unsigned"])
+def test_reject_invalid_apks(error, monkeypatch):
+    def sdk(command, *args):
+        if command == "apksigner":
+            return "" if error == "unsigned" else "V2 Signer: certificate SHA-256 digest: " + "a"*64
+        app = "org.example.other" if error == "wrong.package" else "org.kidsphone.agent"
+        version = "1.1.0-dev" if error == "wrong.version" else "1.0.0-dev"
+        debug = "" if error == "release" else "application-debuggable"
+        return f"package: name='{app}' versionCode='1' versionName='{version}'\n{debug}\n"
+    monkeypatch.setattr(pkg, "sdk_tool", sdk)
+    with pytest.raises(pkg.PackageError):
+        pkg.inspect_apk(Path("agent.apk"), "agent", "1.0.0")
