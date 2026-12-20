@@ -7,12 +7,10 @@ pluginManagement {
                 includeGroupByRegex("androidx[.].*")
             }
         }
-        // Hosted runners occasionally lose access to Central. Use its Google
-        // mirror for Kotlin first, with the same fixed coordinates.
+        // Hosted runners can hit Central's per-IP rate limit on transitive artifacts too.
+        // Keep Google's Android repository first and direct Central as the fallback.
         if (System.getenv("GITHUB_ACTIONS") == "true") {
-            maven("https://maven-central.storage-download.googleapis.com/maven2/") {
-                content { includeGroupByRegex("org[.]jetbrains.*") }
-            }
+            maven("https://maven-central.storage-download.googleapis.com/maven2/")
         }
         mavenCentral()
         gradlePluginPortal()
@@ -29,12 +27,10 @@ pluginManagement {
 dependencyResolutionManagement {
     repositories {
         google { content { excludeGroupByRegex("org[.]jetbrains.*") } }
-        // Hosted runners occasionally lose access to Central. Use its Google
-        // mirror for Kotlin first, with the same fixed coordinates.
+        // Hosted runners can hit Central's per-IP rate limit on transitive artifacts too.
+        // Keep Google's Android repository first and direct Central as the fallback.
         if (System.getenv("GITHUB_ACTIONS") == "true") {
-            maven("https://maven-central.storage-download.googleapis.com/maven2/") {
-                content { includeGroupByRegex("org[.]jetbrains.*") }
-            }
+            maven("https://maven-central.storage-download.googleapis.com/maven2/")
         }
         mavenCentral()
     }

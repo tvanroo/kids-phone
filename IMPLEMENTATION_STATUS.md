@@ -10,7 +10,7 @@
 | 04 | Home Assistant | Config flow, dashboard, storage, commands and device endpoint | Verify recovery from a backup. Browser sign-in and first-parent setup passed. Authenticated server setup and restart passed. |
 | 05 | Enrollment | Short-lived QR, separate phone code, protected device proof, HTTPS and interrupted pairing recovery across restarts | Verify camera, phone replacement and device identity recovery. |
 | 06 | Remote connectivity | Dual loopback outage, untrusted certificate rejection, unavailable proof, local cache and route recovery | Verify actual external routing, certificate renewal, permanent key loss and network transitions. |
-| 07 | Households and children | Per-instance state, profiles and two-emulator pairing | Demonstrate isolation across two servers, multiple devices per child and household recovery. |
+| 07 | Households and children | Two isolated servers, independent decisions, multiple devices per child, per-phone revocation and two-emulator pairing | Verify household recovery and migration with enrolled Android clients. |
 | 08 | Editable defaults | Three starter profiles with editable fields | Validate every default, hide ineffective options and finish first run without raw JSON. |
 | 09 | Inheritance | Profile edits, app overrides and clearing overrides | Verify migration, reset, previews and conflicting edits across open dashboards. |
 | 10 | Delegation | Explicit grants and server-side authorization | Test real users, access removal, limited reads and native Home Assistant permissions. |

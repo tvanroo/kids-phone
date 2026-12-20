@@ -184,3 +184,9 @@ The browser test uses a generated in-memory ticket and the real HTTPS phone endp
 The two-phone rehearsal changes a weekday budget from 60 to 40 minutes while the first phone still has the older policy. With both HTTPS routes live, it trusts an unrelated temporary certificate authority for one sync. It then hides the stored enrollment proof using a test-only Android preferences wrapper, checks both parent and child responses and verifies that an enrolled phone cannot restart pairing or issue a replacement code.
 
 The harness counts calls to the real household phone handler without retaining arguments. It expects zero calls across both failures. It then disconnects both routes and checks the original policy again. Reconnecting the secondary route with the original credential and trust settings must deliver the new policy in one call. This simulates an unreadable proof. It does not remove or invalidate an Android Keystore key.
+
+## Household isolation
+
+Run `python tests/households.py` with the same dependencies as the isolated Home Assistant test. It starts two independent Home Assistant processes with separate temporary configuration directories, identity stores, TLS authorities and parent sessions. Each installs the packaged integration. The clients use synthetic identities over HTTPS. This checks the server boundary independently of Android.
+
+The first household enrolled two clients for the same child. The other enrolled a client with the same child name and one matching device identifier but a different credential. Each rejected the other household's tickets and credentials. A policy edit updated both clients in the first household and left the other household unchanged. The same unlock request identifier received opposing decisions on the two servers. The second phone in the first household could not retrieve its sibling device's approval. Revoking one client left both other clients able to sync.

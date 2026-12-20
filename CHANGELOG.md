@@ -6,6 +6,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- Continuous integration now runs two isolated Home Assistant servers to check household separation, shared child updates, independent unlock decisions and per-phone revocation.
+
 - The agent reports unavailable enrollment credentials in parent mode and retains the existing policy. The two-phone rehearsal checks failed certificate trust and restoration of authenticated sync.
 
 - An unlocked parent can request a new confirmation code after interrupted enrollment. Pending setup survives an ambiguous endpoint failure. The original expiry and attempt limit remain in force.
