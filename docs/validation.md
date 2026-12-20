@@ -76,3 +76,9 @@ If all users with the full Kids Phone permission set have been deactivated or de
 The HTTPS exercise forwards two emulator ports independently to one isolated Home Assistant instance. The phone saved the initial limit, lost both routes while a parent changed the policy and kept the initial limit offline. Restoring only the second route delivered the new limit. Restoring the first route and removing the second kept sync working. Both emulators still used loopback. Real Wi-Fi, cellular, external routing and captive portals remain unverified.
 
 Set KIDS_PHONE_ZIP to the checked integration archive to also compare the installed agent and launcher APKs on each disposable emulator against the sibling package files before pairing. Install those exact APKs first, then the agent instrumentation APK from the same debug build. A fresh Gradle build can produce different debug bytes.
+
+## Matched preview run
+
+Both emulators were reinstalled from the same versioned debug bundle after an initial file comparison failed to confirm a launcher match. On-device SHA-256 checks matched all four installed files to the paired APKs. The subsequent two-phone test rechecked those hashes and passed enrollment, independent profiles, offline retention, route recovery, Companion freshness, one-time unlock and revocation. The browser and restart tests used the same integration archive. An assertion checks each imported component module resides in the temporary installation.
+
+A separate run of the packaged launcher with the emulator SMS role retained both synthetic texts. The child saw one, the parent saw both, and after approval the child saw the new text without the previously hidden one. The offline PIN test rejected an immediate retry after a failed check. It accepted the correct PIN after the full elapsed-time delay.
