@@ -1,0 +1,88 @@
+package org.kidsphone.agent
+
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.provider.Settings
+import android.provider.Telephony
+import android.telecom.TelecomManager
+import org.json.JSONObject
+
+/** Shared guard for suspension and the parent removal shortcut. Unknown roles fail closed. */
+fun Context.protectedPackage(pkg:String):Boolean = runCatching {
+    val info=packageManager.getApplicationInfo(pkg,0)
+    val admin=ComponentName(this,Admin::class.java)
+    val dpm=getSystemService(DevicePolicyManager::class.java)
+    val keyboard=Settings.Secure.getString(contentResolver,Settings.Secure.DEFAULT_INPUT_METHOD)
+        ?.substringBefore('/')
+    pkg in setOf(packageName,"org.kidsphone.launcher","io.homeassistant.companion.android",
+        "io.homeassistant.companion.android.minimal",policy().optString("vpn"),keyboard,
+        getSystemService(TelecomManager::class.java).defaultDialerPackage,
+        Telephony.Sms.getDefaultSmsPackage(this)) ||
+        info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)!=0 ||
+        (owner() && dpm.getAlwaysOnVpnPackage(admin)==pkg) ||
+        dpm.activeAdmins.orEmpty().any { it.packageName==pkg } ||
+        packageManager.getLaunchIntentForPackage(pkg)==null
+}.getOrDefault(true)
+
+/** Only called under the supervisor lock. Record ownership before Android changes any package. */
+internal class AppBlocks(private val c:Context) {
+    private val dpm=c.getSystemService(DevicePolicyManager::class.java)
+    private val admin=ComponentName(c,Admin::class.java)
+    private val prefs=c.prefs()
+    private val key="suspendedByAgent"
+    private fun owned()=prefs.getStringSet(key,emptySet()).orEmpty().toSet()
+    private fun save(names:Set<String>)=check(prefs.edit().putStringSet(key,names).commit())
+    private fun suspended(pkg:String)=c.packageManager.isPackageSuspended(pkg)
+    private fun installed(pkg:String)=try {
+        c.packageManager.getApplicationInfo(pkg,0)
+        true
+    } catch (_:PackageManager.NameNotFoundException) { false }
+
+    fun apply(blocked:Set<String>):Boolean {
+        val eligible=blocked.filterNot(c::protectedPackage).toSet()
+        val before=owned()
+        // Never lift a pre-existing suspension imposed outside this agent.
+        val release=before-eligible
+        val retained=before.intersect(eligible)
+        val acquire=eligible.filter { !suspended(it) }.toSet()
+        if(acquire.isNotEmpty())save(before+acquire)
+        val stillBlocked=if(release.isEmpty())emptySet() else {
+            val rejected=dpm.setPackagesSuspended(admin,release.toTypedArray(),false).toSet()
+            rejected.filter { installed(it) }.toSet()
+        }
+        val refused=if(acquire.isEmpty())emptySet() else
+            dpm.setPackagesSuspended(admin,acquire.toTypedArray(),true).toSet()
+        val updated=stillBlocked+retained+(acquire-refused)
+        if(updated!=before+acquire)save(updated)
+        return stillBlocked.isEmpty() && refused.isEmpty() &&
+            eligible.all { it in updated && suspended(it) } && eligible==blocked
+    }
+
+    fun report(status:JSONObject,managed:Boolean,prepared:Set<String>) {
+        val rules=c.policy().optJSONObject("apps") ?: return
+        val result=JSONObject()
+        val mine=owned()
+        val allowed=if(managed)dpm.getLockTaskPackages(admin).toSet() else emptySet()
+        val parent=c.active()
+        for(pkg in rules.keys().asSequence().sorted().take(40)){
+            val action=rules.optString(pkg)
+            result.put(pkg,runCatching {
+                when {
+                    !installed(pkg) -> "missing"
+                    suspended(pkg) -> if(pkg in mine)"suspended" else "external"
+                    parent -> "parent"
+                    !managed -> "limited"
+                    action=="block" -> if(c.protectedPackage(pkg))"protected" else "failed"
+                    action=="hide" -> if(pkg in allowed)"failed" else "hidden"
+                    pkg !in prepared -> "unprepared"
+                    pkg !in allowed -> "paused"
+                    else -> "allowed"
+                }
+            }.getOrDefault("failed"))
+        }
+        status.put("apps",result)
+    }
+}

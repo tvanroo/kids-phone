@@ -126,6 +126,8 @@ async def exercise(hass,admin,ca,server_port):
         await step(a, "sync", expected=60)
         hass.states.async_set("zone.test","0",{"latitude":0,"longitude":0,"radius":125})
         await admin("profile", name="Young Kids", settings={"weekday": 40, "zones":["zone.test"],
+                                                            "apps":{"com.android.settings":"hide",
+                                                                    "org.example.uninstalled":"block"},
                                                             "school":{"zone":"zone.test"}})
         await disconnect(a,"tcp:18463")
         await disconnect(a,"tcp:18464")
@@ -142,6 +144,10 @@ async def exercise(hass,admin,ca,server_port):
         unsubscribe=hass.bus.async_listen("kids_phone_request_pending",capture)
         assert (await admin("read"))["requestEvents"] is False
         await admin("request_events",denied=True,enabled=True)
+        observations=(await admin("read"))["devices"][devices["A"]]
+        assert observations["status"]["apps"]=={"com.android.settings":"limited",
+                                               "org.example.uninstalled":"missing"}
+        assert observations["requestedApps"]["org.example.uninstalled"]=="block"
         await step(a, "request")
         rid, = (await admin("read"))["requests"]
         await admin("decision", id=rid, approve=True, minutes=1)

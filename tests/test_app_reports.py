@@ -1,0 +1,92 @@
+"""Device observations are restricted to configured apps and authorized parents."""
+from secrets import token_hex
+
+import pytest
+
+from custom_components.kids_phone.policy import Household, digest, initial
+
+
+@pytest.fixture
+def phone():
+    home = Household(initial("parent"))
+    home.admin("parent", "profile", dict(name="Young Kids", settings={
+        "apps": {"org.example.reader": "allow", "org.example.music": "allow"}}))
+    home.admin("parent", "child", dict(name="Demo", profile="Young Kids", overrides={
+        "apps": {"org.example.music": "block", "org.example.notes": "hide"}}))
+    device, key = token_hex(16), token_hex(32)
+    home.state["devices"][device] = dict(child="Demo", confirmed=True, keyHash=digest(key))
+
+    def sync(apps, **status):
+        status.setdefault("revision", home.state["revision"])
+        home.phone(device, key, {"status": dict(status, apps=apps)})
+
+    def read(user="parent"):
+        return home.admin(user, "read", {})["devices"][device]
+
+    return home, device, sync, read
+
+
+def test_report_requires_both_permissions(phone):
+    home, device, sync, read = phone
+    sync({"org.example.music": "suspended", "org.example.notes": "hidden",
+          "org.example.reader": "missing", "org.private.unconfigured": "allowed"}, owner=True)
+    assert "org.private.unconfigured" not in home.state["devices"][device]["status"]["apps"]
+    for rights in (["manage"], ["profiles"], ["devices"], ["location", "unlock"]):
+        home.admin("parent", "permissions", dict(user="helper", rights=rights))
+        limited = read("helper")
+        assert "apps" not in limited["status"]
+        assert "requestedApps" not in limited
+        assert limited["status"]["owner"] is True
+    home.admin("parent", "permissions", dict(user="helper", rights=["manage","profiles"]))
+    full = read("helper")
+    assert full["requestedApps"] == {
+        "org.example.reader": "allow", "org.example.music": "block", "org.example.notes": "hide"}
+    assert full["status"]["apps"] == {
+        "org.example.reader": "missing", "org.example.music": "suspended", "org.example.notes": "hidden"}
+
+
+def test_revision_change_hides_old_report_until_current_sync(phone):
+    home, _, sync, read = phone
+    revision = home.state["revision"]
+    report = {"org.example.reader": "allowed"}
+    sync(report)
+    assert read()["status"]["apps"] == report
+    home.admin("parent", "profile", dict(name="Young Kids", settings={"apps":{"org.example.reader":"hide"}}))
+    assert read()["requestedApps"]["org.example.reader"] == "hide"
+    assert "apps" not in read()["status"]
+    for bad in (revision, revision+2, True, str(revision+1), None):
+        sync(report, revision=bad)
+        assert "apps" not in read()["status"]
+    sync({"org.example.reader": "hidden"})
+    assert read()["status"]["apps"] == {"org.example.reader": "hidden"}
+
+
+def test_invalid_observations_are_omitted(phone):
+    _, _, sync, read = phone
+    for value in (None, [], "unexpected", {"org.example.music": ["suspended"]},
+                  {"org.example.notes": "invalid"}, {"org.other.package": "allowed"}):
+        sync(value)
+        assert "apps" not in read()["status"]
+
+
+def test_report_limit_is_based_on_sorted_configured_packages(phone):
+    home, _, sync, read = phone
+    names = [f"org.example.app{i:02d}" for i in range(42)]
+    home.admin("parent", "profile", dict(name="Young Kids",
+               settings={"apps": {name:"allow" for name in reversed(names)}}))
+    states = ("missing", "protected", "suspended", "external", "failed", "parent",
+              "limited", "hidden", "allowed", "paused", "unprepared")
+    sync({name: states[i % len(states)] for i,name in reversed(list(enumerate(names)))})
+    assert list(read()["status"]["apps"]) == names[:40]
+    assert set(read()["status"]["apps"].values()) == set(states)
+    sync({names[-1]:"allowed"})
+    assert "apps" not in read()["status"]
+
+
+def test_bound_package_names(phone):
+    home, _, _, _ = phone
+    for name in ("org."+"a"*252, "org.äbc"):
+        with pytest.raises(ValueError):
+            home.admin("parent","preview",dict(name="Young Kids",settings={"apps":{name:"hide"}}))
+    valid="org."+"a"*251
+    home.admin("parent","preview",dict(name="Young Kids",settings={"apps":{valid:"hide"}}))

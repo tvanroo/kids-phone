@@ -67,7 +67,7 @@ def validate(p):
     require(not p["vpn"] or PACKAGE.fullmatch(p["vpn"]))
     require(len(p["apps"])<=200)
     for pkg,mode in p["apps"].items():
-        require(PACKAGE.fullmatch(pkg) and not pkg.startswith("org.kidsphone."))
+        require(len(pkg)<=255 and pkg.isascii() and PACKAGE.fullmatch(pkg) and not pkg.startswith("org.kidsphone."))
         require(mode in ("allow","hide","block"))
     for rule in p["requests"].values():
         require(all(1<=rule[k]<=1440 for k in ("cooldown","expires","minutes")))
@@ -152,6 +152,27 @@ def endpoint(value):
             and not any(ch.isspace() or ch==chr(92) for ch in value) and url.port!=0
             and not url.query and not url.fragment and url.path in ("","/"))
     return value.rstrip("/")
+
+APP_STATES = frozenset({
+    "missing", "protected", "suspended", "external", "failed", "parent",
+    "limited", "hidden", "allowed", "paused", "unprepared",
+})
+
+
+def app_report(status, policy):
+    """Accept only current, configured package observations within the agent limit."""
+    if type(status.get("revision")) is not int or status["revision"] != policy["revision"]:
+        return {}
+    reported = status.get("apps")
+    if not isinstance(reported, dict):
+        return {}
+    result = {}
+    for package in sorted(policy["apps"])[:40]:
+        value = reported.get(package)
+        if isinstance(value, str) and value in APP_STATES:
+            result[package] = value
+    return result
+
 
 def reconcile_time_requests(state, now):
     """An accepted ID can never refresh its own expiry or renew an allowance."""
@@ -242,8 +263,16 @@ class Household:
             for device,d in s["devices"].items():
                 if not d["confirmed"] and d["expires"]<=now: continue
                 info={k:d.get(k) for k in ("child","confirmed","last","status")}
+                status=d.get("status")
+                if status is not None:
+                    info["status"]={k:v for k,v in status.items() if k!="apps"}
                 if d["confirmed"]:
-                    minutes=effective(s,d["child"])["staleMinutes"]
+                    policy=effective(s,d["child"])
+                    if "manage" in rights and "profiles" in rights:
+                        info["requestedApps"]=policy["apps"]
+                        if status and (observed:=app_report(status,policy)):
+                            info["status"]["apps"]=observed
+                    minutes=policy["staleMinutes"]
                     info["freshness"]=report_health(d.get("last"),now,minutes)
                     info["staleMinutes"]=minutes
                     if "location" in rights and d.get("companion"):
@@ -375,8 +404,11 @@ class Household:
             return {"pending":True}
         d["last"]=now
         status=body.get("status",{})
+        require(type(status) is dict)
         d["status"]={k:v for k,v in status.items() if k in ("owner","sms","home","revision","kiosk","agent","launcher","dns","vpn","usage") and type(v) in (bool,int)}
         p=effective(s,d["child"])
+        if observed:=app_report(status,p):
+            d["status"]["apps"]=observed
         out={"policy":p}
         s["requests"]={k:v for k,v in s["requests"].items() if v["until"]>now}
         reconcile_time_requests(s,now)

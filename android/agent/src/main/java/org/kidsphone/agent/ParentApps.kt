@@ -1,0 +1,143 @@
+package org.kidsphone.agent
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.unit.dp
+import org.json.JSONObject
+
+private const val PLAY = "com.android.vending"
+private val appId = Regex("""[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+""")
+
+internal enum class ParentAction { PLAY_LISTING, REMOVAL_DETAILS }
+
+private fun Context.configuredApps(): Map<String,String> {
+    if (!active()) return emptyMap()
+    val apps = policy().optJSONObject("apps") ?: return emptyMap()
+    return apps.keys().asSequence().filter { appId.matches(it) && it.length <= 255 }
+        .associateWith { apps.optString(it) }
+        .filterValues { it in setOf("allow","hide","block") }
+        .toSortedMap()
+}
+
+private fun Context.installedApp(pkg:String): ApplicationInfo? =
+    runCatching { packageManager.getApplicationInfo(pkg,0) }.getOrNull()
+
+private fun ApplicationInfo.preloaded() =
+    flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+
+/** Only a preloaded system handler is eligible. Never fall back to a browser or chooser. */
+private fun Context.systemTarget(intent:Intent, required:String?=null):Intent? {
+    val handler = intent.resolveActivityInfo(packageManager,0) ?: return null
+    if (required != null && handler.packageName != required) return null
+    if (!handler.exported || !handler.enabled || !handler.applicationInfo.enabled ||
+        !handler.applicationInfo.preloaded()) return null
+    return intent.setClassName(handler.packageName,handler.name)
+}
+
+internal fun Context.parentAppIntent(pkg:String, action:ParentAction):Intent? {
+    val mode = configuredApps()[pkg] ?: return null
+    val installed = installedApp(pkg)
+    if (installed != null && (installed.preloaded() || protectedPackage(pkg))) return null
+    val target = when (action) {
+        ParentAction.PLAY_LISTING -> {
+            if (mode == "block" || pkg == PLAY || pkg == packageName ||
+                pkg == "org.kidsphone.launcher" || pkg == policy().optString("vpn") ||
+                pkg.startsWith("io.homeassistant.companion.android")) return null
+            val uri = Uri.Builder().scheme("market").authority("details")
+                .appendQueryParameter("id",pkg).build()
+            systemTarget(Intent(Intent.ACTION_VIEW,uri).setPackage(PLAY),PLAY)
+        }
+        ParentAction.REMOVAL_DETAILS -> {
+            if (installed == null) return null
+            val uri = Uri.fromParts("package",pkg,null)
+            systemTarget(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,uri))
+        }
+    }
+    return target?.takeIf { active() && configuredApps()[pkg] == mode }
+}
+
+private fun Context.launchParentApp(pkg:String, action:ParentAction):String {
+    val target = parentAppIntent(pkg,action) ?: return "Session or app access changed. Refresh and check again."
+    if (!active()) return "Parent session ended."
+    startActivity(target)
+    return "Check the installed status on return. Refresh if Android is still processing the change."
+}
+
+@Composable
+internal fun ParentApps(activity:Main, busy:Boolean) {
+    var expanded by remember { mutableStateOf(false) }
+    OutlinedButton(onClick={ expanded = !expanded }) {
+        Text(if(expanded) "Close app management" else "Manage configured apps")
+    }
+    if (!expanded) return
+    val apps = activity.configuredApps()
+    if (apps.isEmpty()) {
+        Text("Add an app rule in Home Assistant and sync this phone.")
+        return
+    }
+    var index by remember { mutableIntStateOf(0) }
+    val current = index.coerceIn(0,apps.size-1)
+    val pkg = apps.keys.elementAt(current)
+    var message by remember(pkg) { mutableStateOf("") }
+    var refresh by remember { mutableIntStateOf(0) }
+    // Invalidate the observation after Android returns from the store or settings.
+    DisposableEffect(activity) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) refresh++
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
+    }
+    val installed = remember(pkg,refresh) { activity.installedApp(pkg) }
+    val protected = installed != null && (installed.preloaded() || activity.protectedPackage(pkg))
+    val canPlay = remember(pkg,refresh,apps[pkg],protected) {
+        activity.parentAppIntent(pkg,ParentAction.PLAY_LISTING) != null
+    }
+    val canRemove = remember(pkg,refresh,protected) {
+        activity.parentAppIntent(pkg,ParentAction.REMOVAL_DETAILS) != null
+    }
+    fun open(action:ParentAction) {
+        message = runCatching {
+            check(activity.hasWindowFocus())
+            activity.launchParentApp(pkg,action)
+        }.getOrDefault("Android could not open that screen. Check parent access and kiosk restrictions.")
+    }
+    Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        Text("App ${current+1} of ${apps.size} · ${apps[pkg]}",style=MaterialTheme.typography.titleMedium)
+        Text(pkg)
+        Text(when {
+            installed == null -> "Installation not detected. Android may limit visibility."
+            protected -> "Installed · protected from changes here"
+            else -> "Installed"
+        })
+        if (canPlay) {
+            Text("Check the publisher, permissions and price in Google Play before confirming.")
+            OutlinedButton(enabled=!busy,onClick={open(ParentAction.PLAY_LISTING)}) {
+                Text("Open in Google Play")
+            }
+        } else if (!protected && apps[pkg] != "block") {
+            Text("Google Play is unavailable or this app is protected.")
+        }
+        if (canRemove) {
+            Text("To remove this app, back up its data first. Choose Uninstall on the next screen or go back to cancel. Reinstalling may not restore your data.")
+            OutlinedButton(enabled=!busy,onClick={open(ParentAction.REMOVAL_DETAILS)}) {
+                Text("Open Android app details")
+            }
+        } else if (installed != null && !protected) Text("Android app details unavailable.")
+        Text("Return here before the parent session ends. Installation and removal do not change the household rule.")
+        if (message.isNotEmpty()) Text(message)
+        TextButton(onClick={ refresh++; message="" }) { Text("Refresh installed status") }
+        if (current>0) TextButton(onClick={index=current-1}) { Text("Previous app") }
+        if (current+1<apps.size) TextButton(onClick={index=current+1}) { Text("Next app") }
+    }
+}

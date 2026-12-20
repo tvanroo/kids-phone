@@ -22,6 +22,10 @@ async def test_registration(tmp_path):
         view = http.register_view.call_args.args[0]
         req = MagicMock(content_length=2, headers={}, json=AsyncMock(return_value={}))
         assert (await view.post(req)).status == 403
+        req.content_length = 16384
+        assert (await view.post(req)).status == 403
+        req.content_length = 16385
+        assert (await view.post(req)).status == 413
         manage = ws.call_args.args[1]
         conn = MagicMock()
         conn.user.id = "parent"

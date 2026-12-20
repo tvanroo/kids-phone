@@ -32,6 +32,7 @@ class KioskSupervisor(private val c: Context) {
         const val ENABLED = "managedKiosk"
         const val APPROVED = "preparedApps"
         const val EXACT = "exactReturn"
+        const val BLOCK_FAILED = "appBlockFailure"
         const val FAILED = "kioskFailure"
         val monitor = Any()
         val timer = Handler(Looper.getMainLooper())
@@ -138,10 +139,11 @@ class KioskSupervisor(private val c: Context) {
     fun configure(enable: Boolean): String = synchronized(monitor) {
         check(c.owner() && c.active())
         if (!enable) {
+            check(AppBlocks(c).apply(emptySet()))
             dpm.clearPackagePersistentPreferredActivities(admin,LAUNCHER)
             dpm.setLockTaskPackages(admin,emptyArray())
             check(dpm.getLockTaskPackages(admin).isEmpty())
-            check(prefs.edit().remove(ENABLED).remove(APPROVED).remove(EXACT).remove(FAILED).commit())
+            check(prefs.edit().remove(ENABLED).remove(APPROVED).remove(EXACT).remove(BLOCK_FAILED).remove(FAILED).commit())
             cancel()
             cancelBudget()
             return@synchronized "Test restrictions released. Check the default home app."
@@ -184,6 +186,11 @@ class KioskSupervisor(private val c: Context) {
                 dpm.setLockTaskPackages(admin,desired.toTypedArray())
                 check(dpm.getLockTaskPackages(admin).toSet()==desired)
             }
+            val rules=c.policy().optJSONObject("apps") ?: JSONObject()
+            val blocked=if(c.active()) emptySet() else
+                rules.keys().asSequence().filter { rules.optString(it)=="block" }.toSet()
+            val complete=runCatching { AppBlocks(c).apply(blocked) }.getOrDefault(false)
+            prefs.edit().putBoolean(BLOCK_FAILED,!complete).apply()
             // Android removes withdrawn lock-task packages. Never foreground Home over a call
             // merely because an unrelated optional app exhausted its budget.
             val locked=c.getSystemService(ActivityManager::class.java).lockTaskModeState ==
@@ -201,19 +208,25 @@ class KioskSupervisor(private val c: Context) {
     fun warning(): String? = when {
         !prefs.getBoolean(ENABLED,false) -> null
         prefs.getBoolean(FAILED,false) -> "Kiosk update failed. Check launcher, owner and dialer."
+        prefs.getBoolean(BLOCK_FAILED,false) -> "Some app blocks could not be applied or restored. Check app status after sync."
         c.active() && !prefs.getBoolean(EXACT,false) -> "Android may delay automatic return. End the session before handoff."
         !prefs.getStringSet(APPROVED,emptySet()).isNullOrEmpty() && !c.hasBudgetAccess() ->
             "Optional apps pause in kids mode until usage access is enabled for the agent."
         else -> null
     }
 
-    fun report(status:JSONObject) {
-        if (!prefs.getBoolean(ENABLED,false)) return
+    fun report(status:JSONObject) = synchronized(monitor) {
+        runCatching {
+            AppBlocks(c).report(status,prefs.getBoolean(ENABLED,false) && c.owner(),
+                prefs.getStringSet(APPROVED,emptySet()).orEmpty())
+        }
+        if (!prefs.getBoolean(ENABLED,false)) return@synchronized
         runCatching {
             status.put("usage",c.hasBudgetAccess())
             status.put("kiosk",c.getSystemService(ActivityManager::class.java).lockTaskModeState ==
                 ActivityManager.LOCK_TASK_MODE_LOCKED)
         }
+        Unit
     }
 }
 

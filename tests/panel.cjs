@@ -97,3 +97,30 @@ test("event sharing requires explicit opt-in and both rights",async()=>{
   const {root}=await render({...data,rights:["manage"]});
   assert.doesNotMatch(root.textContent,/Send request events/);
 });
+
+test("app observations distinguish missing, unreported, and old policy",async()=>{
+  const phone={child:"Demo",confirmed:true,freshness:"recent",staleMinutes:30,
+    requestedApps:{"org.example.reader":"allow","org.example.music":"block","org.example.notes":"hide"},
+    status:{revision:6,apps:{"org.example.reader":"missing","org.example.music":"suspended","org.private.other":"failed"}}};
+  const data={revision:6,rights:["manage","profiles"],profiles:{},children:{},devices:{phone},permissions:{}};
+  const {root}=await render(data);
+  assert.match(root.textContent,/Requested · allow · Last observation · Missing/);
+  assert.match(root.textContent,/Requested · block · Last observation · Suspended/);
+  assert.match(root.textContent,/Requested · hide · Last observation · Unreported/);
+  assert.doesNotMatch(root.textContent,/org.private.other/);
+  const stale=await render({...data,revision:7});
+  assert.match(stale.root.textContent,/Earlier observations are hidden/);
+  assert.doesNotMatch(stale.root.textContent,/Last observation · (Suspended|Missing)/);
+  for(const right of data.rights){
+    const limited=await render({...data,rights:[right]});
+    assert.doesNotMatch(limited.root.textContent,/org.example.music|Configured apps/);
+  }
+});
+
+test("app editor explains platform restrictions and installation",async()=>{
+  const {root}=await render({rights:["profiles"],devices:{},children:{},
+    profiles:{Primary:{school:{zone:""},apps:{},dns:"example.org"}}});
+  assert.match(root.textContent,/Block suspends eligible installed/);
+  assert.match(root.textContent,/Ordinary installations control shortcuts only/);
+  assert.match(root.textContent,/open Google Play/);
+});

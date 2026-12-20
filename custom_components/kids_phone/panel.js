@@ -45,12 +45,13 @@ class KidsPanel extends HTMLElement {
     const appEditor=(parent,configured={},inherit=false)=>{
       const area=el(parent,"details");
       el(area,"summary",inherit?"App overrides":"Apps in kids mode");
-      el(area,"small","Allow adds a shortcut for an installed app. Hide removes it. Block is a requested restriction only. Reapply the test kiosk manually.");
+      el(area,"small","In the Device Owner test kiosk, Block suspends eligible installed, launchable non-system apps during kids mode. Hide removes the shortcut and managed allowlist entry only. After choosing Allow, prepare the kiosk again on the phone.");
+      el(area,"small","Ordinary installations control shortcuts only. A parent can open Google Play from the agent for eligible configured apps set to Allow or Hide.");
       const list=el(area,"div");
       const rules=new Map();
       const add=(pkg,mode)=>{
         if(!/^[A-Za-z][a-zA-Z0-9_]*(\.[A-Za-z][a-zA-Z0-9_]*)+$/.test(pkg) ||
-           pkg.startsWith("org.kidsphone.") || rules.has(pkg))throw Error();
+           pkg.length>255 || pkg.startsWith("org.kidsphone.") || rules.has(pkg))throw Error();
         const row=el(list,"div");
         const choice=select(row,pkg,{allow:"Allow",hide:"Hide",block:"Block requested"},mode);
         rules.set(pkg,choice);
@@ -100,6 +101,31 @@ class KidsPanel extends HTMLElement {
             " · default launcher "+answer("home")+" · default SMS "+answer("sms"));
           if(v.status.owner)el(b,"small","Agent usage access "+answer("usage")+" · Android settings matched · DNS "+answer("dns")+" · VPN lockdown "+answer("vpn"));
           el(b,"small","A saved policy or settings match alone cannot verify enforcement.");
+        }
+        if(v.confirmed && can("manage") && can("profiles") && v.requestedApps){
+          const names=Object.keys(v.requestedApps).sort();
+          const appList=el(b,"details");
+          el(appList,"summary","Configured apps · "+names.length);
+          const freshPolicy=Number.isInteger(v.status?.revision) && v.status.revision===d.revision;
+          const observed=freshPolicy?v.status.apps||{}:{};
+          if(!names.length)el(appList,"small","No apps are configured for this child.");
+          else{
+            if(!freshPolicy)el(appList,"small","Waiting for the phone to report this policy revision. Earlier observations are hidden.");
+            else if(v.freshness==="stale")el(appList,"small","This report is stale. Sync the phone before relying on these observations.");
+            el(appList,"small","Missing means the agent could not find the app. Android may limit app visibility. Unreported means there is no observation for the requested policy.");
+            if(names.length>40)el(appList,"small","The phone reports only the first 40 configured packages in alphabetical order.");
+            const labels={
+              missing:"Missing",protected:"Protected from suspension",suspended:"Suspended",
+              external:"Externally suspended",failed:"Change failed",parent:"Parent mode",
+              limited:"Limited to shortcuts",hidden:"Hidden",allowed:"Allowed",
+              paused:"Paused",unprepared:"Prepare kiosk again"
+            };
+            for(const pkg of names){
+              const row=el(appList,"p");
+              el(row,"strong",pkg);
+              el(row,"small","Requested · "+v.requestedApps[pkg]+" · Last observation · "+(labels[observed[pkg]]||"Unreported"));
+            }
+          }
         }
         if(v.confirmed && can("location")){
           const health=v.companionHealth;

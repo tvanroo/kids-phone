@@ -6,6 +6,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- Added Device Owner app suspension, parent restoration, configured app reports and parent-only system store and app details shortcuts.
+
 - Added optional Home Assistant request events with duplicate suppression and storage checks before delivery.
 
 - Added profile and child controls for extra time, per-phone requests, parent decisions and shared budget expiry.

@@ -150,6 +150,7 @@ class Main:ComponentActivity(){
                             }
                         }
                     }
+                    if(active() && pref.contains("policy")) ParentApps(this@Main,busy)
                     if(owner() && active() && pref.contains("policy")){
                         if(!hasBudgetAccess()){
                             Text("Optional apps need usage access for both Kids Phone apps. This lets the agent check time limits while an app is open.")

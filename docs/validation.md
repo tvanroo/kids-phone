@@ -101,3 +101,17 @@ done
 Expect two one-test passes. The allowed run can take over a minute. Delayed alarms, multiple windows, clock changes and physical app behavior remain open.
 
 The HTTPS pairing test requests extra time, approves five minutes and checks that the same phone receives the bonus without opening an adult session. It verifies a second sync cannot increase the deadline, then simulates expiry by advancing the fixture to the end of the grant. The phone stays in kids mode. Event sharing starts off and a guest cannot turn it on. After the parent opts in, the server emits one event containing only the request kind.
+
+## Configured app controls
+
+On the isolated API 36 emulators, install both debug applications and both debug test APKs. The launcher test APK contains a launchable test activity independent of the launcher. Use a fresh ordinary emulator and a separate fresh Device Owner emulator. For each, follow the serial selection checks in [deployment](../DEPLOYMENT.md), then run these tests before enrollment.
+
+```sh
+for suite in ParentAppsTest AppBlocksTest; do
+  adb -s "$ANDROID_SERIAL" shell am instrument -w \
+    -e class "org.kidsphone.agent.$suite" -e parentAppsTest yes -e appBlocks yes \
+    org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+done
+```
+
+Both suites passed on both emulators. The owner run checked package suspension through Android's package manager, parent restoration, reapplication, Hide, preservation of a pre-existing suspension and dialer access. The ordinary run checked that the requested block left the test app unsuspended. The app details action resolved to an explicit system target only during a valid parent session for an eligible configured package. The emulator image supplied a license checker without a Play listing handler. A store installation, uninstallation, publisher verification and third-party behavior remain separate tests.

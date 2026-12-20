@@ -48,6 +48,22 @@ A parent with location and device permissions can link a confirmed phone to an e
 
 The phone reports its cached revision, Android roles and observed settings at sync time. A stale or missing report cannot confirm the current state. A parent with management access can review the last 50 administrative operations.
 
+## Managing apps
+
+Enter the Android package name under Apps in kids mode for a profile or App overrides for a child. Verify the package and publisher before approving access. New entries start hidden.
+
+| Rule | Ordinary installation | Device Owner with the test kiosk prepared |
+| --- | --- | --- |
+| Hide | Omit the shortcut | Also withdraw the optional lock task entry. The app can still run in the background. |
+| Block | Omit the shortcut | Also request [Android package suspension](https://developer.android.com/work/dpc/security) for eligible installed apps in kids mode. |
+| Allow | Offer a shortcut subject to launch limits | A parent must prepare the kiosk again to add an app to lock task. Usage and schedule checks still apply. |
+
+In parent mode select **Manage configured apps** in the agent. For eligible entries, **Open in Google Play** asks the system Play Store to show the listing. Confirm the publisher, permissions and price yourself. The option is unavailable when there is no supported system store. **Open Android app details** leads to Android’s removal controls. Back up any needed data before choosing Uninstall. Opening a settings page or listing never confirms installation or removal. Return to the agent, refresh installed status and sync. Keep Companion hidden so background reporting remains possible.
+
+The agent skips suspension for system apps, non-launchable packages and protected roles such as the dialer, keyboard, management apps, configured VPN and Companion. In parent mode it releases suspensions it recorded. A pre-existing suspension stays in effect. A blocked app may still be available if Android refuses the action or the agent has not reconciled a package change yet. Verify the result before handoff.
+
+Parents with both management and profile permissions can expand **Configured apps** on a confirmed device. The phone reports observations for up to 40 configured package names in alphabetical order. After a change, sync once to receive the policy and again to send observations. Unreported or stale data needs a fresh check. Android package visibility can make an installed package appear missing. A package name does not establish publisher trust.
+
 ## App launch restrictions
 
 Configure apps in a profile or add a child override. Choose Allow for an installed package. New rules default to Hide. In parent mode grant usage access to the launcher and, for the Device Owner test kiosk, the agent. Missing usage access pauses managed shortcuts. Phone, approved texts, clock, calendar and contacts stay outside app budgets. Schedules use the local day and reset at local midnight. Estimates can include parent usage and can be inaccurate after clock changes or missing OS events.

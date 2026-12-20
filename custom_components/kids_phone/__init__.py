@@ -180,7 +180,7 @@ async def async_setup_entry(hass, entry):
         name="api:kids_phone:sync"
         requires_auth=False  # Per-device proof, never a Home Assistant login.
         async def post(self,request):
-            if not request.content_length or request.content_length>8192:
+            if not request.content_length or request.content_length>16384:
                 return web.Response(status=413)
             try:
                 body=await request.json()
