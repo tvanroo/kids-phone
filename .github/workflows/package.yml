@@ -21,7 +21,7 @@ jobs:
           set -eu
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           export JAVA_HOME="$JAVA_HOME_21_X64"
-          sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 -o gradle.zip https://services.gradle.org/distributions/gradle-9.5.1-bin.zip
           echo "bafc141b619ad6350fd975fc903156dd5c151998cc8b058e8c1044ab5f7b031f  gradle.zip" | sha256sum -c -
