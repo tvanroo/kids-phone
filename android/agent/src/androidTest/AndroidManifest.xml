@@ -1,5 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application>
+        <!-- Intentionally never establishes a tunnel. Only the Android system can bind. -->
+        <service android:name="android.net.VpnService" android:permission="android.permission.BIND_VPN_SERVICE"
+                 android:exported="true">
+            <intent-filter><action android:name="android.net.VpnService"/></intent-filter>
+        </service>
         <activity android:name="org.kidsphone.agent.BudgetFixtureActivity"
                   android:exported="true" android:lockTaskMode="if_whitelisted"/>
     </application>

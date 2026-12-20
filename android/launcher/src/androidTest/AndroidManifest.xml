@@ -1,5 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <queries><package android:name="org.kidsphone.agent"/></queries>
     <application>
+        <receiver android:name="org.kidsphone.launcher.OutageProbe"
+                  android:exported="true"/>
         <!-- A separate launchable test APK lets the owner exercise suspension without user data. -->
         <activity android:name="android.app.Activity" android:exported="true" android:label="Test application">
             <intent-filter>

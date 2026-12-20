@@ -33,7 +33,7 @@
 | 27 | Zones | Selected school boundary synced and evaluated against a recent fix | Verify arrival, departure, permission loss, stale fixes and schedule fallback in the field. |
 | 28 | Child requests | Parent unlock and per-phone shared time requests with approval, expiry and denial cooldown | Add app, contact, installation and schedule requests and routing. |
 | 29 | Private DNS | Manual strict hostname, Android readback and recovery | Verify resolver behavior and drift on Wi-Fi, cellular, IPv4 and IPv6. |
-| 30 | VPN | Optional installed VPN lockdown configuration with agent exception | Test disconnection, system exemptions, Companion policy, reconnect and local recovery. |
+| 30 | VPN | Optional installed VPN lockdown with agent exception and an emulator outage and rollback test | Test live tunnel loss, system exemptions, Companion policy, IPv6 and reconnect. |
 | 31 | Device safeguards | Lock task, persistent Home, reserved handlers, activity launch guard, reversible Android user restrictions and dashboard readback | Verify user profiles, settings, external intents, accessibility, app stores and notification isolation. |
 | 32 | Automations | Opt-in request reminders after verified storage with no approval capability | Add bounded policy actions and test automation limits. |
 | 33 | Updates | Separate Android builds | Approve exact release, verify signers, stage paired updates and recover interrupted upgrades. |

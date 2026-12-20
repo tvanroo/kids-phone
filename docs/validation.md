@@ -160,3 +160,13 @@ adb -s "$serial" shell am instrument -w -e workspaceTest disposable \
 The test passed on both owner and ordinary emulators. The owner emulator started without either read permission. The ordinary emulator already had contact access through its SMS role. Missing access led to the parent setup prompt. After dropping fixture setup privileges, the test checked that the launcher had neither write permission. It read the child screen through Android accessibility and verified the contact name and number and the event title. Those rows were static and the separate contact email, event description and location were absent.
 
 Free text in a display name or event title is still visible verbatim. These checks use local provider data. Workspace account synchronization, parent editing and the contents of other apps still need separate verification.
+
+## VPN outage and local rollback
+
+Run `python3 scripts/check_vpn_outage.py` only on a disposable API 36 KidsPair emulator at emulator-5590. Install both debug apps and their instrumentation APKs. Provision the agent as Device Owner with no accounts, pairing, kiosk or existing network policy. Start with automatic Private DNS and no VPN. The test requires the Cloudflare Families provider to be reachable and loopback port 18468 free on the host. It changes actual Android network policy on the emulator. Discard the disposable instance if interrupted.
+
+The agent test APK supplies an Android VPN service that never establishes a tunnel. A separate receiver in the launcher test APK runs under its own app UID and only accepts a matching signed agent caller. Both make short TCP connections to a one-byte server on host loopback through the Android emulator network. The test uses the [emulator host alias](https://developer.android.com/studio/run/emulator-networking) without DNS or ADB port forwarding.
+
+Both clients reached the endpoint initially. The agent applied strict DNS and always-on lockdown through the parent workflow. During the outage the ordinary test app failed all three connection attempts and the management agent succeeded three times. After local rollback Android reported automatic DNS and no managed VPN. Both clients connected again. The server independently counted seven connections.
+
+This checks one IPv4 TCP path. The exception applies to the entire agent package. It does not limit the agent to specific hosts. This run cannot establish filtering quality, working tunnel reconnection, traffic behavior during transitions, system exemptions, IPv6 or carrier behavior.

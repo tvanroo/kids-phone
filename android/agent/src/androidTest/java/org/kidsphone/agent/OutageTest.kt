@@ -1,0 +1,81 @@
+package org.kidsphone.agent
+
+import android.app.admin.DevicePolicyManager
+import android.content.*
+import android.os.Build
+import androidx.test.platform.app.InstrumentationRegistry
+// Android Emulator host loopback alias. Use raw IPv4 bytes to keep DNS out of the test.
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
+import org.json.JSONObject
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+class OutageTest {
+    private fun probe(c:Context):Int {
+        val results=ArrayBlockingQueue<Int>(1)
+        val intent=Intent("org.kidsphone.TEST_PROBE").setClassName("org.kidsphone.launcher.test","org.kidsphone.launcher.OutageProbe")
+            .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+        check(Build.VERSION.SDK_INT>=34)
+        val options=android.app.BroadcastOptions.makeBasic().setShareIdentityEnabled(true)
+        c.sendOrderedBroadcast(intent,null,options.toBundle(),object:BroadcastReceiver(){
+            override fun onReceive(context:Context,intent:Intent) { results.offer(resultCode) }
+        },null,0,null,null)
+        return checkNotNull(results.poll(6,TimeUnit.SECONDS))
+    }
+
+    private fun agentConnection() {
+        Socket().use {
+            it.connect(InetSocketAddress(java.net.InetAddress.getByAddress(byteArrayOf(10, 0, 2, 2)),18468),2000)
+            it.soTimeout=2000
+            check(it.getInputStream().read()==75)
+        }
+    }
+
+    @Test fun disconnectedVpn() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("outage")=="disposable")
+        check(Build.MODEL.contains("sdk"))
+        val target=InstrumentationRegistry.getInstrumentation().targetContext
+        check(target.owner() && !target.prefs().contains("hosts") && !target.prefs().getBoolean("managedKiosk",false))
+        val c=object:ContextWrapper(target) {
+            override fun getSharedPreferences(name:String,mode:Int)=
+                target.getSharedPreferences("outage-fixture-$name",mode)
+        }
+        val admin=ComponentName(c,Admin::class.java)
+        val dpm=c.getSystemService(DevicePolicyManager::class.java)
+        val network=NetworkPolicy(c)
+        val host="family.cloudflare-dns.com"
+        val vpn="org.kidsphone.agent.test"
+        val p=JSONObject().put("dns",host).put("vpn",vpn)
+        check(c.prefs().edit().putString("policy",p.toString()).commit())
+        c.session(3)
+        try {
+            if(c.prefs().contains("networkChange"))network.release()
+            check(dpm.getAlwaysOnVpnPackage(admin)==null)
+            agentConnection()
+            val first=probe(c)
+            check(first==1) { "Initial ordinary connection failed $first" }
+            val outcome=network.apply(host,vpn)
+            check(outcome.startsWith("Network settings verified")) { outcome }
+            val report=JSONObject()
+            network.report(report)
+            check(report.getBoolean("vpn") && report.getBoolean("dns"))
+            Thread.sleep(1500)
+            repeat(3) {
+                agentConnection()
+                check(probe(c)==2) { "Ordinary connection not confirmed blocked" }
+            }
+        } finally {
+            try {
+                if(c.prefs().contains("networkChange"))network.release()
+            } finally { c.session(0) }
+        }
+        check(dpm.getAlwaysOnVpnPackage(admin)==null)
+        check(dpm.getGlobalPrivateDnsMode(admin)==DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC)
+        Thread.sleep(1500)
+        agentConnection()
+        check(probe(c)==1) { "Ordinary connection did not recover" }
+    }
+}
