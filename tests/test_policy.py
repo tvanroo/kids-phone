@@ -80,4 +80,26 @@ def test_delegated_management_cannot_grant_missing_right(home):
     with pytest.raises(ValueError):
         home.admin("helper", "permissions", dict(user="parent", rights=[]))
     with pytest.raises(PermissionError):
-        home.admin("helper", "child", dict(name="Demo", profile="Young Kids"))
+        home.admin("helper", "child", dict(name="Demo", profile="Young Kids", numbers=[]))
+
+
+def test_partial_edit_and_conflict(home):
+    rev = home.state["revision"]
+    home.admin("parent", "permissions", dict(user="helper", rights=["manage"]))
+    view = home.admin("helper", "read", {})["children"]["Demo"]
+    assert set(view) == {"profile"}
+    home.admin("helper", "child", dict(name="Demo", profile="Young Kids"))
+    assert len(effective(home.state,"Demo")["numbers"]) == 1
+    with pytest.raises(ValueError):
+        home.admin("parent", "family", dict(numbers=[], expectedRevision=rev))
+
+
+def test_inherit_apps_and_clear_override(home):
+    home.admin("parent", "profile", dict(name="Young Kids", settings={
+        "apps":{"org.example.music":"allow", "org.example.reader":"allow"}}))
+    home.admin("parent", "child", dict(name="Demo", profile="Young Kids",
+               overrides={"apps":{"org.example.music":"hide"}}))
+    apps = effective(home.state,"Demo")["apps"]
+    assert apps == {"org.example.music":"hide", "org.example.reader":"allow"}
+    home.admin("parent", "child", dict(name="Demo", profile="Young Kids", overrides={}))
+    assert effective(home.state,"Demo")["apps"]["org.example.music"] == "allow"

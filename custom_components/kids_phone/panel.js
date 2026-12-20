@@ -22,15 +22,45 @@ class KidsPanel extends HTMLElement {
     <main><h1>Kids Phone</h1><small>Development preview · Synthetic test households only</small><p id="error" role="alert"></p></main>`;
     const el=(parent,tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;parent.append(node);return node};
     const main=root.querySelector("main");
-    const err=()=>root.querySelector("#error").textContent="Check your permissions, connection and input. The action could not be confirmed.";
+    const err=()=>root.querySelector("#error").textContent="Changes could not be confirmed. Refresh before retrying and check your permissions and settings.";
     const btn=(parent,text,onclick)=>{const b=el(parent,"button",text);b.onclick=async()=>{b.disabled=true;try{await onclick()}catch{err()}finally{b.disabled=false}}};
     const field=(parent,title,value="",type="text")=>{const l=el(parent,"label",title+" ");const n=el(l,"input");n.type=type;n.value=value;return n};
-    const save=async(op,args)=>{await this.call(op,args);await this.refresh()};
+    const select=(parent,title,items,value)=>{
+      const label=el(parent,"label",title+" ");
+      const input=el(label,"select");
+      for(const [key,text] of Object.entries(items))el(input,"option",text).value=key;
+      input.value=value;
+      return input;
+    };
+    const appEditor=(parent,configured={},inherit=false)=>{
+      const area=el(parent,"details");
+      el(area,"summary",inherit?"App overrides":"Apps in kids mode");
+      el(area,"small","Allow adds a shortcut for an installed app. Hide removes it. Block is a requested restriction only. Reapply the test kiosk manually.");
+      const list=el(area,"div");
+      const rules=new Map();
+      const add=(pkg,mode)=>{
+        if(!/^[A-Za-z][a-zA-Z0-9_]*(\.[A-Za-z][a-zA-Z0-9_]*)+$/.test(pkg) ||
+           pkg.startsWith("org.kidsphone.") || rules.has(pkg))throw Error();
+        const row=el(list,"div");
+        const choice=select(row,pkg,{allow:"Allow",hide:"Hide",block:"Block requested"},mode);
+        rules.set(pkg,choice);
+        btn(row,inherit?"Use profile":"Remove rule",()=>{row.remove();rules.delete(pkg)});
+      };
+      for(const [pkg,mode] of Object.entries(configured))add(pkg,mode);
+      const input=field(area,"Android package name");
+      btn(area,"Add app",()=>{add(input.value.trim(),"hide");input.value=""});
+      return ()=>Object.fromEntries(Array.from(rules,([pkg,choice])=>[pkg,choice.value]));
+    };
     const block=title=>{const item=el(main,"section");el(item,"strong",title);return item};
     try{
       const d=await this.call("read");
-      if(d.setup){btn(main,"Designate me as first parent",()=>save("claim"));return}
+      if(d.setup){btn(main,"Designate me as first parent",async()=>{await this.call("claim");await this.refresh()});return}
       const can=r=>d.rights.includes(r);
+      const save=async(op,args)=>{
+        if(["child","family","profile","reset"].includes(op))args.expectedRevision=d.revision;
+        await this.call(op,args);
+        await this.refresh();
+      };
       btn(main,"Refresh status",()=>this.refresh());
       el(main,"h2","Devices · policy "+d.revision);
       for(const [id,v] of Object.entries(d.devices)){
@@ -55,9 +85,43 @@ class KidsPanel extends HTMLElement {
       for(const [name,c] of Object.entries(d.children)){
         const b=block(name+" · "+c.profile);
         if(can("manage")){
-          const n=field(b,"Additional approved numbers",c.numbers.join(", "));
-          const o=el(b,"details");el(o,"summary","Child overrides");const t=el(o,"textarea");t.value=JSON.stringify(c.overrides,null,2);
-          btn(b,"Save child",()=>save("child",{name,profile:c.profile,numbers:parse(n.value),overrides:JSON.parse(t.value)}));
+          const names=Object.fromEntries(Object.keys(d.profiles).map(k=>[k,k]));
+          const profile=select(b,"Profile",names,c.profile);
+          profile.disabled=!can("profiles");
+          const n=can("contacts")?field(b,"Additional approved numbers",c.numbers.join(", ")):null;
+          const overrides=c.overrides||{};
+          const fields={};
+          let apps,advanced;
+          if(can("profiles")){
+            el(b,"small","Leave minutes blank to follow the selected profile. Time budgets are saved for future enforcement.");
+            for(const [key,label] of Object.entries({weekday:"Weekday minutes",weekend:"Weekend minutes",onlineMinutes:"Online parent minutes",offlineMinutes:"Offline parent minutes"})){
+              const x=field(b,label,overrides[key]??"","number");
+              x.min=1;x.max=1440;fields[key]=x;
+            }
+            profile.onchange=()=>{
+              for(const [key,x] of Object.entries(fields))x.placeholder="Profile · "+d.profiles[profile.value][key];
+            };
+            profile.onchange();
+            apps=appEditor(b,overrides.apps,true);
+            const o=el(b,"details");el(o,"summary","Other overrides");
+            advanced=el(o,"textarea");
+            advanced.value=JSON.stringify(Object.fromEntries(Object.entries(overrides).filter(([k])=>!fields[k]&&k!=="apps")),null,2);
+          }
+          btn(b,"Save child",async()=>{
+            const args={name,profile:profile.value};
+            if(n)args.numbers=parse(n.value);
+            if(advanced){
+              const patch=JSON.parse(advanced.value);
+              for(const [key,x] of Object.entries(fields)){
+                if(!x.checkValidity())throw Error();
+                if(x.value!=="")patch[key]=Number(x.value);
+              }
+              const map=apps();
+              if(Object.keys(map).length)patch.apps=map;
+              args.overrides=patch;
+            }
+            await save("child",args);
+          });
         }
         if(can("devices")){
           const l=field(b,"Local HTTPS address",location.origin);
@@ -98,11 +162,13 @@ class KidsPanel extends HTMLElement {
           if(["Young Kids","Older Kids","Teens"].includes(name))btn(b,"Restore defaults",async()=>{
             if(confirm("Restore defaults for every child using this profile?"))await save("reset",{name});
           });
-          for(const [k,title] of Object.entries({weekday:"Weekday minutes",weekend:"Weekend minutes",offlineMinutes:"Offline parent minutes",dns:"Private DNS host"}))
+          const readApps=appEditor(b,p.apps);
+          el(b,"small","Parent session lengths apply on the phone. Schedules and DNS are saved here but enforcement is pending.");
+          for(const [k,title] of Object.entries({onlineMinutes:"Online parent minutes",weekday:"Weekday minutes",weekend:"Weekend minutes",offlineMinutes:"Offline parent minutes",dns:"Private DNS host"}))
             f[k]=field(b,title,p[k],typeof p[k]==="number"?"number":"text");
           const details=el(b,"details");el(details,"summary","Advanced settings");
-          const t=el(details,"textarea");t.rows=15;t.value=JSON.stringify(Object.fromEntries(Object.entries(p).filter(([k])=>!f[k])),null,2);
-          btn(b,"Review changes",async()=>{const settings=JSON.parse(t.value);for(const [k,x] of Object.entries(f))settings[k]=x.type==="number"?+x.value:x.value;
+          const t=el(details,"textarea");t.rows=15;t.value=JSON.stringify(Object.fromEntries(Object.entries(p).filter(([k])=>!f[k]&&k!=="apps")),null,2);
+          btn(b,"Review changes",async()=>{const settings=JSON.parse(t.value);settings.apps=readApps();for(const [k,x] of Object.entries(f))settings[k]=x.type==="number"?+x.value:x.value;
             const preview=await this.call("preview",{name,settings});
             if(confirm("Apply to "+(preview.affected.join(", ")||"this profile")+"?"))await save("profile",{name,settings})});
         }

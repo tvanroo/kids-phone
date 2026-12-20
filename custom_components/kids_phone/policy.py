@@ -78,7 +78,10 @@ def validate(p):
 
 def effective(state,child):
     c=state["children"][child]
-    settings=validate(merge(state["profiles"][c["profile"]],c["overrides"]))
+    profile=state["profiles"][c["profile"]]
+    settings=merge(profile,c["overrides"])
+    settings["apps"]={**profile["apps"],**settings["apps"]}
+    validate(settings)
     return dict(settings, schema=1, revision=state["revision"],
                 numbers=sorted(set(state["family"]+c["numbers"])))
 
@@ -115,7 +118,10 @@ class Household:
             if "contacts" in rights: response["family"]=s["family"]
             if "manage" in rights: response["permissions"]=s["permissions"]
             for name,c in s["children"].items():
-                response["children"][name]=c if "manage" in rights else {"profile":c["profile"]}
+                visible={"profile":c["profile"]}
+                if "manage" in rights and "profiles" in rights: visible["overrides"]=c["overrides"]
+                if "contacts" in rights: visible["numbers"]=c["numbers"]
+                response["children"][name]=visible
             for device,d in s["devices"].items():
                 response["devices"][device]={k:d.get(k) for k in ("child","confirmed","last","status")}
             if "unlock" in rights or "manage" in rights:
@@ -123,6 +129,8 @@ class Household:
             return deepcopy(response)
         authorize(s,user,right)
         now=int(time.time())
+        if "expectedRevision" in args:
+            require(args["expectedRevision"]==s["revision"])
         if op=="family":
             s["family"]=numbers(args["numbers"])
         elif op=="permissions":
@@ -142,10 +150,12 @@ class Household:
             name=label(args["name"])
             require(args["profile"] in s["profiles"])
             previous=s["children"].get(name,{})
-            if args.get("numbers",[])!=previous.get("numbers",[]): authorize(s,user,"contacts")
-            if args.get("overrides",{})!=previous.get("overrides",{}): authorize(s,user,"profiles")
-            s["children"][name]={"profile":args["profile"],"numbers":numbers(args.get("numbers",[])),
-                                  "overrides":args.get("overrides",{})}
+            contacts=numbers(args.get("numbers",previous.get("numbers",[])))
+            overrides=args.get("overrides",previous.get("overrides",{}))
+            if contacts!=previous.get("numbers",[]): authorize(s,user,"contacts")
+            if overrides!=previous.get("overrides",{}): authorize(s,user,"profiles")
+            if previous and previous["profile"]!=args["profile"]: authorize(s,user,"profiles")
+            s["children"][name]={"profile":args["profile"],"numbers":contacts,"overrides":overrides}
         elif op=="pair":
             require(args["child"] in s["children"])
             hosts=list(dict.fromkeys(endpoint(h) for h in args["hosts"] if h))
