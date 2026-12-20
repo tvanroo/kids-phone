@@ -103,3 +103,19 @@ def test_inherit_apps_and_clear_override(home):
     assert apps == {"org.example.music":"hide", "org.example.reader":"allow"}
     home.admin("parent", "child", dict(name="Demo", profile="Young Kids", overrides={}))
     assert effective(home.state,"Demo")["apps"]["org.example.music"] == "allow"
+
+
+def test_school_zone_scope_and_fallback(home):
+    from types import SimpleNamespace
+    from custom_components.kids_phone.policy import attach_boundary
+    home.admin("parent","permissions",dict(user="editor",rights=["profiles"]))
+    edit=dict(name="Young Kids",settings={"school":{"zone":"zone.test"},"zones":["zone.test"]})
+    with pytest.raises(PermissionError):
+        home.admin("editor","profile",edit)
+    home.admin("parent","profile",edit)
+    response={"policy":effective(home.state,"Demo")}
+    attach_boundary(response,lambda _:None)
+    assert "boundary" not in response
+    state=SimpleNamespace(state="0",attributes=dict(latitude=0,longitude=0,radius=90,persons=["demo"]))
+    attach_boundary(response,lambda name:state if name=="zone.test" else None)
+    assert response["boundary"]==dict(id="zone.test",latitude=0,longitude=0,radius=90)

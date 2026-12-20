@@ -11,7 +11,7 @@ async def async_setup_entry(hass, entry):
     from homeassistant.components import panel_custom, websocket_api
     from homeassistant.components.http import StaticPathConfig, HomeAssistantView
     from homeassistant.helpers.storage import Store
-    from .policy import Household, initial
+    from .policy import Household, initial, attach_boundary
 
     if "kids_phone" in hass.data:
         return False
@@ -48,6 +48,8 @@ async def async_setup_entry(hass, entry):
             return h.admin(connection.user.id,msg["op"],msg["args"])
         try:
             data=await change(action)
+            if msg["op"]=="read" and "location" in data.get("rights",[]):
+                data["availableZones"]=sorted(hass.states.async_entity_ids("zone"))
             if msg["op"]=="pair":
                 raw=json.dumps(data,separators=(",",":"))
                 data={"qr":await hass.async_add_executor_job(lambda: segno.make(raw).png_data_uri(scale=5))}
@@ -66,6 +68,7 @@ async def async_setup_entry(hass, entry):
                 body=await request.json()
                 reply=await change(lambda h:h.phone(request.headers["X-Device"],
                                   request.headers["X-Device-Proof"],body))
+                attach_boundary(reply,hass.states.get)
             except errors:
                 return web.Response(status=403)
             return web.json_response(reply,headers={"Cache-Control":"no-store"})

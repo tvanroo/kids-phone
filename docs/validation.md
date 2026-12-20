@@ -39,3 +39,11 @@ A disposable API 36 emulator verified that changes require parent access, reject
 To try this manually on a disposable Device Owner emulator, keep a verified offline recovery PIN. Start with automatic DNS and no always-on VPN. Select the provider in the household profile and sync. During a parent session check the hostname and optional installed VPN package, then choose Apply test network settings. Check connectivity and select Restore network settings before changing the provider. Existing non-default settings cause setup to stop. The dashboard receives a configuration check on a subsequent sync.
 
 Android settings readback does not prove packet filtering. Applications with their own resolvers, direct IP connections, captive portals, cellular transitions and VPN outages still need coverage. The optional lockdown configuration requests an exemption for the management agent. Android may exempt system apps. The Companion exception, a trusted filtering VPN and outage recovery remain unverified. Do not depend on the agent for emergency internet access.
+
+## Launch schedule and zone tests
+
+On an ordinary API 36 emulator, TimeLimitsTest exercised the Android usage service with access denied and allowed. Missing access suppressed timed shortcuts. With permission, a synthetic unused package had the expected individual minutes and was paused outside the schedule. The JVM tests reconstructed synthetic events across lock, unlock, midnight, restart and delayed pause. A separate test checked location age and uncertainty at a zone edge.
+
+The two-emulator HTTPS test also delivered an artificial zone boundary to both devices. The integration exports only the selected zone ID, latitude, longitude and radius. No real location or GPS transition was tested. The launcher checks a last known fix when visible and has no background location permission. Ongoing app termination, notification escape paths and multi-device totals remain open.
+
+Run the panel tests with Node and jsdom 26.1.0 available using `node --test tests/panel.cjs`. They exercise first-parent setup and child overrides with a simulated Home Assistant connection.

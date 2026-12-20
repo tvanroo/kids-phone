@@ -30,7 +30,7 @@ test("first administrator can claim household",async()=>{
 test("edit and clear child overrides without replacing unrelated settings",async()=>{
   const {calls,click,input,root}=await render({
     revision:7,rights:["manage","contacts","profiles"],permissions:{},family:[],devices:{},
-    profiles:{Primary:{weekday:60,weekend:90,onlineMinutes:15,offlineMinutes:15,apps:{},dns:"example.org"}},
+    profiles:{Primary:{school:{zone:""},zones:[],weekday:60,weekend:90,onlineMinutes:15,offlineMinutes:15,apps:{},dns:"example.org"}},
     children:{Demo:{profile:"Primary",numbers:[],overrides:{weekday:12,media:{links:false}}}}
   });
   assert.equal(root.querySelector("#error").textContent,"");

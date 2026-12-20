@@ -37,7 +37,9 @@ class PolicyProvider:ContentProvider(){
         return Bundle().apply {
             putBoolean("parent",c.active())
             putBoolean("owner",c.owner())
-            putString("policy",c.policy().toString())
+            val current=c.policy()
+            c.prefs().getString("boundary",null)?.let { current.put("boundary",JSONObject(it)) }
+            putString("policy",current.toString())
             putString("periods",c.prefs().getString("periods","{}"))
         }
     }
@@ -48,7 +50,7 @@ class PolicyProvider:ContentProvider(){
     override fun update(u:Uri,v:ContentValues?,s:String?,a:Array<out String>?)=0
 }
 
-@Synchronized fun Context.applyPolicy(p:JSONObject){
+@Synchronized fun Context.applyPolicy(p:JSONObject,boundary:JSONObject?=null){
     val rev=p.getLong("revision")
     require(rev>0 && p.optInt("offlineMinutes",15) in 1..1440)
     require(p.getInt("schema")==1 && rev>=policy().optLong("revision",0))
@@ -59,7 +61,8 @@ class PolicyProvider:ContentProvider(){
     val old=JSONObject(prefs().getString("periods","{}")!!)
     val previous=old.keys().asSequence().associateWith { old.getLong(it) }
     val periods=JSONObject(approvalPeriods(previous,next,rev))
-    check(prefs().edit().putString("policy",p.toString()).putString("periods",periods.toString()).commit())
+    check(prefs().edit().putString("policy",p.toString()).putString("periods",periods.toString())
+        .putString("boundary",boundary?.toString()).commit())
 }
 
 @Synchronized fun Context.sync(qr:String?=null, request:String?=null):String {
@@ -105,7 +108,7 @@ class PolicyProvider:ContentProvider(){
             if(con.responseCode!=200) continue
             val data=JSONObject(con.inputStream.bufferedReader().use{it.readText()})
             if(data.optBoolean("pending")) return "Confirm "+id.takeLast(8)+" in Home Assistant, then sync."
-            applyPolicy(data.getJSONObject("policy"))
+            applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"))
             val d=data.optJSONObject("decision")
             if(request!=null && d!=null && d.getString("id")==request && d.getString("state")=="approved" &&
                 d.getLong("until")*1000L>System.currentTimeMillis() && pref.getString("request",null)==request) {

@@ -98,7 +98,9 @@ async def test_pair(tmp_path):
             for uid in devices.values():
                 await admin("confirm", device=uid, suffix=uid[-8:])
             await step(a, "sync", expected=60)
-            await admin("profile", name="Young Kids", settings={"weekday": 40})
+            hass.states.async_set("zone.test","0",{"latitude":0,"longitude":0,"radius":125})
+            await admin("profile", name="Young Kids", settings={"weekday": 40, "zones":["zone.test"],
+                                                                "school":{"zone":"zone.test"}})
             await step(a, "sync", expected=40)
             await step(b, "sync", expected=20)
             await step(a, "request")

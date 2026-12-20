@@ -1,6 +1,7 @@
 """Household policy and device lifecycle. All persisted values are JSON primitives."""
 from copy import deepcopy
 import hashlib
+import math
 import re
 import secrets
 import time
@@ -85,6 +86,19 @@ def effective(state,child):
     return dict(settings, schema=1, revision=state["revision"],
                 numbers=sorted(set(state["family"]+c["numbers"])))
 
+def attach_boundary(reply, lookup):
+    policy=reply.get("policy",{})
+    zone=policy.get("school",{}).get("zone")
+    if not zone or zone not in policy.get("zones",[]): return
+    state=lookup(zone)
+    if state is None or state.state in ("unknown","unavailable"): return
+    attrs=state.attributes
+    values={k:attrs.get(k) for k in ("latitude","longitude","radius")}
+    if not all(type(v) in (int,float) and math.isfinite(v) for v in values.values()): return
+    if abs(values["latitude"])>90 or abs(values["longitude"])>180 or values["radius"]<=0: return
+    reply["boundary"]=dict(id=zone,**values)
+
+
 def authorize(state, user, permission):
     if permission not in state["permissions"].get(user,[]):
         raise PermissionError
@@ -143,6 +157,8 @@ class Household:
             name=label(args["name"])
             base=s["profiles"][args.get("source",name)]
             p=preset(PRESETS.index(name)) if op=="reset" else validate(merge(base,args["settings"]))
+            if p["school"]["zone"]!=s["profiles"].get(name,{}).get("school",{}).get("zone",""):
+                authorize(s,user,"location")
             affected=[n for n,c in s["children"].items() if c["profile"]==name]
             if op=="preview": return {"affected":affected,"profile":p}
             s["profiles"][name]=p
@@ -155,6 +171,9 @@ class Household:
             if contacts!=previous.get("numbers",[]): authorize(s,user,"contacts")
             if overrides!=previous.get("overrides",{}): authorize(s,user,"profiles")
             if previous and previous["profile"]!=args["profile"]: authorize(s,user,"profiles")
+            old_zone=effective(s,name)["school"]["zone"] if previous else ""
+            new_zone=merge(s["profiles"][args["profile"]],overrides)["school"]["zone"]
+            if old_zone!=new_zone: authorize(s,user,"location")
             s["children"][name]={"profile":args["profile"],"numbers":contacts,"overrides":overrides}
         elif op=="pair":
             require(args["child"] in s["children"])

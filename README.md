@@ -11,9 +11,9 @@ A Home Assistant integration and two Android apps for a family-managed phone. Th
 | Component | Implemented in this preview | Still requires work |
 | --- | --- | --- |
 | Home Assistant | Household claim, permission checks, editable starter profiles, child overrides, approved numbers, QR generation, device confirmation, revocation and unlock requests | Live household validation, full dashboard, request automation, Companion status, location permissions and release management |
-| Agent | HTTPS sync, cached policy, Android Keystore protection for device proof, recovery PIN with backoff, timed session and manual kiosk setup and reversible Private DNS settings | Production enrollment, policy authenticity beyond transport, automatic reconciliation, recovery after data loss, relocking across tasks and lifecycle transitions |
+| Agent | HTTPS sync, cached policy, Android Keystore protection for device proof, recovery PIN with backoff, timed sessions, manual kiosk setup and reversible Private DNS settings | Production enrollment, policy authenticity beyond transport, automatic reconciliation, recovery after data loss, relocking across tasks and lifecycle transitions |
 | Launcher | Clock, dialer shortcut, approved app shortcuts, contacts and calendar readers, default SMS receiver, text composer and inbox filtering | Real carrier testing, notifications and alternate surfaces, MMS, RCS, Workspace sync and isolation, per-child media controls |
-| Rules | Text approval periods, session expiry and budget calculations | Foreground usage collection, schedules, zone enforcement, family-wide budgeting, VPN outage testing and network policy reconciliation, package management and approved updates |
+| Rules | Text approval periods, session expiry, foreground time estimates, launch schedules and local school-zone checks | Mid-session enforcement, multi-window accuracy, real GPS testing, family-wide budgeting, VPN outage testing and network policy reconciliation, package management and approved updates |
 
 Ordinary installation provides a replacement home screen. Users can switch apps and defaults. Device Owner is experimental. The test allowlist includes the agent, launcher, system dialer and explicitly allowed packages at setup time. Reapply it manually after policy changes. Hiding an icon does not prevent other apps from opening it. Treat all unsupported settings as unenforced.
 
@@ -23,7 +23,7 @@ The development build uses JDK 21, Gradle 9.5.1 and Android SDK 37. The minimum 
 
 ```sh
 cd android
-gradle :agent:assembleDebug :launcher:assembleDebug :agent:assembleDebugAndroidTest testDebugUnitTest
+gradle :agent:assembleDebug :launcher:assembleDebug :agent:assembleDebugAndroidTest :launcher:assembleDebugAndroidTest testDebugUnitTest
 cd ..
 ```
 
@@ -38,6 +38,12 @@ python3 scripts/public_check.py
 ```
 
 For a test instance, copy the kids_phone directory under Home Assistant's custom_components folder. Restart the isolated instance, add Kids Phone through Integrations, open its sidebar panel and claim the household as an administrator. Add a synthetic child and choose a starter profile. The phone requires reachable HTTPS addresses with trusted certificates. Set and verify an offline PIN on the agent before scanning. Check the phone identifier before confirming it in the panel. Refresh the phone and compare policy revisions. Two emulators exercised the HTTPS exchange using generated QR images. Physical camera setup and a live Home Assistant login still need validation.
+
+## App launch restrictions
+
+Configure apps in a profile or add a child override. Choose Allow for an installed package. New rules default to Hide. In parent mode grant usage access to the launcher. Missing usage access pauses managed shortcuts. Phone, approved texts, clock, calendar and contacts stay outside app budgets. Schedules use the local day and reset at local midnight. Estimates can include parent usage and can be inaccurate after clock changes or missing OS events.
+
+To add a weekday school rule, choose a Home Assistant zone in the profile and grant precise location on the launcher in parent mode. The launcher checks recent location fixes locally at app launch. It does not create a separate location history. With no reliable fix the normal schedule applies. Home Assistant Companion remains separate. The launcher cannot stop an already running app when a boundary is crossed or time expires.
 
 ## Emulator validation
 

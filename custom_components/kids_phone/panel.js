@@ -94,7 +94,7 @@ class KidsPanel extends HTMLElement {
           const fields={};
           let apps,advanced;
           if(can("profiles")){
-            el(b,"small","Leave minutes blank to follow the selected profile. Time budgets are saved for future enforcement.");
+            el(b,"small","Leave minutes blank to follow the selected profile. Launch limits require Android usage access.");
             for(const [key,label] of Object.entries({weekday:"Weekday minutes",weekend:"Weekend minutes",onlineMinutes:"Online parent minutes",offlineMinutes:"Offline parent minutes"})){
               const x=field(b,label,overrides[key]??"","number");
               x.min=1;x.max=1440;fields[key]=x;
@@ -164,9 +164,15 @@ class KidsPanel extends HTMLElement {
             if(confirm("Restore defaults for every child using this profile?"))await save("reset",{name});
           });
           const readApps=appEditor(b,p.apps);
-          el(b,"small","Parent session lengths apply on the phone. Schedules are pending. Apply DNS and VPN manually in the Device Owner agent.");
-          for(const [k,title] of Object.entries({vpn:"Installed VPN package (optional)",onlineMinutes:"Online parent minutes",weekday:"Weekday minutes",weekend:"Weekend minutes",offlineMinutes:"Offline parent minutes",dns:"Private DNS host"}))
+          el(b,"small","Parent session lengths apply on the phone. Schedules limit launcher shortcuts only. Apply DNS and VPN manually in the Device Owner agent.");
+          for(const [k,title] of Object.entries({vpn:"Installed VPN package (optional)",onlineMinutes:"Online parent minutes",weekday:"Weekday minutes",weekend:"Weekend minutes",offlineMinutes:"Offline parent minutes",weekdayStart:"Weekday start",weekendStart:"Weekend start",end:"End time",individual:"Per-app minutes (0 means shared only)",dns:"Private DNS host"}))
             f[k]=field(b,title,p[k],typeof p[k]==="number"?"number":"text");
+          const zoneOptions={"":"No school restriction"};
+          for(const id of d.availableZones||[])zoneOptions[id]=id;
+          if(p.school.zone)zoneOptions[p.school.zone]=p.school.zone;
+          const zone=select(b,"Weekday school zone",zoneOptions,p.school.zone);
+          zone.disabled=!can("location");
+          el(b,"small","School rules need a fresh precise location on the phone. Otherwise the regular schedule applies.");
           const families="family.cloudflare-dns.com",standard="one.one.one.one";
           const resolver=select(b,"DNS preset",{[families]:"Cloudflare Families",[standard]:"Cloudflare standard",custom:"Custom provider"},
             [families,standard].includes(p.dns)?p.dns:"custom");
@@ -175,6 +181,8 @@ class KidsPanel extends HTMLElement {
           const details=el(b,"details");el(details,"summary","Advanced settings");
           const t=el(details,"textarea");t.rows=15;t.value=JSON.stringify(Object.fromEntries(Object.entries(p).filter(([k])=>!f[k]&&k!=="apps")),null,2);
           btn(b,"Review changes",async()=>{const settings=JSON.parse(t.value);settings.apps=readApps();for(const [k,x] of Object.entries(f))settings[k]=x.type==="number"?+x.value:x.value;
+            settings.school.zone=zone.value;
+            if(zone.value&&!settings.zones.includes(zone.value))settings.zones.push(zone.value);
             const preview=await this.call("preview",{name,settings});
             if(confirm("Apply to "+(preview.affected.join(", ")||"this profile")+"?"))await save("profile",{name,settings})});
         }

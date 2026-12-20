@@ -75,6 +75,18 @@ class Home:ComponentActivity(){
                     delay(1000)
                 }
             }
+            val scope=rememberCoroutineScope()
+            var remaining by remember(state.parent,state.settings.optLong("revision")) {
+                mutableStateOf(emptyMap<String,Long>())
+            }
+            LaunchedEffect(state.parent,state.settings.optLong("revision"),page) {
+                while(page=="Home" && !state.parent) {
+                    if(hasWindowFocus()) remaining=withContext(Dispatchers.IO){
+                        runCatching { remainingTime(snapshot()) }.getOrDefault(emptyMap())
+                    }
+                    delay(10000)
+                }
+            }
             val title=page
             BackHandler(title!="Home"){page="Home";lines=emptyList()}
             LaunchedEffect(title,state.parent){
@@ -110,8 +122,38 @@ class Home:ComponentActivity(){
                             val apps=state.settings.optJSONObject("apps")
                             apps?.keys()?.asSequence()?.filter{apps.optString(it)=="allow"}?.forEach{pkg->
                                 val app=packageManager.getLaunchIntentForPackage(pkg)
-                                if(app!=null)Button(onClick={if(snapshot().settings.optJSONObject("apps")?.optString(pkg)=="allow")startActivity(app)}){Text(app.resolveActivityInfo(packageManager,0)?.loadLabel(packageManager)?.toString()?:pkg)}
+                                val seconds=remaining[pkg]
+                                val detail=when {
+                                    state.parent -> ""
+                                    seconds==null -> " · Ask a parent to check usage access"
+                                    seconds==0L -> " · Paused"
+                                    else -> " · "+((seconds+59)/60)+" min left"
+                                }
+                                if(app!=null)Button(enabled=state.parent || (seconds?:0L)>0,onClick={
+                                    scope.launch {
+                                        val before=snapshot()
+                                        val allowed=withContext(Dispatchers.IO){
+                                            before.parent || runCatching { (remainingTime(before)[pkg]?:0L)>0 }.getOrDefault(false)
+                                        }
+                                        val current=snapshot()
+                                        if(allowed && hasWindowFocus() && current.parent==before.parent &&
+                                            current.settings.toString()==before.settings.toString() &&
+                                            current.settings.optJSONObject("apps")?.optString(pkg)=="allow"){
+                                            runCatching{startActivity(app)}.onFailure{notice="App unavailable"}
+                                        }else notice="App paused"
+                                    }
+                                }){Text((app.resolveActivityInfo(packageManager,0)?.loadLabel(packageManager)?.toString()?:pkg)+detail)}
                             }
+                            if(state.parent && state.settings.has("boundary") &&
+                                checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)!=0)
+                                TextButton(onClick={
+                                    if(snapshot().parent)permissions.launch(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                                        android.Manifest.permission.ACCESS_FINE_LOCATION))
+                                }){Text("Enable local school zone check")}
+                            if(state.parent && !hasUsageAccess())TextButton(onClick={
+                                if(snapshot().parent)runCatching{startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS,
+                                    Uri.parse("package:"+packageName)))}.onFailure{notice="Usage access unavailable"}
+                            }){Text("Set up app usage access")}
                             if(state.parent && !roles.isRoleHeld(RoleManager.ROLE_HOME))TextButton(onClick={role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))}){Text("Set home app")}
                             TextButton(onClick={startActivity(Intent().setClassName("org.kidsphone.agent","org.kidsphone.agent.Main"))}){Text("Parent access")}
                             Text(notice)

@@ -72,6 +72,10 @@ class PairingTest {
                     check(c.sync().startsWith("Received policy"))
                     check(c.policy().getInt("weekday")==fixture.getInt("expected"))
                     check(c.policy().getJSONArray("numbers").length()==1)
+                    if(fixture.getInt("expected")!=60) {
+                        val boundary=JSONObject(requireNotNull(prefs.getString("boundary",null)))
+                        check(boundary.getString("id")=="zone.test" && boundary.getInt("radius")==125)
+                    } else check(!prefs.contains("boundary"))
                 }
                 "request" -> {
                     val id=randomHex(16)
