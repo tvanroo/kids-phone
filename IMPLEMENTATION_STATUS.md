@@ -34,7 +34,7 @@
 | 28 | Child requests | Parent unlock and per-phone shared time requests with approval, expiry and denial cooldown | Add app, contact, installation and schedule requests and routing. |
 | 29 | Private DNS | Manual strict hostname, Android readback and recovery | Verify resolver behavior and drift on Wi-Fi, cellular, IPv4 and IPv6. |
 | 30 | VPN | Optional installed VPN lockdown configuration with agent exception | Test disconnection, system exemptions, Companion policy, reconnect and local recovery. |
-| 31 | Device safeguards | Test lock task, persistent Home and DNS/VPN restrictions | Verify user profiles, settings, external intents, accessibility, app stores and notification isolation. |
+| 31 | Device safeguards | Lock task, persistent Home, reserved handlers, activity launch guard, reversible Android user restrictions and dashboard readback | Verify user profiles, settings, external intents, accessibility, app stores and notification isolation. |
 | 32 | Automations | Opt-in request reminders after verified storage with no approval capability | Add bounded policy actions and test automation limits. |
 | 33 | Updates | Separate Android builds | Approve exact release, verify signers, stage paired updates and recover interrupted upgrades. |
 | 34 | Compliance | Requested and cached revisions, settings, roles, freshness and recent administrative actions in the dashboard | Add enforcement drift checks and actionable recovery guidance. |

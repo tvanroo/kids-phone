@@ -126,3 +126,20 @@ KIDS_PHONE_PAIR_TEST=1 KIDS_PHONE_INSTALL_FIXTURE=1 .venv/bin/python -m pytest -
 ```
 
 The test derives the fixture fingerprints locally with apksigner and SHA-256. This is synthetic test evidence only. Parents must verify publisher information independently as described in [the installation guide](local-apk.md). The harness delivers bytes through instrumentation and enters a synthetic parent session. It does not exercise the file picker or enter a real recovery PIN. It checks that the first emulator receives the hidden app rule, an altered file fails, wrong signer and version checks fail, and Android confirms the exact installation. It verifies the second device never receives the app. Start fresh disposable emulators for a repeat run.
+
+## Kiosk protection
+
+Use an otherwise unconfigured disposable owner emulator with both debug applications and both instrumentation APKs installed. Check the serial and owner before running. The test changes real restrictions and opens the dialer without dialing.
+
+```sh
+adb -s emulator-5586 shell am instrument -w -e kioskGuards yes \
+  -e class org.kidsphone.agent.KioskGuardTest \
+  org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+adb -s emulator-5588 shell am instrument -w \
+  -e class org.kidsphone.launcher.HandlerTest \
+  org.kidsphone.launcher.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The owner test passed on a freshly enrolled emulator and an upgraded one after reboot. It opened an external activity in parent mode, checked removal of the old parent task on relock and saw Android's blocked-app activity on a new attempt. It verified the dialer opened while locked, repaired a removed installation restriction and preserved a pre-existing VPN restriction on restoration. HandlerTest checked package classification on the ordinary emulator. These tests leave real calls, secure lock screen previews, vendor UI and third-party apps unverified.
+
+Set `KIDS_PHONE_GUARD_TEST=1` alongside `KIDS_PHONE_PAIR_TEST=1` in the two-phone rehearsal to request Settings as an allowed app and verify the integration receives a reserved result, both protections and locked kids mode. Run only on fresh test profiles. The combined installation and protection run passed with the packaged integration. This temporarily sets a persistent Home preference on the first emulator and releases the test kiosk before revocation.

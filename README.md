@@ -48,6 +48,14 @@ A parent with location and device permissions can link a confirmed phone to an e
 
 The phone reports its cached revision, Android roles and observed settings at sync time. A stale or missing report cannot confirm the current state. A parent with management access can review the last 50 administrative operations.
 
+## Kiosk safeguards
+
+Prepare the test kiosk in an active parent session on a disposable Device Owner emulator. End the session on the phone, then sync again. Under Devices check for a current policy revision, a locked kiosk, the activity launch guard and all required system restrictions. If any check is missing, stale or unsuccessful, keep the device with the parent. The agent pauses optional apps when required protections fail to apply.
+
+The owner asks Android to block activities outside the allowlist even when launched inside an existing task. It keeps the power menu and lock screen available and restricts notification content on a secure lock screen. Kids mode also restricts overlays, user creation and switching, account changes, app installs and removal, date and time settings, VPN configuration and Private DNS configuration. Parent mode restores the prior admin settings. Network restrictions already in force remain active. A configuration lock alone cannot verify DNS filtering or VPN behavior.
+
+Core calling remains separate. The launcher and agent reserve known settings, browser, mail, store and Companion packages for parents, including apps that handle generic browser, store and mail intents. A profile can retain an Allow request while the device reports that package as reserved. This check cannot identify every app with an embedded browser, messaging surface or file picker. Test each approved app separately. The [physical checks](PHYSICAL_DEVICE_TESTING.md) remain necessary before relying on incoming calls, emergency access or notification privacy.
+
 ## Managing apps
 
 Enter the Android package name under Apps in kids mode for a profile or App overrides for a child. Verify the package and publisher before approving access. New entries start hidden.

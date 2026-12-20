@@ -183,6 +183,7 @@ class Main:ComponentActivity(){
                             Text("Blocks changes to DNS and VPN. May interrupt internet. Verify your recovery PIN first.")
                             Button(enabled=!busy,onClick={task{NetworkPolicy(this@Main).apply(dns,vpn)}}){Text("Apply test network settings")}
                         }
+                        Text("Kids mode limits app installs, account and user changes, date and network settings, overlays and secure lock screen notifications. Verify the dialer, lock screen and recovery PIN before handoff.")
                         Button(onClick={
                             status=runCatching { KioskSupervisor(this@Main).configure(true) }.getOrDefault("Setup incomplete. Check the dialer and launcher.")
                         }){Text("Prepare test kiosk")}

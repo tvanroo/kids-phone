@@ -9,6 +9,10 @@ import sys
 import tempfile
 from urllib.parse import urlsplit
 
+# Chromium can cancel static asset requests during login navigation. Avoid the
+# asyncio TLS sendfile fallback restoring a protocol on a closed test socket.
+os.environ["AIOHTTP_NOSENDFILE"]="1"
+
 from playwright.async_api import async_playwright
 from live_home import instance, integration, ROOT, ZipFile, io
 

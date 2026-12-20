@@ -46,6 +46,7 @@ class KidsPanel extends HTMLElement {
       const area=el(parent,"details");
       el(area,"summary",inherit?"App overrides":"Apps in kids mode");
       el(area,"small","In the Device Owner test kiosk, Block suspends eligible installed, launchable non-system apps during kids mode. Hide removes the shortcut and managed allowlist entry only. After choosing Allow, prepare the kiosk again on the phone.");
+      el(area,"small","Google Play, other app stores, browsers, Settings, Gmail and Home Assistant Companion are reserved for parents. Choosing Allow does not grant kids access to these apps.");
       el(area,"small","Ordinary installations control shortcuts only. A parent can open Google Play from the agent for eligible configured apps set to Allow or Hide.");
       const list=el(area,"div");
       const rules=new Map();
@@ -99,7 +100,30 @@ class KidsPanel extends HTMLElement {
             (rev===d.revision?" · in sync":" · check sync"));
           el(b,"small","Reported by phone · Device Owner "+answer("owner")+" · kiosk locked "+answer("kiosk")+
             " · default launcher "+answer("home")+" · default SMS "+answer("sms"));
-          if(v.status.owner)el(b,"small","Agent usage access "+answer("usage")+" · Android settings matched · DNS "+answer("dns")+" · VPN lockdown "+answer("vpn"));
+          const mode=v.status.parent===true?"Parent mode":
+            v.status.owner===false?"Ordinary installation":
+            v.status.managed===false?"Managed kiosk off":
+            v.status.managed!==true || v.status.owner!==true || v.status.parent!==false?"Mode unknown":
+            v.status.kiosk===true?"Kids mode · kiosk locked":
+            v.status.kiosk===false?"Kids mode · kiosk unlocked":"Kids mode · lock state unknown";
+          el(b,"p","Last reported mode · "+mode);
+          el(b,"small","Managed kiosk configured "+answer("managed")+" · parent mode "+answer("parent"));
+          if(v.freshness!=="recent")
+            el(b,"small","No recent report. Sync the phone to check kiosk safeguards.");
+          else if(rev!==d.revision)
+            el(b,"small","Waiting for kiosk safeguards from the requested policy revision.");
+          else if(v.status.parent===true)
+            el(b,"small","Check safeguards again after the parent session ends.");
+          else if(v.status.owner===false || v.status.managed===false)
+            el(b,"small","Managed safeguards are off.");
+          else if(v.status.owner===true && v.status.managed===true && v.status.parent===false){
+            el(b,"small","Activity launch guard matched "+answer("activityGuard")+
+              " · all required system restrictions present "+answer("systemGuard"));
+            el(b,"small","The expected configuration keeps the lock screen and power menu available, limits activity launches and restricts lock-screen notifications.");
+            if(v.status.kiosk!==true || v.status.activityGuard!==true || v.status.systemGuard!==true)
+              el(b,"small","Kiosk safeguards need attention. Check the agent on this phone.");
+          }else el(b,"small","Kiosk safeguard status unknown. Check the agent version and sync.");
+          if(v.status.owner===true)el(b,"small","Agent usage access "+answer("usage")+" · Android settings matched · DNS "+answer("dns")+" · VPN lockdown "+answer("vpn"));
           el(b,"small","A saved policy or settings match alone cannot verify enforcement.");
         }
         if(v.confirmed && can("manage") && can("profiles") && v.requestedApps){
@@ -118,7 +142,7 @@ class KidsPanel extends HTMLElement {
               missing:"Missing",protected:"Protected from suspension",suspended:"Suspended",
               external:"Externally suspended",failed:"Change failed",parent:"Parent mode",
               limited:"Limited to shortcuts",hidden:"Hidden",allowed:"Allowed",
-              paused:"Paused",unprepared:"Prepare kiosk again"
+              paused:"Paused",unprepared:"Prepare kiosk again",reserved:"Reserved for parents"
             };
             for(const pkg of names){
               const row=el(appList,"p");

@@ -5,7 +5,7 @@ from xml.etree import ElementTree
 ROOT = Path(__file__).resolve().parents[1] / "android"
 REQUIRED = {
     "agent": {"org.kidsphone.RulesTest": 3, "org.kidsphone.ScreenTimeTest": 4},
-    "launcher": {"org.kidsphone.launcher.SmsHistoryTest": 4},
+    "launcher": {"org.kidsphone.launcher.SmsHistoryTest": 4, "org.kidsphone.launcher.ParentOnlyTest": 1},
 }
 
 

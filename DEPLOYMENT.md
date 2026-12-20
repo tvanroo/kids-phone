@@ -96,3 +96,9 @@ export KIDS_PHONE_ZIP="$bundle/kids_phone-0.1.0.zip"
 ```
 
 The live install and browser checks require a byte-for-byte match between the archive and the checkout. The migration rehearsal installs the earlier component, creates a synthetic household, saves the closed household store, installs the current integration, updates a profile and restarts. It then restores the earlier integration and matching household store. The test verifies that both the integration and its policy module load from the temporary server. It does not roll back Android, production data, or revoked device permissions.
+
+## Check kiosk protection after an upgrade
+
+On the upgraded Device Owner emulator, Android continued using the old admin policy declaration after the APK changed. Reboot the disposable emulator after updating both packages. Sync again after returning to kids mode. Verify the current phone report shows managed mode, locked launcher and both activity and system protections. Confirm that parent mode is off. Treat missing, old or failed readings as incomplete setup. Keep the device with the parent until [the checks](docs/validation.md#kiosk-protection) pass.
+
+To back out, authenticate locally, release the test kiosk and verify the original restrictions and Home behavior before changing packages. Do not uninstall an active administrator or clear its data to recover. The saved restriction baseline is needed for restoration.

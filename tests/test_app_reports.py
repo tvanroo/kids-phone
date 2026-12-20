@@ -90,3 +90,27 @@ def test_bound_package_names(phone):
             home.admin("parent","preview",dict(name="Young Kids",settings={"apps":{name:"hide"}}))
     valid="org."+"a"*251
     home.admin("parent","preview",dict(name="Young Kids",settings={"apps":{valid:"hide"}}))
+
+
+def test_guard_booleans_are_strict_on_sync_and_read(phone):
+    home, device, sync, read = phone
+    values = dict(managed=True, parent=False, activityGuard=False, systemGuard=True)
+    sync({}, **values)
+    assert {k:read()["status"][k] for k in values} == values
+    for invalid in (0, 1, -1, "true", None, [], {}):
+        sync({}, **dict.fromkeys(values,invalid))
+        status = home.state["devices"][device]["status"]
+        assert not values.keys() & status.keys()
+        status.update(dict.fromkeys(values,invalid))
+        assert not values.keys() & read()["status"].keys()
+    sync({})
+    assert not values.keys() & read()["status"].keys()
+
+
+def test_reserved_observation_preserves_requested_allow(phone):
+    home, _, sync, read = phone
+    package = "com.android.vending"
+    home.admin("parent","profile",dict(name="Young Kids",settings={"apps":{package:"allow"}}))
+    sync({package:"reserved", "org.example.unlisted":"reserved"})
+    assert read()["requestedApps"][package] == "allow"
+    assert read()["status"]["apps"] == {package:"reserved"}

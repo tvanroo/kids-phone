@@ -206,3 +206,40 @@ test("existing APK grant only permits confirmed cancellation, including after ru
   await click("Cancel APK approval");
   assert.deepEqual(calls,[["apk_approval",{device:"phone",expectedRevision:12,cancel:true,id:"d".repeat(32)}]]);
 });
+
+test("kiosk safeguards distinguish missing reports, mode and mismatches",async()=>{
+  async function view(status, freshness="recent"){
+    const phone={confirmed:true,child:"Demo",freshness,staleMinutes:30,
+      status:{revision:6,owner:true,managed:true,parent:false,kiosk:true,activityGuard:true,systemGuard:true,...status}};
+    const {root}=await render({revision:6,rights:["devices"],devices:{phone},children:{}});
+    return root.textContent;
+  }
+  assert.match(await view({}),/Activity launch guard matched yes · all required system restrictions present yes/);
+  assert.match(await view({}),/keeps the lock screen and power menu available/);
+  assert.match(await view({systemGuard:false}),/all required system restrictions present no/);
+  assert.match(await view({activityGuard:1}),/Activity launch guard matched unknown/);
+  assert.match(await view({kiosk:false}),/Kids mode · kiosk unlocked/);
+  assert.match(await view({activityGuard:false}),/Kiosk safeguards need attention/);
+  for(const [status,expected,age] of [
+    [{managed:false},/Managed kiosk off/],
+    [{owner:false},/Ordinary installation/],
+    [{parent:true},/after the parent session ends/],
+    [{parent:undefined},/Kiosk safeguard status unknown/],
+    [{revision:5},/Waiting for kiosk safeguards/],
+    [{},/No recent report/,"stale"],
+    [{},/No recent report/,"clock mismatch"]
+  ]){
+    const content=await view(status,age);
+    assert.match(content,expected);
+    assert.doesNotMatch(content,/Activity launch guard matched yes/);
+  }
+});
+
+test("reserved app reports retain the requested choice and explain limits",async()=>{
+  const phone={confirmed:true,child:"Demo",freshness:"recent",staleMinutes:30,
+    requestedApps:{"com.android.vending":"allow"},status:{revision:6,apps:{"com.android.vending":"reserved"}}};
+  const {root}=await render({revision:6,rights:["manage","profiles"],devices:{phone},children:{},
+    permissions:{},profiles:{Primary:{school:{zone:""},apps:{},dns:"example.org"}}});
+  assert.match(root.textContent,/Requested · allow · Last observation · Reserved for parents/);
+  assert.match(root.textContent,/Google Play, other app stores, browsers, Settings, Gmail and Home Assistant Companion/);
+});

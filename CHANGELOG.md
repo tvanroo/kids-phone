@@ -6,6 +6,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- Added reversible Device Owner kiosk restrictions, parent-only app exclusions and separate dashboard readings for lock task and system safeguards.
+
 - Added single-use local APK approval, publisher and version checks, explicit parent submission and Android installation status.
 
 - Added Device Owner app suspension, parent restoration, configured app reports and parent-only system store and app details shortcuts.

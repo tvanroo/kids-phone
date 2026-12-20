@@ -81,6 +81,32 @@ class PairingTest {
                         check(boundary.getString("id")=="zone.test" && boundary.getInt("radius")==125)
                     } else check(!prefs.contains("boundary"))
                 }
+                "guards" -> {
+                    val admin=android.content.ComponentName(c,Admin::class.java)
+                    val dpm=c.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+                    val am=c.getSystemService(android.app.ActivityManager::class.java)
+                    check(c.owner() && !c.active() && !target.prefs().contains("hosts"))
+                    check(!target.prefs().getBoolean("managedKiosk",false))
+                    check(dpm.getLockTaskPackages(admin).isEmpty())
+                    check(c.sync().startsWith("Received policy"))
+                    val kiosk=KioskSupervisor(c)
+                    try {
+                        c.session(2)
+                        kiosk.configure(true)
+                        c.session(0)
+                        val deadline=android.os.SystemClock.elapsedRealtime()+8000
+                        while(am.lockTaskModeState!=android.app.ActivityManager.LOCK_TASK_MODE_LOCKED &&
+                            android.os.SystemClock.elapsedRealtime()<deadline) Thread.sleep(100)
+                        check(am.lockTaskModeState==android.app.ActivityManager.LOCK_TASK_MODE_LOCKED)
+                        check(c.sync().startsWith("Received policy"))
+                    } finally {
+                        c.session(1)
+                        try {
+                            if(prefs.getBoolean("managedKiosk",false)) kiosk.configure(false)
+                        } finally { c.session(0) }
+                    }
+                    check(dpm.getLockTaskPackages(admin).isEmpty())
+                }
                 "install" -> {
                     check(c.owner() && !c.active())
                     c.session(3)

@@ -155,8 +155,21 @@ def endpoint(value):
 
 APP_STATES = frozenset({
     "missing", "protected", "suspended", "external", "failed", "parent",
-    "limited", "hidden", "allowed", "paused", "unprepared",
+    "limited", "hidden", "allowed", "paused", "unprepared", "reserved",
 })
+
+
+BOOLEAN_REPORTS = frozenset({
+    "owner", "sms", "home", "kiosk", "dns", "vpn", "usage",
+    "managed", "parent", "activityGuard", "systemGuard",
+})
+
+
+def reported_settings(status):
+    """Keep absent settings unknown. Numeric values cannot attest a guard."""
+    return {k:v for k,v in status.items()
+            if (k in BOOLEAN_REPORTS and type(v) is bool)
+            or (k in ("revision", "agent", "launcher") and type(v) is int and 0 <= v < 2**53)}
 
 
 def app_report(status, policy):
@@ -326,7 +339,7 @@ class Household:
                 info={k:d.get(k) for k in ("child","confirmed","last","status")}
                 status=d.get("status")
                 if status is not None:
-                    info["status"]={k:v for k,v in status.items() if k!="apps"}
+                    info["status"]=reported_settings(status)
                 if d["confirmed"]:
                     policy=effective(s,d["child"])
                     if "manage" in rights and "profiles" in rights:
@@ -477,7 +490,7 @@ class Household:
         d["last"]=now
         status=body.get("status",{})
         require(type(status) is dict)
-        d["status"]={k:v for k,v in status.items() if k in ("owner","sms","home","revision","kiosk","agent","launcher","dns","vpn","usage") and type(v) in (bool,int)}
+        d["status"]=reported_settings(status)
         p=effective(s,d["child"])
         if observed:=app_report(status,p):
             d["status"]["apps"]=observed

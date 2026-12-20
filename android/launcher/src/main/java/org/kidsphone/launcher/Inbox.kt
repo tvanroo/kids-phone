@@ -13,12 +13,12 @@ import org.json.JSONObject
 import android.provider.Telephony.Sms
 import java.util.UUID
 
-data class Snapshot(val parent:Boolean=false,val settings:JSONObject=JSONObject(),val periods:JSONObject=JSONObject()) {
+data class Snapshot(val parent:Boolean=false,val settings:JSONObject=JSONObject(),val periods:JSONObject=JSONObject(),val owner:Boolean=false) {
     fun allows(number:String) = number.isNotBlank() && (parent || periods.optLong(number,0)>0)
 }
 fun Context.snapshot():Snapshot = runCatching {
     val b=requireNotNull(contentResolver.call(Uri.parse("content://org.kidsphone.policy"),"read",null,null))
-    Snapshot(b.getBoolean("parent"),JSONObject(b.getString("policy")!!),JSONObject(b.getString("periods")!!))
+    Snapshot(b.getBoolean("parent"),JSONObject(b.getString("policy")!!),JSONObject(b.getString("periods")!!),b.getBoolean("owner"))
 }.getOrDefault(Snapshot())
 
 fun Context.number(raw:String):String = runCatching {

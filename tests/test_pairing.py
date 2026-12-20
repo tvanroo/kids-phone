@@ -182,6 +182,16 @@ async def exercise(hass,admin,ca,server_port):
             assert "apkApproval" not in (await admin("read"))["devices"][devices["A"]]
             assert (await adb(a,"shell","pm","path",pkg)).startswith(b"package:")
             assert not (await adb(b,"shell","pm","list","packages",pkg)).strip()
+        if os.environ.get("KIDS_PHONE_GUARD_TEST")=="1":
+            await admin("child",name="A",profile="Young Kids",overrides={"apps":{"com.android.settings":"allow"}})
+            await step(a,"guards")
+            device=(await admin("read"))["devices"][devices["A"]]
+            status=device["status"]
+            for key in ("owner","managed","kiosk","activityGuard","systemGuard"):
+                assert status[key] is True, key
+            assert status["parent"] is False
+            assert device["requestedApps"]["com.android.settings"]=="allow"
+            assert status["apps"]["com.android.settings"]=="reserved"
         await admin("revoke", device=devices["A"])
         await step(a, "revoked")
         await step(b, "sync", expected=20)

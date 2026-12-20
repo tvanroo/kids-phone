@@ -1,6 +1,7 @@
 package org.kidsphone.launcher
 
 import android.app.admin.DevicePolicyManager
+import org.kidsphone.parentOnly
 import android.app.role.RoleManager
 import android.content.*
 import android.net.Uri
@@ -28,6 +29,17 @@ class Home:ComponentActivity(){
     private var page by mutableStateOf("Home")
     private var state by mutableStateOf(Snapshot())
     private var lines by mutableStateOf(emptyList<String>())
+    private fun permittedShortcut(current:Snapshot,pkg:String):Boolean {
+        if(current.settings.optJSONObject("apps")?.optString(pkg)!="allow")return false
+        if(current.parent)return true
+        return runCatching {
+            val manager=getSystemService(DevicePolicyManager::class.java)
+            (!current.owner || (manager.isLockTaskPermitted(packageName) && manager.isLockTaskPermitted(pkg) &&
+                getSystemService(android.app.ActivityManager::class.java).lockTaskModeState ==
+                    android.app.ActivityManager.LOCK_TASK_MODE_LOCKED)) && !parentOnly(pkg)
+        }.getOrDefault(false)
+    }
+
     private fun refresh(){
         val next=if(getSystemService(android.os.UserManager::class.java).isUserUnlocked) snapshot() else Snapshot()
         if(next.parent!=state.parent || next.periods.toString()!=state.periods.toString()){
@@ -87,6 +99,24 @@ class Home:ComponentActivity(){
                     delay(10000)
                 }
             }
+            // Handler resolution can involve many package-manager calls. Keep it out of
+            // the clock recomposition. A tap always checks the current state again.
+            val policyRevision=state.settings.optLong("revision")
+            var visible by remember(state.parent,state.owner,policyRevision,page) {
+                mutableStateOf(emptySet<String>())
+            }
+            LaunchedEffect(state.parent,state.owner,policyRevision,page) {
+                while(page=="Home") {
+                    if(hasWindowFocus()){
+                        val current=state
+                        visible=withContext(Dispatchers.IO){
+                            current.settings.optJSONObject("apps")?.keys()?.asSequence()
+                                ?.filter { permittedShortcut(current,it) }?.toSet().orEmpty()
+                        }
+                    }
+                    delay(2500)
+                }
+            }
             val title=page
             BackHandler(title!="Home"){page="Home";lines=emptyList()}
             LaunchedEffect(title,state.parent){
@@ -119,8 +149,7 @@ class Home:ComponentActivity(){
                                         else permissions.launch(arrayOf("android.permission.READ_"+item.uppercase()))
                                     }){Text(item,fontSize=20.sp)}
                             }
-                            val apps=state.settings.optJSONObject("apps")
-                            apps?.keys()?.asSequence()?.filter{apps.optString(it)=="allow"}?.forEach{pkg->
+                            visible.forEach{pkg->
                                 val app=packageManager.getLaunchIntentForPackage(pkg)
                                 val seconds=remaining[pkg]
                                 val detail=when {
@@ -138,7 +167,8 @@ class Home:ComponentActivity(){
                                         val current=snapshot()
                                         if(allowed && hasWindowFocus() && current.parent==before.parent &&
                                             current.settings.toString()==before.settings.toString() &&
-                                            current.settings.optJSONObject("apps")?.optString(pkg)=="allow"){
+                                            current.owner==before.owner && permittedShortcut(current,pkg) &&
+                                            app.component?.packageName==pkg){
                                             runCatching{startActivity(app)}.onFailure{notice="App unavailable"}
                                         }else notice="App paused"
                                     }
@@ -155,7 +185,8 @@ class Home:ComponentActivity(){
                                     Uri.parse("package:"+packageName)))}.onFailure{notice="Usage access unavailable"}
                             }){Text("Set up app usage access")}
                             if(state.parent && !roles.isRoleHeld(RoleManager.ROLE_HOME))TextButton(onClick={role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))}){Text("Set home app")}
-                            TextButton(onClick={runCatching{startActivity(Intent().setClassName("org.kidsphone.agent","org.kidsphone.agent.Main"))}.onFailure{notice="Install Kids Phone Agent to manage this phone"}}){Text(if(!state.parent && state.settings.optJSONObject("requests")?.optJSONObject("time")?.optBoolean("enabled")==true) "Ask for time or parent access" else "Parent access")}
+                            TextButton(onClick={runCatching{startActivity(Intent().setClassName("org.kidsphone.agent","org.kidsphone.agent.Main")
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))}.onFailure{notice="Install Kids Phone Agent to manage this phone"}}){Text(if(!state.parent && state.settings.optJSONObject("requests")?.optJSONObject("time")?.optBoolean("enabled")==true) "Ask for time or parent access" else "Parent access")}
                             Text(notice)
                         }else{
                             TextButton(onClick={page="Home";lines=emptyList()}){Text("Back home")}

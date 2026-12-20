@@ -1,0 +1,65 @@
+package org.kidsphone.agent
+
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
+import android.os.UserManager
+import org.json.JSONObject
+
+/** Owned by the supervisor. Persist the previous admin state before the first mutation. */
+internal class KioskGuards(private val c:Context) {
+    private val admin=ComponentName(c,Admin::class.java)
+    private val dpm=c.getSystemService(DevicePolicyManager::class.java)
+    private val prefs=c.prefs()
+    private val features=DevicePolicyManager.LOCK_TASK_FEATURE_BLOCK_ACTIVITY_START_IN_TASK or
+        DevicePolicyManager.LOCK_TASK_FEATURE_KEYGUARD or DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS
+    private val secure=DevicePolicyManager.KEYGUARD_DISABLE_SECURE_NOTIFICATIONS or
+        DevicePolicyManager.KEYGUARD_DISABLE_UNREDACTED_NOTIFICATIONS
+    private val restrictions=setOf(
+        UserManager.DISALLOW_CREATE_WINDOWS, UserManager.DISALLOW_ADD_USER,
+        UserManager.DISALLOW_USER_SWITCH, UserManager.DISALLOW_MODIFY_ACCOUNTS,
+        UserManager.DISALLOW_INSTALL_APPS, UserManager.DISALLOW_UNINSTALL_APPS,
+        UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, UserManager.DISALLOW_CONFIG_DATE_TIME,
+        UserManager.DISALLOW_CONFIG_VPN, UserManager.DISALLOW_CONFIG_PRIVATE_DNS
+    )
+
+    private fun current()=dpm.getUserRestrictions(admin)
+    fun activityGuard()=dpm.getLockTaskFeatures(admin)==features
+    fun missing():Set<String> {
+        val state=current()
+        val pending=restrictions.filterNot { state.getBoolean(it) }.toMutableSet()
+        if((dpm.getKeyguardDisabledFeatures(admin) and secure)!=secure)pending.add("secure_notifications")
+        return pending
+    }
+    fun systemGuard()=missing().isEmpty()
+
+    fun enforce():Boolean {
+        val state=current()
+        val keyguard=dpm.getKeyguardDisabledFeatures(admin)
+        if(!prefs.contains("guardBaseline")){
+            val saved=JSONObject().put("features",dpm.getLockTaskFeatures(admin)).put("keyguard",keyguard)
+            for(rule in restrictions)saved.put(rule,state.getBoolean(rule))
+            check(prefs.edit().putString("guardBaseline",saved.toString()).commit())
+        }
+        // Apply each independently. An unsupported OEM setting must not disable the rest.
+        if(!activityGuard())runCatching { dpm.setLockTaskFeatures(admin,features) }
+        if((keyguard and secure)!=secure)runCatching { dpm.setKeyguardDisabledFeatures(admin,keyguard or secure) }
+        for(rule in restrictions)if(!state.getBoolean(rule))runCatching { dpm.addUserRestriction(admin,rule) }
+        return activityGuard() && systemGuard()
+    }
+
+    fun restore():Boolean {
+        val previous=JSONObject(prefs.getString("guardBaseline",null) ?: return true)
+        val featuresBefore=previous.getInt("features")
+        val keyguardBefore=previous.getInt("keyguard")
+        val owned=restrictions.filter { previous.has(it) && !previous.getBoolean(it) }
+        val state=current()
+        for(rule in owned)if(state.getBoolean(rule))runCatching { dpm.clearUserRestriction(admin,rule) }
+        runCatching { dpm.setKeyguardDisabledFeatures(admin,keyguardBefore) }
+        runCatching { dpm.setLockTaskFeatures(admin,featuresBefore) }
+        val after=current()
+        if(dpm.getLockTaskFeatures(admin)!=featuresBefore ||
+            dpm.getKeyguardDisabledFeatures(admin)!=keyguardBefore || owned.any { after.getBoolean(it) })return false
+        return prefs.edit().remove("guardBaseline").commit()
+    }
+}

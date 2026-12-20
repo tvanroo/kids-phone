@@ -9,6 +9,7 @@ import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
 import org.json.JSONObject
+import org.kidsphone.parentOnly
 
 /** Shared guard for suspension and the parent removal shortcut. Unknown roles fail closed. */
 fun Context.protectedPackage(pkg:String):Boolean = runCatching {
@@ -71,6 +72,7 @@ internal class AppBlocks(private val c:Context) {
             val action=rules.optString(pkg)
             result.put(pkg,runCatching {
                 when {
+                    action=="allow" && c.parentOnly(pkg) -> "reserved"
                     !installed(pkg) -> "missing"
                     suspended(pkg) -> if(pkg in mine)"suspended" else "external"
                     parent -> "parent"
