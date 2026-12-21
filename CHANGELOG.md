@@ -4,6 +4,10 @@
 
 These changes describe development builds. No family deployment or production release is implied.
 
+### Fixed
+
+- Recheck the approving guardian before delivering parent unlock and extra time. Older approvals without a known reviewer expire. Phones and dashboard request lists receive no reviewer identifier.
+
 ### Added
 
 - Parents can offer selected missing packages for installation requests. The child can check the decision on the phone. A parent handles the store or approves the exact APK separately. Installation keeps child access disabled.

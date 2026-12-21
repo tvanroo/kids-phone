@@ -2,6 +2,12 @@
 
 This is experimental software. Use disposable emulators and synthetic households. Keep all test services isolated. Never expose the development endpoint to the internet or depend on this build for child safety, emergency access or data retention.
 
+## Guardian access changes
+
+Home Assistant checks the approving account and Kids Phone permissions again before sending an unlock or extra-time approval. Approvals saved by older versions without a reviewer expire on reconciliation. Ask again with a fresh request. Removing rights cancels affected approvals even if restored later. An account disabled at delivery cannot authorize a new session. To withdraw access permanently, remove the guardian’s Kids Phone permissions before disabling the account.
+
+An existing parent session or locally cached allowance can outlast a server-side change. Keep the phone with an adult until the session ends. Offline phones cannot observe a remote revocation.
+
 ## App installation trust
 
 The [paired update workflow](docs/platform-updates.md) requires a common installed signer and a version code higher than both installed packages. Protect the build system separately. The descriptor is unsigned metadata and phone version reports are self-reported. A compromised signing identity or management agent is outside these checks.

@@ -75,7 +75,14 @@ async def async_setup_entry(hass, entry):
             if phone and response.get("pending"):
                 await check_issuer(candidate.state["devices"][request_device])
             if phone:
-                for field in ("scheduleGrant","contactGrant","appGrant","installGrant"):
+                decision=response.get("decision",{})
+                if decision.get("kind")=="unlock" and decision["state"]=="approved":
+                    req=candidate.state["requests"][decision["id"]]
+                    user=await hass.auth.async_get_user(req["issuer"])
+                    if not user or not user.is_active or user.system_generated or req["until"]<=int(time.time()):
+                        req.update(state="expired",minutes=0)
+                        decision.update(state="expired",minutes=0)
+                for field in ("timeGrant","scheduleGrant","contactGrant","appGrant","installGrant"):
                     if field not in response:
                         continue
                     grant=response[field]

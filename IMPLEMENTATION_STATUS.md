@@ -13,7 +13,7 @@
 | 07 | Households and children | Two isolated servers, independent decisions, multiple devices per child, per-phone revocation and two-emulator pairing | Verify household recovery and migration with enrolled Android clients. |
 | 08 | Editable defaults | Three starter profiles with editable fields | Validate every default, hide ineffective options and finish first run without raw JSON. |
 | 09 | Inheritance | Profile edits, app overrides and clearing overrides | Two-tab stale saves and child override reset tested. Verify legacy profile migrations and preview parity. |
-| 10 | Delegation | Explicit grants and server-side authorization | Two isolated browser logins tested with unlock-only delegation and removal. Verify native Home Assistant entity permissions and deactivation. |
+| 10 | Delegation | Explicit grants and server-side authorization | Two isolated browser logins tested with unlock-only delegation and removal. Native account deactivation blocked unlock and extra time at sync. Verify native entity permissions and already-open sessions. |
 | 11 | Parent access | Online approval, local PIN, retry delay and request expiry | Verify failed attempts, changed time, unavailable server and safe PIN recovery. |
 | 12 | Timed return | Elapsed-time and boot checks with launcher relock, including Android 12 and 16 paired replacement in parent mode, exact alarm setup and access reporting | Verify continuous confinement through process death, alarm permission changes and power saving. |
 | 13 | Offline operation | Last received policy retained | Verify prolonged isolation, role changes and reconciliation without an unrestricted interval. |

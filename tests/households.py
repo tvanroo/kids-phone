@@ -22,7 +22,8 @@ async def serve(pipe, minutes):
         _,archive=integration(ROOT)
         with ZipFile(BytesIO(archive)) as bundle:
             bundle.extractall(root/COMPONENT)
-        async with instance(root) as (_,admin,ca,port):
+        async with instance(root) as (hass,admin,ca,port):
+            helper=next(u for u in await hass.auth.async_get_users() if u.name=="Test Guest")
             origin=f"https://127.0.0.1:{port}"
             await admin("child",name="Demo",profile="Young Kids",overrides={"weekday":minutes})
             pipe.send((origin,ca.cert_pem.bytes()))
@@ -31,7 +32,12 @@ async def serve(pipe, minutes):
                 if command is None:
                     return
                 op,args=command
-                if op=="pair":
+                if op=="delegate":
+                    pipe.send(await admin("permissions",user=helper.id,rights=["manage","unlock"]))
+                elif op=="deactivate":
+                    await hass.auth.async_deactivate_user(helper)
+                    pipe.send(not helper.is_active)
+                elif op=="pair":
                     # Use the actual one-time payload generated for this household, in memory only.
                     payload=[]
                     make=segno.make
@@ -130,6 +136,20 @@ async def exercise():
             assert (await first(client,shared_id,a,ask))["decision"]["state"]=="approved"
             assert (await second(client,shared_id,b,ask))["decision"]["state"]=="denied"
             await first(client,extra_id,extra,ask,403)
+            assert left("delegate")["ok"]
+            pending=[]
+            for kind in ("unlock","time"):
+                body={"request":secrets.token_hex(16),"kind":kind}
+                assert (await first(client,extra_id,extra,body))["decision"]["state"]=="pending"
+                assert left("decision",as_guest=True,id=body["request"],approve=True,minutes=1)["ok"]
+                pending.append(body)
+            assert left("deactivate")
+            for body in pending:
+                reply=await first(client,extra_id,extra,body)
+                assert "timeGrant" not in reply and "issuer" not in reply["decision"]
+                assert reply["decision"]["state"]=="expired"
+            assert (await first(client,shared_id,a,ask))["decision"]["state"]=="approved"
+            print("PASS native account deactivation before unlock and extra time delivery")
             left("revoke",device=shared_id)
             await first(client,shared_id,a,expected=403)
             assert (await first(client,extra_id,extra))["policy"]["weekday"]==15

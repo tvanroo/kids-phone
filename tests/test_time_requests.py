@@ -121,3 +121,28 @@ def test_disabled_rule_cancels_inflight_grant(household, pending):
         reply = h.phone(*a, body)
         assert "timeGrant" not in reply
         assert reply["decision"]["state"] == ("expired" if enabled else "disabled")
+
+
+@pytest.mark.parametrize("kind", ["unlock", "time"])
+@pytest.mark.parametrize("cause", ["legacy", "removed"])
+def test_approval_needs_current_reviewer(household, kind, cause):
+    home, _, phone, _ = household
+    rights = ["unlock", "manage"]
+    home.admin("parent", "permissions", dict(user="helper", rights=rights))
+    body = dict(request=token_hex(16), kind=kind)
+    home.phone(*phone, body)
+    home.admin("helper", "decision", dict(id=body["request"], approve=True, minutes=1))
+    decision = home.phone(*phone, body)["decision"]
+    assert decision["state"] == "approved" and "issuer" not in decision
+    assert "issuer" not in home.admin("parent", "read", {})["requests"][body["request"]]
+    if cause == "legacy":
+        home.state["requests"][body["request"]].pop("issuer")
+    else:
+        remaining = ["unlock"] if kind == "time" else ["manage"]
+        home.admin("parent", "permissions", dict(user="helper", rights=remaining))
+        home.admin("parent", "permissions", dict(user="helper", rights=rights))
+    restored = Household(json.loads(json.dumps(home.state)))
+    reply = restored.phone(*phone, body)
+    assert "timeGrant" not in reply
+    assert reply["decision"]["state"] == "expired"
+    assert reply["decision"]["minutes"] == 0

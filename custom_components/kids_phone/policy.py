@@ -252,6 +252,14 @@ def reconcile_time_requests(state, now):
     """An accepted ID can never refresh its own expiry or renew an allowance."""
     for rid, req in list(state["requests"].items()):
         kind = req["kind"]
+        if kind in ("unlock", "time") and req["state"] == "approved":
+            required = {"unlock"} if kind == "unlock" else {"manage", "unlock"}
+            if not required.issubset(state["permissions"].get(req.get("issuer"), ())):
+                if kind == "unlock":
+                    req.update(state="expired", minutes=0)
+                else:
+                    del state["requests"][rid]
+                continue
         if kind not in TIMED_REQUESTS:
             continue
         device = state["devices"].get(req["device"])
@@ -672,10 +680,10 @@ class Household:
                         require(missing_for_install(d,policy,req["package"],now))
                     require(minutes<=req["minutes"])
                     req.update(approvedAt=now,until=now+60*minutes)
-                    if req["kind"] in SCOPED_RIGHTS: req["issuer"]=user
                 else:
                     minutes=0
                     req["until"]=now+60*rule["cooldown"]
+            if args["approve"]: req["issuer"]=user
             req.update(state="approved" if args["approve"] else "denied",minutes=minutes)
         else:
             raise ValueError("Unsupported operation")
@@ -753,12 +761,12 @@ class Household:
             rid=body["request"]
             kind=body["kind"]
             require(re.fullmatch("[a-f0-9]{32}",rid))
-            rule={"enabled":True,"expires":2} if kind=="unlock" else p["requests"][kind]
-            require(rule["enabled"])
+            require(kind=="unlock")
             if rid not in s["requests"]:
                 require(not any(r["device"]==device and r["kind"]==kind and r["state"]=="pending" for r in s["requests"].values()))
-                s["requests"][rid]={"device":device,"kind":kind,"until":now+60*rule["expires"],"state":"pending","minutes":p["onlineMinutes"] if kind=="unlock" else rule["minutes"]}
+                s["requests"][rid]={"device":device,"kind":kind,"until":now+120,"state":"pending","minutes":p["onlineMinutes"]}
             req=s["requests"][rid]
             require(req["device"]==device and req["kind"]==kind)
             out["decision"]=dict(req,id=rid)
+            out["decision"].pop("issuer",None)
         return out

@@ -83,10 +83,10 @@ async def instance(root,claim=True,with_reminder=False,installer=None):
             ws=await connect(parent)
             guest=await connect(helper)
             count=0
-            async def call(op, *, denied=False, **args):
+            async def call(op, *, denied=False, as_guest=False, **args):
                 nonlocal count
                 count+=1
-                channel=guest if denied else ws
+                channel=guest if denied or as_guest else ws
                 await channel.send_json(dict(id=count,type="kids_phone/manage",op=op,args=args))
                 result=await channel.receive_json(timeout=10)
                 assert result["id"]==count and result["success"]!=denied
