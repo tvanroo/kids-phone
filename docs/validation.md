@@ -269,7 +269,7 @@ With Home Assistant 2026.2.3, HACS registered the public Kids Phone repository a
 
 Two API 31 Google APIs ARM64 emulators completed the packaged HTTPS pairing rehearsal with the installation fixture and kiosk checks enabled. The first was provisioned as Device Owner. The second used ordinary installation. Both passed app controls and read-only provider tests. The owner passed parent expiry, restricted activity blocking, dialer access while locked, denied usage access and foreground budget cutoff. The test identifies the Android block notice by its exact activity name under either supported foreground activity field in the system dump. The outage probe requires API 34 or later and was excluded from the API 31 run.
 
-After pairing tests on the disposable **ordinary** emulator on port 5588, keep both debug apps and both instrumentation APKs installed. Use a fresh KidsPair AVD with no accounts, owner or personal messages. The following test replaces synthetic setup preferences, changes the default SMS role and injects four inbound emulator texts. It leaves the launcher holding the SMS role on success. Discard this test instance afterwards.
+After pairing tests on the disposable **ordinary** emulator on port 5588, keep both debug apps and both instrumentation APKs installed. Use a fresh KidsPair AVD with no accounts, owner or personal messages. The following test replaces synthetic setup preferences, changes the default SMS role and injects synthetic inbound emulator texts. It leaves the launcher holding the SMS role on success. Discard this test instance afterwards.
 
 ```sh
 python3 scripts/check_sms_role.py
@@ -524,3 +524,9 @@ adb -s "$ANDROID_SERIAL" shell dumpsys activity activities | grep mLockTaskModeS
 Expect one passing test and LOCKED. The test interrupts offline unlock, retries, rejects a stale session, opens Workspace and saves a synthetic local contact using the installed Contacts UI. It grants the launcher read access and waits for the one-minute session to expire with Contacts foregrounded. It checks the locked home screen, denied shortcuts and a static contact row. This tests local editing only. Repeat with a disposable synced account before relying on account separation.
 
 Android 12 with AOSP Contacts and Android 16 with Google Contacts passed on fresh English KidsPair images. Both ended on the locked launcher with the saved local contact visible read-only. No Google account was connected.
+
+### Open SMS drafts
+
+Run the [ordinary SMS role rehearsal](#android-12-compatibility-and-sms-role-changes) with the matching agent and launcher test APKs. The test enters only synthetic bodies, keeps the recipient empty and never presses Send. It also checks the same authorization function used before outbox creation and again before carrier submission. A changed parent start or deadline must reject the old draft and return no inbox rows.
+
+During parent review, a replacement session must return to Home even if the approved numbers and policy revision stay the same. Reopen Messages and confirm the retained private text is present and the draft is gone. Leave another unsent draft open through a full one-minute parent timeout. The child must see Home, then only approved messages on reopening. An explicit SMS link while editing must also discard the draft. Inspect the actual launcher before running more launcher instrumentation, which restarts the process. This verifies the resulting screens. It does not measure frame-by-frame timing or keyboard retention.

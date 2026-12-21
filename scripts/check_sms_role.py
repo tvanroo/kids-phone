@@ -75,6 +75,13 @@ def type_draft(marker):
         raise RuntimeError("Expected the address and message fields")
     x,y,right,bottom=map(int,re.findall(r"\d+",fields[1].get("bounds")))
     adb("shell","input","tap",str((x+right)//2),str((y+bottom)//2))
+    # On a cold start Android can drop the first key before the editor takes focus.
+    for _ in range(5):
+        fields=[n for n in screen("Text message") if n.get("class")=="android.widget.EditText"]
+        if len(fields)==2 and fields[1].get("focused")=="true":
+            break
+    else:
+        raise RuntimeError("Message body did not take focus")
     adb("shell","input","text",marker)
     screen(marker)
 
@@ -122,6 +129,26 @@ def main():
         access("parent")
         open_messages()
         screen("PARENT MODE",visible,private)
+        parent_draft="ParentDraft"+suffix
+        type_draft(parent_draft)
+        print("Stage parent session replacement with unsent draft",flush=True)
+        fixture("InboxFixture","-e","demoStep","parent")
+        time.sleep(2)
+        screen("PARENT MODE","Phone",forbidden=(private,visible,parent_draft,"Text message"))
+        open_messages()
+        screen("PARENT MODE",private,forbidden=(parent_draft,))
+        type_draft(parent_draft)
+        print("Stage natural parent timeout in open inbox",flush=True)
+        time.sleep(61)
+        screen("KIDS PHONE","Phone",forbidden=(private,visible,parent_draft,"Text message"))
+        open_messages()
+        screen("KIDS PHONE",visible,forbidden=(private,parent_draft))
+        type_draft(draft)
+        adb("shell","am","start","-W","-a","android.intent.action.SENDTO",
+            "-d","sms:","-n",LAUNCHER+"/.Home")
+        screen("KIDS PHONE","Phone",forbidden=(private,visible,draft,"Text message"))
+        open_messages()
+        screen("KIDS PHONE",visible,forbidden=(draft,private,parent_draft))
         adb("shell","input","keyevent","KEYCODE_BACK")
     finally:
         fixture("InboxFixture","-e","demoStep","temporary")
@@ -190,6 +217,6 @@ def main():
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port",type=int,choices=(5588,5590),default=5588)
+    parser.add_argument("--port",type=int,choices=(5586,5588,5590),default=5588)
     SERIAL=f"emulator-{parser.parse_args().port}"
     main()

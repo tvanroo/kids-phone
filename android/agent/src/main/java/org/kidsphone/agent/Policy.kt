@@ -100,7 +100,12 @@ class PolicyProvider:ContentProvider(){
         c.enforceCallingPermission("org.kidsphone.POLICY","Restricted")
         check(callingPackage=="org.kidsphone.launcher" && method=="read")
         return Bundle().apply {
+            val start=c.prefs().getLong("start",0)
             putBoolean("parent",c.active())
+            if(getBoolean("parent")) {
+                putLong("parentStart",start)
+                putLong("parentDeadline",start+c.prefs().getInt("minutes",0)*60000L)
+            }
             putBoolean("owner",c.owner())
             val saved=c.prefs().getString("policy","{}")
             val current=JSONObject(requireNotNull(saved))
@@ -112,6 +117,7 @@ class PolicyProvider:ContentProvider(){
             putString("policy",current.toString())
             putString("periods",c.smsPeriods().toString())
             // A concurrent policy change must not pair old send permissions with new grants.
+            check(start==c.prefs().getLong("start",0))
             check(saved==c.prefs().getString("policy","{}") && getBoolean("parent")==c.active())
         }
     }

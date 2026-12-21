@@ -16,10 +16,12 @@ import android.provider.Telephony.Sms
 import java.util.UUID
 import org.kidsphone.TextingMode
 
-data class Snapshot(val parent:Boolean=false,val settings:JSONObject=JSONObject(),val periods:JSONObject=JSONObject(),val owner:Boolean=false) {
+data class Snapshot(val parent:Boolean=false,val settings:JSONObject=JSONObject(),val periods:JSONObject=JSONObject(),val owner:Boolean=false,
+                    val parentStart:Long=0,val parentDeadline:Long=0) {
     val texting = if(parent) TextingMode.APPROVED else TextingMode.fromWire(settings.opt("texting"))
     fun allows(number:String) = number.isNotBlank() && (parent || (texting.send && periods.optLong(number,0)>0))
-    fun sameMessageAccess(other:Snapshot) = parent==other.parent && texting==other.texting &&
+    fun sameMessageAccess(other:Snapshot) = parent==other.parent &&
+        parentStart==other.parentStart && parentDeadline==other.parentDeadline && texting==other.texting &&
         periods.toString()==other.periods.toString() && settings.optLong("revision")==other.settings.optLong("revision")
 }
 fun Context.snapshot():Snapshot = runCatching {
@@ -27,7 +29,8 @@ fun Context.snapshot():Snapshot = runCatching {
     // the restricted empty snapshot below. Acquire a fresh client on each read.
     val b=requireNotNull(contentResolver.acquireUnstableContentProviderClient("org.kidsphone.policy"))
         .use { requireNotNull(it.call("read",null,null)) }
-    Snapshot(b.getBoolean("parent"),JSONObject(b.getString("policy")!!),JSONObject(b.getString("periods")!!),b.getBoolean("owner"))
+    Snapshot(b.getBoolean("parent"),JSONObject(b.getString("policy")!!),JSONObject(b.getString("periods")!!),b.getBoolean("owner"),
+        b.getLong("parentStart"),b.getLong("parentDeadline"))
 }.getOrDefault(Snapshot())
 
 fun Context.number(raw:String):String = runCatching {
@@ -160,17 +163,17 @@ class SmsResult : BroadcastReceiver() {
     }
 }
 
-internal fun Context.authorizeSms(raw:String,text:String):Pair<String,Snapshot> {
+internal fun Context.authorizeSms(raw:String,text:String,expected:Snapshot?=null):Pair<String,Snapshot> {
     check(checkSelfPermission(android.Manifest.permission.SEND_SMS)==PackageManager.PERMISSION_GRANTED)
     val n=number(raw)
     val p=snapshot()
     require(hasSmsRole() && p.allows(n) && text.isNotBlank() && text.length<=1000)
+    if(expected!=null)check(expected.sameMessageAccess(p))
     return n to p
 }
 
 fun Context.send(raw:String,text:String, draft:Snapshot?=null){
-    val (n,p)=authorizeSms(raw,text)
-    if(draft!=null)check(draft.sameMessageAccess(p))
+    val (n,p)=authorizeSms(raw,text,draft)
     val sms=getSystemService(SmsManager::class.java)
     val parts=sms.divideMessage(text)
     require(parts.isNotEmpty())
@@ -187,8 +190,8 @@ fun Context.send(raw:String,text:String, draft:Snapshot?=null){
                 .setData(Uri.parse("sms-result://$id/$job/$index"))
             PendingIntent.getBroadcast(this,0,intent,PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE)
         }
-        val (verified,fresh)=authorizeSms(n,text)
-        check(verified==n && fresh.sameMessageAccess(p))
+        val (verified,_)=authorizeSms(n,text,p)
+        check(verified==n)
         sms.sendMultipartTextMessage(n,null,parts,callbacks,null)
     } catch(failure:Exception){
         setState(id,date,SendState.FAILED)

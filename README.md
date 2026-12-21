@@ -159,6 +159,8 @@ These lists stay read-only in the launcher. Unlock **Parent access** and choose 
 
 **Off resets history for the child.** When texting resumes, each approved number starts a new period. Earlier messages stay private, including those received while texting was off. Switching directly between two-way and receive-only access preserves uninterrupted approvals. Calls and parent-mode SMS remain available in all three modes. Ordinary installation cannot lock down other messaging apps.
 
+**Unsent drafts are temporary.** Leaving Messages, opening another text link or changing access clears the draft. A timed parent session ending or being replaced closes the inbox. Before handing the phone back, reopen Messages in kids mode and check that private messages and unfinished text are gone.
+
 ### Check SMS access before handoff
 
 Sync the phone after a change, then sync again to report the saved policy revision. In Home Assistant choose **Refresh status**. Check the device card for a recent report, matching revision and both default apps. Parents with contact access can also check the SMS permissions. A missing permission and an unknown permission need different follow-up.

@@ -22,6 +22,17 @@ class SmsAccessTest {
         val blocked=phase in listOf("withdrawn","receive","off")
         val state=c.snapshot()
         check(state.parent==parent)
+        if(parent) {
+            check(state.parentStart>0 && state.parentDeadline>android.os.SystemClock.elapsedRealtime())
+            check(state.sameMessageAccess(c.snapshot()))
+            check(c.authorizeSms(second,"Demo",state).first==second)
+            for(stale in listOf(state.copy(parentStart=state.parentStart-1),
+                state.copy(parentDeadline=state.parentDeadline-1))) {
+                check(!stale.sameMessageAccess(state))
+                check(c.messages(stale).isEmpty())
+                check(runCatching { c.authorizeSms(second,"Demo",stale) }.isFailure)
+            }
+        } else check(state.parentStart==0L && state.parentDeadline==0L)
         check(c.hasSmsRole()==(phase!="withdrawn"))
         check(allowed(first)==if(blocked)null else first)
         check(allowed(second)==if(parent || phase=="approved" || phase=="resume")second else null)

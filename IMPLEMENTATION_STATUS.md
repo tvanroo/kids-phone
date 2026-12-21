@@ -19,7 +19,7 @@
 | 13 | Offline operation | Last received policy retained | Verify prolonged isolation, role changes and reconciliation without an unrestricted interval. |
 | 14 | Calling | Dialer shortcut and dialer included in test kiosk | Validate inbound, unrestricted outbound and emergency UI on each carrier and handset. |
 | 15 | Approved SMS | Default SMS role checks on opening, reading and submitting, normalized recipients, family and child lists | Verify outbound and inbound on carrier, number variants, short codes and alternate reply paths. |
-| 16 | Silent retention | Synthetic inbox filtering and parent review | Check every notification surface, backups, other readers, lock screen and connected devices. |
+| 16 | Silent retention | Synthetic inbox filtering and parent review with session-bound reads and drafts | Check every notification surface, backups, other readers, lock screen and connected devices. |
 | 17 | Messaging options | Profile and child modes for individual SMS, receive-only access and fresh approval periods after Off | Missed-revision revocation tested in isolation. Verify real carrier behavior. Establish supported media, group and RCS behavior. |
 | 18 | Read-only views | Local contacts and calendar views with masked address labels, private time slots and live provider updates | Validate event details, invitations and contact links cannot open editing or mail. |
 | 19 | Workspace | Timed parent shortcuts to supported preinstalled editors and Google apps. Account sync remains with Android | Verify signed-in apps, sync continuity and no child access to email or account settings. |

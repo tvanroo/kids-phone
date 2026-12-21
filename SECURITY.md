@@ -116,6 +116,10 @@ The parent must explicitly choose Ask for a package. The owner stores its prepar
 
 Workspace shortcuts require the same active session at selection and launch. The agent targets an explicit enabled activity in a known preinstalled or updated system package. It passes no account, message or record. Normal editors use their own privileges and may retain drafts, notifications and recent task previews. The launcher and agent reserve supported native contact and calendar editors from child shortcuts. This does not cover every vendor editor or paths through the dialer. Test these separately. A timer cannot enforce confinement on an ordinary installation.
 
+## Inbox sessions
+
+The agent supplies the elapsed start and deadline for an active parent session through the signature-protected policy provider. The launcher checks both along with role, revision, texting mode and approval periods when reading or submitting a draft. Closing the view invalidates pending display results and draft callbacks. Parent timeout also requests a refresh at the deadline. Android can delay UI updates, particularly with a suspended process. Verify the visible screen before handing over the phone. These checks do not clear system clipboard history, keyboard suggestions, backups or external notification mirrors. Use both matching packages because earlier agents omit the session timestamps.
+
 ## Temporary SMS contacts
 
 The agent accepts a manually entered international number. It does not query the inbox or suggest recipients. The number travels to Home Assistant and can remain in private storage and backups. Protect those backups. Request events contain only the kind. Viewing and deciding a contact request requires manage, profiles, unlock and contacts permissions. Home Assistant rechecks the issuer before grant delivery.

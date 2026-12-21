@@ -77,7 +77,7 @@ In the agent, unlock **Parent access** and select **Open Workspace**. Check that
 
 In parent mode, open [Contacts and Calendar](README.md#read-only-contacts-and-calendar) and grant read access. Verify the child views with synthetic records, including a private appointment, before relying on synced data.
 
-Before handoff, [check SMS access](README.md#check-sms-access-before-handoff) on each phone, including profiles with texting Off. Confirm the role and grants locally after restoring a package or changing its permissions.
+Use a synthetic parent draft to test automatic return. Verify the child cannot reopen the draft through Messages or a text link. Before handoff, [check SMS access](README.md#check-sms-access-before-handoff) on each phone, including profiles with texting Off. Confirm the role and grants locally after restoring a package or changing its permissions.
 
 For [installation requests](README.md#installation-requests), use matching versions on both sides. Verify the package is absent, approve a request and confirm that Android still has no new package. Exercise the separate file approval in the [isolated rehearsal](docs/validation.md#local-apk-installation-rehearsal). Before a downgrade, cancel outstanding file approvals, replace Request installation rules with Hide and sync every affected device.
 

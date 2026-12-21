@@ -45,13 +45,18 @@ class Home:ComponentActivity(){
         }.getOrDefault(false)
     }
 
+    private var viewGeneration by mutableIntStateOf(0)
+    private fun closeView() {
+        page="Home"
+        lines=emptyList()
+        viewGeneration++
+    }
     private fun refresh(){
         val next=if(getSystemService(android.os.UserManager::class.java).isUserUnlocked) snapshot() else Snapshot()
         if(next.parent!=state.parent || next.periods.toString()!=state.periods.toString() ||
             ((page=="Contacts" || page=="Calendar") && !canRead(page)) ||
             (page=="Messages" && (!hasSmsRole() || !next.sameMessageAccess(state) || !next.texting.read))){
-            lines=emptyList()
-            page="Home"
+            closeView()
         }
         state=next
         val allowed=getSystemService(DevicePolicyManager::class.java).isLockTaskPermitted(packageName)
@@ -75,7 +80,17 @@ class Home:ComponentActivity(){
         }
     }
     override fun onResume(){super.onResume();refresh()}
-    override fun onStop(){page="Home";lines=emptyList();super.onStop()}
+    override fun onPause(){
+        if(page=="Messages")closeView()
+        super.onPause()
+    }
+    override fun onNewIntent(intent:Intent){
+        super.onNewIntent(intent)
+        // A new HOME or SENDTO launch must not resurface a prior conversation.
+        closeView()
+        refresh()
+    }
+    override fun onStop(){closeView();super.onStop()}
     private fun readView(name:String,expected:Snapshot):List<String> = when(name) {
         "Messages" -> messages(expected)
         "Contacts" -> contactRows()
@@ -90,6 +105,16 @@ class Home:ComponentActivity(){
             val role=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){refresh()}
             val permissions=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){refresh()}
             var notice by remember(state.parent,state.texting,state.settings.optLong("revision")) {mutableStateOf("")}
+            LaunchedEffect(state.parentDeadline) {
+                val end=state.parentDeadline
+                if(end>0) {
+                    delay((end-android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                    if(state.parentDeadline==end) {
+                        closeView()
+                        refresh()
+                    }
+                }
+            }
             var clock by remember{mutableStateOf("")}
             LaunchedEffect(Unit){
                 while(true){
@@ -143,7 +168,7 @@ class Home:ComponentActivity(){
                 }
             }
             val title=page
-            BackHandler(title!="Home"){page="Home";lines=emptyList()}
+            BackHandler(title!="Home"){closeView()}
             DisposableEffect(title) {
                 val uri=when(title) {
                     "Contacts" -> ContactsContract.AUTHORITY_URI
@@ -163,13 +188,14 @@ class Home:ComponentActivity(){
                 }.isSuccess
                 onDispose { if(registered)contentResolver.unregisterContentObserver(observer) }
             }
-            LaunchedEffect(title,state.parent,providerChange){
+            LaunchedEffect(title,state.parent,providerChange,viewGeneration){
                 while(title!="Home" && title==page){
+                    val generation=viewGeneration
                     val request=providerChange
                     val expected=state
                     val result=withContext(Dispatchers.IO){runCatching{readView(title,expected)}.getOrElse{listOf("Access required in parent setup")}}
                     refresh()
-                    if(page==title && request==providerChange && (title!="Messages" || expected.sameMessageAccess(state)))lines=result
+                    if(generation==viewGeneration && page==title && request==providerChange && (title!="Messages" || expected.sameMessageAccess(state)))lines=result
                     delay(if(title=="Messages")2000 else 30000)
                 }
             }
@@ -252,16 +278,20 @@ class Home:ComponentActivity(){
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))}.onFailure{notice="Install Kids Phone Agent to manage this phone"}}){Text(if(!state.parent && state.settings.optJSONObject("requests")?.optJSONObject("time")?.optBoolean("enabled")==true) "Ask for time or parent access" else "Parent access")}
                             Text(notice)
                         }else{
-                            TextButton(onClick={page="Home";lines=emptyList()}){Text("Back home")}
+                            TextButton(onClick={closeView()}){Text("Back home")}
                             if(title=="Messages" && state.texting.read && !state.texting.send)
                                 Text("Read only · Approved numbers")
                             if(title=="Messages" && state.texting.send){
-                                val draft=remember {state}
-                                var address by remember {mutableStateOf("")}
-                                var body by remember {mutableStateOf("")}
+                                val generation=viewGeneration
+                                val draft=remember(generation) {state}
+                                var address by remember(generation) {mutableStateOf("")}
+                                var body by remember(generation) {mutableStateOf("")}
                                 OutlinedTextField(address,{address=it},singleLine=true,label={Text("Phone number")})
                                 OutlinedTextField(body,{body=it},label={Text("Text message")})
-                                Button(onClick={runCatching{send(address,body,draft)}.onSuccess{body="";notice="Submitted"}.onFailure{notice="Unable to send. Check the approved number."}}){Text("Send")}
+                                Button(onClick={runCatching{
+                                    check(page=="Messages" && generation==viewGeneration && hasWindowFocus())
+                                    send(address,body,draft)
+                                }.onSuccess{body="";notice="Submitted"}.onFailure{notice="Unable to send. Check the approved number."}}){Text("Send")}
                                 Text(notice)
                             }
                             if(lines.isEmpty())Text("Nothing to show")
