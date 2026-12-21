@@ -161,12 +161,25 @@ async def async_setup_entry(hass, entry):
             hass.bus.async_fire("kids_phone_request_pending", {"kind":notify})
         return True
 
+    async def validate_owner(state):
+        # An owner grant follows the native role. Explicit grants to other
+        # parents survive a change of owner.
+        if not state or "restoreHold" in state or "ownerGrant" not in state:
+            return
+        uid = state["ownerGrant"]
+        user = await hass.auth.async_get_user(uid)
+        if (not user or user.id != uid or user.is_owner is not True
+                or not user.is_active or user.system_generated):
+            state["permissions"].pop(uid, None)
+            del state["ownerGrant"]
+
     async def change(callback, *, phone=False, request_device=None, claims=None):
         nonlocal pending_write
         async with lock:
             await reconcile()
             candidate=Household(deepcopy(household.state))
             candidate.tickets=household.tickets.copy()
+            await validate_owner(candidate.state)
             response=callback(candidate)
             if isawaitable(response):
                 response=await response
@@ -272,10 +285,11 @@ async def async_setup_entry(hass, entry):
             if current is not connection.user or not current.is_active or current.system_generated:
                 raise PermissionError
             if h.state is None:
-                if not connection.user.is_admin: raise PermissionError
+                if current.is_owner is not True: raise PermissionError
                 if msg["op"]=="read": return {"setup":True}
                 if msg["op"]!="claim": raise PermissionError
                 h.state=initial(connection.user.id)
+                h.state["ownerGrant"]=current.id
                 return {"ok":True}
             uid=connection.user.id
             op=msg["op"]
@@ -334,6 +348,7 @@ async def async_setup_entry(hass, entry):
                         raise PermissionError
                     h.state["permissions"]={key:v for key,v in grants.items() if key in active}
                     h.state["permissions"][uid]=list(RIGHTS)
+                    h.state["ownerGrant"]=uid
                     h.tickets={key:v for key,v in h.tickets.items() if v[2] in active}
                     h.state["devices"]={key:d for key,d in h.state["devices"].items()
                                         if d["confirmed"] or d.get("issuer") in active}
@@ -342,11 +357,19 @@ async def async_setup_entry(hass, entry):
                     h.state["events"]=events+[{"at":now,"actor":uid,"operation":"recover"}]
                     return {"ok":True}
                 if orphaned:
+                    # Keep cleanup of inactive parents and pending enrollments
+                    # explicit for households with no remaining full parent.
                     data=admin() if grants.get(uid) else {}
                     return dict(data,recovery=True)
+                grants[uid]=list(RIGHTS)
+                h.state["ownerGrant"]=uid
             if op=="recover": raise PermissionError
             if op=="confirm" and uid in grants and "devices" in grants[uid]:
                 await check_issuer(h.state["devices"][msg["args"]["device"]],h.state)
+            if op=="permissions":
+                target=await hass.auth.async_get_user(msg["args"]["user"])
+                if not target or not target.is_active or target.system_generated or target.is_owner is True:
+                    raise PermissionError
             if op=="companion":
                 current=h.state["devices"][msg["args"]["device"]].get("companion")
                 if current and not connection.user.permissions.check_entity(current,POLICY_READ):
@@ -390,13 +413,12 @@ async def async_setup_entry(hass, entry):
                 data["requestEvents"]=h.state.get("requestEvents",False)
             return data
         try:
-            if msg["op"]=="permissions":
-                target=await hass.auth.async_get_user(msg["args"]["user"])
-                if not target or not target.is_active or target.system_generated: raise PermissionError
             if msg["op"]=="access":
                 # No copy, write, dashboard payload or audit event for a heartbeat.
                 async with lock:
                     await reconcile()
+                    if household.state and household.state.get("ownerGrant")==connection.user.id and connection.user.is_owner is not True:
+                        raise PermissionError
                     data=await action(household)
             else:
                 data=await change(action)

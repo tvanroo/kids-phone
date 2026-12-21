@@ -239,13 +239,14 @@ async def test_approved_candidate_survives_backup_before_first_sync(family):
     assert await f.phone({}) == {"restoreHold":True}
 
 
-async def test_owner_change_invalidates_panel_even_with_identical_grants(family):
+async def test_owner_change_invalidates_panel_and_denies_repair(family):
     f = family
     before = (await f.manage())["accessStamp"]
     assert (await f.manage("access"))["accessStamp"] == before
     f.users["owner"].is_owner = False
-    assert (await f.manage("access"))["accessStamp"] != before
-    assert "credentialRepair" not in (await f.manage())["devices"][f.device]
+    await f.manage("access", denied=True)
+    await f.manage("read", denied=True)
+    assert "credentialRepair" not in (await f.manage(actor="admin"))["devices"][f.device]
 
 
 async def test_refresh_notice_tracks_only_visible_phone_reports(family):

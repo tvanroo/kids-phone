@@ -118,7 +118,21 @@ async def instance(root,claim=True,with_reminder=False,installer=None):
             print("Stage WebSocket",flush=True)
             await call("read",denied=True)
             if claim and (await call("read")).get("setup"):
-                await call("claim")
+                from homeassistant.auth.const import GROUP_ID_ADMIN
+                other = await hass.auth.async_create_user("Test administrator",group_ids=[GROUP_ID_ADMIN])
+                assert other.is_admin and not other.is_owner
+                admin_ws=await connect(other)
+                async def denied_admin(op,index):
+                    await admin_ws.send_json(dict(id=index,type="kids_phone/manage",op=op,args={}))
+                    reply=await admin_ws.receive_json(timeout=10)
+                    assert not reply["success"] and reply["error"]["code"]=="access_denied"
+                try:
+                    await denied_admin("claim",1)
+                    await call("claim")
+                    await denied_admin("read",2)
+                    print("PASS non-owner administrator denied initial claim and household read",flush=True)
+                finally:
+                    await admin_ws.close()
             await call("read",denied=True)
             try:
                 yield hass,call,ca,port

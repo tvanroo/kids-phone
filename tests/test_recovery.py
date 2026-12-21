@@ -14,7 +14,7 @@ async def test_owner_recovery(tmp_path):
     from custom_components.kids_phone.policy import RIGHTS
 
     def user(uid, owner=False):
-        return SimpleNamespace(id=uid, is_admin=True, is_owner=owner, is_active=True,
+        return SimpleNamespace(id=uid, permissions=MagicMock(), is_admin=True, is_owner=owner, is_active=True,
                                system_generated=False)
 
     hass = HomeAssistant(str(tmp_path))
@@ -27,6 +27,7 @@ async def test_owner_recovery(tmp_path):
     auth.async_get_users = AsyncMock(side_effect=lambda: list(directory))
     with patch.object(type(hass), "http", http, create=True), \
          patch.object(type(hass), "auth", auth, create=True), \
+         patch("homeassistant.helpers.entity_registry.async_get", return_value=MagicMock()), \
          patch("homeassistant.components.panel_custom.async_register_panel", new_callable=AsyncMock), \
          patch("homeassistant.components.websocket_api.async_register_command") as ws:
         assert await async_setup_entry(hass, None)
@@ -43,7 +44,22 @@ async def test_owner_recovery(tmp_path):
             return conn.send_result.call_args.args[1]
 
         assert await dispatch(owner, "recover", confirm=True) is None
-        assert await dispatch(parent, "claim") == {"ok": True}
+        assert await dispatch(parent, "claim") is None
+        assert await dispatch(owner, "claim") == {"ok": True}
+        await dispatch(owner, "permissions", user=parent.id, rights=list(RIGHTS))
+        assert await dispatch(parent,"permissions",user=owner.id,rights=[]) is None
+        # Simulate a legacy household set up by another full parent.
+        home = hass.data["kids_phone"]
+        home.state["permissions"].pop(owner.id)
+        home.state.pop("ownerGrant")
+        assert set((await dispatch(owner,"read"))["rights"])==set(RIGHTS)
+        assert await dispatch(helper,"read") is None
+        owner.is_owner=False
+        assert await dispatch(owner,"access") is None
+        assert await dispatch(owner,"read") is None
+        await dispatch(parent,"read")
+        assert owner.id not in home.state["permissions"]
+        owner.is_owner=True
         await dispatch(parent, "child", name="Demo", profile="Young Kids")
         h = hass.data["kids_phone"]
         h.state["permissions"][helper.id] = ["manage"]

@@ -28,14 +28,17 @@ async def test_pending_request_events(tmp_path):
         manage = ws.call_args.args[1].__wrapped__
         view = http.register_view.call_args.args[0]
 
+        directory={}
         async def admin(op, user="parent", **args):
             conn = MagicMock()
             conn.user.id = user
             conn.user.is_admin = user == "parent"
-            conn.user.is_owner = False
+            conn.user.is_owner = user == "parent"
             conn.user.is_active = True
             conn.user.system_generated = False
-            auth.async_get_user=AsyncMock(return_value=conn.user)
+            directory[user]=conn.user
+            auth.async_get_user=AsyncMock(side_effect=directory.get)
+            auth.async_get_users=AsyncMock(side_effect=lambda:list(directory.values()))
             await manage(hass, conn, dict(id=1, type="kids_phone/manage", op=op, args=args))
             if conn.send_error.called:
                 assert not conn.send_result.called

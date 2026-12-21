@@ -2,6 +2,9 @@
 
 ## Unreleased · development preview
 
+* Restrict first setup to the Home Assistant owner. Give the active owner full access on household review and keep other accounts opt-in. Recheck owner status on subsequent requests.
+* Fill both phone address fields from configured HTTPS addresses. When one address is shared, include it once in the pairing code.
+
 * Guide parents through setup, adding siblings, pairing and confirmation. Put phone reports and requests on the family overview. Keep detailed controls in Advanced settings.
 * Offer active Home Assistant accounts by name for full parent access. Use configured HTTPS addresses for pairing and keep invalid addresses out of QR codes.
 

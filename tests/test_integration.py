@@ -32,6 +32,8 @@ async def test_registration(tmp_path):
         conn = MagicMock()
         conn.user.id = "parent"
         conn.user.is_admin = True
+        conn.user.is_owner = True
+        auth.async_get_users=AsyncMock(return_value=[conn.user])
         conn.user.system_generated = False
         auth.async_get_user=AsyncMock(return_value=conn.user)
 

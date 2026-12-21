@@ -1715,15 +1715,17 @@ class KidsPanel extends HTMLElement {
               return url.origin;
             }catch{return ""}
           };
-          const external=origin(this.h.config?.external_url);
           const current=origin(location.origin);
-          const local=origin(this.h.config?.internal_url) || (current!==external?current:"");
+          const internal=origin(this.h.config?.internal_url);
+          const remote=origin(this.h.config?.external_url);
+          const local=internal || current || remote;
+          const external=remote || current || internal;
           const routes=el(form,"details");
           const summary=el(routes,"summary");
           routes.open=!local && !external;
-          el(routes,"small","Use an address for this Home Assistant that the phone can reach. One is enough. The phone tries the local address first.");
+          const routeHint=el(routes,"small");
           const l=field(routes,"Local HTTPS address",local,"url");
-          const e=field(routes,"External HTTPS address",external!==local?external:"","url");
+          const e=field(routes,"External HTTPS address",external,"url");
           const notice=el(form,"p");
           notice.setAttribute("role","alert");
           const code=el(form,"div");
@@ -1732,6 +1734,9 @@ class KidsPanel extends HTMLElement {
           clearCodes.push(clear);
           const describe=()=>{
             const addresses=[...new Set([l,e].map(input=>origin(input.value.trim())).filter(Boolean))];
+            routeHint.textContent=addresses.length===1 && origin(l.value) && origin(e.value)?
+              "Both fields use one shared address. The phone will try it once. Check that it works on Wi-Fi and mobile data.":
+              "Use addresses for this Home Assistant that the phone can reach. The phone tries the local address first.";
             summary.textContent=addresses.length?"Connect via "+addresses.join(" or "):"Set a Home Assistant address";
           };
           describe();

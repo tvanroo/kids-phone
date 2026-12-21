@@ -2056,7 +2056,8 @@ test("HTTP dashboard selects only the configured HTTPS route for pairing",async 
     internal_url:"http://home.example.org:8123",external_url:"https://remote.example.org/"
   },"http://home.example.org:8123/kids-phone");
   t.after(()=>root.ownerDocument.defaultView.close());
-  assert.equal(input("Local HTTPS address").value,"");
+  assert.equal(input("Local HTTPS address").value,"https://remote.example.org");
+  assert.match(root.textContent,/one shared address/);
   assert.equal(input("External HTTPS address").value,"https://remote.example.org");
   await click("Pair phone");
   assert.deepEqual(calls,[["pair",{child:"Demo",hosts:["https://remote.example.org"]}]]);
@@ -2117,4 +2118,13 @@ test("guided view keeps edits and gives each child a distinct pairing action",as
   assert.equal(root.querySelector("main").classList.contains("simple"),false);
   await click("Family overview");
   assert.equal(root.querySelectorAll("article.member").length,4);
+});
+
+
+test("one HTTPS origin fills both address fields even on the external dashboard",async()=>{
+  for(const config of [{},{internal_url:"http://home.example.org:8123",external_url:"https://remote.example.org"}]){
+    const {input}=await render(enrollmentData,null,config,"https://remote.example.org/kids-phone");
+    for(const field of ["Local HTTPS address","External HTTPS address"])
+      assert.equal(input(field).value,"https://remote.example.org");
+  }
 });

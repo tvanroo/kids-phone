@@ -246,6 +246,8 @@ async def exercise(root):
                     local=page.get_by_label("Local HTTPS address",exact=True)
                     external=page.get_by_label("External HTTPS address",exact=True)
                     await page.locator("summary").filter(has_text="Connect via").first.click()
+                    assert await local.input_value()==origin and await external.input_value()==origin
+                    await page.get_by_text("Both fields use one shared address.",exact=False).wait_for()
                     await local.fill("http://home.example.org:8123")
                     await page.get_by_role("button",name="Pair phone",exact=True).click()
                     await page.get_by_text("Check the local HTTPS address",exact=False).wait_for()

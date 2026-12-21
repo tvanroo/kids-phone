@@ -36,6 +36,7 @@ def quarantine(previous):
     require(previous and type(previous["revision"]) is int and 0 < previous["revision"] < MAX_REVISION)
     state = initial("")
     state["permissions"] = {}
+    state.pop("ownerGrant", None)
     for field in ("revision", "profiles", "children", "family"):
         state[field] = deepcopy(previous[field])
     for profile in state["profiles"].values():
@@ -84,6 +85,7 @@ async def held(state, user, op, args, hass):
     refresh_approval_periods(state)
     state["revision"] += 1
     state["permissions"] = {user.id: list(RIGHTS)}
+    state["ownerGrant"] = user.id
     del state["restoreHold"]
     audit(state, user, "restore_resume")
     return {"ok": True}
