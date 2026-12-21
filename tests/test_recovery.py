@@ -99,6 +99,8 @@ async def test_restore_codes_are_scoped_and_expire_permanently(tmp_path, monkeyp
     previous = Household(initial(admin.id))
     previous.admin(admin.id,"child",dict(name="Demo",profile="Young Kids"))
     device, proof = token_hex(16), token_hex(32)
+    previous.state["profiles"]["Young Kids"]["explicitFilter"] = True
+    previous.state["children"]["Demo"]["overrides"]["explicitFilter"] = False
     previous.state["devices"][device] = dict(confirmed=True,child="Demo",keyHash=digest(proof))
     await Store(hass,1,"kids_phone.household",private=True).async_save(previous.state)
     marker = tmp_path/"kids_phone_restore"
@@ -127,6 +129,8 @@ async def test_restore_codes_are_scoped_and_expire_permanently(tmp_path, monkeyp
         assert await dispatch("access")=={"accessStamp":held["accessStamp"]}
         marker.rename(tmp_path/"used")
         info=held["restoreHold"]
+        assert "explicitFilter" not in info["profiles"]["Young Kids"]
+        assert "explicitFilter" not in info["children"]["Demo"]["overrides"]
         resume=dict(session=info["session"],expectedRevision=info["revision"],confirm=True)
         await dispatch("restore_resume",denied=True,**(resume|{"confirm":1}))
         await dispatch("restore_resume",denied=True,**(resume|{"session":token_hex(16)}))

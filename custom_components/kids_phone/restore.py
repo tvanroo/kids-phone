@@ -24,6 +24,13 @@ async def marked(hass):
     return await hass.async_add_executor_job(present)
 
 
+def retire_filter(state):
+    for profile in state["profiles"].values():
+        profile.pop("explicitFilter", None)
+    for child in state["children"].values():
+        child.get("overrides", {}).pop("explicitFilter", None)
+
+
 def quarantine(previous):
     """Import configuration only. Never interpret a restored approval as current."""
     require(previous and type(previous["revision"]) is int and 0 < previous["revision"] < MAX_REVISION)
@@ -34,6 +41,7 @@ def quarantine(previous):
     for profile in state["profiles"].values():
         profile.setdefault("breaks", [])
         profile.setdefault("appMinutes", {})
+    retire_filter(state)
     waiting = {}
     for device, record in {**previous.get("restorePending", {}), **previous["devices"]}.items():
         if not record.get("confirmed"):
@@ -62,6 +70,7 @@ async def held(state, user, op, args, hass):
         return {"accessStamp": digest(session)}
     if op == "read" and not args:
         review = {key: deepcopy(state[key]) for key in ("profiles", "children", "family", "revision")}
+        retire_filter(review)
         review.update(session=session, marker=await marked(hass), phones=len(state["restorePending"]))
         return {"restoreHold": review, "accessStamp": digest(session)}
     if op != "restore_resume":
@@ -70,6 +79,7 @@ async def held(state, user, op, args, hass):
             and args["session"] == session and type(args["expectedRevision"]) is int
             and args["expectedRevision"] == state["revision"] and not await marked(hass))
     # A rolled-back messaging epoch could expose texts from an intervening period.
+    retire_filter(state)
     refresh_approval_periods(state)
     state["revision"] += 1
     state["permissions"] = {user.id: list(RIGHTS)}

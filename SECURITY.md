@@ -18,6 +18,10 @@ Pairing checks zone access when the QR is issued, when the phone requests or ren
 
 Companion links require device and location permissions plus read access to the current and replacement trackers. Sensor freshness is limited to readable entities from the same Companion device. These checks govern Kids Phone. They do not change access through other Home Assistant dashboards or services.
 
+## Music and third-party content
+
+App rules govern package access. They do not inspect tracks, control a streaming account, stop background audio at a foreground limit or verify the publisher's content settings. The former `explicitFilter` preference had no Android enforcement. The dashboard no longer offers or displays it as protection. For a previously enrolled phone the server preserves the existing policy payload until a revision-changing settings edit so the agent can check its cache. New writes of that preference are rejected. A marked backup restore drops it before resuming.
+
 ## Open dashboard sessions
 
 Every management command checks the current Home Assistant account. An open dashboard checks its access again five seconds after each successful check, with a five-second response deadline. The access comparison covers ownership, the signed-in user's permissions and visible location entities. The dashboard can also request a separate comparison of the current policy revision and agent reports. It covers confirmed registrations, check-in times, report freshness, rollback flags and reported settings. App observations contribute only for users with both management and profile permissions. Neither value authorizes a command. It does not include sensor readings or coordinates. Ordinary dashboard reads time out after ten seconds.

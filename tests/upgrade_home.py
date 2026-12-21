@@ -32,11 +32,19 @@ def install_current(root):
 
 async def exercise(root, phase):
     async with instance(root) as (hass,call,_,_):
+        music="com.apple.android.music"
         if phase=="baseline":
-            await call("child",name="Test",profile="Young Kids",overrides={"weekday":26})
+            await call("child",name="Test",profile="Young Kids",overrides={"weekday":26,"explicitFilter":False,"apps":{music:"hide"}})
             await call("family",numbers=["+1"+"2025550100"])
         data=await call("read")
         assert data["children"]["Test"]["overrides"]["weekday"]==26
+        assert data["children"]["Test"]["overrides"]["apps"]=={music:"hide"}
+        old=phase in ("baseline","restore")
+        assert ("explicitFilter" in data["profiles"]["Young Kids"])==old
+        assert ("explicitFilter" in data["children"]["Test"]["overrides"])==old
+        stored=hass.data["kids_phone"].state
+        assert ("explicitFilter" in stored["profiles"]["Young Kids"])==(phase!="restart")
+        assert ("explicitFilter" in stored["children"]["Test"]["overrides"])==(phase!="restart")
         assert len(data["family"])==1
         assert data["profiles"]["Young Kids"]["weekday"]==(43 if phase=="restart" else 60)
         if phase=="upgrade":

@@ -143,7 +143,11 @@ class KidsPanel extends HTMLElement {
     };
     const validPackage=pkg=>typeof pkg==="string" && pkg.length<=255 && !pkg.startsWith("org.kidsphone.") &&
       /^[A-Za-z][a-zA-Z0-9_]*(\.[A-Za-z][a-zA-Z0-9_]*)+$/.test(pkg);
-    const appEditor=(parent,configured={},inherit=false)=>{
+    const musicPackage="com.apple.android.music";
+    const appModes={allow:"Allow",ask:"Ask a parent",install:"Request installation",hide:"Hide",block:"Block requested"};
+    const musicNotice="Kids Phone cannot filter explicit songs or verify Apple Music content settings.";
+    const appEditor=(parent,configured={},getProfile)=>{
+      const inherit=!!getProfile;
       const area=el(parent,"details");
       el(area,"summary",inherit?"App overrides":"Apps in kids mode");
       el(area,"small","In the Device Owner test kiosk, Block suspends eligible installed, launchable non-system apps during kids mode. Hide removes the shortcut and managed allowlist entry only. After choosing Allow or Ask a parent, prepare the kiosk again on the phone.");
@@ -151,19 +155,77 @@ class KidsPanel extends HTMLElement {
       el(area,"small","Google Play, other app stores, browsers, Settings, Gmail and Home Assistant Companion are reserved for parents. Choosing Allow does not grant kids access to these apps.");
       el(area,"small","Ordinary installations control shortcuts only. A parent can open Google Play from the agent for eligible configured apps set to Allow, Ask a parent, Request installation or Hide.");
       el(area,"small","Request installation lists eligible missing packages when requests are enabled. Only the first 40 configured packages in alphabetical order can be checked. The app stays hidden after installation. Google Play and local APK approval for this rule require a current installation handoff.");
+      const music=select(area,"Apple Music access",{"":inherit?"Follow profile":"No rule",...appModes},configured[musicPackage]||"");
+      const effectiveMusic=el(area,"small");
+      el(area,"small",musicNotice+" Check playback and content restrictions inside Apple Music on each phone before allowing access. Choose Block if you cannot verify the settings.");
+      el(area,"small","Use the daily app limits below to cap foreground time. Music may keep playing in the background.");
       const list=el(area,"div");
       const rules=new Map();
+      const inherited=()=>getProfile?.()?.apps||{};
       const add=(pkg,mode)=>{
-        if(!validPackage(pkg) || rules.has(pkg))throw Error();
+        if(!validPackage(pkg) || rules.has(pkg) || pkg===musicPackage)throw Error();
         const row=el(list,"div");
-        const choice=select(row,pkg,{allow:"Allow",ask:"Ask a parent",install:"Request installation",hide:"Hide",block:"Block requested"},mode);
-        rules.set(pkg,choice);
-        btn(row,inherit?"Use profile":"Remove rule",()=>{row.remove();rules.delete(pkg)});
+        const choice=select(row,pkg,inherit?{"":"Follow profile",...appModes}:appModes,mode);
+        const hint=el(row,"small");
+        rules.set(pkg,{row,choice,hint});
+        btn(row,inherit?"Use profile":"Remove rule",()=>{
+          choice.value="";
+          if(!Object.hasOwn(inherited(),pkg)){
+            row.remove();
+            rules.delete(pkg);
+          }
+          update();
+        });
+        return choice;
       };
-      for(const [pkg,mode] of Object.entries(configured))add(pkg,mode);
+      const update=()=>{
+        const base=inherited();
+        const mode=music.value||base[musicPackage];
+        effectiveMusic.textContent=(inherit&&!music.value?"From profile":"Selected")+" · "+
+          (appModes[mode]||"No rule")+" · "+musicPackage;
+        for(const pkg of Object.keys(base)){
+          if(pkg!==musicPackage && !rules.has(pkg))add(pkg,"");
+        }
+        for(const [pkg,{row,choice,hint}] of rules){
+          if(!inherit)continue;
+          if(!choice.value && !Object.hasOwn(base,pkg)){
+            row.remove();rules.delete(pkg);
+          }else hint.textContent="Profile · "+(appModes[base[pkg]]||"No rule");
+        }
+      };
+      for(const [pkg,mode] of Object.entries(configured))if(pkg!==musicPackage)add(pkg,mode);
+      music.onchange=update;
+      update();
       const input=field(area,"Android package name");
-      btn(area,"Add app",()=>{add(input.value.trim(),"hide");input.value=""});
-      return ()=>Object.fromEntries(Array.from(rules,([pkg,choice])=>[pkg,choice.value]));
+      const error=el(area,"p");
+      error.setAttribute("role","alert");
+      const fail=(message,control)=>{
+        area.open=true;
+        error.textContent=message;
+        control.focus();
+        return false;
+      };
+      btn(area,"Add app",()=>{
+        const pkg=input.value.trim();
+        if(!validPackage(pkg))return fail("Enter a valid Android app package.",input);
+        if(pkg===musicPackage)return fail("Use Apple Music access above.",music);
+        if(rules.has(pkg))return fail("Use the existing rule for this app.",rules.get(pkg).choice);
+        error.textContent="";
+        input.value="";
+        const choice=add(pkg,"hide");
+        update();
+        choice.focus();
+      });
+      const read=()=>{
+        error.textContent="";
+        const result={};
+        if(music.value)result[musicPackage]=music.value;
+        for(const [pkg,{choice}] of rules)if(choice.value)result[pkg]=choice.value;
+        if(Object.keys({...inherited(),...result}).length>200)
+          return fail("Use at most 200 app rules including inherited packages.",input);
+        return result;
+      };
+      return {read,update};
     };
     const limitEditor=(parent,configured={},getProfile,childDefault)=>{
       const area=el(parent,"details");
@@ -210,8 +272,7 @@ class KidsPanel extends HTMLElement {
         }
       };
       for(const [pkg,value] of Object.entries(configured))add(pkg,value);
-      btn(area,"Add daily limit",()=>{
-        const pkg=name.value.trim();
+      const addLimit=pkg=>{
         if(!validPackage(pkg))return fail("Enter a valid Android app package.",name);
         if(rows.has(pkg))return fail("Use the existing daily minutes field for this package.",rows.get(pkg).input);
         error.textContent="";
@@ -220,6 +281,14 @@ class KidsPanel extends HTMLElement {
         update();
         input.focus();
         input.select();
+      };
+      btn(area,"Add daily limit",()=>addLimit(name.value.trim()));
+      btn(area,"Add Apple Music limit",()=>{
+        const existing=rows.get(musicPackage);
+        if(!existing)return addLimit(musicPackage);
+        error.textContent="";
+        existing.input.focus();
+        existing.input.select();
       });
       const read=()=>{
         error.textContent="";
@@ -353,10 +422,14 @@ class KidsPanel extends HTMLElement {
         const names={weekday:"Weekday minutes",weekend:"Weekend minutes",individual:"Per-app minutes",
           weekdayStart:"Weekday start",weekendStart:"Weekend start",end:"End time",appMinutes:"App limits in minutes",
           apps:"App access",dns:"Private DNS",vpn:"VPN package",offlineMinutes:"Offline parent minutes",
-          onlineMinutes:"Online parent minutes",explicitFilter:"Explicit content filter",requests:"Requests",
+          onlineMinutes:"Online parent minutes",requests:"Requests",
           zones:"Zones",school:"School",media:"Message media",breaks:"Weekly breaks",warnings:"Time warnings"};
         const settings=(box,policy)=>{
           for(const [key,value] of Object.entries(policy)){
+            if(key==="explicitFilter"){
+              el(box,"p",musicNotice+" The old filter preference has no effect.");
+              continue;
+            }
             const label=Object.hasOwn(names,key)?names[key]:key;
             if(value && typeof value==="object" && Object.keys(value).length){
               const group=el(box,"details");
@@ -475,7 +548,7 @@ class KidsPanel extends HTMLElement {
             weekendStart:"Weekend start",end:"End time",individual:"Per-app minutes (0 means shared only)",
             onlineMinutes:"Online parent minutes",offlineMinutes:"Offline parent minutes",apps:"App access",
             appMinutes:"Daily app minutes",staleMinutes:"Report age limit in minutes",vpn:"VPN package",
-            dns:"Private DNS host",requests:"Requests",explicitFilter:"Explicit content filter",school:"School",
+            dns:"Private DNS host",requests:"Requests",school:"School",
             breaks:"Weekly breaks",zones:"Zones",media:"Message media",bonus:"Bonus minutes",warnings:"Time warnings"};
           for(const {field,before,after} of preview.changes)
             diff(Object.hasOwn(names,field)?names[field]:field,before,after);
@@ -955,7 +1028,8 @@ class KidsPanel extends HTMLElement {
             let issues=0,unknown=0;
             for(const pkg of names){
               const row=el(appList,"p");
-              el(row,"strong",pkg);
+              el(row,"strong",pkg===musicPackage?"Apple Music · "+pkg:pkg);
+              if(pkg===musicPackage)el(row,"small",musicNotice);
               el(row,"small","Requested · "+v.requestedApps[pkg]+" · Last observation · "+(labels[observed[pkg]]||"Unreported"));
               const hint=advice(v.requestedApps[pkg],observed[pkg]);
               if(hint){
@@ -1352,6 +1426,7 @@ class KidsPanel extends HTMLElement {
             breaks=breakEditor(b,overrides.breaks,()=>d.profiles[profile.value].breaks||[]);
             limits=limitEditor(b,overrides.appMinutes,()=>d.profiles[profile.value],overrides.individual);
             profile.onchange=()=>{
+              apps?.update();
               limits.update();
               breaks.update();
               for(const [key,x] of Object.entries(fields))x.placeholder="Profile · "+d.profiles[profile.value][key];
@@ -1371,7 +1446,7 @@ class KidsPanel extends HTMLElement {
             installOverride=select(b,"Installation requests",{"":"Follow profile",yes:"Allow",no:"Disable"},
               overrides.requests?.install?.enabled===undefined?"":overrides.requests.install.enabled?"yes":"no");
             el(b,"small","This child may request a parent installation only for eligible missing apps set to Request installation.");
-            apps=appEditor(b,overrides.apps,true);
+            apps=appEditor(b,overrides.apps,()=>d.profiles[profile.value]);
             if(Object.keys(overrides).length)btn(b,"Reset all overrides",async()=>{
               if(confirm("Keep the child’s contacts and restore all profile settings?"))
                 await save("child",{name,profile:c.profile,overrides:{}});
@@ -1401,7 +1476,8 @@ class KidsPanel extends HTMLElement {
               const minutes=limits.read();
               if(minutes===false)return;
               if(Object.keys(minutes).length)patch.appMinutes=minutes;else delete patch.appMinutes;
-              const map=apps();
+              const map=apps.read();
+              if(map===false)return;
               if(Object.keys(map).length)patch.apps=map;
               args.overrides=patch;
             }
@@ -1526,7 +1602,8 @@ class KidsPanel extends HTMLElement {
             requests[key]={enabled,limits};
           }
           btn(b,"Review changes",async()=>{
-            const settings={apps:readApps(),breaks:breaks.read()};
+            const settings={apps:readApps.read(),breaks:breaks.read()};
+            if(settings.apps===false)return;
             settings.appMinutes=dailyLimits.read();
             if(settings.appMinutes===false)return;
             if(settings.breaks===false)return;
@@ -1546,8 +1623,38 @@ class KidsPanel extends HTMLElement {
             if(!schoolStart.reportValidity()||!schoolEnd.reportValidity())return;
             settings.school={zone:zone.value,start:schoolStart.value,end:schoolEnd.value};
             settings.zones=zone.value?[zone.value]:[];
-            const preview=await call("preview",{name,settings});
-            if(confirm("Apply to "+(preview.affected.join(", ")||"this profile")+"?"))await save("profile",{name,settings})});
+            const preview=await call("preview",{name,settings,expectedRevision:d.revision});
+            const review=["Apply to "+(preview.affected.join(", ")||"this profile")+"?"];
+            const changed=(before={},after={})=>[...new Set([...Object.keys(before),...Object.keys(after)])]
+              .filter(pkg=>before[pkg]!==after[pkg]);
+            const accessChanges=changed(p.apps,settings.apps);
+            const limitChanges=changed(p.appMinutes,settings.appMinutes);
+            if(accessChanges.length || limitChanges.length){
+              review.push("Child overrides stay in effect.");
+              if(can("manage")){
+                const exceptions=[];
+                const appName=pkg=>pkg===musicPackage?"Apple Music":pkg;
+                for(const child of preview.affected){
+                  const overrides=d.children[child]?.overrides;
+                  if(!overrides)continue;
+                  for(const pkg of accessChanges){
+                    const rule=overrides.apps?.[pkg];
+                    if(rule && rule!==settings.apps[pkg])
+                      exceptions.push(child+" · "+appName(pkg)+" · "+appModes[rule]);
+                  }
+                  for(const pkg of limitChanges){
+                    const minutes=overrides.appMinutes?.[pkg];
+                    if(minutes!==undefined && minutes!==settings.appMinutes[pkg])
+                      exceptions.push(child+" · "+appName(pkg)+" · "+(minutes===0?"shared time only":minutes+" min"));
+                  }
+                }
+                if(exceptions.length){
+                  review.push("Different child settings",...exceptions.slice(0,8));
+                  if(exceptions.length>8)review.push((exceptions.length-8)+" more. Check each child before applying.");
+                }
+              }
+            }
+            if(confirm(review.join("\n")))await save("profile",{name,settings})});
         }
       }
     }catch{err()}

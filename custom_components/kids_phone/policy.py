@@ -27,7 +27,7 @@ def preset(i):
         "media": {key:False for key in ("pictures","video","files","groups","links","delete")},
         "apps": {}, "appMinutes": {}, "dns": "family.cloudflare-dns.com", "vpn": "",
         "school": {"zone": "", "start":"08:00","end":"15:00"},
-        "zones": [], "explicitFilter": True, "staleMinutes": 30
+        "zones": [], "staleMinutes": 30
     }
 
 def initial(owner):
@@ -107,18 +107,25 @@ def validate(p):
     require(not p["school"]["zone"] or p["school"]["zone"] in p["zones"])
     return p
 
-def child_settings(profile,overrides):
+def child_settings(profile,overrides,*,legacy_wire=False):
+    # A reset or switch may use a new profile with legacy child overrides.
+    require(type(overrides) is dict)
+    if "explicitFilter" in overrides and (not legacy_wire or "explicitFilter" not in profile):
+        overrides=overrides.copy()
+        overrides.pop("explicitFilter",None)
     settings=merge(profile,overrides)
+    if not legacy_wire:
+        settings.pop("explicitFilter",None)
     settings["apps"]={**profile["apps"],**settings["apps"]}
     if "appMinutes" in profile:
         settings["appMinutes"]={**profile["appMinutes"],**settings["appMinutes"]}
     return validate(settings)
 
 
-def effective(state,child):
+def effective(state,child,*,legacy_wire=False):
     c=state["children"][child]
     profile=state["profiles"][c["profile"]]
-    settings=child_settings(profile,c["overrides"])
+    settings=child_settings(profile,c["overrides"],legacy_wire=legacy_wire)
     allowed=sorted(set(state["family"]+c["numbers"]))
     result=dict(settings, schema=1, revision=state["revision"], numbers=allowed)
     # Old stores keep their original wire representation until the first edit.
@@ -602,11 +609,13 @@ class Household:
                 }
             result=deepcopy(response)
             for profile in result.get("profiles",{}).values():
+                profile.pop("explicitFilter",None)
                 if restricted(profile):
                     profile["zones"]=[]
                     profile["school"]["zone"]=""
                     profile["zoneRestricted"]=True
             for name,child in result["children"].items():
+                child.get("overrides",{}).pop("explicitFilter",None)
                 base=s["profiles"][child["profile"]]
                 policy=effective(s,name)
                 if restricted(base) or restricted(policy):
@@ -657,6 +666,7 @@ class Household:
         elif op in ("profile","reset","preview"):
             name=label(args["name"])
             base={"breaks":[],"appMinutes":{},**s["profiles"][args.get("source",name)]}
+            base.pop("explicitFilter",None)
             check(base)
             check(s["profiles"].get(name,{}))
             p=preset(PRESETS.index(name)) if op=="reset" else validate(merge(base,args["settings"]))
@@ -672,9 +682,12 @@ class Household:
             require(args["profile"] in s["profiles"])
             previous=s["children"].get(name,{})
             contacts=numbers(args.get("numbers",previous.get("numbers",[])))
-            overrides=args.get("overrides",previous.get("overrides",{}))
+            inherited=dict(previous.get("overrides",{}))
+            inherited.pop("explicitFilter",None)
+            overrides=args.get("overrides",inherited)
+            require(type(overrides) is dict and "explicitFilter" not in overrides)
             if contacts!=previous.get("numbers",[]): authorize(s,user,"contacts")
-            if overrides!=previous.get("overrides",{}): authorize(s,user,"profiles")
+            if overrides!=inherited: authorize(s,user,"profiles")
             if previous and previous["profile"]!=args["profile"]: authorize(s,user,"profiles")
             if previous:
                 check(effective(s,name))
@@ -752,6 +765,9 @@ class Household:
             for profile in s["profiles"].values():
                 profile.setdefault("breaks",[])
                 profile.setdefault("appMinutes",{})
+                profile.pop("explicitFilter",None)
+            for child in s["children"].values():
+                child["overrides"].pop("explicitFilter",None)
             refresh_approval_periods(s)
             s["revision"]+=1
             reconcile_time_requests(s,now)
@@ -830,7 +846,9 @@ class Household:
             d["status"]["schoolAccess"]=status["schoolAccess"]
         if "platformClaim" not in body and isinstance(d.get("lastPlatformClaim"),dict):
             d["lastPlatformClaim"]["reported"]=True
-        p=effective(s,d["child"])
+        # Android compares JSON byte order at equal revisions. Preserve the
+        # original legacy shape only on the wire until the next policy edit.
+        p=effective(s,d["child"],legacy_wire=True)
         if observed:=app_report(status,p):
             d["status"]["apps"]=observed
         out={"policy":p}

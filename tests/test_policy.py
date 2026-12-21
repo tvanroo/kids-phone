@@ -244,3 +244,67 @@ def test_restricted_zone_sources_overrides_and_profile_cleanup(home):
     home.admin("parent", "child", dict(name="Demo", profile="Young Kids", overrides={}), **absent)
     home.admin("parent", "reset", dict(name="Teens"), **absent)
     assert zone not in json.dumps(home.admin("parent", "read", {}))
+
+
+def enrolled_policy(home, child):
+    device, key = token_hex(16), token_hex(32)
+    ticket = home.admin("parent", "pair", dict(child=child, hosts=["https://example.org"]))
+    code = home.phone(device, key, ticket)["confirmation"]
+    home.admin("parent", "confirm", dict(device=device, confirmation=code))
+    return lambda: home.phone(device, key, {})["policy"]
+
+
+def test_music_access_and_minutes_are_independent_per_child(home):
+    pkg = "com.apple.android.music"
+    profile = "Young Kids"
+    assert all("explicitFilter" not in p and pkg not in p["apps"]
+               for p in home.state["profiles"].values())
+    home.admin("parent", "profile", dict(name=profile, settings={
+        "apps":{pkg:"allow"}, "appMinutes":{pkg:15}}))
+    home.admin("parent", "child", dict(name="Second", profile=profile, overrides={
+        "apps":{pkg:"allow"}, "appMinutes":{pkg:7}}))
+    first, second = enrolled_policy(home, "Demo"), enrolled_policy(home, "Second")
+    assert first()["apps"][pkg] == second()["apps"][pkg] == "allow"
+    home.admin("parent", "profile", dict(name=profile, settings={"apps":{pkg:"block"}}))
+    a, b = first(), second()
+    assert a["apps"][pkg] == "block" and a["appMinutes"][pkg] == 15
+    assert b["apps"][pkg] == "allow" and b["appMinutes"][pkg] == 7
+    home.admin("parent", "child", dict(name="Second", profile=profile, overrides={}))
+    restored = second()
+    assert restored["apps"][pkg] == "block" and restored["appMinutes"][pkg] == 15
+    assert "explicitFilter" not in restored
+
+
+@pytest.mark.parametrize("op,args", [
+    ("reset", dict(name="Young Kids")),
+    ("profile", dict(name="Young Kids", settings={"weekday":35})),
+    ("child", dict(name="Demo", profile="Older Kids")),
+    ("family", dict(numbers=[])),
+])
+def test_retired_filter_preserves_wire_until_edit(home, op, args):
+    import json
+    profile = home.state["profiles"]["Young Kids"]
+    stale = profile.pop("staleMinutes")
+    profile.update(explicitFilter=True, staleMinutes=stale)
+    home.state["children"]["Demo"]["overrides"]["explicitFilter"] = False
+    sync = enrolled_policy(home, "Demo")
+    previous = sync()
+    assert previous["explicitFilter"] is False
+    assert list(previous).index("explicitFilter") < list(previous).index("staleMinutes")
+    assert "explicitFilter" not in effective(home.state, "Demo")
+    assert "explicitFilter" not in json.dumps(home.admin("parent","read",{}))
+    preview = home.admin("parent","preview",dict(name="Young Kids",settings={"weekday":35}))
+    assert "explicitFilter" not in preview["profile"]
+    for operation in ("profile","preview"):
+        with pytest.raises(ValueError):
+            home.admin("parent",operation,dict(name="Young Kids",settings={"explicitFilter":False}))
+    with pytest.raises(ValueError):
+        home.admin("parent","child",dict(name="Demo",profile="Young Kids",overrides={"explicitFilter":True}))
+    assert json.dumps(sync()) == json.dumps(previous)
+    home.admin("parent",op,args)
+    current = sync()
+    assert current["revision"] == previous["revision"] + 1
+    assert "explicitFilter" not in current
+    assert "explicitFilter" not in json.dumps(home.state)
+    assert current["weekday"] == 10
+    assert current["approvalPeriods"] == previous["approvalPeriods"]

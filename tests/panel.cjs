@@ -11,7 +11,7 @@ async function render(data,switchPreview) {
   panel.hass = {callWS:async ({op,args})=>{
     if (op==="read")return data;
     calls.push([op,JSON.parse(JSON.stringify(args))]);
-    if(op==="preview")return {affected:[]};
+    if(op==="preview")return {affected:Object.keys(data.children||{}).filter(n=>data.children[n].profile===args.name)};
     if(op==="switch_preview")return switchPreview;
     return {};
   }};
@@ -1755,4 +1755,93 @@ test("a report change marks the snapshot without discarding unsaved edits",async
   assert.equal(panel.shadowRoot.querySelector("section"),original);
   await panel.refresh();
   assert.ok(notices().every(n=>n.hidden));
+});
+
+test("Apple Music access and daily limits stay independent and reject duplicate package rules",async()=>{
+  const {root,input,click,calls}=await render(scheduleData());
+  root.ownerDocument.defaultView.confirm=()=>false;
+  const music="com.apple.android.music",access=input("Apple Music access");
+  assert.equal(access.value,"");
+  assert.match(root.textContent,/cannot filter explicit songs or verify Apple Music content settings/);
+  input("Android package name").value=music;
+  await click("Add app");
+  assert.match(root.textContent,/Use Apple Music access above/);
+  await click("Add Apple Music limit");
+  assert.equal(input("Daily minutes · "+music).value,"15");
+  await click("Review changes");
+  assert.deepEqual(calls[0][1].settings.apps,{});
+  assert.deepEqual(calls[0][1].settings.appMinutes,{[music]:15});
+  for(const value of ["allow","ask","block","hide","install"]){
+    access.value=value;
+    access.onchange();
+    await click("Review changes");
+    assert.deepEqual(calls.at(-1)[1].settings.apps,{[music]:value});
+  }
+  access.value="";
+  await click("Remove limit");
+  await click("Review changes");
+  assert.deepEqual(calls.at(-1)[1].settings.apps,{});
+  assert.deepEqual(calls.at(-1)[1].settings.appMinutes,{});
+});
+
+test("app overrides show inherited rules, preserve explicit matches and follow a changed profile",async()=>{
+  const data=scheduleData(),music="com.apple.android.music",reader="org.example.reader";
+  data.profiles.Family.apps={[music]:"allow",[reader]:"allow","org.example.first":"hide"};
+  data.profiles.Other={...data.profiles.Family,apps:{[music]:"block",[reader]:"block","org.example.second":"ask"}};
+  data.children.Demo={profile:"Family",overrides:{apps:{[reader]:"allow"}}};
+  const {input,click,calls,root}=await render(data);
+  assert.equal(input(reader).value,"allow");
+  assert.equal(input("org.example.first").value,"");
+  const choice=input("Apple Music access");
+  assert.equal(choice.value,"");
+  assert.match(root.textContent,/From profile · Allow · com.apple.android.music/);
+  const profile=input("Profile");
+  profile.value="Other";
+  profile.onchange();
+  const child=choice.closest("section");
+  assert.doesNotMatch(child.textContent,/org.example.first/);
+  assert.match(child.textContent,/org.example.second/);
+  assert.match(child.textContent,/From profile · Block requested/);
+  assert.equal(input(reader).value,"allow");
+  choice.value="block";
+  await click("Save child");
+  assert.deepEqual(calls[0][1].overrides.apps,{[reader]:"allow",[music]:"block"});
+  const second=await render(data);
+  second.input(reader).value="";
+  await second.click("Save child");
+  assert.deepEqual(second.calls[0][1].overrides,{});
+});
+
+test("app editor rejects invalid packages and counts inherited packages toward the limit",async()=>{
+  const data=scheduleData();
+  data.profiles.Family.apps=Object.fromEntries(Array.from({length:200},(_,i)=>["org.example.item"+i,"hide"]));
+  data.children.Demo={profile:"Family",overrides:{}};
+  const {root,input,click,calls}=await render(data);
+  input("Android package name").value="org.kidsphone.agent";
+  await click("Add app");
+  assert.match(root.textContent,/Enter a valid Android app package/);
+  input("Apple Music access").value="allow";
+  await click("Save child");
+  assert.equal(calls.length,0);
+  assert.match(root.textContent,/at most 200 app rules/);
+});
+
+test("shared profile review identifies retained app rules and limits before a parent commits",async()=>{
+  const music="com.apple.android.music",data=scheduleData();
+  data.profiles.Family.apps={[music]:"allow"};
+  data.profiles.Family.appMinutes={[music]:15};
+  data.children.Demo={profile:"Family",overrides:{apps:{[music]:"allow"},appMinutes:{[music]:0}}};
+  const {root,calls,click}=await render(data);
+  const profile=Array.from(root.querySelectorAll("section")).find(s=>s.textContent.includes("Review changes"));
+  const field=label=>Array.from(profile.querySelectorAll("label")).find(e=>e.textContent.startsWith(label)).querySelector("select,input");
+  field("Apple Music access").value="block";
+  field("Daily minutes · "+music).value="5";
+  let message="";
+  root.ownerDocument.defaultView.confirm=text=>{message=text;return false};
+  await click("Review changes");
+  assert.match(message,/Demo · Apple Music · Allow/);
+  assert.match(message,/Demo · Apple Music · shared time only/);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0][1].expectedRevision,8);
+  assert.equal(calls[0][0],"preview");
 });

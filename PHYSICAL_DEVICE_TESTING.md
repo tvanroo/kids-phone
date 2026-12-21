@@ -2,6 +2,10 @@
 
 **No physical phone has been accepted at this baseline.** This guide is for an adult testing a dedicated spare after the emulator and recovery gates pass. Obtain explicit permission before any real-device changes. A phone used for family communications must stay out of the pilot.
 
+## Music access and background playback
+
+On a dedicated spare with an authorized test account, follow the [music setup](DEPLOYMENT.md#configure-music-and-other-optional-apps). Verify installed package identity and any publisher-provided parental controls. Check a clean selection, search, lyrics, video and download surfaces in parent supervision. Check whether controls persist after an app update, a relaunch and a change of account. Test pause, lock screen playback controls, casting, account links and notification entry points. Switch from Allow to Block while audio plays, confirm the agent observation and independently record actual audio and launch behavior. Repeat at a foreground cap and in ordinary mode. Report outcomes without account details, media history or screenshots.
+
 ## Parent dashboard privacy
 
 Edit an unsaved setting and switch away from the browser. Verify that the panel clears, including on return to a Home Assistant WebView. Withdraw access from a second parent session and verify the first account cannot reload the child. Repeat while changing networks and after a long screen lock. Check whether the system file picker hides the dashboard during an update approval. Use a desktop browser for the test if the mobile picker discards the approval form. Record the platform and result without screenshots of household data.

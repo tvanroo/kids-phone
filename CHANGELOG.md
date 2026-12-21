@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Configure Apple Music access and foreground limits directly for profiles and children. Review inherited rules and exceptions before saving shared changes. Retired an unenforced content filter preference.
 * Verify both TCP and UDP during a simulated VPN outage on Android 12 and 16. The separate test app checks the management caller on each request.
 * Clear household details when the dashboard goes into the background. Warn about changed reports without interrupting edits and identify app rules that need a parent to check the phone.
 * Added owner-approved repair for an unreadable phone credential. The agent retains the phone’s identity, saved policy and server addresses while waiting for approval.

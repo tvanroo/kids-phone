@@ -83,10 +83,19 @@ async def exercise(root):
                     profile=page.locator("section").filter(has=page.locator("summary").filter(has_text="Young Kids ·"))
                     package="org.demo.reader"
                     await profile.get_by_text("Apps in kids mode",exact=True).click()
+                    music="com.apple.android.music"
+                    music_limit="Daily minutes · "+music
+                    music_notice="Kids Phone cannot filter explicit songs or verify Apple Music content settings."
+                    music_access=profile.get_by_role("combobox",name="Apple Music access",exact=True)
+                    assert await music_access.input_value()==""
+                    await music_access.select_option("hide")
+                    await profile.get_by_text(music_notice,exact=False).wait_for()
                     await profile.get_by_label("Android package name").fill(package)
                     await profile.get_by_role("button",name="Add app",exact=True).click()
                     await profile.get_by_label(package).select_option("ask")
                     await profile.get_by_text("Daily app limits",exact=True).click()
+                    await profile.get_by_role("button",name="Add Apple Music limit",exact=True).click()
+                    await profile.get_by_label(music_limit).fill("15")
                     await profile.get_by_label("Package for daily limit").fill(package)
                     await profile.get_by_role("button",name="Add daily limit",exact=True).click()
                     limit="Daily minutes · "+package
@@ -126,7 +135,8 @@ async def exercise(root):
                     expected={"days":[1,2,3,4,5],"start":"16:00","end":"16:30"}
                     saved=(await call("read"))["profiles"]["Young Kids"]
                     assert saved["breaks"]==[expected]
-                    assert saved["appMinutes"]=={package:19}
+                    assert saved["appMinutes"]=={package:19,music:15}
+                    assert saved["apps"][music]=="hide"
                     assert saved["apps"][package]=="ask"
                     assert saved["apps"][allowed_package]=="allow"
                     assert saved["apps"][install_package]=="install"
@@ -141,6 +151,13 @@ async def exercise(root):
                     await child.get_by_text("Weekly breaks · Follow profile · 1",exact=True).click()
                     await child.get_by_text("Daily app limit overrides",exact=True).click()
                     await child.get_by_label(limit).fill("7")
+                    await child.get_by_label(music_limit).fill("7")
+                    await child.get_by_text("App overrides",exact=True).click()
+                    child_access=child.get_by_role("combobox",name="Apple Music access",exact=True)
+                    assert await child_access.input_value()==""
+                    await child_access.select_option("allow")
+                    await child.get_by_text(music_notice,exact=False).wait_for()
+                    assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
                     await child.get_by_label("Break schedule").select_option("replace")
                     await child.get_by_label("Break ends").fill("17:00")
                     await child.get_by_label("Installation requests").select_option("no")
@@ -152,10 +169,17 @@ async def exercise(root):
                     edited=await call("read")
                     assert edited["children"]["Demo"]["overrides"]["breaks"]==[dict(expected,end="17:00")]
                     assert edited["profiles"]["Young Kids"]["breaks"]==[expected]
-                    assert edited["profiles"]["Young Kids"]["appMinutes"]=={package:19}
-                    assert edited["children"]["Demo"]["overrides"]["appMinutes"]=={package:7}
+                    assert edited["profiles"]["Young Kids"]["appMinutes"]=={package:19,music:15}
+                    assert edited["profiles"]["Young Kids"]["apps"][music]=="hide"
+                    assert edited["children"]["Demo"]["overrides"]["appMinutes"]=={package:7,music:7}
+                    assert edited["children"]["Demo"]["overrides"]["apps"]=={music:"allow"}
+                    await child.get_by_text("App overrides",exact=True).click()
+                    assert await child_access.input_value()=="allow"
+                    await child_access.select_option("")
                     await child.get_by_text("Daily app limit overrides",exact=True).click()
                     await child.get_by_label(limit).fill("")
+                    assert await child.get_by_label(music_limit).input_value()=="7"
+                    await child.get_by_label(music_limit).fill("")
                     assert edited["children"]["Demo"]["overrides"]["requests"]["schedule"]["enabled"] is False
                     assert edited["children"]["Demo"]["overrides"]["requests"]["install"]["enabled"] is False
                     assert edited["children"]["Demo"]["overrides"]["requests"]["app"]["enabled"] is False
@@ -174,6 +198,7 @@ async def exercise(root):
                     assert "contact" not in overrides.get("requests",{})
                     assert "breaks" not in overrides and "schedule" not in overrides.get("requests",{})
                     assert not overrides.get("appMinutes")
+                    assert music not in overrides.get("apps",{})
                     print("PASS mobile package cap, child override and restored inheritance",flush=True)
                     print("PASS mobile weekly break, child replacement and inheritance",flush=True)
                     stage="bounded automation pause"
@@ -243,7 +268,10 @@ async def exercise(root):
                     await page.get_by_text("Phone confirmed.",exact=False).wait_for()
                     stage="mobile credential repair"
                     revision=(await call("read"))["revision"]
-                    assert (await phone({}))["policy"]["revision"]==revision
+                    inherited=(await phone({}))["policy"]
+                    assert inherited["revision"]==revision
+                    assert inherited["apps"][music]=="hide" and inherited["appMinutes"][music]==15
+                    print("PASS mobile Apple Music profile, child override, inheritance and policy delivery",flush=True)
                     repair=page.get_by_text("Repair phone credential",exact=True)
                     await repair.click()
                     qr=page.get_by_role("img",name="Single-use repair code",exact=False)
@@ -549,6 +577,7 @@ async def exercise(root):
                     await approve.wait_for()
                     for text in ("Parent permissions","Shared family contacts","Update agent and launcher together",
                                  "Pair phone","Repair phone credential","Save child","Configured apps","Last paired approval consumed",
+                                 music,"Apple Music access","Add Apple Music limit",music_notice,
                                  install_package,"requests installation","Approve installation handoff","Decline installation request",
                                  "requests temporary app access","Approve temporary app access","Decline app request",
                                  "requests a schedule exception","Approve exception","Decline exception"):
@@ -557,14 +586,15 @@ async def exercise(root):
                         assert not await guardian.get_by_text(text,exact=False).count()
                     stage="limited guardian request privacy"
                     panel=guardian.locator("kids-phone-panel")
-                    assert await panel.evaluate("""async (panel,[unlock,schedule,contact,number,app,install,pkg])=>{
+                    assert await panel.evaluate("""async (panel,[unlock,schedule,contact,number,app,install,pkg,music])=>{
                         const data=await panel.call("read");
                         const {requests}=data;
                         return unlock in requests && !(schedule in requests) && !(contact in requests) &&
                                !(app in requests) && !(install in requests) &&
+                               !JSON.stringify(data).includes(music) &&
                                !JSON.stringify(data).includes(pkg) && !JSON.stringify(data).includes(number);
                     }""",[first["request"],restricted["request"],private_contact["request"],number,
-                          private_app["request"],private_install["request"],install_package])
+                          private_app["request"],private_install["request"],install_package,music])
                     # Verify the server rejects both decisions even when bypassing the hidden buttons.
                     for pending in (private_install,restricted,private_contact,private_app):
                         for approve_action in (True,False):

@@ -485,6 +485,27 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
                 assert records[devices["A"]]["status"][app]==descriptor["version"]
                 assert records[devices["B"]]["status"][app]<descriptor["version"]
             assert all("platformApproval" not in d for d in records.values())
+        if os.getenv("KIDS_PHONE_MUSIC_TEST")=="1":
+            # No third-party app or account. Exercise the actual package rule and shared Android evaluator.
+            music="com.apple.android.music"
+            snapshot=await admin("read")
+            profile=snapshot["profiles"]["Young Kids"]
+            overrides=snapshot["children"]["B"]["overrides"]
+            async def music_profile(mode):
+                await admin("profile",name="Young Kids",settings={
+                    "apps":{**profile["apps"],music:mode},
+                    "appMinutes":{**profile["appMinutes"],music:15}})
+            await music_profile("allow")
+            await admin("child",name="B",profile="Young Kids",overrides={
+                **overrides,"apps":{**overrides.get("apps",{}),music:"allow"},
+                "appMinutes":{**overrides["appMinutes"],music:7}})
+            await step(a,"music",mode="allow",limit=15)
+            await step(b,"music",mode="allow",limit=7)
+            await music_profile("block")
+            await step(a,"music",mode="block",limit=15)
+            await step(b,"music",mode="allow",limit=7)
+            await admin("child",name="B",profile="Young Kids",overrides=overrides)
+            await step(b,"music",mode="block",limit=15)
         # Keep the sibling's override, app cap, zone and message approvals through the switch.
         await admin("profile",name="Holiday",source="Young Kids",settings={"weekend":135})
         revision=(await admin("read"))["revision"]

@@ -141,6 +141,21 @@ If a phone is still awaiting confirmation and the code is gone, unlock parent mo
 
 If the window expired, the QR never reached the server, or the issuer lost access, revoke any abandoned pending entry, choose **Restart pairing** while unlocked and generate a fresh QR. Only use restart on a phone with no saved policy. The phone retains pending setup after a rejected request because the other endpoint may have accepted enrollment. Check both addresses before starting over. Never paste a QR, confirmation code or recovery PIN into a support ticket.
 
+## Configure music and other optional apps
+
+New profiles give Apple Music no shortcut or launch rule. Under **Starter profiles**, open the desired profile and **Apps in kids mode**. Choose **Apple Music access**. This edits the same package rule as entering [Apple Music on Google Play](https://play.google.com/store/apps/details?id=com.apple.android.music). The package ID is `com.apple.android.music`. The choice does not install the app or sign in.
+
+* **Allow** makes the app eligible during permitted hours and within the remaining budget. Prepare the kiosk again after adding an allowed app.
+* **Ask a parent** requires app requests to be enabled and a temporary grant. Prepare the kiosk again for this rule too.
+* **Request installation** requires installation requests to be enabled. Installation leaves the app hidden until its access rule changes.
+* **Hide** keeps the shortcut and managed allowlist entry out of kids mode. **Block requested** also requests suspension of eligible installed apps on a prepared Device Owner phone. Check the actual phone report. Ordinary installations only control launcher shortcuts.
+
+To limit foreground use, open **Daily app limits** and choose **Add Apple Music limit**. A new limit starts at 15 minutes. Zero uses only the shared budget. Background audio may continue. A time limit never grants access.
+
+Select **Review changes**. Parents with management and profile permissions can see exceptions to changed rules in the confirmation. Under **Children**, open **App overrides** to change one child's access or **Daily app limit overrides** to change their minutes. Select **Follow profile** and clear the minutes field to restore both defaults. Save the child. A deliberately selected value stays in effect across profile changes even when it originally matched the profile.
+
+Kids Phone cannot filter explicit songs or verify Apple Music content settings. Check the installed app, account and available restrictions in parent mode. Keep the app unavailable if you cannot verify the required limits. Test playback controls, downloads and notifications before relying on the kiosk.
+
 ## Review phone reports
 
 Choose **Refresh status** before handing a phone back. Compare the requested policy with the saved revision and inspect the time of the last report. If a report changes or becomes stale while you edit, a notice appears. Save any changes you want to keep before refreshing. Switching away from the dashboard can clear unsaved edits and one-time QR codes. Refresh on return and cancel any abandoned repair.

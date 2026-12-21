@@ -18,6 +18,7 @@ import javax.net.ssl.TrustManagerFactory
 import org.json.JSONObject
 import org.kidsphone.schedulePause
 import org.kidsphone.permitsApp
+import org.kidsphone.appMinutes
 import org.kidsphone.budgetSeconds
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -260,6 +261,16 @@ class PairingTest {
                         val boundary=JSONObject(requireNotNull(prefs.getString("boundary",null)))
                         check(boundary.getString("id")=="zone.test" && boundary.getInt("radius")==125)
                     } else check(!prefs.contains("boundary"))
+                }
+                "music" -> {
+                    check(c.sync().startsWith("Received policy"))
+                    val current=c.policy()
+                    val pkg="com.apple.android.music"
+                    val expected=fixture.getString("mode")
+                    check(!c.active() && !current.has("explicitFilter"))
+                    check(current.getJSONObject("apps").getString(pkg)==expected)
+                    check(current.permitsApp(pkg)==(expected=="allow"))
+                    check(current.appMinutes()[pkg]==fixture.getInt("limit"))
                 }
                 "profileSwitch" -> {
                     val periods=c.smsPeriods().toString()
