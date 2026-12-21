@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Keep measured daily child usage and completed parent-time exclusions across a verified restart while ending the parent session.
 * Keep an eligible foreground app open when a delayed boot broadcast or backup parent timeout arrives after a successful kiosk return.
 * Exclude verified parent sessions from shared and individual app time, including early return and timed expiry.
 * Clear unsent SMS drafts and close the inbox on parent session replacement, timeout and new text intents. Reject stale reads and submissions.

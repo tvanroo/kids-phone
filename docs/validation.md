@@ -590,6 +590,16 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w -e budgetTest parent \
 
 Allow about three minutes. The fixture runs through a one-minute parent timeout. Raw usage should leave under 15 seconds while adjusted usage leaves at least 55 seconds. The test then opens the same fixture in locked kids mode, replays a late timeout callback and verifies that the fixture remains in front. It checks that the child cutoff occurs between 54 and 80 seconds after launch, both budgets are exhausted, lock task stays active and the dialer remains permitted. It releases the test kiosk afterward.
 
+### Restart during parent access
+
+Use a fresh, account-free KidsPair Device Owner emulator on port 5586 or 5588. Install both debug apps, both instrumentation APKs and the fixture. Grant Usage access to both apps and Alarms & reminders to the agent as in the [parent time test](#parent-time-and-foreground-budgets). Leave the emulator without a secure keyguard. Run away from midnight and allow several minutes for a full reboot.
+
+```sh
+python3 scripts/check_pin_restart.py --usage --port 5586
+```
+
+The test measures child use around two adjacent parent sessions and a screen-off period. It saves the remaining seconds, starts a new ten-minute parent session and prepares the test kiosk. The script checks the emulator identity and boot ID before restarting it. After a changed boot ID and locked Home, the test checks that parent access ended, the closed interval survived and the two-minute package limit still reflects the measured child use within one second. It then opens the fixture for five seconds and checks the same new charge against both package and shared limits. The emulator remains managed. Discard the disposable instance after the run.
+
 ### Managed screen-off cutoff
 
 Use another fresh, account-free KidsPair Device Owner emulator with the same fixture, APKs, Usage access and alarm grant as the [parent time test](#parent-time-and-foreground-budgets). Leave the emulator without a secure keyguard and avoid local midnight. The test turns off the emulator display and wakes it again.

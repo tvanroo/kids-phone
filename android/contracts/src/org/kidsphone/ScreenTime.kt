@@ -27,6 +27,18 @@ fun parentWindows(saved:LongArray,start:Long,minutes:Int,elapsed:Long,origin:Lon
     return pairs.takeLast(512).toLongArray()
 }
 
+/** Carry closed history only. An interrupted unlock never earns its unused duration. */
+fun priorBootWindows(saved:LongArray,start:Long,minutes:Int,origin:Long,wall:Long,
+                     elapsed:Long,closed:Boolean):LongArray {
+    val bootWall=wall-elapsed
+    if(elapsed<0 || origin<=0 || bootWall<=origin || start !in 0..(bootWall-origin))
+        return longArrayOf()
+    if(saved.isNotEmpty() && saved.last()>origin+start)return longArrayOf()
+    val confirmed=if(closed && minutes in 1..1440 && minutes*60000L<=bootWall-origin-start)
+        minutes else 0
+    return parentWindows(saved,start,confirmed,wall-origin,origin)
+}
+
 /** Reconstruct one foreground timeline, counting at most one app at any instant. */
 fun foregroundMillis(start:Long, end:Long, apps:Set<String>, events:Sequence<UseEvent>,
                      parentUsage:LongArray=longArrayOf()):Map<String,Long> {
@@ -75,3 +87,7 @@ fun insideZone(distanceMeters:Double, accuracyMeters:Double, radiusMeters:Double
     maxMinutes in 1..1440 && ageMillis in 0..(maxMinutes*60000L) &&
     distanceMeters.isFinite() && distanceMeters>=0 && accuracyMeters.isFinite() &&
     accuracyMeters>0 && radiusMeters.isFinite() && distanceMeters+accuracyMeters<=radiusMeters
+
+/** Android may return all, some or none of the preceding boot's events. */
+fun measuredUsage(full:Long,current:Long,prior:Long,last:Long):Long =
+    maxOf(full,prior+current,last)

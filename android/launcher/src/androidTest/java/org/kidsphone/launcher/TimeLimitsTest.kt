@@ -19,7 +19,7 @@ class TimeLimitsTest {
         check(!state.parent && state.parentUsage.size==2)
         val pkg="org.example.kidsfixture"
         val adjusted=c.remainingTime(state)
-        val raw=c.remainingTime(state.copy(parentUsage=longArrayOf()))
+        val raw=c.budgetSeconds(state.settings,ZonedDateTime.now(),false)
         val used=120-adjusted.getValue(pkg)
         check(used in 8..19 && 300-adjusted.getValue("org.example.other")==used)
         check(adjusted.getValue(pkg)-raw.getValue(pkg) in 9..12)

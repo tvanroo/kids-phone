@@ -37,7 +37,8 @@ fun JSONObject.appMinutes():Map<String,Int> {
     }
 }
 
-fun Context.budgetSeconds(p:JSONObject, now:ZonedDateTime, school:Boolean, parentUsage:LongArray=longArrayOf()):Map<String,Long> {
+@Synchronized fun Context.budgetSeconds(p:JSONObject, now:ZonedDateTime, school:Boolean, parentUsage:LongArray=longArrayOf(),
+    checkpoint:Boolean=false, inherited:String?=null):Map<String,Long> {
     val rules=p.optJSONObject("apps") ?: return emptyMap()
     val apps=rules.keys().asSequence().filter { rules.optString(it) in setOf("allow","ask") }.toSet()
     if(apps.isEmpty() || !hasBudgetAccess())return emptyMap()
@@ -67,7 +68,17 @@ fun Context.budgetSeconds(p:JSONObject, now:ZonedDateTime, school:Boolean, paren
             yield(UseEvent(e.timeStamp,kind,e.packageName.orEmpty()))
         }
     }
-    val times=foregroundMillis(start,end,apps,events,parentUsage)
+    val times=if(checkpoint) {
+        val bootWall=System.currentTimeMillis()-android.os.SystemClock.elapsedRealtime()
+        val ledger=UsageCheckpoint(this,start,inherited)
+        val recent=if(bootWall>start && ledger.hasPrior(apps))mutableListOf<UseEvent>() else null
+        val full=foregroundMillis(start,end,apps,events.onEach {
+            if(it.at>=bootWall)recent?.add(it)
+        },parentUsage)
+        val current=if(recent==null)full else
+            foregroundMillis(bootWall.coerceAtMost(end),end,apps,recent.asSequence(),parentUsage)
+        ledger.combine(apps,full,current)
+    } else foregroundMillis(start,end,apps,events,parentUsage)
     val shared=times.values.sum()/1000
     // Expired ask-only apps still consume their share of today's budget.
     return apps.filter { p.permitsApp(it) }.associateWith { pkg ->

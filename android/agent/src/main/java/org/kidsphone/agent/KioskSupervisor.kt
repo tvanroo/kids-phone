@@ -152,7 +152,7 @@ class KioskSupervisor internal constructor(
             val untilException=c.attachSchedule(policy)
             val untilApp=c.attachApp(policy)
             val untilPause=c.attachPause(policy)
-            val times=c.budgetSeconds(policy,now,school=schoolCheck(policy,now),parentUsage=c.parentUsage())
+            val times=c.budgetSeconds(policy,now,school=schoolCheck(policy,now),parentUsage=c.parentUsage(),checkpoint=true)
             val allowed=retained.filter { (times[it] ?: 0L)>0L }.toSet()
             val untilBoundary=org.kidsphone.nextScheduleCheckMillis(policy,now)
             val untilUsage=allowed.minOfOrNull { times.getValue(it)*1000L } ?: 60000L
@@ -278,7 +278,16 @@ class KioskSupervisor internal constructor(
                 val options = ActivityOptions.makeBasic().apply { setLockTaskEnabled(true) }
                 c.startActivity(intent,options.toBundle())
                 if(!parent && guarded && sessionStart>=0 && sessionStart==prefs.getLong("start",-1))
-                    prefs.edit().putLong("returnedStart",sessionStart).apply()
+                    prefs.edit().putLong("returnedStart",sessionStart).also { edit ->
+                        // Only attest expiry observed on the original boot with a stable clock.
+                        val elapsed=SystemClock.elapsedRealtime()
+                        val origin=prefs.getLong("usageOrigin",0)
+                        val minutes=prefs.getInt("minutes",0)
+                        if(minutes in 1..1440 && elapsed-sessionStart>=minutes*60000L &&
+                            prefs.getInt("boot",-1)==c.boot() &&
+                            System.currentTimeMillis()-elapsed in (origin-2000)..(origin+2000))
+                            edit.putLong("usageClosed",sessionStart)
+                    }.apply()
             }
         }
         prefs.edit().putBoolean(FAILED,result.isFailure).apply()

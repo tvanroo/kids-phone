@@ -68,13 +68,18 @@ private fun Context.saveSession(minutes:Int,offline:Boolean) {
     require(minutes in 0..1440)
     val currentBoot=boot()
     check(minutes==0 || currentBoot>=0)
+    // Capture child use before a parent can restart the phone from an unlocked session.
+    if(minutes>0 && !active())runCatching {
+        budgetSeconds(policy(),java.time.ZonedDateTime.now(),false,parentUsage(),checkpoint=true)
+    }
     val elapsed=SystemClock.elapsedRealtime()
     val wall=System.currentTimeMillis()
     val history=parentUsage(elapsed,wall,currentBoot)
     // Adjacent sessions must use the same wall-clock mapping. Resampling
     // between them can overlap their endpoints by a millisecond.
-    val origin=if(history.isEmpty())wall-elapsed else prefs().getLong("usageOrigin",0)
-    val edit=prefs().edit().putLong("start",elapsed).putInt("boot",currentBoot).remove("returnedStart")
+    val origin=if(history.isEmpty() || prefs().getInt("boot",-1)!=currentBoot)wall-elapsed
+        else prefs().getLong("usageOrigin",0)
+    val edit=prefs().edit().putLong("start",elapsed).putInt("boot",currentBoot).remove("returnedStart").remove("usageClosed")
         .putLong("usageOrigin",origin).putString("parentUsage",history.joinToString(","))
         .putInt("minutes",minutes).remove("request").remove("requestStart").remove("requestBoot")
     if(offline)edit.remove("fails").remove("retry").remove("retryBoot").remove("retryElapsed")
@@ -114,6 +119,7 @@ class PolicyProvider:ContentProvider(){
                 putLong("parentDeadline",start+c.prefs().getInt("minutes",0)*60000L)
             }
             if(!getBoolean("parent"))putLongArray("parentUsage",c.parentUsage())
+            putString("usageCheckpoint",c.usageCheckpoint())
             putBoolean("owner",c.owner())
             val saved=c.prefs().getString("policy","{}")
             val current=JSONObject(requireNotNull(saved))

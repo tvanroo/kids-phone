@@ -11,7 +11,7 @@ def require(condition, reason):
         raise RuntimeError(reason)
 
 
-def main(port, clock):
+def main(port, clock, usage=False):
     serial = "emulator-" + str(port)
     run = str(time.monotonic_ns())
 
@@ -37,16 +37,27 @@ def main(port, clock):
                      AGENT + ".test/androidx.test.runner.AndroidJUnitRunner")
         require("OK (1 test)" in result, "PIN restart fixture failed at " + name)
 
+    def budget_phase(name):
+        require(AGENT + "/.Admin" in adb("shell", "dpm", "list-owners"), "Expected disposable owner")
+        result = adb("shell", "am", "instrument", "-w", "-e", "class", AGENT + ".ParentUsageTest",
+                     "-e", "usageSession", "yes", "-e", "usageBoot", name,
+                     AGENT + ".test/androidx.test.runner.AndroidJUnitRunner")
+        require("OK (1 test)" in result, "Usage fixture failed at " + name)
+
     before = verify()
-    phase("arm")
-    phase("process")
+    if usage:
+        budget_phase("arm")
+    else:
+        phase("arm")
+        phase("process")
     if clock:
         require(AGENT + "/.Admin" in adb("shell", "dpm", "list-owners"), "Expected disposable owner")
         require(verify() == before, "Unexpected boot change before clock check")
         phase("clock")
         print("PASS retry and active session through clock changes and restoration", flush=True)
     require(verify() == before, "Unexpected restart before reboot check")
-    print("PASS local PIN duration and retry delay across fresh processes", flush=True)
+    print("PASS parent budget fixture armed" if usage else
+          "PASS local PIN duration and retry delay across fresh processes", flush=True)
     adb("reboot")
     for _ in range(120):
         time.sleep(2)
@@ -60,6 +71,19 @@ def main(port, clock):
         raise RuntimeError("KidsPair restart could not be verified")
     adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
     adb("shell", "wm", "dismiss-keyguard")
+    if usage:
+        for _ in range(90):
+            tasks = adb("shell", "dumpsys", "activity", "activities")
+            if "mLockTaskModeState=LOCKED" in tasks and any(
+                    "ResumedActivity" in row and "org.kidsphone.launcher/.Home" in row
+                    for row in tasks.splitlines()):
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("No locked Home after restart")
+        budget_phase("verify")
+        print("PASS parent access ended, locked Home and closed parent time preserved")
+        return
     phase("reboot")
     print("PASS parent session ended and retry delay survived verified emulator reboot")
 
@@ -67,6 +91,8 @@ def main(port, clock):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", choices=(5586, 5588), type=int, required=True)
-    parser.add_argument("--clock", action="store_true", help="Shift and restore time on the disposable owner emulator")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--usage", action="store_true", help="Verify closed parent time on a disposable owner emulator")
+    modes.add_argument("--clock", action="store_true", help="Shift and restore time on the disposable owner emulator")
     args = parser.parse_args()
-    main(args.port, args.clock)
+    main(args.port, args.clock, args.usage)

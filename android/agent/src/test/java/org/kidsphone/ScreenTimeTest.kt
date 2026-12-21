@@ -36,6 +36,24 @@ class ScreenTimeTest {
         assertTrue(parentWindows(longArrayOf(),800,1,500,1000).isEmpty())
     }
 
+    @Test fun rebootKeepsClosedTimeOnly() {
+        val history=longArrayOf(1050,1200)
+        fun restore(wall:Long,closed:Boolean)=priorBootWindows(history,300,1,1000,wall,500,closed)
+        assertArrayEquals(history,restore(90000,false))
+        assertArrayEquals(history,restore(5000,true))
+        assertArrayEquals(longArrayOf(1050,1200,1300,61300),restore(90000,true))
+        assertTrue(restore(1700,true).isEmpty())
+        assertTrue(restore(200000000,true).isEmpty())
+        assertTrue(priorBootWindows(longArrayOf(1050,1400),300,1,1000,90000,500,true).isEmpty())
+    }
+
+    @Test fun rebootDoesNotRestoreOrDoubleChargeSpentTime() {
+        for(full in listOf(3000L,5000L,13000L))
+            assertEquals(13000L,measuredUsage(full,3000,10000,10000))
+        assertEquals(15000L,measuredUsage(15000,3000,10000,10000))
+        assertEquals(14000L,measuredUsage(3000,3000,10000,14000))
+    }
+
     @Test fun midnightAndRestart() {
         val events=sequenceOf(UseEvent(10,Use.RESUME,"music"),UseEvent(150,Use.RESTART),
             UseEvent(160,Use.RESUME,"dialer"),UseEvent(200,Use.RESUME,"music"))

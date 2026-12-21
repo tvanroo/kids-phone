@@ -1,5 +1,8 @@
 package org.kidsphone.agent
 
+import android.app.ActivityOptions
+import android.content.ComponentName
+import android.content.Intent
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
@@ -21,6 +24,43 @@ class ParentUsageTest {
         check(shell("getprop ro.kernel.qemu")=="1" && shell("getprop ro.boot.qemu.avd_name")=="KidsPair")
         check(shell("dumpsys account").lineSequence().map { it.trim() }
             .filter { it.startsWith("Accounts:") }.toList()==listOf("Accounts: 0"))
+        val reboot=InstrumentationRegistry.getArguments().getString("usageBoot")
+        if(reboot!=null)check(c.owner() && reboot in setOf("arm","verify"))
+        if(reboot=="verify") {
+            val prefs=c.prefs()
+            check(prefs.getBoolean("usageFixture",false) && !prefs.contains("hosts"))
+            check(c.boot()>prefs.getInt("boot",-1) && !c.active())
+            check(prefs.getBoolean("managedKiosk",false))
+            val windows=c.parentUsage()
+            check(windows.size==2 && windows[1]-windows[0] in 9500..12500)
+            val now=ZonedDateTime.now()
+            val app="org.example.kidsfixture"
+            val charged=c.budgetSeconds(c.policy(),now,false).getValue(app)
+            val adjusted=c.budgetSeconds(c.policy(),now,false,windows,checkpoint=true).getValue(app)
+            val expected=prefs.getLong("expectedRemaining",0)
+            check(expected in 101..112 && adjusted in (expected-1)..expected) {
+                "raw=$charged adjusted=$adjusted expected=$expected"
+            }
+            check(c.getSystemService(android.app.ActivityManager::class.java).lockTaskModeState==
+                android.app.ActivityManager.LOCK_TASK_MODE_LOCKED)
+            c.startActivity(Intent().setComponent(ComponentName(app,"android.app.Activity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                ActivityOptions.makeBasic().setLockTaskEnabled(true).toBundle())
+            val deadline=SystemClock.elapsedRealtime()+10000
+            while(inst.uiAutomation.rootInActiveWindow?.packageName!=app &&
+                SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(100)
+            check(inst.uiAutomation.rootInActiveWindow?.packageName==app)
+            SystemClock.sleep(5000)
+            val later=c.budgetSeconds(c.policy(),ZonedDateTime.now(),false,c.parentUsage(),checkpoint=true)
+            val left=later.getValue(app)
+            check(adjusted-left in 4..10 && 300-later.getValue("org.example.other")==120-left) {
+                "restored=$adjusted remaining=$left"
+            }
+            shell("input keyevent KEYCODE_HOME")
+            check(!c.active() && c.getSystemService(android.app.ActivityManager::class.java)
+                .lockTaskModeState==android.app.ActivityManager.LOCK_TASK_MODE_LOCKED)
+            return
+        }
         check(c.prefs().all.isEmpty())
         val pkg="org.example.kidsfixture"
         val p=JSONObject().put("schema",1).put("revision",1).put("numbers",JSONArray())
@@ -69,5 +109,11 @@ class ParentUsageTest {
         val after=usage()
         check(after-counted in 4..10) { "before=$counted after=$after" }
         check(usage(false)-after in 9..12)
+        if(reboot=="arm") {
+            check(c.prefs().edit().putBoolean("usageFixture",true).putLong("expectedRemaining",120-after).commit())
+            c.session(10)
+            KioskSupervisor(c).configure(true)
+            check(c.active())
+        }
     }
 }
