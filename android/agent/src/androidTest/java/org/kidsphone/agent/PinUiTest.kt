@@ -3,6 +3,7 @@ package org.kidsphone.agent
 import android.content.Intent
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.test.platform.app.InstrumentationRegistry
@@ -76,6 +77,34 @@ class PinUiTest {
                 cycle()
                 true
             })
+            // Exercise an actual display transition in addition to deterministic callback races.
+            val power = c.getSystemService(PowerManager::class.java)
+            check(power.isInteractive && onMain {
+                activity.pin = value
+                activity.confirm = value
+                true
+            })
+            try {
+                shell("input keyevent KEYCODE_SLEEP")
+                val limit = SystemClock.elapsedRealtime() + 15000L
+                while (power.isInteractive || onMain { activity.pin.isNotEmpty() || activity.confirm.isNotEmpty() }) {
+                    check(SystemClock.elapsedRealtime() < limit)
+                    SystemClock.sleep(100)
+                }
+                check(onMain {
+                    activity.pin = value
+                    activity.confirm = value
+                    activity.submitPin()
+                    activity.pin = ""
+                    activity.confirm = ""
+                    !activity.busy && !power.isInteractive
+                })
+            } finally {
+                shell("input keyevent KEYCODE_WAKEUP")
+                shell("wm dismiss-keyguard")
+            }
+            awaitIdle(activity)
+            check(!prefs.contains("verifier") && !c.active())
             submit(setup = true, interrupt = true)
             check(!prefs.contains("verifier") && !c.active())
             submit(setup = true, interrupt = false, focusLoss = true)
