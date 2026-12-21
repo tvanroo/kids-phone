@@ -42,3 +42,9 @@ The browser-only preview deliberately disables enrollment. The TLS harness enabl
 ### H4 connector experiment
 
 The local connector test exercises aggregate read-only counts (paired devices, recent revision matches and pending contacts) in an isolated Home Assistant instance. A five-minute invitation establishes a grant lasting up to 30 days. Each successful poll replaces the previous proof. If a response is lost, unlink and re-pair. A failed refresh sets the sensor unavailable. Owner recovery, cancellation and manual unlink revoke the grant. The optional integration never gets family names, messages, location or billing data. Run `PYTHONPATH=. python tests/hosted_bridge.py` with the test dependencies. A production relay, durable client storage, configuration flow, delivery recovery and remote deployment remain open.
+
+### H5 test-mode payment adapter
+
+The browser continues to simulate payments. The separate manual sandbox script exercises annual Checkout creation and an independent subscription using a synthetic test clock. Use an isolated Stripe test environment with card payments, subscription cancellation, refunds and test-clock access. Inject the test credential only into the test process. The script creates and attempts to clean up its own test fixtures. Its temporary job database is discarded after the run. Never use it for customer payments.
+
+The cancellation queue preserves the first timestamp across retries. A lost response requires reconciliation with the provider before marking a refund complete. Local tests simulate a payment accepted immediately before a timeout. Provider checkout, portal binding, durable production workers, webhooks, email delivery and end-to-end sandbox settlement still require validation.
