@@ -931,18 +931,45 @@ class KidsPanel extends HTMLElement {
           el(b,"p","Installation requests are enabled but this phone has not reported support. Update the agent and sync.");
         if(v.confirmed && v.appRequestsConfigured===true && v.status?.appRequests!==true)
           el(b,"p","App requests are enabled but this phone has not reported support for temporary access. Update both Kids Phone apps, prepare the kiosk again and sync.");
+        const current=v.freshness==="recent" && Number.isInteger(v.status?.revision) && v.status.revision===d.revision;
+        if(v.confirmed){
+          if(!current)
+            el(b,"small","Sync the current policy before checking default apps and SMS permissions.");
+          else {
+            if(v.status.home!==true)
+              el(b,"p",(v.status.home===false?"Kids Phone is not the default launcher.":"Default launcher unconfirmed.")+
+                " Check the default Home app in parent mode, select Kids Phone and sync before handoff.");
+            if(v.status.sms!==true)
+              el(b,"p",(v.status.sms===false?"Default SMS role unconfirmed. The phone reported another default or no SMS role.":"Default SMS role unconfirmed.")+
+                " Select Kids Phone as the default SMS app in parent mode and sync. Another app may expose private messages.");
+          }
+        }
         if(v.confirmed && can("contacts") && Object.hasOwn(textingModes,v.textingMode)){
           el(b,"p","Requested texting · "+textingModes[v.textingMode]);
-          const current=v.freshness==="recent" && Number.isInteger(v.status?.revision) && v.status.revision===d.revision;
           if(!current)
             el(b,"small","Waiting for a recent report for this policy. Sync before relying on texting restrictions.");
           if(v.status?.textingModes!==true)
             el(b,"small","Texting mode support unconfirmed. Update both Kids Phone apps and sync."+
               (v.textingMode==="receive"?" Receive only falls back to no approved numbers on unsupported phones after sync.":""));
-          else if(current){
+          else if(current)
             el(b,"small","Phone reports texting mode support. Check restrictions on the phone in kids mode.");
-            if(v.status.sms!==true)
-              el(b,"small","Default SMS role unconfirmed. Check the phone before handoff.");
+          if(current){
+            const required={smsRead:"read",smsReceive:"receive"};
+            if(v.textingMode==="approved")required.smsSend="send";
+            const missing=[],unknown=[];
+            for(const [key,label] of Object.entries(required)){
+              if(v.status[key]===false)missing.push(label);
+              else if(v.status[key]!==true)unknown.push(label);
+            }
+            const warnings=[];
+            if(missing.length)warnings.push("Missing SMS permissions · "+missing.join(", ")+".");
+            if(unknown.length)warnings.push("Unknown SMS permissions · "+unknown.join(", ")+".");
+            if(warnings.length){
+              if(v.status.smsRead!==true || v.status.smsReceive!==true)
+                warnings.push("Receiving and retaining private messages for parent review requires SMS access even when texting is off.");
+              if(unknown.length)warnings.push("Update both Kids Phone apps.");
+              el(b,"p",warnings.join(" ")+" Check SMS permissions for Kids Phone in parent mode and sync before handoff.");
+            }else el(b,"small","Phone reports SMS permissions for "+Object.values(required).join(", ")+". Test messaging on the phone before handoff.");
           }
         }
         if(v.confirmed && (v.textingMode??"approved")==="approved" && v.contactRequestsConfigured===true && v.status?.contactRequests!==true)

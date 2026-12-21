@@ -26,7 +26,7 @@ A milestone closes only when its exit evidence is recorded for a specific build.
 4. Verify Apple Music playback and available content restrictions with a test account. Verify child installation requests across store prompts and package visibility changes. Check optional app expiry under power saving. Keep launch permission separate from package installation and apply existing time and school limits.
 5. Validate application sources, filtering and network recovery using disposable applications and networks. Keep unsupported configurations visible to parents.
 6. Extend the [Core configuration archive rehearsal](docs/validation.md#core-configuration-restore) to Supervisor, interrupted host restarts, remote storage and Companion recovery. Exercise conflicting rules across more than two children. Verify offline expiry under power saving and full device restart.
-7. Exercise texting changes with a draft open during role loss, process restart and delayed delivery. Repeat with one offline phone and check every child-visible surface after sync.
+7. Repeat the draft, role loss and restart checks with delayed delivery and vendor permission groups. Repeat with one offline phone and check every child-visible surface after sync.
 8. Build, install, upgrade and restore the exact candidate in isolation. Repeat setup from the written instructions with no existing developer state.
 
 A missing handset delays carrier, OEM and field checks. It does not delay dashboard work, emulator coverage, automation, packaging or recovery rehearsals.

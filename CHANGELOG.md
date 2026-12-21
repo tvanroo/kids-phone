@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Show default Home and SMS issues and distinguish missing SMS permissions from unknown or outdated reports.
 * Reopen parent controls after releasing the managed kiosk so a parent can return to kids mode directly.
 * Choose Send and receive, Receive only or Off for each profile or child. Turning texting back on starts fresh approval periods and keeps earlier messages private for parents.
 * Home Assistant Core configuration backups now carry a recovery marker. A restored household requires owner review and per-phone verification. An interrupted backup can trigger that same review on the source server.

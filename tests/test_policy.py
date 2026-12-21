@@ -377,3 +377,26 @@ def test_texting_requires_contacts_even_for_indirect_mode_changes(home):
     home.admin("parent", "child", dict(name="Demo", profile="Young Kids", overrides={"texting":"receive"}))
     with pytest.raises(PermissionError):
         home.admin("editor", "child", dict(name="Demo", profile="Young Kids", overrides={}))
+
+
+def test_sms_permission_reports_are_strict_replaced_and_contact_scoped(home):
+    from custom_components.kids_phone.policy import digest
+
+    home.admin("parent", "permissions", dict(user="helper", rights=["unlock"]))
+    device, key = token_hex(16), token_hex(32)
+    home.state["devices"][device] = dict(child="Demo", confirmed=True, keyHash=digest(key))
+    def status(user):
+        return home.admin(user, "read", {})["devices"][device]["status"]
+
+    roles = dict(home=False, sms=True)
+    permissions = dict(smsRead=True, smsReceive=False, smsSend=True)
+    home.phone(device, key, {"status": dict(roles, **permissions, smsBody="hidden")})
+    assert status("parent") == dict(roles, **permissions)
+    assert status("helper") == roles
+    assert home.state["devices"][device]["status"] == dict(roles, **permissions)
+    for invalid in (1, 0, "true", {}, [], None):
+        home.phone(device, key, {"status": dict.fromkeys(permissions, invalid)})
+        assert status("parent") == {}
+    home.phone(device, key, {"status": permissions})
+    home.phone(device, key, {"status": roles})
+    assert status("parent") == roles

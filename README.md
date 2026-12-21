@@ -151,6 +151,16 @@ Only one app request can be active per phone. A reboot or received policy revisi
 
 **Off resets history for the child.** When texting resumes, each approved number starts a new period. Earlier messages stay private, including those received while texting was off. Switching directly between two-way and receive-only access preserves uninterrupted approvals. Calls and parent-mode SMS remain available in all three modes. Ordinary installation cannot lock down other messaging apps.
 
+### Check SMS access before handoff
+
+Sync the phone after a change, then sync again to report the saved policy revision. In Home Assistant choose **Refresh status**. Check the device card for a recent report, matching revision and both default apps. Parents with contact access can also check the SMS permissions. A missing permission and an unknown permission need different follow-up.
+
+* For a missing role, open Kids Phone in parent mode and select **Messages** to request the SMS role or **Set home app** for the launcher. If Android does not prompt, review Default apps in Android Settings.
+* For missing permissions, open Android Settings, then Apps, Kids Phone, Permissions. Check SMS access for the launcher. Read and receive matter even with texting Off because the parent still needs retained texts. Send is required for two-way texting.
+* For an unknown result, confirm both apps are installed, enabled and current. Sync again. Check the actual default apps and permissions on the phone before returning it to a child.
+
+A role or permission report cannot confirm carrier delivery, private retention or the absence of notifications on other devices. Test incoming messages with synthetic numbers before handoff.
+
 ### Temporary texting with a new number
 
 1. Install the matching integration and both Android apps. Make Kids Phone the default SMS app. In **Starter profiles**, find **Temporary texting**. Older Kids and Teens start enabled. Young Kids starts disabled. Each starts with 15 minutes of access, 30 minutes to answer and a 30-minute wait after a decline. Use **Contact requests** on a child to override the profile.

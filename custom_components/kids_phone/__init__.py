@@ -57,7 +57,7 @@ async def async_setup_entry(hass, entry):
             health = (snapshot[device]["freshness"] if snapshot is not None
                       else report_health(last, now, policy["staleMinutes"]))
             raw = record.get("status") or {}
-            status = reported_settings(raw)
+            status = reported_settings(raw, include_sms="contacts" in rights)
             if "manage" in rights and "profiles" in rights:
                 status["apps"] = app_report(raw, policy)
             scope.append([device, last, health, status, record.get("rollbackDetected") is True])

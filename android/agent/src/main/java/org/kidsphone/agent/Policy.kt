@@ -270,7 +270,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     packageManager.resolveActivity(home,android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.let {
         report.put("home",it.packageName==launcher)
     }
-    android.provider.Telephony.Sms.getDefaultSmsPackage(this)?.let { report.put("sms",it==launcher) }
+    reportSmsAccess(report)
     runCatching { report.put("launcher",packageManager.getPackageInfo(launcher,0).longVersionCode) }
     report.put("pairedUpdates",supportsPlatformInstall())
     // A mixed pair must not claim launcher support just because the agent is current.

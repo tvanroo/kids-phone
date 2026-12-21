@@ -1931,3 +1931,51 @@ test("texting reports separate requested mode, capability, freshness and SMS rol
   assert.match(root.textContent,/Phone reports texting mode support/);
   assert.match(root.textContent,/Default SMS role unconfirmed/);
 });
+
+test("default app and SMS handoff warnings distinguish loss, unknown, stale and recovery",async()=>{
+  const data=contactData(),phone=data.devices.phone12345678;
+  phone.freshness="recent";
+  phone.textingMode="approved";
+  const status=phone.status={revision:data.revision,textingModes:true};
+  const message=async()=>(await render(data)).root.textContent;
+  const legacy=await message();
+  assert.match(legacy,/Default launcher unconfirmed/);
+  assert.match(legacy,/Default SMS role unconfirmed/);
+  assert.match(legacy,/Unknown SMS permissions · read, receive, send/);
+  Object.assign(status,{home:false,sms:false,smsRead:false,smsReceive:1,smsSend:false});
+  const lost=await message();
+  assert.match(lost,/Kids Phone is not the default launcher/);
+  assert.match(lost,/Select Kids Phone as the default SMS app/);
+  assert.match(lost,/Missing SMS permissions · read, send/);
+  assert.match(lost,/Unknown SMS permissions · receive/);
+  for(const freshness of ["stale","pending","recent"]){
+    phone.freshness=freshness;
+    status.revision=freshness==="recent"?data.revision-1:data.revision;
+    const waiting=await message();
+    assert.match(waiting,/Sync the current policy before checking default apps/);
+    assert.doesNotMatch(waiting,/Missing SMS permissions|Unknown SMS permissions|Select Kids Phone as the default SMS app|is not the default launcher/);
+  }
+  Object.assign(status,{revision:data.revision,home:true,sms:true,smsRead:true,smsReceive:true,smsSend:true});
+  const recovered=await message();
+  assert.match(recovered,/Phone reports SMS permissions for read, receive, send/);
+  assert.doesNotMatch(recovered,/Unknown SMS permissions|Missing SMS permissions|Default SMS role unconfirmed|Default launcher unconfirmed/);
+  data.rights=data.rights.filter(right=>right!=="contacts");
+  assert.doesNotMatch(await message(),/Phone reports SMS permissions/);
+});
+
+test("silent retention needs incoming SMS access even with texting disabled",async()=>{
+  const data=contactData(),phone=data.devices.phone12345678;
+  phone.freshness="recent";
+  const status=phone.status={revision:data.revision,home:true,sms:true,textingModes:true,smsRead:true,smsSend:false};
+  for(const mode of ["off","receive"]){
+    phone.textingMode=mode;
+    status.smsReceive=false;
+    const lost=(await render(data)).root.textContent;
+    assert.match(lost,/Missing SMS permissions · receive\./);
+    assert.match(lost,/even when texting is off/);
+    status.smsReceive=true;
+    const recovered=(await render(data)).root.textContent;
+    assert.match(recovered,/Phone reports SMS permissions for read, receive\./);
+    assert.doesNotMatch(recovered,/Missing SMS permissions|Unknown SMS permissions/);
+  }
+});

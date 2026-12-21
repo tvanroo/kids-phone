@@ -285,6 +285,80 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         await disconnect(a,"tcp:18464")
         await step(a,"sync",expected=40)
         await step(b, "sync", expected=20)
+        if os.getenv("KIDS_PHONE_ROLE_TEST")=="1":
+            # Only the disposable ordinary sibling changes defaults. Observe the
+            # actual HTTPS status received by Home Assistant on every transition.
+            launcher="org.kidsphone.launcher"
+            role="android.app.role.SMS"
+            keys={"sms","smsRead","smsReceive","smsSend"}
+            async def sms_report():
+                await step(b, "sync", expected=20)
+                snapshot=await admin("read")
+                status=snapshot["devices"][devices["B"]]["status"]
+                assert status["revision"]==snapshot["revision"]
+                return {k:status[k] for k in keys if k in status}
+            assert (await adb(b,"shell","getprop","ro.kernel.qemu")).strip()==b"1"
+            assert b"no owners" in await adb(b,"shell","dpm","list-owners")
+            accounts=await adb(b,"shell","dumpsys","account")
+            assert [line.strip() for line in accounts.splitlines()
+                    if line.strip().startswith(b"Accounts:")]==[b"Accounts: 0"]
+            # Restore the original test launcher even if the status check fails.
+            async def default_home():
+                result=await adb(b,"shell","cmd","package","resolve-activity","--brief",
+                                 "-a","android.intent.action.MAIN","-c","android.intent.category.HOME")
+                return result.decode().splitlines()[-1].strip().split("/")[0]
+            original_home=await default_home()
+            assert original_home in {"com.google.android.apps.nexuslauncher","com.android.launcher3"}
+            async def set_home(package):
+                await adb(b,"shell","cmd","package","set-home-activity",package)
+                for _ in range(30):
+                    if await default_home()==package:
+                        return
+                    await asyncio.sleep(.2)
+                raise RuntimeError("Default Home did not change")
+            async def check_home(expected):
+                await step(b,"sync",expected=20)
+                status=(await admin("read"))["devices"][devices["B"]]["status"]
+                assert status["home"] is expected
+            await check_home(False)
+            try:
+                await set_home(launcher)
+                await check_home(True)
+            finally:
+                await set_home(original_home)
+            await check_home(False)
+            async def check_access(phase):
+                output=await adb(b,"shell","am","instrument","-w","-e","smsReport",phase,
+                    "-e","class","org.kidsphone.agent.SmsReportTest",
+                    "org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner")
+                assert b"OK (1 test)" in output
+            await check_access("withdrawn")
+            assert (await sms_report())["sms"] is False
+            await adb(b,"shell","cmd","role","add-role-holder",role,launcher)
+            try:
+                await check_access("ready")
+                assert await sms_report()==dict.fromkeys(keys,True)
+                for permission,key in (("SEND_SMS","smsSend"),("RECEIVE_SMS","smsReceive"),("READ_SMS","smsRead")):
+                    await adb(b,"shell","pm","revoke",launcher,"android.permission."+permission)
+                    try:
+                        await check_access(key)
+                        assert (await sms_report())[key] is False
+                    finally:
+                        await adb(b,"shell","pm","grant",launcher,"android.permission."+permission)
+                    await check_access("ready")
+                    assert await sms_report()==dict.fromkeys(keys,True)
+            finally:
+                await adb(b,"shell","cmd","role","remove-role-holder",role,launcher)
+            await check_access("withdrawn")
+            assert (await sms_report())["sms"] is False
+            await adb(b,"shell","pm","disable-user","--user","0",launcher)
+            try:
+                await check_access("missing")
+                assert await sms_report()=={}
+            finally:
+                await adb(b,"shell","pm","default-state","--user","0",launcher)
+            assert (await sms_report())["sms"] is False
+            assert (await admin("read"))["devices"][devices["A"]]["status"]["sms"] is False
         if os.getenv("KIDS_PHONE_REPAIR_TEST")=="1":
             from aiohttp import web
             original = web.json_response

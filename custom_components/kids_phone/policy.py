@@ -213,16 +213,19 @@ APP_STATES = frozenset({
 })
 
 
-BOOLEAN_REPORTS = frozenset({
+SMS_PERMISSIONS = frozenset({"smsRead", "smsReceive", "smsSend"})
+
+BOOLEAN_REPORTS = SMS_PERMISSIONS | frozenset({
     "owner", "sms", "home", "kiosk", "dns", "vpn", "networkJournal", "vpnConfigured", "usage",
     "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "appMinutes", "appPause", "timeReward", "scheduleExceptions", "textingModes", "contactRequests", "appRequests", "installRequests",
 })
 
 
-def reported_settings(status):
+def reported_settings(status, *, include_sms=True):
     """Keep absent settings unknown. Numeric values cannot attest a guard."""
+    fields = BOOLEAN_REPORTS if include_sms else BOOLEAN_REPORTS - SMS_PERMISSIONS
     return {k:v for k,v in status.items()
-            if (k in BOOLEAN_REPORTS and type(v) is bool)
+            if (k in fields and type(v) is bool)
             or (k in ("revision", "agent", "launcher") and type(v) is int and 0 <= v < 2**53)}
 
 
@@ -568,7 +571,7 @@ class Household:
                     info["rollbackDetected"]=True
                 status=d.get("status")
                 if status is not None:
-                    info["status"]=reported_settings(status)
+                    info["status"]=reported_settings(status, include_sms="contacts" in rights)
                 if d["confirmed"]:
                     policy=effective(s,d["child"])
                     if "contacts" in rights:

@@ -480,3 +480,16 @@ The test presses Parent access from Home, populates the PIN inside the agent pro
 Android 12 and 16 passed the managed offline unlock test. Before the launcher change, the Android 12 emulator exposed its stock launcher after successful release and lacked a direct return button. The updated build passed the immediate return check with locked Home observed independently after instrumentation exited. The Android 12 run also passed with a clean build of `a696bde`.
 
 With the clean package on Android 16, the timer rehearsal waited for both the exact alarm and the running agent before leaving Home. Waiting for the alarm alone had let the script leave Home before the agent process started. Samples before expiry showed both main processes absent. Locked Home was observed 1,032 ms after parent expiry in Settings and 904 ms after scheduled withdrawal of the optional foreground app. Both runs retained dialer eligibility. The separate fallback check recovered in 350 ms without sampling an unlocked state or Settings. These observations do not bound delays on other devices or rule out transitions between samples.
+
+## Default apps and SMS permission reporting
+
+Add `KIDS_PHONE_ROLE_TEST=1` to the paired Android test on two fresh disposable KidsPair emulators. Install the agent instrumentation APK built with the matching apps. The ordinary emulator must start with the stock Pixel or AOSP launcher, no Kids Phone SMS role and no accounts. No SMS is sent. The test changes the ordinary emulator’s defaults and grants, so discard it afterward.
+
+* Compare the resolved Home package with the phone report before switching to Kids Phone, after the switch and after restoring the original launcher.
+* Assign the SMS role and check all three permission flags. Withdraw and restore each permission individually. Before syncing, compare the launcher's flags to Android’s package manager in a separate instrumentation run.
+* Require the isolated Home Assistant household to reflect the withdrawn permission and its restoration. Remove the role and confirm the report changes. Disable the launcher, check that the new report omits all four SMS fields and re-enable it. The other phone must keep its own status.
+* In the browser rehearsal, check that an Off policy still warns about missing receive access. Confirm the prompt clears on a current report and that a user without contact rights receives no permission details.
+
+These are permission and role observations. Use the separate SMS role rehearsal to exercise the inbox and the physical checklist for real delivery, app operations and notification surfaces.
+
+The paired SMS permission run passed on Android 12 and 16, including loss of the entire launcher report. Android 16 also passed the Home default transition. Direct calls from the shell to the SMS status provider were denied on both versions. The mobile browser rehearsal used synthetic reports and passed the missing receive permission warning and recovery workflow.

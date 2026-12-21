@@ -71,12 +71,16 @@ class Inbox:BroadcastReceiver(){
     }
 }
 
-internal fun Context.hasSmsRole():Boolean = runCatching {
+internal fun Context.holdsSmsRole():Boolean {
     // On the API 36 emulator the telephony lookup can be null even with the SMS role.
     // A conflicting holder still closes the inbox. Never substitute permission for role.
     val holder=Sms.getDefaultSmsPackage(this)
-    getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS) &&
-        (holder==null || holder==packageName) &&
+    return getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS) &&
+        (holder==null || holder==packageName)
+}
+
+internal fun Context.hasSmsRole():Boolean = runCatching {
+    holdsSmsRole() &&
         checkSelfPermission(android.Manifest.permission.READ_SMS)==PackageManager.PERMISSION_GRANTED
 }.getOrDefault(false)
 

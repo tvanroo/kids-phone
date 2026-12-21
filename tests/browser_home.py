@@ -300,6 +300,20 @@ async def exercise(root):
                     await page.get_by_text("Requested texting · Off",exact=True).wait_for()
                     closed=(await phone(capable))["policy"]
                     assert closed["texting"]=="off" and not closed["numbers"] and not closed["approvalPeriods"]
+                    stage="mobile SMS permissions"
+                    report=dict(revision=closed["revision"],home=False,sms=False,textingModes=True,
+                                smsRead=True,smsReceive=False,smsSend=False)
+                    await phone({"status":report})
+                    await page.get_by_role("button",name="Refresh status",exact=True).click()
+                    await page.get_by_text("Missing SMS permissions · receive.",exact=False).wait_for()
+                    await page.get_by_text("Select Kids Phone as the default SMS app",exact=False).wait_for()
+                    await page.get_by_text("Kids Phone is not the default launcher.",exact=False).wait_for()
+                    report.update(home=True,sms=True,smsReceive=True)
+                    await phone({"status":report})
+                    await page.get_by_role("button",name="Refresh status",exact=True).click()
+                    await page.get_by_text("Phone reports SMS permissions for read, receive.",exact=False).wait_for()
+                    assert not await page.get_by_text("Missing SMS permissions",exact=False).count()
+                    print("PASS mobile Home and SMS role loss, permission warning and recovery",flush=True)
                     assert await page.locator("kids-phone-panel main").evaluate("e=>e.scrollWidth<=e.clientWidth")
                     await set_child_texting("")
                     await receive.wait_for()

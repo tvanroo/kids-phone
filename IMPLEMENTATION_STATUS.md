@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | 01 | Device Owner | Agent, admin receiver and manual kiosk controls on API 31 and 36 emulators | Verify supported provisioning, unattended reconciliation and safe removal. |
 | 02 | Separate apps | Agent and launcher debug APKs with a signature-protected provider | Verify signer mismatch rejection, partial upgrades and independent failure recovery. |
-| 03 | Ordinary install | Launcher and limited-protection message | Confirm loss of defaults is detected and reported on each supported Android version. |
+| 03 | Ordinary install | Launcher, limited-protection message and per-phone Home and SMS warnings | Verify default role changes, permission groups and restoration on each intended handset. |
 | 04 | Home Assistant | HACS repository client installation, browser sign-in, first parent, dashboard, storage, device endpoint and restart | Verify HACS UI setup, versioned updates and complete backup recovery. |
 | 05 | Enrollment | Short-lived QR, separate phone code, protected device proof, HTTPS and interrupted pairing recovery across restarts | Verify camera, phone replacement and device identity recovery. |
 | 06 | Remote connectivity | Dual loopback outage, untrusted certificate rejection, unavailable proof, local cache, route recovery and [owner-confirmed credential repair](DEPLOYMENT.md#repair-a-phone-credential) across paired APK replacement | Verify actual external routing, certificate renewal, permanent key loss and network transitions. |
