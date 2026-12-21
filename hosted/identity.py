@@ -102,6 +102,8 @@ def dispatch(db, cookie, data, now, hosts=()):
             name,tenant,role = who
         require(op != "tick")
         require(role == "owner" or op == "read" or role == "parent" and op in ("child","contact","review","rules"))
+        if op in ("link","unlink"):
+            data = {"op":"read"}
         if op in ("invite","remove"):
             target = username(data)
             require(name != target)
@@ -124,6 +126,12 @@ def dispatch(db, cookie, data, now, hosts=()):
         if invitation:
             result["invitation"] = invitation
         if role == "owner":
+            from .link import link
+            if op=="link":
+                require(result["available"])
+            if recovery or op == "cancel":
+                op = "unlink"
+            result.update(link(con,tenant,op,now))
             result["members"] = con.execute(
                 "SELECT name,role,0 FROM parents WHERE tenant=? UNION ALL "
                 "SELECT name,role,expires FROM invites WHERE tenant=?", (tenant,tenant)).fetchall()

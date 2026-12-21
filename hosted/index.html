@@ -29,7 +29,9 @@
 <button>Save rules</button><button type="button" class="quiet" id="closeRules">Close</button></form>
 <form id="child"><h2>Add a child</h2><label>First name<input name="name" required maxlength="64"></label>
 <label>Starting profile<select name="profile" id="profiles"></select></label><button>Add child</button></form>
-<details><summary>Integrations</summary><p>Home Assistant is optional. Linking is unavailable in this preview.</p></details></section>
+<details id="integrations"><summary>Integrations</summary><h2 id="linkStatus"></h2>
+<p>Optional, read-only counts of paired phones, current reports and contact requests. Requires the isolated connector test harness. A code expires in five minutes.</p>
+<button id="link">Create test link</button><code id="linkCode"></code><button id="unlink">Disconnect Home Assistant</button></details></section>
 <section id="contacts" hidden><h1>Contacts</h1><div id="book"></div><p id="empty">Add a child first.</p>
 <form id="contact"><h2>Add an approved contact</h2><label>Name<input required name="name" maxlength="64"></label>
 <label>International number<input name="number" type="tel" placeholder="+1 202 555 0100" required></label>

@@ -51,6 +51,16 @@ class Preview(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.server.phone_only:
+            if self.valid() and self.path == "/bridge":
+                from .link import exchange
+                auth = self.headers.get("Authorization","")
+                try:
+                    if not auth.startswith("Bearer "):
+                        raise ValueError
+                    summary = exchange(self.server.db,auth[7:],self.server.clock())
+                    return self.send(json.dumps(summary).encode(),"application/json")
+                except ValueError:
+                    return self.send_error(403)
             try:
                 size = int(self.headers["Content-Length"])
                 if not self.valid() or self.path != "/api/kids_phone/sync" or not 0 < size <= 16384:

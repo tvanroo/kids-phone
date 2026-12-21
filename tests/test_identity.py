@@ -93,3 +93,14 @@ def test_login_throttle(api):
     with pytest.raises(ValueError):
         api("login",name="primary",phrase=phrase)
     assert api("login",name="primary",phrase=phrase,at=300)[0]["role"] == "owner"
+
+
+def test_link_revoked_on_recovery_and_expiry(api):
+    owner, key = register(api)
+    first = api("link",key)[0]["linkCode"]
+    assert not api("read",key)[0]["linkCode"]
+    assert api("read",key,at=300)[0]["linkStatus"] == "off"
+    second = api("link",key,at=301)[0]["linkCode"]
+    assert first != second
+    replacement, _ = api("recover",name="primary",code=owner["recovery"],phrase=secrets.token_urlsafe(24),at=302)
+    assert replacement["linkStatus"] == "off"

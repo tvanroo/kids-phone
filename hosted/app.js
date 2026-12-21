@@ -23,6 +23,12 @@ function render(s) {
     return;
   }
   const owner = s.role==="owner";
+  el("integrations").hidden=!owner;
+  el("linkStatus").textContent="Home Assistant · "+s.linkStatus;
+  el("link").hidden=!s.available || s.linkStatus!=="off";
+  el("unlink").hidden=s.linkStatus==="off";
+  el("linkCode").textContent=s.linkCode || "";
+  delete s.linkCode;
   el("account").textContent=s.user+" · "+s.role;
   for(const id of ["parents","billing"]) document.querySelector('[data-tab="'+id+'"]').hidden=!owner;
   el("notice").hidden=!(s.recovery || s.invitation);
@@ -221,3 +227,6 @@ function familyControls(s,kids){
     if(owner && s.enrollment) control(card,"Pair test phone",()=>send("pair",{child}));
   }
 }
+
+el("link").onclick=()=>send("link");
+el("unlink").onclick=()=>send("unlink");
