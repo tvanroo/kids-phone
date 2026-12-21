@@ -362,3 +362,21 @@ async def test_pre_upgrade_review_requires_refresh_without_extending_deadline(fa
     assert after["reviewId"] != before["reviewId"]
     assert after["expires"] == before["expires"]
     assert after["state"] == "pending"
+
+
+async def test_first_refresh_after_pause_issuer_deactivation_is_consistent(family):
+    f = family
+    await f.manage("pause_rule", actor="guardian", child="Two", expectedRevision=f.rev,
+                   package="*", minutes=5, expectedId="", expectedUntil=0)
+    pause = (await f.manage())["children"]["Two"]["pauseRule"]["id"]
+    await f.hass.services.async_call("kids_phone", "pause_apps", {"rule":pause}, blocking=True)
+    await f.trigger(await f.arm("Holiday", automatic=False))
+    before = await f.read()
+    assert before["impact"]["activePauses"] == 1
+    f.users["guardian"].is_active = False
+    children = (await f.manage())["children"]
+    assert children["Two"]["pauseRule"]["stale"]
+    first = children["One"]["switchRule"]
+    assert first["impact"]["activePauses"] == 0
+    assert first["reviewId"] != before["reviewId"]
+    assert first == await f.read()

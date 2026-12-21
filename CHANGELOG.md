@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Clear invalid pauses before reporting the number of running pauses in a switch review.
 * Show household conflicts before approving a profile switch. Require a fresh review when rules change and block approval if affected zones are restricted.
 
 * Remove abandoned single APK copies after agent restart and keep files being verified by the active installer.

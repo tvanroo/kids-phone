@@ -1,5 +1,6 @@
 """Start a disposable real Home Assistant server with no production configuration."""
 import asyncio
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -97,13 +98,19 @@ async def instance(root,claim=True,with_reminder=False,installer=None):
             ws=await connect(parent)
             guest=await connect(helper)
             count=0
-            async def call(op, *, denied=False, as_guest=False, owner_denied=False, **args):
+            async def call(op, *, denied=False, as_guest=False, owner_denied=False, race=False, **args):
                 nonlocal count
                 count+=1
+                request_id=count
                 channel=guest if denied or as_guest else ws
-                await channel.send_json(dict(id=count,type="kids_phone/manage",op=op,args=args))
+                await channel.send_json(dict(id=request_id,type="kids_phone/manage",op=op,args=args))
                 result=await channel.receive_json(timeout=10)
-                assert result["id"]==count and result["success"]!=(denied or owner_denied)
+                assert result["id"]==request_id
+                if race:
+                    if not result["success"]:
+                        assert result["error"]["code"]=="invalid_request"
+                    return result["success"]
+                assert result["success"]!=(denied or owner_denied)
                 return result.get("result")
             print("Stage WebSocket",flush=True)
             await call("read",denied=True)
@@ -146,7 +153,56 @@ async def reminder(hass):
     print("PASS documented request reminder",flush=True)
 
 
-async def run(root,second=False,android=False,restoring=False):
+async def race_reviews(hass, call, root):
+    # Two sessions submit their pre-restart reviews against the same revision.
+    helper=next(u for u in reversed(await hass.auth.async_get_users()) if u.name=="Test Guest")
+    snapshot=await call("read")
+    await call("permissions",user=helper.id,rights=snapshot["rights"])
+    guardian=await call("read",as_guest=True)
+    assert set(guardian["rights"])==set(snapshot["rights"])
+    reviews=json.loads(await asyncio.to_thread((root/".reviews").read_text))
+    revision=snapshot["revision"]
+    for name,args in reviews.items():
+        rule=snapshot["children"][name]["switchRule"]
+        assert rule==guardian["children"][name]["switchRule"]
+        assert rule["state"]=="pending" and rule["impact"]["switches"]==1
+        assert args["reviewId"]==rule["reviewId"] and args["expectedRevision"]==revision
+    results=await asyncio.gather(*(
+        call("switch_approve",as_guest=name=="Sibling",race=True,**args)
+        for name,args in reviews.items()))
+    assert sum(results)==1
+    after=await call("read")
+    assert after["revision"]==revision+1
+    for name,won in zip(reviews,results,strict=True):
+        child=after["children"][name]
+        assert child["profile"]==("Teens" if won else "Young Kids")
+        assert child["switchRule"]["state"]==("applied" if won else "stale")
+        await call("switch_approve",owner_denied=True,**reviews[name])
+    assert after["children"]["Third"]["profile"]=="Young Kids"
+    assert (await call("read"))["revision"]==revision+1
+    await asyncio.to_thread((root/".winner").write_text,
+                            next(name for name,won in zip(reviews,results,strict=True) if won))
+    print("PASS two parents racing three-child household switches after restart, one commit",flush=True)
+
+
+async def verify_winner(call, root):
+    reviews=json.loads(await asyncio.to_thread((root/".reviews").read_text))
+    winner=await asyncio.to_thread((root/".winner").read_text)
+    state=await call("read")
+    assert state["revision"]==reviews[winner]["expectedRevision"]+1
+    for name,args in reviews.items():
+        child=state["children"][name]
+        assert child["profile"]==("Teens" if winner==name else "Young Kids")
+        assert child["switchRule"]["state"]==("applied" if winner==name else "stale")
+        await call("switch_approve",owner_denied=True,**args)
+    assert state["children"]["Third"]["profile"]=="Young Kids"
+    after=await call("read")
+    assert after["revision"]==state["revision"]
+    assert sum(event["operation"]=="switch_apply" for event in after["events"])==1
+    print("PASS committed switch survived restart and rejected both old reviews",flush=True)
+
+
+async def run(root,second=False,android=False,restoring=False,phase=None):
     if not second:
         _, archive = await asyncio.to_thread(integration,ROOT)
         if os.environ.get("KIDS_PHONE_ZIP"):
@@ -156,13 +212,17 @@ async def run(root,second=False,android=False,restoring=False):
         with ZipFile(io.BytesIO(archive)) as bundle:
             bundle.extractall(root/"custom_components"/"kids_phone")
     async with instance(root,with_reminder=not android) as (hass,call,ca,port):
+        if phase=="verify":
+            return await verify_winner(call,root)
+        if phase=="race":
+            return await race_reviews(hass,call,root)
         if android:
             run_id=await asyncio.to_thread((root/".android-pair-test").read_text)
             await exercise(hass,call,ca,port,run_id,second,restoring)
         elif not second:
             await reminder(hass)
-            await call("child",name="Test",profile="Young Kids")
-            import json
+            for name in ("Test","Sibling","Third"):
+                await call("child",name=name,profile="Young Kids")
             import secrets
             import segno
             from unittest.mock import patch
@@ -230,6 +290,17 @@ async def run(root,second=False,android=False,restoring=False):
             switch=state["children"]["Test"]["switchRule"]
             assert switch["state"]=="pending" and switch["target"]=="Teens"
             assert sum(e["operation"]=="switch_trigger" for e in state["events"])==1
+            await call("switch_arm",child="Sibling",target="Teens",expectedRevision=state["revision"],
+                       expectedId="",expectedAutomatic=False)
+            sibling=(await call("read"))["children"]["Sibling"]["switchRule"]
+            await hass.services.async_call("kids_phone","activate_profile",{"rule":sibling["id"]},blocking=True)
+            state=await call("read")
+            reviews={}
+            for name in ("Test","Sibling"):
+                rule=state["children"][name]["switchRule"]
+                reviews[name]=dict(child=name,expectedId=rule["id"],reviewId=rule["reviewId"],
+                                   expectedRevision=state["revision"])
+            await asyncio.to_thread((root/".reviews").write_text,json.dumps(reviews))
             print("PASS low battery crossings request one protected switch after restart",flush=True)
             print("PASS documented single-use reward after restart",flush=True)
             print("PASS documented bedtime automation and duplicate suppression after restart",flush=True)
@@ -240,14 +311,14 @@ async def run(root,second=False,android=False,restoring=False):
 if __name__=="__main__":
     if len(sys.argv)==1:
         with tempfile.TemporaryDirectory() as tmp:
-            for mode in ("setup","restart"):
+            for mode in ("setup","restart","race","verify"):
                 subprocess.run([sys.executable,__file__,tmp,mode],check=True,timeout=90)
     else:
-        if len(sys.argv)!=3 or sys.argv[2] not in {"android","android-resume","android-restore","setup","restart"}:
+        if len(sys.argv)!=3 or sys.argv[2] not in {"android","android-resume","android-restore","setup","restart","race","verify"}:
             raise ValueError("Run without arguments")
         target=Path(sys.argv[1]).resolve()
         android=sys.argv[2] in {"android","android-resume","android-restore"}
-        second=sys.argv[2] in {"restart","android-resume","android-restore"}
+        second=sys.argv[2] in {"verify","race","restart","android-resume","android-restore"}
         marker=target/(".android-pair-test" if android else ".kids-phone-test")
         if second:
             if not marker.is_file(): raise ValueError("Unknown test directory")
@@ -257,4 +328,4 @@ if __name__=="__main__":
             marker.write_text(secrets.token_hex(8) if android else "")
         if android:
             from test_pairing import exercise
-        asyncio.run(run(target,second,android,sys.argv[2]=="android-restore"))
+        asyncio.run(run(target,second,android,sys.argv[2]=="android-restore",sys.argv[2]))

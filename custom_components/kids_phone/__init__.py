@@ -351,9 +351,10 @@ async def async_setup_entry(hass, entry):
                     data["restorePhones"]=restore.waiting(h.state)
                 data["reportStamp"]=report_stamp(current,data["rights"],h.state,data["devices"])
                 repair.project(h.state,data,current,hass)
-                await switches.project(h.state,data,current,hass)
                 await rewards.project(h.state,data,hass.auth)
                 await pauses.project(h.state,data,hass.auth)
+                # Bind reviews after invalid activations have been cleared.
+                await switches.project(h.state,data,current,hass)
             if op=="read" and can_notify:
                 data["requestEvents"]=h.state.get("requestEvents",False)
             return data
