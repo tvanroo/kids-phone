@@ -17,7 +17,7 @@ import java.util.UUID
 import org.kidsphone.TextingMode
 
 data class Snapshot(val parent:Boolean=false,val settings:JSONObject=JSONObject(),val periods:JSONObject=JSONObject(),val owner:Boolean=false,
-                    val parentStart:Long=0,val parentDeadline:Long=0) {
+                    val parentStart:Long=0,val parentDeadline:Long=0,val parentUsage:LongArray=longArrayOf()) {
     val texting = if(parent) TextingMode.APPROVED else TextingMode.fromWire(settings.opt("texting"))
     fun allows(number:String) = number.isNotBlank() && (parent || (texting.send && periods.optLong(number,0)>0))
     fun sameMessageAccess(other:Snapshot) = parent==other.parent &&
@@ -30,7 +30,7 @@ fun Context.snapshot():Snapshot = runCatching {
     val b=requireNotNull(contentResolver.acquireUnstableContentProviderClient("org.kidsphone.policy"))
         .use { requireNotNull(it.call("read",null,null)) }
     Snapshot(b.getBoolean("parent"),JSONObject(b.getString("policy")!!),JSONObject(b.getString("periods")!!),b.getBoolean("owner"),
-        b.getLong("parentStart"),b.getLong("parentDeadline"))
+        b.getLong("parentStart"),b.getLong("parentDeadline"),b.getLongArray("parentUsage") ?: longArrayOf())
 }.getOrDefault(Snapshot())
 
 fun Context.number(raw:String):String = runCatching {

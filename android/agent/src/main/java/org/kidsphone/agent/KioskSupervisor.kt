@@ -152,7 +152,7 @@ class KioskSupervisor internal constructor(
             val untilException=c.attachSchedule(policy)
             val untilApp=c.attachApp(policy)
             val untilPause=c.attachPause(policy)
-            val times=c.budgetSeconds(policy,now,school=schoolCheck(policy,now))
+            val times=c.budgetSeconds(policy,now,school=schoolCheck(policy,now),parentUsage=c.parentUsage())
             val allowed=retained.filter { (times[it] ?: 0L)>0L }.toSet()
             val untilBoundary=org.kidsphone.nextScheduleCheckMillis(policy,now)
             val untilUsage=allowed.minOfOrNull { times.getValue(it)*1000L } ?: 60000L

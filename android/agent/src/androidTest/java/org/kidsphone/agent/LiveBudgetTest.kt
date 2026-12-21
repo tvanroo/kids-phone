@@ -20,7 +20,7 @@ import java.time.ZonedDateTime
 class LiveBudgetTest {
     @Test fun foregroundCutoff() {
         val mode=InstrumentationRegistry.getArguments().getString("budgetTest")
-        val external=mode=="package" || mode=="pause" || mode=="reward"
+        val external=mode=="parent" || mode=="package" || mode=="pause" || mode=="reward"
         assumeTrue(mode=="allow" || mode=="deny" || mode=="break" || external)
         val i=InstrumentationRegistry.getInstrumentation()
         val c=i.targetContext
@@ -42,6 +42,11 @@ class LiveBudgetTest {
             .put("apps",JSONObject().put(app,"allow"))
             .put("weekdayStart","00:00").put("weekendStart","00:00").put("end","23:59:59")
             .put("weekday",1440).put("weekend",1440).put("individual",0)
+        if(mode=="parent") {
+            check(prefs.getBoolean("fixture",false) && !prefs.contains("usageOrigin"))
+            policy.put("weekday",1).put("weekend",1).put("individual",1)
+            check(c.budgetSeconds(policy,ZonedDateTime.now(),false).getValue(app)==60L)
+        }
         if(mode=="reward") {
             val rule=JSONObject().put("enabled",true).put("minutes",1)
             policy.put("weekday",1).put("weekend",1).put("requests",JSONObject().put("time",rule))
@@ -73,7 +78,25 @@ class LiveBudgetTest {
         try {
             c.session(1)
             kiosk.configure(true)
-            c.session(0)
+            if(mode=="parent") {
+                val endParent=prefs.getLong("start",0)+60000
+                c.startActivity(checkNotNull(c.packageManager.getLaunchIntentForPackage(app)))
+                fun awaitForeground(pkg:String) {
+                    val until=SystemClock.elapsedRealtime()+10000
+                    while(i.uiAutomation.rootInActiveWindow?.packageName?.toString()!=pkg) {
+                        check(SystemClock.elapsedRealtime()<until) { "Expected foreground $pkg" }
+                        SystemClock.sleep(100)
+                    }
+                }
+                awaitForeground(app)
+                check(c.active())
+                SystemClock.sleep((endParent-SystemClock.elapsedRealtime()+2500).coerceAtLeast(0))
+                check(!c.active())
+                val now=ZonedDateTime.now()
+                check(c.budgetSeconds(policy,now,false).getValue(app)<15)
+                check(c.budgetSeconds(policy,now,false,c.parentUsage()).getValue(app)>=55)
+                awaitForeground("org.kidsphone.launcher")
+            } else c.session(0)
             SystemClock.sleep(1500)
             check(dialer in dpm.getLockTaskPackages(admin))
             if(mode!="deny") {
@@ -84,6 +107,7 @@ class LiveBudgetTest {
                     c.startActivity(Intent().setComponent(activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                         ActivityOptions.makeBasic().setLockTaskEnabled(true).toBundle())
                 }
+                val childStart=SystemClock.elapsedRealtime()
                 openFixture()
                 val deadline=SystemClock.elapsedRealtime()+90000L
                 if(mode=="break" || external) {
@@ -101,6 +125,11 @@ class LiveBudgetTest {
                 }
                 while(app in dpm.getLockTaskPackages(admin) && SystemClock.elapsedRealtime()<deadline)
                     SystemClock.sleep(500)
+                if(mode=="parent") {
+                    val duration=SystemClock.elapsedRealtime()-childStart
+                    check(duration in 54000..80000) { "Unexpected child cutoff at $duration ms" }
+                    check(c.budgetSeconds(policy,ZonedDateTime.now(),false,c.parentUsage()).getValue(app)==0L)
+                }
                 if(mode=="reward") {
                     // Start from a real, exhausted daily budget and deliver the last 20 seconds offline.
                     check(app !in dpm.getLockTaskPackages(admin))

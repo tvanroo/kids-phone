@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Exclude verified parent sessions from shared and individual app time, including early return and timed expiry.
 * Clear unsent SMS drafts and close the inbox on parent session replacement, timeout and new text intents. Reject stale reads and submissions.
 * Open supported preinstalled Workspace apps from parent controls. Reserve native Contacts and Calendar editors from child shortcuts and delay reopening controls while Android clears locked tasks.
 * Hide email-like labels and private appointment titles in the launcher. Refresh open contacts and calendar lists when Android reports changes.

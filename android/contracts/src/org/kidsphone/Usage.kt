@@ -37,7 +37,7 @@ fun JSONObject.appMinutes():Map<String,Int> {
     }
 }
 
-fun Context.budgetSeconds(p:JSONObject, now:ZonedDateTime, school:Boolean):Map<String,Long> {
+fun Context.budgetSeconds(p:JSONObject, now:ZonedDateTime, school:Boolean, parentUsage:LongArray=longArrayOf()):Map<String,Long> {
     val rules=p.optJSONObject("apps") ?: return emptyMap()
     val apps=rules.keys().asSequence().filter { rules.optString(it) in setOf("allow","ask") }.toSet()
     if(apps.isEmpty() || !hasBudgetAccess())return emptyMap()
@@ -67,7 +67,7 @@ fun Context.budgetSeconds(p:JSONObject, now:ZonedDateTime, school:Boolean):Map<S
             yield(UseEvent(e.timeStamp,kind,e.packageName.orEmpty()))
         }
     }
-    val times=foregroundMillis(start,end,apps,events)
+    val times=foregroundMillis(start,end,apps,events,parentUsage)
     val shared=times.values.sum()/1000
     // Expired ask-only apps still consume their share of today's budget.
     return apps.filter { p.permitsApp(it) }.associateWith { pkg ->

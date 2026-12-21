@@ -4,10 +4,35 @@ enum class Use { RESUME, PAUSE, SCREEN_OFF, SCREEN_ON, LOCK, UNLOCK, RESTART }
 
 data class UseEvent(val at:Long, val kind:Use, val pkg:String="")
 
+/** Closed wall-clock pairs plus the last session, bounded by its actual or scheduled end. */
+fun parentWindows(saved:LongArray,start:Long,minutes:Int,elapsed:Long,origin:Long):LongArray {
+    if(saved.size%2!=0 || saved.size>512 || elapsed<0 || origin<=0)return longArrayOf()
+    val now=origin+elapsed
+    val pairs=mutableListOf<Long>()
+    fun append(from:Long,to:Long) {
+        if(to<=now-2*86400000L || to<=from)return
+        if(pairs.isNotEmpty() && from==pairs.last())pairs[pairs.lastIndex]=to
+        else { pairs.add(from);pairs.add(to) }
+    }
+    for(i in saved.indices step 2) {
+        val from=saved[i]
+        val to=saved[i+1]
+        if(from<0 || to<=from || to>now || (i>0 && from<saved[i-1]))return longArrayOf()
+        append(from,to)
+    }
+    if(minutes in 1..1440 && start in 0..elapsed) {
+        val from=origin+start
+        if(pairs.isEmpty() || from>=pairs.last())append(from,minOf(now,from+minutes*60000L))
+    }
+    return pairs.takeLast(512).toLongArray()
+}
+
 /** Reconstruct one foreground timeline, counting at most one app at any instant. */
-fun foregroundMillis(start:Long, end:Long, apps:Set<String>, events:Sequence<UseEvent>):Map<String,Long> {
+fun foregroundMillis(start:Long, end:Long, apps:Set<String>, events:Sequence<UseEvent>,
+                     parentUsage:LongArray=longArrayOf()):Map<String,Long> {
     require(end>=start)
     val totals=mutableMapOf<String,Long>()
+    var window=0
     var previous=start
     var active:String?=null
     var screen=true
@@ -15,8 +40,16 @@ fun foregroundMillis(start:Long, end:Long, apps:Set<String>, events:Sequence<Use
     fun advance(at:Long) {
         val next=at.coerceIn(previous,end)
         val pkg=active
-        if(screen && unlocked && pkg!=null && pkg in apps)
-            totals[pkg]=totals.getOrDefault(pkg,0L)+(next-previous)
+        if(screen && unlocked && pkg!=null && pkg in apps) {
+            var duration=next-previous
+            while(window+1<parentUsage.size && parentUsage[window]<next) {
+                val until=parentUsage[window+1]
+                duration-=(minOf(next,until)-maxOf(previous,parentUsage[window])).coerceAtLeast(0)
+                if(until>next)break
+                window+=2
+            }
+            totals[pkg]=totals.getOrDefault(pkg,0L)+duration.coerceAtLeast(0)
+        }
         previous=next
     }
     for(event in events) {

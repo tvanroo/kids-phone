@@ -555,3 +555,37 @@ test "$(adb -s "$ANDROID_SERIAL" shell content query --uri content://sms --proje
 ```
 
 Expect one passing test and LOCKED. The agent test unlocks with a generated offline PIN and verifies that the retained message is visible to the parent. It fills both draft fields without pressing Send. On timeout it verifies locked Home, reopens Messages and checks for the private body, recipient and draft through another inbox refresh. The approval list is empty. This checks the launcher's visible content, not the keyboard, carrier, other readers or external displays.
+
+### Parent time and foreground budgets
+
+Use fresh account-free KidsPair emulators with the preview apps, both instrumentation APKs and the disposable fixture APK. Choose a time away from local midnight. Run the first check on an ordinary installation. Start the second on a separate, freshly provisioned Device Owner installation. Both need Usage access for the two packages.
+
+```sh
+for module in agent launcher; do
+  adb -s "$ANDROID_SERIAL" shell appops set "org.kidsphone.$module" GET_USAGE_STATS allow
+done
+```
+
+For ordinary mode, run both commands in order on the same phone.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e usageSession yes \
+  -e class org.kidsphone.agent.ParentUsageTest \
+  org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e usageSession yes \
+  -e class org.kidsphone.launcher.TimeLimitsTest#verifyParentUsage \
+  org.kidsphone.launcher.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Expect one passing test per command. The agent measures the fixture across five seconds of child use, ten seconds across two adjacent parent sessions, early return, nine seconds asleep and another five seconds of child use. The launcher independently reads the local policy and Android usage history. Both tests compare raw and adjusted totals and check that the shared and individual limits charge the same child use. The agent also checks the fallback for a different boot or a shifted clock reference without changing the system clock.
+
+For Device Owner, grant Usage access as above and run the following on the fresh device.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell appops set org.kidsphone.agent SCHEDULE_EXACT_ALARM allow
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e budgetTest parent \
+  -e class org.kidsphone.agent.LiveBudgetTest \
+  org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Allow about three minutes. The fixture runs through a one-minute parent timeout. Raw usage should leave under 15 seconds while adjusted usage leaves at least 55 seconds. The test then opens the same fixture in locked kids mode. It checks that the child cutoff occurs between 54 and 80 seconds after launch, both budgets are exhausted, lock task stays active and the dialer remains permitted. It releases the test kiosk afterward.

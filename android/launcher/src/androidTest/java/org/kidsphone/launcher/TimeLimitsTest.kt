@@ -12,6 +12,19 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class TimeLimitsTest {
+    @Test fun verifyParentUsage() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("usageSession")=="yes")
+        val c=InstrumentationRegistry.getInstrumentation().targetContext
+        val state=c.snapshot()
+        check(!state.parent && state.parentUsage.size==2)
+        val pkg="org.example.kidsfixture"
+        val adjusted=c.remainingTime(state)
+        val raw=c.remainingTime(state.copy(parentUsage=longArrayOf()))
+        val used=120-adjusted.getValue(pkg)
+        check(used in 8..19 && 300-adjusted.getValue("org.example.other")==used)
+        check(adjusted.getValue(pkg)-raw.getValue(pkg) in 9..12)
+    }
+
     @Test fun validateAppMinutes() {
         fun invalid(raw:Any) {
             check(runCatching { JSONObject().put("appMinutes",raw).appMinutes() }.isFailure)
