@@ -136,8 +136,8 @@ fun Context.restartPairing():String = synchronized(transportLock) {
     check(prefs().edit().remove("hosts").remove("proof").remove("id").commit())
     "Scan a fresh code. Revoke the old pending enrollment in Home Assistant."
 }
-fun Context.sync(qr:String?=null, request:String?=null, timeRequest:String?=null,schedule:String?=null,contact:String?=null,app:String?=null):String =
-    synchronized(transportLock) { exchange(qr,request,timeRequest,schedule=schedule,contact=contact,app=app) }
+fun Context.sync(qr:String?=null, request:String?=null, timeRequest:String?=null,schedule:String?=null,contact:String?=null,app:String?=null,install:String?=null):String =
+    synchronized(transportLock) { exchange(qr,request,timeRequest,schedule=schedule,contact=contact,app=app,install=install) }
 
 @Synchronized private fun Context.consumeApproval(request:String, minutes:Int):Boolean {
     if(active() || pendingRequest()!=request || minutes !in 1..1440) return false
@@ -161,8 +161,8 @@ internal fun Context.renewConfirmation():String {
     }
 }
 
-private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:String?=null, renew:Boolean=false, platform:String?=null,schedule:String?=null,contact:String?=null,app:String?=null):String {
-    require(listOfNotNull(qr,request,extra,claim,platform,schedule,contact,app).size<=1)
+private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:String?=null, renew:Boolean=false, platform:String?=null,schedule:String?=null,contact:String?=null,app:String?=null,install:String?=null):String {
+    require(listOfNotNull(qr,request,extra,claim,platform,schedule,contact,app,install).size<=1)
     if(extra!=null && (extra!=timeRequest() || active())) return "Time request expired"
     val pref=prefs()
     val sessionStart=pref.getLong("start",0)
@@ -204,7 +204,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             return "App request expired"
         message.put("request",app).put("kind","app").put("package",pending.pkg)
     }
-    val report=JSONObject().put("appRequests",supportsAppRequests()).put("contactRequests",true).put("scheduleExceptions",supportsExceptions()).put("owner",owner()).put("revision",policy().optLong("revision",0)).put("agent",packageManager.getPackageInfo(packageName,0).longVersionCode)
+    val report=JSONObject().put("installRequests",true).put("appRequests",supportsAppRequests()).put("contactRequests",true).put("scheduleExceptions",supportsExceptions()).put("owner",owner()).put("revision",policy().optLong("revision",0)).put("agent",packageManager.getPackageInfo(packageName,0).longVersionCode)
     val launcher="org.kidsphone.launcher"
     val home=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
     packageManager.resolveActivity(home,android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.let {
@@ -223,6 +223,15 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     }
     NetworkPolicy(this).report(report)
     KioskSupervisor(this).report(report)
+    if(install!=null) {
+        val pending=installState()
+        if(active() || pending?.id!=install || pending.granted) return "Installation request expired"
+        if(report.optJSONObject("apps")?.optString(pending.pkg)!="missing" || pending.pkg !in installChoices()) {
+            check(pref.edit().remove("installRequestState").commit())
+            return "Installation request unavailable"
+        }
+        message.put("request",install).put("kind","install").put("package",pending.pkg)
+    }
     message.put("status",report)
     if(hosts.length()==0)return "Unavailable · keeping saved policy"
     val proof=try {
@@ -265,6 +274,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             }
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"))
             updatePlatformApproval(data,started)
+            updateInstall(data,started)
             updateApkApproval(data,started)
             updateTime(data,started)
             updateSchedule(data,started)
@@ -286,6 +296,20 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
                     "cooldown" -> "Please wait before asking again"
                     "busy" -> "An earlier request is still pending"
                     else -> "Contact request expired"
+                }
+            }
+            if(install!=null) {
+                require(d!=null && d.getString("id")==install && d.getString("kind")=="install" &&
+                    d.getString("device")==id)
+                val state=d.getString("state")
+                if(state!="pending" && state!="approved") check(pref.edit().remove("installRequestState").commit())
+                return when(state) {
+                    "approved" -> if(installState()?.granted==true) "Installation request approved" else "Installation request expired"
+                    "pending" -> "Installation request pending"
+                    "denied" -> "Installation request declined"
+                    "cooldown" -> "Please wait before asking again"
+                    "busy" -> "An earlier request is still pending"
+                    else -> "Installation request expired"
                 }
             }
             if(app!=null) {

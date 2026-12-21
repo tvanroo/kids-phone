@@ -295,10 +295,25 @@ async def exercise(hass,admin,ca,server_port,run,resume):
             cert,=re.findall(rb"certificate SHA-256 digest: ([0-9a-f]{64})",output)
             content=await asyncio.to_thread(fixture.read_bytes)
             pkg="org.example.kidsfixture"
-            await admin("child",name="A",profile="Young Kids",overrides={"apps":{pkg:"hide"}})
+            direct=os.environ.get("KIDS_PHONE_DIRECT_APK")=="1"
+            if direct:
+                await admin("child",name="A",profile="Young Kids",overrides={"apps":{pkg:"hide"}})
+            else:
+                await admin("child",name="A",profile="Young Kids",overrides={
+                    "apps":{pkg:"install","org.example.hidden":"hide","com.android.settings":"install"},
+                    "requests":{"install":{"enabled":True,"minutes":5}}})
+                await step(a,"askInstall")
+                pending=(await admin("read"))["requests"]
+                rid,=(key for key,r in pending.items() if r["kind"]=="install" and r["state"]=="pending")
+                assert pending[rid]["device"]==devices["A"] and pending[rid]["package"]==pkg
+                await admin("decision",id=rid,approve=True,minutes=5)
+                await step(a,"grantInstall")
+                assert "apkApproval" not in (await admin("read"))["devices"][devices["A"]]
+                assert not (await adb(a,"shell","pm","list","packages",pkg)).strip()
             revision=(await admin("read"))["revision"]
             await admin("apk_approval",device=devices["A"],package=pkg,version=1,
-                sha256=hashlib.sha256(content).hexdigest(),signer=cert.decode(),expectedRevision=revision)
+                sha256=hashlib.sha256(content).hexdigest(),signer=cert.decode(),expectedRevision=revision,
+                **({} if direct else {"expectedHandoff":rid}))
             await step(a,"install",apk=base64.b64encode(content).decode())
             assert "apkApproval" not in (await admin("read"))["devices"][devices["A"]]
             assert (await adb(a,"shell","pm","path",pkg)).startswith(b"package:")

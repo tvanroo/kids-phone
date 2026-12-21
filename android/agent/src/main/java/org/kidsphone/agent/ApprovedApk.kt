@@ -24,15 +24,28 @@ private fun PackageInfo.publisher():String {
 
 internal data class ApprovedApk(val id:String,val pkg:String,val version:Long,val sha:String,val signer:String,
                                val revision:Long,val until:Long) {
-    fun validate(policy:JSONObject) {
+    fun validate(policy:JSONObject,handoff:InstallState?=null) {
         require(id.matches(Regex("[a-f0-9]{32}")) && revision==policy.getLong("revision"))
         require(pkg.length<=255 && pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")))
         require(!pkg.startsWith("org.kidsphone.") && !pkg.startsWith("io.homeassistant.companion.android"))
         require(pkg !in setOf("com.android.vending","com.android.settings","com.google.android.gm",
             "com.google.android.gm.lite",policy.optString("vpn")))
-        require(policy.getJSONObject("apps").optString(pkg)=="hide")
+        when(policy.getJSONObject("apps").optString(pkg)) {
+            "hide" -> Unit
+            "install" -> require(handoff!=null && handoff.granted && handoff.pkg==pkg &&
+                SystemClock.elapsedRealtime()<handoff.deadline)
+            else -> throw IllegalArgumentException("Unsupported APK rule")
+        }
         require(version in 1L..9007199254740991L && digestPattern.matches(sha) && digestPattern.matches(signer))
     }
+}
+
+private fun Context.validateApk(grant:ApprovedApk):InstallState? {
+    val current=policy()
+    val handoff=if(current.getJSONObject("apps").optString(grant.pkg)=="install")installState(current) else null
+    if(handoff!=null) require(grant.pkg in installChoices())
+    grant.validate(current,handoff)
+    return handoff
 }
 
 private fun approval(j:JSONObject)=ApprovedApk(j.getString("id"),j.getString("package"),
@@ -42,16 +55,21 @@ internal fun Context.updateApkApproval(data:JSONObject,started:Long) {
     val p=prefs()
     val edit=p.edit().remove("apkApproval")
     val raw=data.optJSONObject("apkApproval")
-    val grant=raw?.let { runCatching { approval(it).also { g->g.validate(policy()) } }.getOrNull() }
+    val validated=raw?.let { runCatching {
+        val candidate=approval(it)
+        candidate to validateApk(candidate)
+    }.getOrNull() }
+    val grant=validated?.first
+    val handoff=validated?.second
     val left=(grant?.until ?: 0)-data.optLong("serverTime",0)
     if(grant!=null && data.optLong("serverTime",0)>0 && boot()>=0 && left in 1L..900L &&
         grant.id!=p.getString("submittedApk",null)) {
         val same=grant.id==p.getString("apkId",null)
-        val limit=started+left*1000L
-        if(!same || p.getInt("apkBoot",-1)==boot()){
+        val limit=minOf(started+left*1000L,handoff?.deadline ?: Long.MAX_VALUE)
+        if(!same || (p.getInt("apkBoot",-1)==boot() && p.getString("apkHandoff",null)==handoff?.id)){
             edit.putString("apkApproval",raw.toString()).putString("apkId",grant.id)
                 .putLong("apkEnd",if(same)minOf(limit,p.getLong("apkEnd",0)) else limit)
-                .putInt("apkBoot",boot())
+                .putString("apkHandoff",handoff?.id).putInt("apkBoot",boot())
         }
     }
     check(edit.commit())
@@ -63,13 +81,13 @@ internal fun Context.apkApproval():ApprovedApk? = runCatching {
         SystemClock.elapsedRealtime()<p.getLong("apkEnd",0))
     approval(JSONObject(requireNotNull(p.getString("apkApproval",null)))).also {
         check(it.id!=p.getString("submittedApk",null))
-        it.validate(policy())
+        check(validateApk(it)?.id==p.getString("apkHandoff",null))
     }
 }.getOrNull()
 
 /** Parse only bytes already matched to the approved artifact. Android verifies the APK at commit. */
 internal fun Context.checkArchive(file:File,grant:ApprovedApk) {
-    grant.validate(policy())
+    validateApk(grant)
     val pm=packageManager
     check(checkSelfPermission(android.Manifest.permission.QUERY_ALL_PACKAGES)==PackageManager.PERMISSION_GRANTED)
     val flags=PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_ACTIVITIES
@@ -110,7 +128,10 @@ internal fun Context.installPrefs()=applicationContext.getSharedPreferences("ins
 
 private fun Context.validInstall(start:Long,end:Long,bootId:Int)=
     active() && bootId>=0 && boot()==bootId && SystemClock.elapsedRealtime()<end &&
-        prefs().getLong("start",-1)==start
+        prefs().getLong("start",-1)==start &&
+        (installPrefs().getString("installHandoff",null)?.let { id ->
+            installState()?.let { it.granted && it.id==id }==true
+        } ?: true)
 
 internal fun Context.expireInstall() {
     val p=installPrefs()
@@ -153,6 +174,7 @@ internal fun Context.installApproved(input:InputStream,grant:ApprovedApk,session
                     val bootId=prefs().getInt("apkBoot",-1)
                     check(prefs().edit().putString("submittedApk",grant.id).remove("apkApproval").commit())
                     check(journal.edit().putInt("installSession",id).putLong("installParent",sessionStart)
+                        .putString("installHandoff",prefs().getString("apkHandoff",null))
                         .putLong("installEnd",end).putInt("installBoot",bootId)
                         .putString("installState","Waiting for Android").commit())
                     check(validInstall(sessionStart,end,bootId))

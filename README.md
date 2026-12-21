@@ -64,6 +64,7 @@ Enter the Android package name under Apps in kids mode for a profile or App over
 | --- | --- | --- |
 | Hide | Omit the shortcut | Also withdraw the optional lock task entry. The app can still run in the background. |
 | Block | Omit the shortcut | Also request [Android package suspension](https://developer.android.com/work/dpc/security) for eligible installed apps in kids mode. |
+| Request installation | List an eligible missing package for parent review. Keep its shortcut hidden after installation. | Also keep it outside the optional kiosk allowlist. |
 | Ask a parent | Offer a shortcut during a temporary grant. Other Android entry points remain possible. | Prepare eligible apps locally. Only approved minutes within the normal schedule and budget are available. |
 | Allow | Offer a shortcut subject to launch limits | A parent must prepare the kiosk again to add an app to lock task. Usage and schedule checks still apply. |
 
@@ -94,6 +95,16 @@ Update both packages together. The Device Owner test kiosk puts a restricted act
 In **Starter profiles**, open the child's profile and expand **Weekly breaks**. Each profile starts with no extra pauses. **Add break** starts with Monday through Friday from 16:00 to 17:00. Change the days and times, then choose **Review changes**. Add up to 14 same-day intervals. Two breaks can touch but cannot overlap on the same day. For a dinner break, for example, select all seven days and set 18:00 to 18:30. Optional apps pause at 18:00 and become eligible again at 18:30 if the rest of the schedule and the remaining budget permit.
 
 In the child's **Weekly breaks** section, choose **Replace for this child** to edit a copy of the profile schedule. An empty replacement skips profile breaks. Choose **Follow profile** to resume inheritance. Save the child, sync the phone and refresh the dashboard. Update both apps if the dashboard warns about missing support. A received policy alone does not demonstrate enforcement. The normal opening hours, bedtime, school zone and time budgets still apply.
+
+### Installation requests
+
+1. Check the publisher and exact Android package name. Choose **Request installation** for the package in the profile or a child override. Enable **Allow installation requests**. Teens starts enabled, Young Kids and Older Kids start disabled. The default review window is 30 minutes, the wait after a decline is 30 minutes and the approved parent has 15 minutes to act. No packages are listed by default.
+2. Sync the agent. In kids mode, choose **Ask to install an app** and select a package. Only missing, eligible packages among the first 40 configured package names in alphabetical order are offered. Android can limit package visibility. Hidden apps do not become suggestions.
+3. Refresh Home Assistant. Verify the child, phone suffix, package and recent phone report. Choose **Approve installation handoff** or decline. Reviewing requires all five permissions **Manage**, **Profiles**, **Unlock**, **Devices** and **Updates**. Approval lasts up to 60 minutes, ending by local midnight on the phone.
+4. Tap **Check installation request**. A parent takes the phone, unlocks parent mode and verifies the listing in Google Play when available. To use a local APK, the parent must also [approve the specific file](docs/local-apk.md). Keep the phone until Android finishes and verify what was installed.
+5. Return to kids mode, sync and refresh the panel. Installation leaves the shortcut hidden. Choose **Ask a parent** or **Allow** separately if the child should use the app. Prepare the Device Owner kiosk again after changing access.
+
+Changing the policy, restarting the phone or reaching the local deadline ends the phone's handoff. An already-open Android or store screen can outlive a timer. Ordinary installation cannot prevent access through other launchers or stores.
 
 ### Temporary app access
 

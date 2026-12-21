@@ -6,6 +6,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- Parents can offer selected missing packages for installation requests. The child can check the decision on the phone. A parent handles the store or approves the exact APK separately. Installation keeps child access disabled.
+
 - Parents can mark individual apps Ask a parent. A time-limited grant keeps schedule and usage controls in effect and applies to one phone.
 
 - A child can request temporary SMS access to one number. The parent panel supports profile defaults, individual overrides and time-limited approval on the requesting phone. Earlier texts stay private.
@@ -17,6 +19,8 @@ These changes describe development builds. No family deployment or production re
 - The agent rejects first delivery of extra screen time if the local request expired, crossed midnight or belonged to a previous boot. A failed agent policy read leaves Home running with restricted defaults.
 
 ### Added
+
+- Parents can offer selected missing packages for installation requests. The child can check the decision on the phone. A parent handles the store or approves the exact APK separately. Installation keeps child access disabled.
 
 - Device Owner setup links parents to Android's Alarms & reminders control. The dashboard distinguishes reported access, denial and missing or stale reports.
 

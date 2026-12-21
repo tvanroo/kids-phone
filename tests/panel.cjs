@@ -199,7 +199,7 @@ test("existing APK grant only permits confirmed cancellation, including after ru
   assert.match(root.textContent,/shortcut stays hidden/);
   assert.match(root.textContent,/Submission consumes the approval even if installation fails/);
   assert.match(root.textContent,/pending until Android confirms/);
-  assert.doesNotMatch(root.textContent,/Approve APK for 15 minutes/);
+  assert.doesNotMatch(root.textContent,/Approve APK for/);
   root.ownerDocument.defaultView.confirm=()=>false;
   await click("Cancel APK approval");
   assert.equal(calls.length,0);
@@ -776,4 +776,113 @@ test("app settings preserve explicit Ask a parent mode, profile limits and child
   child.input("App requests").value="";
   await child.click("Save child");
   assert.deepEqual(child.calls[0][1].overrides.requests,{app:{minutes:10},schedule:{enabled:true}});
+});
+
+function installRequestData(){
+  const data=appRequestData();
+  data.rights.push("updates","devices");
+  data.profiles.Family.requests.install={enabled:true,minutes:15,expires:30,cooldown:30};
+  data.profiles.Family.apps={"org.example.reader":"install"};
+  const phone=data.devices.phone12345678;
+  phone.requestedApps={...data.profiles.Family.apps};
+  phone.installRequestsConfigured=true;
+  phone.freshness="recent";
+  phone.status={revision:8,installRequests:true,apps:{"org.example.reader":"missing"}};
+  data.requests.one.kind="install";
+  data.requests.one.until=Math.floor(Date.now()/1000)+900;
+  return data;
+}
+
+test("installation handoff needs all rights, a reportable missing package and current support",async()=>{
+  const data=installRequestData();
+  for(const missing of data.rights){
+    const limited=await render({...data,rights:data.rights.filter(right=>right!==missing)});
+    assert.doesNotMatch(limited.root.textContent,/requests installation|Approve installation handoff|Decline installation request/);
+  }
+  for(const patch of [{revision:7},{installRequests:false},{apps:{}},{apps:{"org.example.reader":"hidden"}}]){
+    const bad=installRequestData();
+    Object.assign(bad.devices.phone12345678.status,patch);
+    assert.doesNotMatch((await render(bad)).root.textContent,/Approve installation handoff/);
+  }
+  for(const patch of [{revision:7},{minutes:61},{package:"org.example.other"},{state:"denied"}]){
+    const bad=installRequestData();
+    Object.assign(bad.requests.one,patch);
+    assert.doesNotMatch((await render(bad)).root.textContent,/Approve installation handoff/);
+  }
+  for(const mode of ["block","allow","hide","ask"]){
+    const bad=installRequestData();
+    bad.devices.phone12345678.requestedApps["org.example.reader"]=mode;
+    assert.doesNotMatch((await render(bad)).root.textContent,/Approve installation handoff/);
+  }
+  const phone=data.devices.phone12345678;
+  for(let i=0;i<40;i++)phone.requestedApps["org.example.book"+i]="hide";
+  assert.doesNotMatch((await render(data)).root.textContent,/Approve installation handoff/);
+});
+
+test("installation decisions only start a handoff and remain separate from local APK approval",async()=>{
+  const data=installRequestData();
+  const {root,input,click,calls}=await render(data);
+  assert.match(root.textContent,/Demo requests installation · 12345678org.example.reader/);
+  assert.match(root.textContent,/does not install the app, authorize an APK/);
+  assert.doesNotMatch(root.textContent,/Approve APK for/);
+  for(const invalid of ["","0","1.5","16"]){
+    input("Handoff minutes").value=invalid;
+    await click("Approve installation handoff");
+    assert.equal(calls.length,0);
+  }
+  input("Handoff minutes").value=7;
+  await click("Approve installation handoff");
+  assert.deepEqual(calls,[["decision",{id:"one",minutes:7,approve:true}]]);
+  const declined=await render(data);
+  await declined.click("Decline installation request");
+  assert.deepEqual(declined.calls,[["decision",{id:"one",approve:false}]]);
+  data.requests.one.state="approved";
+  const handoff=await render(data);
+  assert.deepEqual(Array.from(handoff.input("Hidden app").options,x=>x.value),["","org.example.reader"]);
+  const approved=handoff.root.textContent;
+  handoff.input("Hidden app").value="org.example.reader";
+  handoff.input("APK file SHA-256").value="a".repeat(64);
+  handoff.input("Signing certificate SHA-256").value="b".repeat(64);
+  handoff.input("Android version code").value="42";
+  handoff.root.ownerDocument.defaultView.confirm=()=>true;
+  await handoff.click("Approve APK for");
+  assert.equal(handoff.calls[0][1].expectedHandoff,"one");
+  for(const patch of [{revision:7},{device:"other"},{package:"org.example.other"},{until:1}]){
+    const invalid=await render({...data,requests:{one:{...data.requests.one,...patch}}});
+    assert.doesNotMatch(invalid.root.textContent,/Approve APK for/);
+  }
+  const limited=await render({...data,rights:data.rights.filter(r=>r!=="unlock")});
+  assert.doesNotMatch(limited.root.textContent,/Approve APK for|Installation handoff ·/);
+  assert.match(approved,/Demo · Installation handoff · 12345678/);
+  assert.match(approved,/separately approve the exact file/);
+  assert.doesNotMatch(approved,/Approve installation handoff|Decline installation request|Present and hidden/);
+  const phone=data.devices.phone12345678;
+  phone.status.apps["org.example.reader"]="hidden";
+  const hidden=(await render(data)).root.textContent;
+  assert.match(hidden,/Last phone report · Present and hidden/);
+  assert.doesNotMatch(hidden,/separately approve the exact file/);
+  phone.freshness="stale";
+  assert.match((await render(data)).root.textContent,/Last phone report · Unknown/);
+});
+
+test("installation settings preserve catalog mode and respect profile and child limits",async()=>{
+  const data=installRequestData();
+  data.devices.phone12345678.status.installRequests=false;
+  const {root,input,click,calls}=await render(data);
+  assert.match(root.textContent,/Installation requests are enabled/);
+  root.ownerDocument.defaultView.confirm=()=>true;
+  input("Allow installation requests").value="no";
+  input("Maximum handoff minutes").value=61;
+  await click("Review changes");
+  assert.equal(calls.length,0);
+  input("Maximum handoff minutes").value=20;
+  await click("Review changes");
+  assert.deepEqual(calls[0][1].settings.requests.install,{enabled:false,minutes:20,expires:30,cooldown:30});
+  assert.deepEqual(calls[0][1].settings.apps,{"org.example.reader":"install"});
+  data.children.Demo.overrides.requests.install={enabled:false,minutes:10};
+  const child=await render(data);
+  assert.equal(child.input("Installation requests").value,"no");
+  child.input("Installation requests").value="";
+  await child.click("Save child");
+  assert.deepEqual(child.calls[0][1].overrides.requests,{install:{minutes:10},schedule:{enabled:true}});
 });

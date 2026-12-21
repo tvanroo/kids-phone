@@ -11,9 +11,8 @@ import android.telecom.TelecomManager
 import org.json.JSONObject
 import org.kidsphone.parentOnly
 
-/** Shared guard for suspension and the parent removal shortcut. Unknown roles fail closed. */
-fun Context.protectedPackage(pkg:String):Boolean = runCatching {
-    val info=packageManager.getApplicationInfo(pkg,0)
+/** Also applies to role holders Android may hide from package queries. */
+internal fun Context.protectedRole(pkg:String):Boolean = runCatching {
     val admin=ComponentName(this,Admin::class.java)
     val dpm=getSystemService(DevicePolicyManager::class.java)
     val keyboard=Settings.Secure.getString(contentResolver,Settings.Secure.DEFAULT_INPUT_METHOD)
@@ -22,9 +21,15 @@ fun Context.protectedPackage(pkg:String):Boolean = runCatching {
         "io.homeassistant.companion.android.minimal",policy().optString("vpn"),keyboard,
         getSystemService(TelecomManager::class.java).defaultDialerPackage,
         Telephony.Sms.getDefaultSmsPackage(this)) ||
-        info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)!=0 ||
         (owner() && dpm.getAlwaysOnVpnPackage(admin)==pkg) ||
-        dpm.activeAdmins.orEmpty().any { it.packageName==pkg } ||
+        dpm.activeAdmins.orEmpty().any { it.packageName==pkg }
+}.getOrDefault(true)
+
+/** Shared guard for suspension and the parent removal shortcut. Unknown roles fail closed. */
+fun Context.protectedPackage(pkg:String):Boolean = runCatching {
+    val info=packageManager.getApplicationInfo(pkg,0)
+    protectedRole(pkg) ||
+        info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)!=0 ||
         packageManager.getLaunchIntentForPackage(pkg)==null
 }.getOrDefault(true)
 
@@ -73,12 +78,13 @@ internal class AppBlocks(private val c:Context) {
             result.put(pkg,runCatching {
                 when {
                     action in setOf("allow","ask") && c.parentOnly(pkg) -> "reserved"
+                    action=="install" && (c.parentOnly(pkg) || c.protectedRole(pkg)) -> "reserved"
                     !installed(pkg) -> "missing"
                     suspended(pkg) -> if(pkg in mine)"suspended" else "external"
                     parent -> "parent"
                     !managed -> "limited"
                     action=="block" -> if(c.protectedPackage(pkg))"protected" else "failed"
-                    action=="hide" -> if(pkg in allowed)"failed" else "hidden"
+                    action in setOf("hide","install") -> if(pkg in allowed)"failed" else "hidden"
                     pkg !in prepared -> "unprepared"
                     pkg !in allowed -> "paused"
                     else -> "allowed"

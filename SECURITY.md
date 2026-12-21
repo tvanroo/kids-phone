@@ -37,6 +37,12 @@ The local hooks scan staged blobs and outgoing Git history. They reject several 
 
 Keep production credentials outside the repository. Never include signing material, recovery PINs, private fixtures or household configuration in builds, logs, tests or pull requests. Use separate signing infrastructure with human approval. Keep host-side secret scanning and push protection enabled. Before a stable release verify private reporting, protected branches, required checks and review of workflow changes. Do not automatically publish artifacts or execute untrusted contributions with credentials.
 
+## Child installation requests
+
+Only explicitly listed packages are offered. The agent checks Android package visibility and protected roles. Missing means the agent could not see the package. Verify the actual device before approving. The server requires a recent matching report, the exact phone, package and revision and all five reviewer permissions. A decision grants neither parent mode nor launch access. A local file additionally requires a matching request ID and an independent, one-use APK approval. The server rechecks both issuers at claim. The existing parent-directed Hide flow stays independent.
+
+An offline device cannot learn of remote revocation until its next sync. Keep the phone with an adult through every store or Android prompt. The agent checks its session before opening those screens. Expiry of an already-open confirmation screen has not been verified. Never rely on cancelling a request to stop an installer after submission.
+
 ## Temporary apps
 
 The parent must explicitly choose Ask for a package. The owner stores its prepared Ask packages separately so a later switch to Allow cannot silently confer permanent kiosk access. Grants bind the phone, request, package, policy revision, local day and boot. The agent and launcher evaluate existing restrictions on each use. A local expiry timer requests withdrawal from lock task. Android can delay delivery and ordinary installation cannot force an open activity to close. Recheck package provenance and permissions after every app change. Approval covers a package name, without independently authenticating a particular installed build.

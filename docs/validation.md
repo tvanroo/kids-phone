@@ -125,7 +125,18 @@ Use only the disposable two-phone setup above, with the first emulator provision
 KIDS_PHONE_PAIR_TEST=1 KIDS_PHONE_INSTALL_FIXTURE=1 .venv/bin/python -m pytest -q tests/test_pairing.py
 ```
 
-The test derives the fixture fingerprints locally with apksigner and SHA-256. This is synthetic test evidence only. Parents must verify publisher information independently as described in [the installation guide](local-apk.md). The harness delivers bytes through instrumentation and enters a synthetic parent session. It does not exercise the file picker or enter a real recovery PIN. It checks that the first emulator receives the hidden app rule, an altered file fails, wrong signer and version checks fail, and Android confirms the exact installation. It verifies the second device never receives the app. Start fresh disposable emulators for a repeat run.
+The test derives the fixture fingerprints locally with apksigner and SHA-256. This is synthetic test evidence only. Parents must verify publisher information independently as described in [the installation guide](local-apk.md). The harness delivers bytes through instrumentation and enters a synthetic parent session. It does not exercise the file picker or enter a real recovery PIN. The child requests a catalog app. The server approves the request, then the harness confirms the phone has neither an APK approval nor an installed package. A separate approval for the exact file includes the reviewed request ID. An altered file, wrong signer and wrong version fail. Android must confirm installation and the launch rule must remain restricted. It verifies the second device never receives the app. Start fresh disposable emulators for a repeat run.
+
+Repeat on fresh emulators with `KIDS_PHONE_DIRECT_APK=1` in addition to both flags above to cover the independent parent-directed Hide workflow. The same archive and signer checks apply.
+
+On the ordinary emulator with no fixture installed, run the following after the pairing harness. Use a disposable, English-language test image with no personal data. The first command prepares local synthetic preferences. The second taps the request controls, supplies a local synthetic decision without a network connection and tests the parent screen, wrong request ID and deadline expiry. It does not open a store.
+
+```sh
+adb -s emulator-5588 shell am instrument -w -e class org.kidsphone.agent.OfflineTest org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+adb -s emulator-5588 shell am instrument -w -e installUi yes -e class 'org.kidsphone.agent.AppRequestUiTest#installationReviewDoesNotAllowLaunch' org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Require one passing test from each command. Discard the emulator afterwards.
 
 ## Kiosk protection
 

@@ -86,6 +86,12 @@ async def exercise(root):
                     await profile.get_by_label("Android package name").fill(package)
                     await profile.get_by_role("button",name="Add app",exact=True).click()
                     await profile.get_by_label(package).select_option("ask")
+                    install_package="org.example.book"
+                    await profile.get_by_label("Android package name").fill(install_package)
+                    await profile.get_by_role("button",name="Add app",exact=True).click()
+                    await profile.get_by_label(install_package).select_option("install")
+                    await profile.get_by_label("Allow installation requests").select_option("yes")
+                    await profile.get_by_label("Maximum handoff minutes").fill("12")
                     await profile.get_by_label("Allow app requests").select_option("yes")
                     await profile.get_by_label("Maximum app minutes").fill("13")
                     await profile.get_by_label("Allow contact requests").select_option("yes")
@@ -112,6 +118,9 @@ async def exercise(root):
                     saved=(await call("read"))["profiles"]["Young Kids"]
                     assert saved["breaks"]==[expected]
                     assert saved["apps"][package]=="ask"
+                    assert saved["apps"][install_package]=="install"
+                    install_rule=saved["requests"]["install"]
+                    assert install_rule["enabled"] and install_rule["minutes"]==12 and not install_rule["permanent"]
                     app_rule=saved["requests"]["app"]
                     assert app_rule["enabled"] and app_rule["minutes"]==13 and not app_rule["permanent"]
                     contact_rule=saved["requests"]["contact"]
@@ -121,6 +130,7 @@ async def exercise(root):
                     await child.get_by_text("Weekly breaks · Follow profile · 1",exact=True).click()
                     await child.get_by_label("Break schedule").select_option("replace")
                     await child.get_by_label("Break ends").fill("17:00")
+                    await child.get_by_label("Installation requests").select_option("no")
                     await child.get_by_label("App requests").select_option("no")
                     await child.get_by_label("Contact requests").select_option("no")
                     await child.get_by_label("Schedule requests").select_option("no")
@@ -130,8 +140,10 @@ async def exercise(root):
                     assert edited["children"]["Demo"]["overrides"]["breaks"]==[dict(expected,end="17:00")]
                     assert edited["profiles"]["Young Kids"]["breaks"]==[expected]
                     assert edited["children"]["Demo"]["overrides"]["requests"]["schedule"]["enabled"] is False
+                    assert edited["children"]["Demo"]["overrides"]["requests"]["install"]["enabled"] is False
                     assert edited["children"]["Demo"]["overrides"]["requests"]["app"]["enabled"] is False
                     assert edited["children"]["Demo"]["overrides"]["requests"]["contact"]["enabled"] is False
+                    await child.get_by_label("Installation requests").select_option("")
                     await child.get_by_label("App requests").select_option("")
                     await child.get_by_label("Contact requests").select_option("")
                     await child.get_by_label("Schedule requests").select_option("")
@@ -140,6 +152,7 @@ async def exercise(root):
                     await child.get_by_role("button",name="Save child").click()
                     await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
                     overrides=(await call("read"))["children"]["Demo"]["overrides"]
+                    assert "install" not in overrides.get("requests",{})
                     assert "app" not in overrides.get("requests",{})
                     assert "contact" not in overrides.get("requests",{})
                     assert "breaks" not in overrides and "schedule" not in overrides.get("requests",{})
@@ -293,6 +306,50 @@ async def exercise(root):
                     assert grant["id"]==app["request"] and grant["package"]==package and grant["minutes"]==7
                     assert response["policy"]["apps"][package]=="ask"
                     print("PASS mobile temporary app access without changing permanent app rules",flush=True)
+                    stage="mobile installation handoff"
+                    async def install_request():
+                        status=dict(report["status"],revision=(await call("read"))["revision"],
+                                    installRequests=True,apps={install_package:"missing"})
+                        body={"request":secrets.token_hex(16),"kind":"install","package":install_package,"status":status}
+                        result=await phone(body)
+                        assert "installGrant" not in result and result["decision"]["state"]=="pending"
+                        return body
+                    install=await install_request()
+                    await refresh.click()
+                    request=page.locator("section").filter(has_text="Demo requests installation · "+device[-8:])
+                    await request.get_by_text(install_package,exact=False).first.wait_for()
+                    duration=request.get_by_label("Handoff minutes",exact=True)
+                    assert await duration.input_value()=="12" and await duration.get_attribute("max")=="12"
+                    await duration.fill("8")
+                    assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
+                    await request.get_by_role("button",name="Approve installation handoff").click()
+                    await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
+                    handoff=page.locator("section").filter(has_text="Demo · Installation handoff · "+device[-8:])
+                    await handoff.get_by_text(install_package,exact=False).first.wait_for()
+                    response=await phone(install)
+                    grant=response["installGrant"]
+                    assert grant["id"]==install["request"] and grant["package"]==install_package and grant["minutes"]==8
+                    assert response["policy"]["apps"][install_package]=="install"
+                    assert "apkApproval" not in response and "platformApproval" not in response
+                    print("PASS mobile installation handoff without APK approval or launch rights",flush=True)
+                    stage="mobile handoff file approval and cancellation"
+                    await page.get_by_text("Approve a local APK",exact=True).click()
+                    await page.get_by_label("Hidden app").select_option(install_package)
+                    await page.get_by_label("Android version code").fill("42")
+                    await page.get_by_label("APK file SHA-256").fill("d"*64)
+                    await page.get_by_label("Signing certificate SHA-256").fill("e"*64)
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await page.get_by_role("button",name="Approve APK for up to 15 minutes").click()
+                    await page.get_by_text("Local APK approval · review or cancel",exact=True).click()
+                    approved=await phone(install)
+                    assert approved["apkApproval"]["package"]==install_package
+                    assert approved["apkApproval"]["until"]==grant["until"]
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await page.get_by_role("button",name="Cancel APK approval").click()
+                    await page.get_by_text("Approve a local APK",exact=True).wait_for()
+                    cancelled=await phone(install)
+                    assert "apkApproval" not in cancelled and cancelled["installGrant"]==grant
+                    print("PASS mobile handoff file approval and cancellation",flush=True)
                     stage="concurrent policy edits"
                     other=await context.new_page()
                     other.set_default_timeout(15000)
@@ -334,10 +391,11 @@ async def exercise(root):
                         assert (await phone(body))["decision"]["state"]=="pending"
                         return body
                     restricted=await schedule_request()
-                    assert not {"appGrant","contactGrant"}.intersection(await phone(report))
+                    assert not {"appGrant","contactGrant","installGrant"}.intersection(await phone(report))
                     private_app=await app_request()
                     private_contact=await contact_request()
                     first=await ask()
+                    private_install=await install_request()
                     stage="limited guardian login"
                     separate=await browser.new_context(ignore_https_errors=True,service_workers="block")
                     await separate.route("**/*",local_only)
@@ -351,6 +409,7 @@ async def exercise(root):
                     await approve.wait_for()
                     for text in ("Parent permissions","Shared family contacts","Update agent and launcher together",
                                  "Pair phone","Save child","Configured apps","Last paired approval consumed",
+                                 install_package,"requests installation","Approve installation handoff","Decline installation request",
                                  "requests temporary app access","Approve temporary app access","Decline app request",
                                  "requests a schedule exception","Approve exception","Decline exception"):
                         assert not await guardian.get_by_text(text,exact=False).count()
@@ -358,14 +417,16 @@ async def exercise(root):
                         assert not await guardian.get_by_text(text,exact=False).count()
                     stage="limited guardian request privacy"
                     panel=guardian.locator("kids-phone-panel")
-                    assert await panel.evaluate("""async (panel,[unlock,schedule,contact,number,app])=>{
+                    assert await panel.evaluate("""async (panel,[unlock,schedule,contact,number,app,install,pkg])=>{
                         const data=await panel.call("read");
                         const {requests}=data;
                         return unlock in requests && !(schedule in requests) && !(contact in requests) &&
-                               !(app in requests) && !JSON.stringify(data).includes(number);
-                    }""",[first["request"],restricted["request"],private_contact["request"],number,private_app["request"]])
+                               !(app in requests) && !(install in requests) &&
+                               !JSON.stringify(data).includes(pkg) && !JSON.stringify(data).includes(number);
+                    }""",[first["request"],restricted["request"],private_contact["request"],number,
+                          private_app["request"],private_install["request"],install_package])
                     # Verify the server rejects both decisions even when bypassing the hidden buttons.
-                    for pending in (restricted,private_contact,private_app):
+                    for pending in (private_install,restricted,private_contact,private_app):
                         for approve_action in (True,False):
                             args={"id":pending["request"],"approve":approve_action}
                             if approve_action: args["minutes"]=1
@@ -377,7 +438,7 @@ async def exercise(root):
                             }""",args)
                             assert denied
                         assert (await phone(pending))["decision"]["state"]=="pending"
-                    print("PASS unlock-only guardian cannot read or decide schedule, app and contact requests",flush=True)
+                    print("PASS unlock-only guardian cannot read or decide installation, schedule, app and contact requests",flush=True)
                     stage="limited guardian decision"
                     await guardian.get_by_label("Minutes",exact=True).fill("1")
                     await approve.click()

@@ -25,11 +25,11 @@ private fun Context.configuredApps(): Map<String,String> {
     val apps = policy().optJSONObject("apps") ?: return emptyMap()
     return apps.keys().asSequence().filter { appId.matches(it) && it.length <= 255 }
         .associateWith { apps.optString(it) }
-        .filterValues { it in setOf("allow","hide","block","ask") }
+        .filterValues { it in setOf("allow","hide","block","ask","install") }
         .toSortedMap()
 }
 
-private fun Context.installedApp(pkg:String): ApplicationInfo? =
+internal fun Context.installedApp(pkg:String): ApplicationInfo? =
     runCatching { packageManager.getApplicationInfo(pkg,0) }.getOrNull()
 
 private fun ApplicationInfo.preloaded() =
@@ -57,6 +57,8 @@ internal fun Context.parentAppIntent(pkg:String, action:ParentAction):Intent? {
     if (installed != null && (installed.preloaded() || protectedPackage(pkg))) return null
     val target = when (action) {
         ParentAction.PLAY_LISTING -> {
+            if(mode=="install" && (installed!=null || installState()?.let { it.granted && it.pkg==pkg }!=true))
+                return null
             if (mode == "block" || pkg == PLAY || pkg == packageName ||
                 pkg == "org.kidsphone.launcher" || pkg == policy().optString("vpn") ||
                 pkg.startsWith("io.homeassistant.companion.android")) return null
@@ -81,7 +83,30 @@ private fun Context.launchParentApp(pkg:String, action:ParentAction):String {
 }
 
 @Composable
-internal fun ParentApps(activity:Main, busy:Boolean) {
+internal fun ParentApps(activity:Main, busy:Boolean, tick:Int) {
+    val handoff=remember(tick) { activity.installState()?.takeIf { it.granted && activity.active() } }
+    if(handoff!=null) {
+        val pkg=handoff.pkg
+        val left=(handoff.deadline-android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0)/1000
+        var result by remember(handoff.id) { mutableStateOf("") }
+        Text("Approved installation request · $left seconds left",style=MaterialTheme.typography.titleMedium)
+        Text(pkg)
+        if(activity.installedApp(pkg)!=null) {
+            Text("Installation detected. The app stays hidden in kids mode. Sync to report its status.")
+        } else {
+            Text("Verify the package, publisher, price and permissions before installing. This approval doesn't authorize a file or give the child access.")
+            if(activity.parentAppIntent(pkg,ParentAction.PLAY_LISTING)!=null) {
+                OutlinedButton(enabled=!busy,onClick={
+                    result=runCatching {
+                        check(activity.hasWindowFocus() && activity.active() && activity.installState()==handoff)
+                        activity.launchParentApp(pkg,ParentAction.PLAY_LISTING)
+                    }.getOrDefault("Check the request and parent session again.")
+                }) { Text("Review requested app in Google Play") }
+            } else Text("A supported Google Play listing is unavailable here.")
+            Text("For a local APK, approve the exact file separately in Home Assistant, then sync.")
+            if(result.isNotEmpty()) Text(result)
+        }
+    }
     var expanded by remember { mutableStateOf(false) }
     OutlinedButton(onClick={ expanded = !expanded }) {
         Text(if(expanded) "Close app management" else "Manage configured apps")
@@ -107,7 +132,7 @@ internal fun ParentApps(activity:Main, busy:Boolean) {
     }
     val installed = remember(pkg,refresh) { activity.installedApp(pkg) }
     val protected = installed != null && (installed.preloaded() || activity.protectedPackage(pkg))
-    val canPlay = remember(pkg,refresh,apps[pkg],protected) {
+    val canPlay = remember(pkg,refresh,apps[pkg],protected,handoff?.id) {
         activity.parentAppIntent(pkg,ParentAction.PLAY_LISTING) != null
     }
     val canRemove = remember(pkg,refresh,protected) {
@@ -132,7 +157,9 @@ internal fun ParentApps(activity:Main, busy:Boolean) {
             OutlinedButton(enabled=!busy,onClick={open(ParentAction.PLAY_LISTING)}) {
                 Text("Open in Google Play")
             }
-        } else if (!protected && apps[pkg] != "block") {
+        } else if (apps[pkg]=="install" && installed==null && handoff?.pkg!=pkg) {
+            Text("Approve a request for this package in Home Assistant, then sync.")
+        } else if (!protected && apps[pkg] != "block" && apps[pkg] != "install") {
             Text("Google Play is unavailable or this app is protected.")
         }
         if (canRemove) {

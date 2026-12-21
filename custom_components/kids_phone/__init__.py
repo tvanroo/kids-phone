@@ -42,7 +42,7 @@ async def async_setup_entry(hass, entry):
         if not rid or rid in previous["requests"]:
             return None
         req=state["requests"].get(rid)
-        if not req or req["state"]!="pending" or req["kind"] not in ("time","unlock","schedule","contact","app"):
+        if not req or req["state"]!="pending" or req["kind"] not in ("time","unlock","schedule","contact","app","install"):
             return None
         now=int(time.time())
         if req["until"]<=now:
@@ -75,7 +75,7 @@ async def async_setup_entry(hass, entry):
             if phone and response.get("pending"):
                 await check_issuer(candidate.state["devices"][request_device])
             if phone:
-                for field in ("scheduleGrant","contactGrant","appGrant"):
+                for field in ("scheduleGrant","contactGrant","appGrant","installGrant"):
                     if field not in response:
                         continue
                     grant=response[field]
@@ -97,7 +97,9 @@ async def async_setup_entry(hass, entry):
                     issuer=device[field]["issuer"]
                     user=await hass.auth.async_get_user(issuer)
                     now=int(time.time())
+                    handoff=device[field].get("handoff")
                     if (not user or not user.is_active or user.system_generated
+                            or (handoff and response.get("installGrant",{}).get("id")!=handoff)
                             or response[field]["until"]<=now):
                         response.pop(field)
                         device.pop(field)
@@ -187,6 +189,12 @@ async def async_setup_entry(hass, entry):
             if op=="confirm" and uid in grants and "devices" in grants[uid]:
                 await check_issuer(h.state["devices"][msg["args"]["device"]])
             data=h.admin(uid,op,msg["args"])
+            if op=="apk_approval" and not msg["args"].get("cancel"):
+                grant=h.state["devices"][msg["args"]["device"]]["apkApproval"]
+                if handoff:=grant.get("handoff"):
+                    await check_issuer(h.state["requests"][handoff])
+                    if grant["until"]<=int(time.time()):
+                        raise PermissionError
             if op=="read" and can_notify:
                 data["requestEvents"]=h.state.get("requestEvents",False)
             return data

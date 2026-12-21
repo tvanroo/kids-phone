@@ -247,6 +247,29 @@ class PairingTest {
                     c.session(0)
                     check(c.sync().startsWith("Received policy"))
                 }
+                "askInstall" -> {
+                    val pkg="org.example.kidsfixture"
+                    check(!c.active() && c.sync().startsWith("Received policy"))
+                    check(c.installChoices()==setOf(pkg))
+                    check(!c.policy().permitsApp(pkg))
+                    check(runCatching { c.askForInstall("org.example.hidden") }.isFailure)
+                    check(c.askForInstall(pkg)=="Installation request pending")
+                    check(c.installState()?.granted==false)
+                    check(c.parentAppIntent(pkg,ParentAction.PLAY_LISTING)==null)
+                }
+                "grantInstall" -> {
+                    val pkg="org.example.kidsfixture"
+                    check(c.askForInstall(pkg)=="Installation request approved")
+                    val state=requireNotNull(c.installState())
+                    check(state.granted && state.pkg==pkg && !c.active())
+                    check(c.parentAppIntent(pkg,ParentAction.PLAY_LISTING)==null)
+                    check(c.sync().startsWith("Received policy"))
+                    check(requireNotNull(c.installState()).deadline<=state.deadline)
+                    c.session(1)
+                    try {
+                        check(c.apkApproval()==null && c.installedApp(pkg)==null)
+                    } finally { c.session(0) }
+                }
                 "install" -> {
                     check(c.owner() && !c.active())
                     c.session(3)
@@ -279,7 +302,13 @@ class PairingTest {
                             Thread.sleep(100)
                         check(c.installPrefs().getString("installState",null)=="Android confirmed installation")
                         check(c.sync().startsWith("Received policy") && c.apkApproval()==null)
-                        check(c.policy().getJSONObject("apps").getString(grant.pkg)=="hide")
+                        val mode=c.policy().getJSONObject("apps").getString(grant.pkg)
+                        if(mode=="hide")check(c.installState()==null)
+                        else check(mode=="install" && c.installState()?.granted==true && c.installChoices().isEmpty())
+                        if(mode=="install")check(c.parentAppIntent(grant.pkg,ParentAction.PLAY_LISTING)==null)
+                        check(!c.policy().permitsApp(grant.pkg))
+                        check(!c.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+                            .isLockTaskPermitted(grant.pkg))
                     } finally { c.session(0) }
                 }
                 "askContact" -> {

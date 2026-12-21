@@ -94,7 +94,7 @@ def validate(p):
     require(len(p["apps"])<=200)
     for pkg,mode in p["apps"].items():
         require(valid_app_package(pkg))
-        require(mode in ("allow","hide","block","ask"))
+        require(mode in ("allow","hide","block","ask","install"))
     for rule in p["requests"].values():
         require(all(1<=rule[k]<=1440 for k in ("cooldown","expires","minutes")))
     require(len(p["zones"])<=100)
@@ -191,7 +191,7 @@ APP_STATES = frozenset({
 
 BOOLEAN_REPORTS = frozenset({
     "owner", "sms", "home", "kiosk", "dns", "vpn", "usage",
-    "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "scheduleExceptions", "contactRequests", "appRequests",
+    "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "scheduleExceptions", "contactRequests", "appRequests", "installRequests",
 })
 
 
@@ -217,10 +217,15 @@ def app_report(status, policy):
     return result
 
 
+APK_RIGHTS = frozenset({"manage","profiles","updates","devices"})
 REVIEW_RIGHTS = frozenset({"manage", "profiles", "unlock"})
-SCOPED_RIGHTS = {"schedule": REVIEW_RIGHTS, "app": REVIEW_RIGHTS, "contact": REVIEW_RIGHTS | {"contacts"}}
-REQUEST_TARGET = {"schedule": "scope", "contact": "number", "app": "package"}
-REQUEST_SUPPORT = {"schedule": "scheduleExceptions", "contact": "contactRequests", "app": "appRequests"}
+SCOPED_RIGHTS = {
+    "schedule": REVIEW_RIGHTS, "app": REVIEW_RIGHTS,
+    "contact": REVIEW_RIGHTS | {"contacts"}, "install": REVIEW_RIGHTS | APK_RIGHTS,
+}
+REQUEST_TARGET = {"schedule": "scope", "contact": "number", "app": "package", "install": "package"}
+REQUEST_SUPPORT = {"schedule": "scheduleExceptions", "contact": "contactRequests",
+                   "app": "appRequests", "install": "installRequests"}
 TIMED_REQUESTS = ("time", *SCOPED_RIGHTS)
 
 
@@ -228,6 +233,19 @@ def schedule_scope(policy, scope):
     return scope in ("early", "late") or scope in [
         f"break:{i}" for i in range(len(policy.get("breaks", [])))
     ]
+
+
+def eligible_package(policy, package):
+    return (valid_app_package(package)
+            and not package.startswith("io.homeassistant.companion.android")
+            and package not in {"com.android.vending", "com.android.settings", "com.google.android.gm",
+                                "com.google.android.gm.lite", policy["vpn"]})
+
+
+def install_target(policy, package):
+    return (eligible_package(policy, package)
+            and policy["apps"].get(package) == "install"
+            and package in sorted(policy["apps"])[:40])
 
 
 def reconcile_time_requests(state, now):
@@ -248,6 +266,11 @@ def reconcile_time_requests(state, now):
             or (kind == "app" and (
                 not valid_app_package(req.get("package"))
                 or policy["apps"].get(req["package"]) != "ask"
+            ))
+            or (kind == "install" and (
+                not install_target(policy, req.get("package"))
+                or (req["state"] == "pending" and
+                    app_report(device.get("status") or {}, policy).get(req["package"]) not in (None, "missing"))
             ))
             or (kind == "contact" and (
                 type(req.get("number")) is not str or not NUMBER.fullmatch(req["number"])
@@ -303,7 +326,7 @@ def timed_response(state, device, body, policy, now, reply, kind):
             require(type(target) is str and re.fullmatch(r"early|late|break:(?:[0-9]|1[0-3])", target))
         elif kind == "contact":
             require(type(target) is str and NUMBER.fullmatch(target))
-        elif kind == "app":
+        elif kind in ("app", "install"):
             require(valid_app_package(target))
         decision[field] = target
         decision["revision"] = policy["revision"]
@@ -334,6 +357,9 @@ def timed_response(state, device, body, policy, now, reply, kind):
                 require(target not in policy["numbers"])
             elif kind == "app":
                 require(policy["apps"].get(target) == "ask")
+            elif kind == "install":
+                # The handoff never supplies APK bytes, an install claim or launch rights.
+                require(install_target(policy, target) and app_report(status, policy).get(target) == "missing")
             minutes = min(minutes, 60)
         decision.update(state="pending", created=now, minutes=minutes,
                         until=now + 60 * rule["expires"])
@@ -345,7 +371,6 @@ def timed_response(state, device, body, policy, now, reply, kind):
     reply["decision"] = decision
 
 
-APK_RIGHTS = frozenset({"manage","profiles","updates","devices"})
 APK_FIELDS = ("package","version","sha256","signer")
 PLATFORM_FIELDS = ("version","agentSha256","launcherSha256","signer")
 INSTALL_FIELDS = {"apkApproval": APK_FIELDS, "platformApproval": PLATFORM_FIELDS}
@@ -369,16 +394,45 @@ def eligible_apk(p, candidate):
     package = candidate.get("package")
     version = candidate.get("version")
     return (
-        type(package) is str and package.isascii() and len(package) <= 255
-        and PACKAGE.fullmatch(package) is not None
-        and p["apps"].get(package) == "hide"
-        and not package.startswith(("org.kidsphone.", "io.homeassistant.companion.android"))
-        and package not in {"com.android.vending", "com.android.settings", "com.google.android.gm",
-                            "com.google.android.gm.lite", p["vpn"]}
+        eligible_package(p, package)
+        and p["apps"].get(package) in ("hide", "install")
         and type(version) is int and 0 < version < 2**53
         and all(type(candidate.get(k)) is str and re.fullmatch("[a-f0-9]{64}",candidate[k])
                 for k in ("sha256","signer"))
     )
+
+
+def missing_for_install(device, policy, package, now):
+    status=device.get("status") or {}
+    return (status.get("installRequests") is True
+            and report_health(device.get("last"),now,policy["staleMinutes"])=="recent"
+            and app_report(status,policy).get(package)=="missing")
+
+
+def live_handoff(state, device, policy, package, now):
+    """Match an approved child request independently of the parent's exact APK approval."""
+    rule = policy["requests"]["install"]
+    if rule["enabled"] and install_target(policy, package) and missing_for_install(device, policy, package, now):
+        for rid, req in state["requests"].items():
+            if (req["kind"] == "install" and req["state"] == "approved"
+                    and state["devices"].get(req["device"]) is device
+                    and req.get("revision") == policy["revision"] and req.get("package") == package
+                    and SCOPED_RIGHTS["install"].issubset(state["permissions"].get(req.get("issuer"), ()))
+                    and 0 < req["minutes"] <= min(rule["minutes"], 60)
+                    and req.get("approvedAt", now + 1) <= now < req["until"]
+                    and req["until"] == req["approvedAt"] + 60 * req["minutes"]):
+                return rid
+    return None
+
+
+def authorized_artifact(state, device, policy, grant, now):
+    if not eligible_apk(policy, grant):
+        return False
+    if policy["apps"][grant["package"]] == "hide":
+        return "handoff" not in grant
+    return (SCOPED_RIGHTS["install"].issubset(state["permissions"].get(grant["issuer"], ()))
+            and type(grant.get("handoff")) is str
+            and grant["handoff"] == live_handoff(state, device, policy, grant["package"], now))
 
 
 def current_install(state, device, policy, now, field):
@@ -392,7 +446,7 @@ def current_install(state, device, policy, now, field):
             or type(grant.get("revision")) is not int or grant["revision"] != policy["revision"]
             or type(grant.get("until")) is not int or not now < grant["until"] <= now + 900
             or type(grant.get("id")) is not str or not re.fullmatch("[a-f0-9]{32}",grant["id"])
-            or not (eligible_platform(device,grant) if field=="platformApproval" else eligible_apk(policy,grant))):
+            or not (eligible_platform(device,grant) if field=="platformApproval" else authorized_artifact(state,device,policy,grant,now))):
         device.pop(field,None)
         return None
     return {key:grant[key] for key in (*INSTALL_FIELDS[field],"id","revision","until")}
@@ -410,16 +464,27 @@ def change_install(state, user, args, now, field):
         require(set(args) == required | {"cancel","id"} and args["cancel"] is True)
         approval = current_install(state, device, effective(state,device["child"]), now, field)
         require(approval is not None and args["id"] == approval["id"])
+        if "handoff" in device[field]:
+            authorize(state, user, "unlock")
         del device[field]
         return
-    require(set(args) == required.union(INSTALL_FIELDS[field]))
     policy = effective(state,device["child"])
     require(eligible_platform(device,args) if field=="platformApproval" else eligible_apk(policy,args))
+    handoff = None
+    until = now + 900
+    if field == "apkApproval" and policy["apps"][args["package"]] == "install":
+        authorize(state, user, "unlock")
+        handoff = live_handoff(state, device, policy, args["package"], now)
+        required.add("expectedHandoff")
+        require(handoff is not None and args.get("expectedHandoff")==handoff)
+        until = min(until, state["requests"][handoff]["until"])
+    require(set(args) == required.union(INSTALL_FIELDS[field]))
     for pending in INSTALL_FIELDS:
         require(current_install(state,device,policy,now,pending) is None)
     device[field] = {
         **{key:args[key] for key in INSTALL_FIELDS[field]},
-        "issuer":user, "id":secrets.token_hex(16), "until":now+900, "revision":state["revision"]
+        "issuer":user, "id":secrets.token_hex(16), "until":until, "revision":state["revision"],
+        **({"handoff":handoff} if handoff else {}),
     }
 
 
@@ -461,6 +526,8 @@ class Household:
                         info["scheduleRequestsConfigured"]=policy["requests"]["schedule"]["enabled"]
                         info["appRequestsConfigured"]=(policy["requests"]["app"]["enabled"]
                                                        and "ask" in policy["apps"].values())
+                        info["installRequestsConfigured"]=(policy["requests"]["install"]["enabled"]
+                                                           and "install" in policy["apps"].values())
                         info["contactRequestsConfigured"]=policy["requests"]["contact"]["enabled"]
                         if status and (observed:=app_report(status,policy)):
                             info["status"]["apps"]=observed
@@ -473,7 +540,8 @@ class Household:
                                                        "reported":claim.get("reported") is True}
                         for field in INSTALL_FIELDS:
                             if grant:=current_install(s,d,policy,now,field):
-                                info[field]=grant
+                                if "handoff" not in d[field] or "unlock" in rights:
+                                    info[field]=grant
                     minutes=policy["staleMinutes"]
                     info["freshness"]=report_health(d.get("last"),now,minutes)
                     info["staleMinutes"]=minutes
@@ -517,11 +585,12 @@ class Household:
             require(set(s["permissions"].get(uid,[])) <= set(s["permissions"][user]))
             s["permissions"][uid]=list(args["rights"])
             reconcile_time_requests(s,now)
-            if not APK_RIGHTS.issubset(s["permissions"][uid]):
-                for device in s["devices"].values():
-                    for field in INSTALL_FIELDS:
-                        if device.get(field,{}).get("issuer")==uid:
-                            device.pop(field,None)
+            for device in s["devices"].values():
+                for field in INSTALL_FIELDS:
+                    grant=device.get(field,{})
+                    rights=SCOPED_RIGHTS["install"] if "handoff" in grant else APK_RIGHTS
+                    if grant.get("issuer")==uid and not rights.issubset(s["permissions"][uid]):
+                        device.pop(field,None)
             self.tickets={k:v for k,v in self.tickets.items() if v[2]!=uid}
             s["devices"]={k:d for k,d in s["devices"].items() if d["confirmed"] or d.get("issuer")!=uid}
         elif op in ("profile","reset","preview"):
@@ -597,6 +666,9 @@ class Household:
                 rule=effective(s,d["child"])["requests"][req["kind"]]
                 require(d["confirmed"] and rule["enabled"])
                 if args["approve"]:
+                    if req["kind"]=="install":
+                        policy=effective(s,d["child"])
+                        require(missing_for_install(d,policy,req["package"],now))
                     require(minutes<=req["minutes"])
                     req.update(approvedAt=now,until=now+60*minutes)
                     if req["kind"] in SCOPED_RIGHTS: req["issuer"]=user
@@ -669,11 +741,11 @@ class Household:
         if observed:=app_report(status,p):
             d["status"]["apps"]=observed
         out={"policy":p}
+        s["requests"]={k:v for k,v in s["requests"].items() if v["until"]>now}
+        reconcile_time_requests(s,now)
         for field in INSTALL_FIELDS:
             if grant:=current_install(s,d,p,now,field):
                 out[field]=grant
-        s["requests"]={k:v for k,v in s["requests"].items() if v["until"]>now}
-        reconcile_time_requests(s,now)
         for kind in TIMED_REQUESTS:
             timed_response(s,device,body,p,now,out,kind)
         if "request" in body and body.get("kind") not in TIMED_REQUESTS:

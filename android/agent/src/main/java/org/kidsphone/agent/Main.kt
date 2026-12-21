@@ -79,6 +79,44 @@ class Main:ComponentActivity(){
         super.onPause()
     }
 
+    @Composable private fun InstallationRequests() {
+        version
+        val state=installState()
+        if(state!=null) {
+            Text(state.pkg)
+            if(state.granted) {
+                val left=(state.deadline-SystemClock.elapsedRealtime()).coerceAtLeast(0)/1000
+                if(installedApp(state.pkg)!=null) Text("Installed · A parent must separately allow use.")
+                else Text("Approved · Give the phone to a parent to install. $left seconds left.")
+            } else {
+                Button(enabled=!busy,onClick={task{askForInstall(state.pkg)}}) {
+                    Text("Check installation request")
+                }
+            }
+            return
+        }
+        var choices by remember { mutableStateOf(emptyList<String>()) }
+        LaunchedEffect(policy().optLong("revision")) {
+            while(true) {
+                choices=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    installChoices().sorted()
+                }
+                kotlinx.coroutines.delay(15000)
+            }
+        }
+        if(choices.isEmpty())return
+        var expanded by remember { mutableStateOf(false) }
+        OutlinedButton(onClick={expanded=!expanded}) {
+            Text(if(expanded)"Close installation choices" else "Ask to install an app")
+        }
+        if(expanded) {
+            Text("A parent installs the app and decides separately whether you can use it.")
+            choices.forEach { pkg ->
+                Button(enabled=!busy,onClick={task{askForInstall(pkg)}}) { Text("Request installation of $pkg") }
+            }
+        }
+    }
+
     @Composable private fun AppRequests() {
         version // Reload persisted grants and the countdown on each UI tick.
         val state=appState()
@@ -165,6 +203,7 @@ class Main:ComponentActivity(){
                         }
                         Button(enabled=!busy,onClick={task{sync()}}){Text("Sync now")}
                         if(!active() && pref.contains("policy")){
+                            if(policy().installRule()!=null) InstallationRequests()
                             if(policy().appRule()!=null) AppRequests()
                             policy().contactRule()?.let { rule ->
                                 val state=contactState()
@@ -214,7 +253,7 @@ class Main:ComponentActivity(){
                         }
                     }
                     if(active() && pref.contains("policy")) {
-                        ParentApps(this@Main,busy)
+                        ParentApps(this@Main,busy,version)
                         PlatformUpdate(this@Main,busy,version) { grant,start,agent,launcher->
                             task {
                                 runCatching {

@@ -71,13 +71,14 @@ class KidsPanel extends HTMLElement {
       el(area,"small","In the Device Owner test kiosk, Block suspends eligible installed, launchable non-system apps during kids mode. Hide removes the shortcut and managed allowlist entry only. After choosing Allow or Ask a parent, prepare the kiosk again on the phone.");
       el(area,"small","Ask a parent lets a child request temporary access to this installed app when app requests are enabled. Hide and Block do not offer requests.");
       el(area,"small","Google Play, other app stores, browsers, Settings, Gmail and Home Assistant Companion are reserved for parents. Choosing Allow does not grant kids access to these apps.");
-      el(area,"small","Ordinary installations control shortcuts only. A parent can open Google Play from the agent for eligible configured apps set to Allow, Ask a parent or Hide.");
+      el(area,"small","Ordinary installations control shortcuts only. A parent can open Google Play from the agent for eligible configured apps set to Allow, Ask a parent, Request installation or Hide.");
+      el(area,"small","Request installation lists eligible missing packages when requests are enabled. Only the first 40 configured packages in alphabetical order can be checked. The app stays hidden after installation. Google Play and local APK approval for this rule require a current installation handoff.");
       const list=el(area,"div");
       const rules=new Map();
       const add=(pkg,mode)=>{
         if(!validPackage(pkg) || rules.has(pkg))throw Error();
         const row=el(list,"div");
-        const choice=select(row,pkg,{allow:"Allow",ask:"Ask a parent",hide:"Hide",block:"Block requested"},mode);
+        const choice=select(row,pkg,{allow:"Allow",ask:"Ask a parent",install:"Request installation",hide:"Hide",block:"Block requested"},mode);
         rules.set(pkg,choice);
         btn(row,inherit?"Use profile":"Remove rule",()=>{row.remove();rules.delete(pkg)});
       };
@@ -190,6 +191,12 @@ class KidsPanel extends HTMLElement {
         if(!d.rights)return;
       }
       const can=r=>d.rights.includes(r);
+      const installable=(phone,pkg)=>{
+        const child=d.children[phone.child];
+        const vpn=child?.overrides?.vpn??d.profiles?.[child?.profile]?.vpn;
+        return validPackage(pkg) && !pkg.startsWith("io.homeassistant.companion.android") &&
+          !["com.android.vending","com.android.settings","com.google.android.gm","com.google.android.gm.lite",vpn].includes(pkg);
+      };
       const enroll=["manage","devices","contacts","location"].every(can);
       const save=async(op,args)=>{
         main.querySelector("#saved")?.remove();
@@ -212,6 +219,8 @@ class KidsPanel extends HTMLElement {
           el(b,"p","Weekly breaks configured. This phone has not reported support. Update both Kids Phone apps and sync before relying on breaks.");
         if(v.confirmed && v.scheduleRequestsConfigured===true && v.status?.scheduleExceptions!==true)
           el(b,"p","Schedule requests are enabled but this phone has not reported support for exceptions. Update both Kids Phone apps and sync.");
+        if(v.confirmed && v.installRequestsConfigured===true && v.status?.installRequests!==true)
+          el(b,"p","Installation requests are enabled but this phone has not reported support. Update the agent and sync.");
         if(v.confirmed && v.appRequestsConfigured===true && v.status?.appRequests!==true)
           el(b,"p","App requests are enabled but this phone has not reported support for temporary access. Update both Kids Phone apps, prepare the kiosk again and sync.");
         if(v.confirmed && v.contactRequestsConfigured===true && v.status?.contactRequests!==true)
@@ -385,20 +394,19 @@ class KidsPanel extends HTMLElement {
           }
         }
         if(canInstall && !v.platformApproval){
-          const child=d.children[v.child];
-          const vpn=child?.overrides?.vpn??d.profiles?.[child?.profile]?.vpn;
-          const reserved=new Set(["com.android.vending","com.android.settings","com.google.android.gm",
-            "com.google.android.gm.lite",vpn]);
-          const eligible=Object.keys(v.requestedApps||{}).filter(pkg=>
-            v.requestedApps[pkg]==="hide" && pkg.length<=255 &&
-            /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg) &&
-            !pkg.startsWith("org.kidsphone.") && !pkg.startsWith("io.homeassistant.companion.android") &&
-            !reserved.has(pkg)
-          ).sort();
+          const handoffId=pkg=>Object.entries(d.requests||{}).find(([,r])=>
+              r.kind==="install" && r.state==="approved" && r.device===id && r.package===pkg &&
+              r.revision===d.revision && Number.isInteger(r.minutes) && r.minutes>=1 && r.minutes<=60 &&
+              Number.isInteger(r.until) && r.until*1000>Date.now())?.[0];
+          const eligibleNow=pkg=>installable(v,pkg) && (v.requestedApps[pkg]==="hide" ||
+            (v.requestedApps[pkg]==="install" && can("unlock") && v.freshness==="recent" &&
+              v.status?.revision===d.revision && v.status.installRequests===true &&
+              v.status.apps?.[pkg]==="missing" && !!handoffId(pkg)));
+          const eligible=Object.keys(v.requestedApps||{}).filter(eligibleNow).sort();
           const approval=v.apkApproval;
           const area=el(b,"details");
           el(area,"summary",approval?"Local APK approval · review or cancel":"Approve a local APK");
-          el(area,"small","Approval lasts 15 minutes and does not transfer the APK. Sync this phone, unlock a parent session and select the file on the phone. The shortcut stays hidden in kids mode. Submission consumes the approval even if installation fails. Installation is pending until Android confirms it.");
+          el(area,"small","Approval lasts up to 15 minutes and does not transfer the APK. For Request installation it expires no later than the handoff. Sync this phone, unlock a parent session and select the file on the phone. The shortcut stays hidden in kids mode. Submission consumes the approval even if installation fails. Installation is pending until Android confirms it.");
           const target=v.child+" · "+id.slice(-8);
           const args={device:id,expectedRevision:d.revision};
           if(approval){
@@ -412,7 +420,7 @@ class KidsPanel extends HTMLElement {
                 await save("apk_approval",{...args,cancel:true,id:approval.id});
             });
           }else if(!eligible.length){
-            el(area,"small","Set an eligible app to Hide in the profile or child overrides and save before approving a file.");
+            el(area,"small","Use an eligible hidden app. For Request installation, first approve a current handoff for this phone.");
           }else{
             el(area,"p","Verify the source independently. Obtain the exact version code, APK file hash and signing certificate fingerprint from a trusted publisher through a separate channel.");
             const group=el(area,"fieldset");
@@ -435,7 +443,7 @@ class KidsPanel extends HTMLElement {
             el(group,"small","Use 64 lowercase hexadecimal characters for each SHA-256 value, without spaces or colons.");
             const warning=el(group,"p");
             warning.setAttribute("role","alert");
-            btn(group,"Approve APK for 15 minutes",async()=>{
+            btn(group,"Approve APK for up to 15 minutes",async()=>{
               warning.textContent="";
               const code=Number(version.value);
               version.setCustomValidity(Number.isSafeInteger(code)&&code>0?"":"Enter a positive whole number up to "+Number.MAX_SAFE_INTEGER+".");
@@ -446,11 +454,16 @@ class KidsPanel extends HTMLElement {
                   return;
                 }
               }
-              if(!eligible.includes(pkg.value))return;
-              const review=["Approve this APK for 15 minutes on "+target+"?",pkg.value+" · version code "+code,
+              if(!eligible.includes(pkg.value) || !eligibleNow(pkg.value)){
+                warning.textContent="Approval is no longer available. Refresh and review this phone.";
+                return;
+              }
+              const review=["Approve this APK for up to 15 minutes on "+target+"?",pkg.value+" · version code "+code,
                 "File SHA-256 · "+file.value,"Signing certificate SHA-256 · "+cert.value,
                 "Confirm that you verified both fingerprints independently."];
-              if(confirm(review.join("\n")))await save("apk_approval",{...args,package:pkg.value,version:code,sha256:file.value,signer:cert.value});
+              const selection={...args,package:pkg.value,version:code,sha256:file.value,signer:cert.value};
+              if(v.requestedApps[pkg.value]==="install")selection.expectedHandoff=handoffId(pkg.value);
+              if(confirm(review.join("\n")))await save("apk_approval",selection);
             });
           }
         }
@@ -523,7 +536,49 @@ class KidsPanel extends HTMLElement {
         const days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
         return "Weekly break "+(+match[1]+1)+" · "+rule.days.map(day=>days[day-1]).join(", ")+" · "+rule.start+"–"+rule.end;
       };
-      for(const [id,r] of Object.entries(d.requests||{}))if(r.state==="pending"){
+      for(const [id,r] of Object.entries(d.requests||{})){
+        if(r.kind==="install"){
+          if(!["manage","profiles","unlock","updates","devices"].every(can) ||
+              !["pending","approved"].includes(r.state))continue;
+          const phone=d.devices[r.device];
+          if(!phone?.confirmed || !d.children[phone.child])continue;
+          const approved=r.state==="approved";
+          const b=block(phone.child+(approved?" · Installation handoff · ":" requests installation · ")+r.device.slice(-8));
+          if(r.revision!==d.revision || !installable(phone,r.package) || phone.requestedApps?.[r.package]!=="install" ||
+              !Object.keys(phone.requestedApps).sort().slice(0,40).includes(r.package) ||
+              !Number.isInteger(r.minutes) || r.minutes<1 || r.minutes>60){
+            el(b,"p","The installation request could not be verified. Refresh and ask for a new request.");
+            continue;
+          }
+          el(b,"strong",r.package);
+          const report=phone.status;
+          const observed=report?.revision===d.revision && report.installRequests===true && phone.freshness==="recent"
+            ?report.apps?.[r.package]:null;
+          el(b,"small","Last phone report · "+(observed==="missing"?"Missing":observed==="hidden"?"Present and hidden":observed||"Unknown. Sync the phone and refresh."));
+          el(b,"small","Approval starts a parent handoff on this phone. It does not install the app, authorize an APK or allow the child to open the app.");
+          if(approved){
+            if(!Number.isInteger(r.until) || r.until*1000<=Date.now()){
+              el(b,"small","Handoff expired. Refresh to check the latest report.");
+              continue;
+            }
+            el(b,"p","Handoff ends "+new Date(r.until*1000).toLocaleString()+". Sync the phone and unlock parent mode.");
+            if(observed==="missing")
+              el(b,"small","Verify the publisher in Google Play under Manage configured apps, or separately approve the exact file under Approve a local APK. Sync after installation and refresh to check the phone report.");
+            else if(observed==="hidden")
+              el(b,"small","The app remains hidden in kids mode. Any change to child access requires a separate app rule.");
+            else el(b,"small","Check the app on the phone. Return to kids mode and sync to verify its visibility.");
+            continue;
+          }
+          el(b,"small","Decide by "+new Date(r.until*1000).toLocaleString());
+          if(observed==="missing"){
+            const minutes=field(b,"Handoff minutes",r.minutes,"number");
+            minutes.required=true;minutes.min=1;minutes.max=r.minutes;
+            btn(b,"Approve installation handoff",()=>minutes.reportValidity()&&save("decision",{id,minutes:+minutes.value,approve:true}));
+          }else el(b,"small","Approval requires a current phone report showing this app as missing.");
+          btn(b,"Decline installation request",()=>save("decision",{id,approve:false}));
+          continue;
+        }
+        if(r.state!=="pending")continue;
         if(r.kind==="app"){
           if(!["manage","profiles","unlock"].every(can))continue;
           const phone=d.devices[r.device];
@@ -608,7 +663,7 @@ class KidsPanel extends HTMLElement {
           const n=can("contacts")?field(b,"Additional approved numbers",c.numbers.join(", ")):null;
           const overrides=c.overrides||{};
           const fields={};
-          let apps,timeOverride,scheduleOverride,contactOverride,appOverride,breaks;
+          let apps,timeOverride,scheduleOverride,contactOverride,appOverride,installOverride,breaks;
           if(can("profiles")){
             el(b,"small","Leave minutes blank to follow the selected profile. Launch limits require Android usage access.");
             for(const [key,label] of Object.entries({weekday:"Weekday minutes",weekend:"Weekend minutes",onlineMinutes:"Online parent minutes",offlineMinutes:"Offline parent minutes"})){
@@ -632,6 +687,9 @@ class KidsPanel extends HTMLElement {
             appOverride=select(b,"App requests",{"":"Follow profile",yes:"Allow",no:"Disable"},
               overrides.requests?.app?.enabled===undefined?"":overrides.requests.app.enabled?"yes":"no");
             el(b,"small","Only apps set to Ask a parent are eligible for temporary access.");
+            installOverride=select(b,"Installation requests",{"":"Follow profile",yes:"Allow",no:"Disable"},
+              overrides.requests?.install?.enabled===undefined?"":overrides.requests.install.enabled?"yes":"no");
+            el(b,"small","This child may request a parent installation only for eligible missing apps set to Request installation.");
             apps=appEditor(b,overrides.apps,true);
             if(Object.keys(overrides).length)btn(b,"Reset all overrides",async()=>{
               if(confirm("Keep the child’s contacts and restore all profile settings?"))
@@ -652,7 +710,7 @@ class KidsPanel extends HTMLElement {
               if(rules===undefined)delete patch.breaks;
               else patch.breaks=rules;
               const requests={...overrides.requests};
-              for(const [key,choice] of Object.entries({time:timeOverride,schedule:scheduleOverride,contact:contactOverride,app:appOverride})){
+              for(const [key,choice] of Object.entries({time:timeOverride,schedule:scheduleOverride,contact:contactOverride,app:appOverride,install:installOverride})){
                 const rule={...requests[key]};
                 if(choice.value==="")delete rule.enabled;
                 else rule.enabled=choice.value==="yes";
@@ -678,7 +736,7 @@ class KidsPanel extends HTMLElement {
       if(can("manage")){
         if(can("unlock") && typeof d.requestEvents==="boolean"){
           const events=block("Request notifications");
-          el(events,"small","Share new request types with Home Assistant automations. Other event listeners may see when a child asks for extra time, a schedule exception, temporary texting, temporary app access or parent access. No name, phone number, message or device ID is included.");
+          el(events,"small","Share new request types with Home Assistant automations. Other event listeners may see when a child asks for extra time, a schedule exception, temporary texting, temporary app access, installation or parent access. No name, phone number, message or device ID is included.");
           const toggle=select(events,"Send request events",{off:"Off",on:"On"},d.requestEvents?"on":"off");
           btn(events,"Save event preference",()=>save("request_events",{enabled:toggle.value==="on"}));
         }
@@ -740,21 +798,25 @@ class KidsPanel extends HTMLElement {
           const schoolEnd=field(b,"School ends",p.school.end,"time");
           schoolStart.required=schoolEnd.required=true;
           const requests={};
-          for(const key of ["time","schedule","contact","app"]){
+          for(const key of ["time","schedule","contact","app","install"]){
             const rule=p.requests?.[key];
             if(!rule)continue;
-            const schedule=key==="schedule",contact=key==="contact",app=key==="app";
-            el(b,"h3",app?"Temporary app access":contact?"Temporary texting":schedule?"Schedule exceptions":"Extra time");
-            el(b,"small",app?
+            const schedule=key==="schedule",contact=key==="contact",app=key==="app",install=key==="install";
+            el(b,"h3",install?"Installation requests":app?"Temporary app access":contact?"Temporary texting":schedule?"Schedule exceptions":"Extra time");
+            el(b,"small",install?
+              "Set a missing app to Request installation. Approval starts a time window for parent follow-up. A parent still installs the app separately and the shortcut stays hidden.":
+              app?
               "Set eligible apps to Ask a parent and prepare the Device Owner kiosk again. Each approval applies to one phone. Schedules, school restrictions and time limits still apply.":
               contact?
               "Let children ask to text a new number. A parent must approve each number for one phone. Access ends by local midnight. Earlier texts stay hidden.":
               schedule?
               "Let children request a temporary exception to one weekly break, opening time or bedtime. The timer starts on approval and ends no later than the end of that interval. Other schedule rules, school restrictions and time budgets stay in effect.":
               "Approval starts the timer immediately and increases the shared daily allowance on one phone. Per-app limits and schedules still apply.");
-            const enabled=select(b,app?"Allow app requests":contact?"Allow contact requests":schedule?"Allow schedule requests":"Allow extra time requests",{yes:"Yes",no:"No"},rule.enabled?"yes":"no");
+            const enabled=select(b,install?"Allow installation requests":app?"Allow app requests":contact?"Allow contact requests":schedule?"Allow schedule requests":"Allow extra time requests",{yes:"Yes",no:"No"},rule.enabled?"yes":"no");
             const limits={};
-            const labels=app?
+            const labels=install?
+              {minutes:"Maximum handoff minutes",expires:"Installation request expires after minutes",cooldown:"Wait after declining an installation request (minutes)"}:
+              app?
               {minutes:"Maximum app minutes",expires:"App request expires after minutes",cooldown:"Wait after declining an app request (minutes)"}:
               contact?
               {minutes:"Maximum contact minutes",expires:"Contact request expires after minutes",cooldown:"Wait after declining a contact request (minutes)"}:
@@ -762,7 +824,7 @@ class KidsPanel extends HTMLElement {
               {minutes:"Maximum exception minutes",expires:"Schedule request expires after minutes",cooldown:"Wait after declining a schedule request (minutes)"}:
               {minutes:"Maximum extra minutes",expires:"Request expires after minutes",cooldown:"Wait after a decline (minutes)"};
             for(const [name,label] of Object.entries(labels)){
-              const maximum=(schedule || contact || app) && name==="minutes"?60:1440;
+              const maximum=(schedule || contact || app || install) && name==="minutes"?60:1440;
               const x=field(b,label,Math.min(rule[name],maximum),"number");
               x.min=1;x.max=maximum;x.required=true;
               limits[name]=x;
