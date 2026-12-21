@@ -18,7 +18,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = Path("custom_components/kids_phone")
-FILES = ("__init__.py", "config_flow.py", "manifest.json", "panel.js",
+FILES = ("__init__.py", "backup.py", "config_flow.py", "manifest.json", "panel.js",
          "policy.py", "repair.py", "restore.py", "switches.py", "rewards.py", "pauses.py", "services.yaml", "strings.json", "translations/en.json")
 ICON = "brand/icon.png"
 MODULES = ("agent", "launcher")

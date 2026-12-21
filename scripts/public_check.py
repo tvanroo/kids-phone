@@ -10,6 +10,10 @@ def git(*args):
     return subprocess.check_output(["git", *args], stderr=subprocess.DEVNULL, env={**os.environ, "GIT_NO_REPLACE_OBJECTS":"1"})
 
 BLOCKED = re.compile(r"(?i)(^|/)(\.env.*|\.lab|\.venv|\.storage|\.gitmodules|\.idea|\.gradle|\.kotlin|build|node_modules|local\.properties|google-services\.json|.*(?:credentials|secrets|signing.properties|id_rsa|id_ed25519).*)(/|$)|\.(?:p12|crt|cer|mobileconfig|hprof|pem|der|key|pfx|jks|keystore|log|db|sqlite|ovpn|har|apk|aab|jar|zip|png|jpg|mp4|heic)$")
+RECOVERY_DATA = re.compile(
+    r"(?i)(^|/)(?:\.HA_RESTORE[^/]*|kids_phone_restore|kids_phone_backup_hold|"
+    r"kids_phone\.household[^/]*|backups|tmp_backups)(?:/|$)|\.(?:tar(?:\.[^/]*)?|tgz)$"
+)
 PATTERNS = {
     "workstation path": rb"/(?:Users|home)/[^/\s]+/|[A-Za-z]:\\Users\\",
     "private address": rb"\b(?:192\.168|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b",
@@ -23,7 +27,7 @@ def audit(path, body):
     # Only this reviewed, project-generated icon may bypass the binary ban.
     if path=="custom_components/kids_phone/brand/icon.png" and hashlib.sha256(body).hexdigest()=="6020bb0a18036ab6b3d157ab3c43305a51d8420b18589afa4208a757026da51f":
         return None
-    if BLOCKED.search(path) or '..' in PurePosixPath(path).parts:
+    if BLOCKED.search(path) or RECOVERY_DATA.search(path) or '..' in PurePosixPath(path).parts:
         return "forbidden filename"
     if len(body) > 1_000_000 or b'\0' in body:
         return "binary or oversized file"

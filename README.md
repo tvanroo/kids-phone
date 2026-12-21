@@ -8,6 +8,10 @@ A Home Assistant integration and two Android apps for a family-managed phone. Th
 
 [Roadmap](ROADMAP.md) · [Implementation checklist](IMPLEMENTATION_STATUS.md) · [Test matrix](TEST_MATRIX.md) · [Deployment](DEPLOYMENT.md) · [Physical pilot](PHYSICAL_DEVICE_TESTING.md) · [Changelog](CHANGELOG.md)
 
+## Restoring a backup
+
+[Keep restored servers isolated until owner review](DEPLOYMENT.md#restore-a-household-while-phones-retain-newer-policies). New Core configuration archives made with the Kids Phone backup hook include a recovery marker. An interrupted backup can also put the source household into review on restart. Older archives and direct file copies need a manual marker.
+
 ## Current implementation
 
 | Component | Implemented in this preview | Still requires work |

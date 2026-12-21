@@ -1,7 +1,6 @@
 """Owner recovery in isolated mobile Chromium. No screenshots, traces or external origins."""
 import asyncio
 import json
-import multiprocessing
 import os
 from pathlib import Path
 import secrets
@@ -13,45 +12,15 @@ from urllib.parse import urlsplit
 os.environ["AIOHTTP_NOSENDFILE"] = "1"
 
 from playwright.async_api import async_playwright
-from live_home import COMPONENT, ROOT, ZipFile, instance, integration, io
-from restore_home import synthetic_household, worker
-
-
-def prepare(root):
-    storage = root / ".storage"
-    storage.mkdir()
-    (storage / "onboarding").write_text(json.dumps(dict(
-        version=4, minor_version=1, key="onboarding",
-        data={"done": ["user", "core_config", "analytics", "integration"]})))
-    _, archive = integration(ROOT)
-    if "KIDS_PHONE_ZIP" in os.environ:
-        assert Path(os.environ["KIDS_PHONE_ZIP"]).read_bytes() == archive
-    with ZipFile(io.BytesIO(archive)) as bundle:
-        bundle.extractall(root / COMPONENT)
-
-    # Use the same real QR enrollments and saved approvals as the restart rehearsal.
-    ctx = multiprocessing.get_context("spawn")
-    parent, child = ctx.Pipe()
-    process = ctx.Process(target=worker, args=(child, root, "snapshot"))
-    process.start()
-    child.close()
-    try:
-        with parent:
-            parent.send(synthetic_household())
-            if not parent.poll(120):
-                raise TimeoutError("Backup preparation timed out")
-            fixture = parent.recv()
-    finally:
-        process.join(15)
-        if process.is_alive():
-            process.terminate()
-            process.join()
-    assert process.exitcode == 0
-    (root / "kids_phone_restore").touch()
-    return fixture
+from live_home import instance
+from restore_home import rehearse
 
 
 async def exercise(root, fixture):
+    # The isolated server needs a completed onboarding flow for interactive login.
+    (root / ".storage" / "onboarding").write_text(json.dumps(dict(
+        version=4, minor_version=1, key="onboarding",
+        data={"done": ["user", "core_config", "analytics", "integration"]})))
     async with instance(root, claim=False) as (hass, call, ca, port):
         provider = hass.auth.get_auth_provider("homeassistant", None)
         await provider.async_initialize()
@@ -59,10 +28,11 @@ async def exercise(root, fixture):
         await provider.async_add_auth("parent", password)
         credentials = await provider.async_get_or_create_credentials({"username": "parent"})
         owner = next(u for u in await hass.auth.async_get_users() if u.is_owner)
+        assert owner.id == fixture["identity"][0]
         await hass.auth.async_link_user(owner, credentials)
         origin = f"https://127.0.0.1:{port}"
         first, second = fixture["keys"]
-        newer = fixture["revision"] + 5
+        newer = fixture["newer"]
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM") or None)
             stage = "login"
@@ -101,10 +71,14 @@ async def exercise(root, fixture):
                 assert await main.evaluate("e=>e.scrollWidth<=e.clientWidth")
                 refresh = main.get_by_role("button", name="Refresh status", exact=True)
                 resume = main.get_by_role("button", name="Resume household", exact=True)
-                assert not await resume.count()
                 assert await phone(first) == {"restoreHold": True}
-                await asyncio.to_thread((root / "kids_phone_restore").rename, root.parent / "used-marker")
-                await refresh.click()
+                if fixture["core"]:
+                    assert await resume.count() == 1
+                    assert not await main.get_by_text("Move kids_phone_restore", exact=False).count()
+                else:
+                    assert not await resume.count()
+                    await asyncio.to_thread((root / "kids_phone_restore").rename, root.parent / "used-marker")
+                    await refresh.click()
                 stage = "owner approval"
                 await resume.click()
                 assert (await call("read"))["restoreHold"]["marker"] is False
@@ -136,7 +110,7 @@ async def exercise(root, fixture):
                 policy = (await phone(first))["policy"]
                 assert policy["revision"] > newer and policy["weekday"] == 26
                 assert policy["approvalPeriods"].keys() == fixture["periods"].keys()
-                assert policy["approvalPeriods"] != fixture["periods"]
+                assert policy["approvalPeriods"] not in (fixture["periods"], fixture["latestPeriods"])
                 assert (await phone(first, policy["revision"]))["policy"] == policy
                 assert await phone(second) == {"restoreHold": True}
                 stage = "phone report"
@@ -167,6 +141,4 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run([sys.executable, __file__, tmp], check=True, timeout=180)
     else:
-        root = Path(sys.argv[1]) / "isolated"
-        root.mkdir()
-        asyncio.run(exercise(root, prepare(root)))
+        rehearse(Path(sys.argv[1]), browser_review=exercise)

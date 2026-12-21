@@ -14,6 +14,10 @@ On a dedicated spare with an authorized test account, follow the [music setup](D
 
 Edit an unsaved setting and switch away from the browser. Verify that the panel clears, including on return to a Home Assistant WebView. Withdraw access from a second parent session and verify the first account cannot reload the child. Repeat while changing networks and after a long screen lock. Check whether the system file picker hides the dashboard during an update approval. Use a desktop browser for the test if the mobile picker discards the approval form. Record the platform and result without screenshots of household data.
 
+## Backup recovery rehearsal
+
+Use an isolated restored test server with an independently verified Home Assistant owner and a protected backup. Check [the startup marker before boot](DEPLOYMENT.md#restore-a-household-while-phones-retain-newer-policies). Require owner review, then verify one phone at a time. Confirm the sibling stays held, spent approvals cannot be reused and prior texts stay hidden. If ordinary controls appear before review, stop and isolate the server. Check Companion separately after linking the trusted phone again.
+
 ## Credential repair rehearsal
 
 Use a dedicated test registration with synthetic data. Start with a healthy phone and verify it refuses repair even with the correct QR. Cancel the attempt in the owner panel. If a test device experiences an unreadable credential, follow the [repair steps](DEPLOYMENT.md#repair-a-phone-credential). Do not clear storage or deliberately invalidate keys on a family phone. Verify the PIN, account, kiosk, text approval periods, sibling isolation and policy revision after reconnecting. If a signed app update coincides with recovery, verify both installed versions, the same phone identity and server addresses, retained restrictions and the new check-in before handoff. A failed write or repeated pending status requires investigation. Keep the device isolated until a fresh process syncs successfully. Record only outcomes and software versions.

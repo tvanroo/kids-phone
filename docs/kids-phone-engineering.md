@@ -99,6 +99,8 @@ Each phase ends with an observable result. A failed check blocks the affected ca
 
 **Exit.** Reject an unexpected signer, wrong package, incompatible version and stale approval. Simulate an offline phone, interrupted installation and only one package updating. Preserve the last safe policy, show the actual installed versions and stop expansion after failure. Test recovery with a compatible signed repair release. Do not assume Android permits downgrades. Verify HACS upgrade and restoration against a test backup.
 
+**Backup acceptance.** Exercise Core configuration backup with and without encryption. Verify that the archive carries the automatic hold marker, the source returns to normal and a failed hold write prevents integration startup. Check a restored household against newer phone policies. No spent grant may run, and resuming one registration must leave the others held. Repeat with an interrupted host and the intended deployment’s backup system. Retain the manual procedure for legacy archives.
+
 ### 9. Run the physical pilot and release review
 
 **Depends on emulator tests and a dedicated spare phone.** Use a test line and synthetic contacts. Record model, OS build, carrier, enrollment path, app versions, installed roles and actual results. Repeat the critical tests from phases 0–8, including screen-off behavior, network changes, power loss and battery use over a full daily schedule. Run an independent household setup from the written guide. Validate on another manufacturer before making broad compatibility claims.

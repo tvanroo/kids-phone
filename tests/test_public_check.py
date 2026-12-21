@@ -9,6 +9,10 @@ from scripts.public_check import audit
 
 
 @pytest.mark.parametrize("path,content", [
+    ("config/.HA_RESTORE", b""), ("config/.HA_RESTORE_RESULT", b""),
+    ("config/kids_phone_backup_hold", b""), ("kids_phone_restore", b""),
+    ("kids_phone.household.old", b""), ("lab/backups/test", b""),
+    ("snapshot.tar", b""), ("homeassistant.tar.gz", b""), ("core.tgz", b""),
     (".env", b""), ("app.jks", b""), ("sample.md", b"\x00"),
     ("demo.txt", b"ghp" + b"_" + b"A"*32),
     ("demo.txt", b"+1" + b"2025550100"),

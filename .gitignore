@@ -40,3 +40,11 @@ credentials*
 google-services.json
 captures/
 *.private.*
+# Home Assistant recovery instructions and household artifacts
+.HA_RESTORE*
+kids_phone_restore
+kids_phone_backup_hold
+kids_phone.household*
+backups/
+tmp_backups/
+*.tgz

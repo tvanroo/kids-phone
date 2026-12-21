@@ -38,6 +38,8 @@ jobs:
         run: python tests/restore_home.py
       - name: Restore a Home Assistant Core configuration archive into an empty directory
         run: KIDS_PHONE_CORE_BACKUP=1 python tests/restore_home.py
+      - name: Verify encrypted Core restore and rejection of invalid passwords
+        run: KIDS_PHONE_CORE_BACKUP=encrypted python tests/restore_home.py
       - name: Verify household isolation and per-phone approval boundaries
         run: python tests/households.py
       - name: Exercise the packaged dashboard in isolated Chrome
@@ -47,3 +49,4 @@ jobs:
           test -x "$PLAYWRIGHT_CHROMIUM"
           python tests/browser_home.py
           python tests/browser_restore.py
+          KIDS_PHONE_CORE_BACKUP=encrypted python tests/browser_restore.py

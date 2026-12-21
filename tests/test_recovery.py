@@ -180,3 +180,102 @@ async def test_restore_codes_are_scoped_and_expire_permanently(tmp_path, monkeyp
         await dispatch("restore_confirm",denied=True,code=code,**args)
         with pytest.raises(KeyError):
             home.phone(device,proof,{})
+
+
+@pytest.mark.asyncio
+async def test_backup_marker_ownership(tmp_path):
+    from custom_components.kids_phone import backup, restore
+
+    hass = SimpleNamespace(config=SimpleNamespace(path=tmp_path.joinpath), data={},
+                           async_add_executor_job=asyncio.to_thread)
+    marker = tmp_path / "kids_phone_backup_hold"
+    await backup.async_pre_backup(hass)
+    await backup.async_post_backup(hass)
+    assert not marker.exists()
+
+    # A failed or incomplete setup can leave only a persisted store.
+    (tmp_path / ".storage").mkdir()
+    (tmp_path / ".storage" / "kids_phone.household").touch()
+    await backup.async_pre_backup(hass)
+    assert await backup.startup_marker(hass)
+    await backup.async_post_backup(hass)
+    assert not marker.exists()
+
+    hass.data["kids_phone"] = SimpleNamespace(state={})
+    manual = tmp_path / "kids_phone_restore"
+    manual.write_text("operator review")
+    await backup.async_pre_backup(hass)
+    assert marker.read_bytes() == b"" and await restore.marked(hass)
+    await backup.async_post_backup(hass)
+    assert not marker.exists()
+
+    assert manual.read_text() == "operator review"
+    # A reserved marker can predate backup, be substituted during backup, or
+    # survive a process exit with no post-backup callback.
+    marker.touch()
+    await backup.async_pre_backup(hass)
+    await backup.async_post_backup(hass)
+    assert marker.exists()
+    marker.rename(tmp_path / "manual")
+
+    await backup.async_pre_backup(hass)
+    marker.rename(tmp_path / "original")
+    marker.touch()
+    with pytest.raises(RuntimeError, match="marker changed"):
+        await backup.async_post_backup(hass)
+    assert marker.exists()
+    marker.rename(tmp_path / "replacement")
+
+    await backup.async_pre_backup(hass)
+    marker.write_text("operator review")
+    with pytest.raises(RuntimeError, match="regular file"):
+        await backup.async_post_backup(hass)
+    assert marker.read_text() == "operator review"
+    marker.rename(tmp_path / "edited")
+
+    await backup.async_pre_backup(hass)
+    restarted = SimpleNamespace(config=hass.config, data={"kids_phone": hass.data["kids_phone"]},
+                                async_add_executor_job=asyncio.to_thread)
+    assert await backup.startup_marker(restarted)
+    await backup.async_pre_backup(restarted)
+    await backup.async_post_backup(restarted)
+    assert await backup.startup_marker(restarted)
+
+
+@pytest.mark.asyncio
+async def test_backup_refuses_marker_link(tmp_path):
+    from custom_components.kids_phone import backup
+
+    hass = SimpleNamespace(config=SimpleNamespace(path=tmp_path.joinpath),
+                           data={"kids_phone": SimpleNamespace(state={})},
+                           async_add_executor_job=asyncio.to_thread)
+    marker = tmp_path / "kids_phone_backup_hold"
+    target = tmp_path / "separate"
+    target.write_text("unrelated")
+    marker.symlink_to(target)
+    with pytest.raises(RuntimeError, match="regular file"):
+        await backup.async_pre_backup(hass)
+    await backup.async_post_backup(hass)
+    assert marker.is_symlink() and target.read_text() == "unrelated"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mismatch", [False, True])
+async def test_archive_marker_survives_failed_hold_persistence(tmp_path, mismatch):
+    pytest.importorskip("homeassistant")
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.storage import Store
+    from custom_components.kids_phone import async_setup_entry
+    from custom_components.kids_phone.policy import initial
+
+    hass = HomeAssistant(str(tmp_path))
+    marker = tmp_path / "kids_phone_backup_hold"
+    marker.touch()
+    old = initial("parent")
+    with patch.object(Store, "async_load", side_effect=[old, old]), \
+         patch.object(Store, "async_save", side_effect=None if mismatch else OSError), \
+         patch("homeassistant.components.websocket_api.async_register_command") as register:
+        with pytest.raises(RuntimeError if mismatch else OSError):
+            await async_setup_entry(hass, None)
+        register.assert_not_called()
+    assert marker.is_file() and "kids_phone" not in hass.data

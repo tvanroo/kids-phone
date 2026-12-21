@@ -45,38 +45,60 @@ async def await_saved_identity(root, expected):
             await asyncio.sleep(0.2)
 
 
-async def core_backup(hass, snapshot):
+async def core_backup(hass, snapshot, password):
     """Use only the synthetic server's local Home Assistant Core backup agent."""
     from homeassistant.components.backup import async_get_manager
+    from homeassistant.components.backup.manager import IncorrectPasswordError
     from homeassistant.setup import async_setup_component
 
     assert await async_setup_component(hass, "backup", {})
     await hass.async_block_till_done()
     manager = async_get_manager(hass)
+    assert "kids_phone" in manager.platforms
     agent, = manager.local_backup_agents
+    marker = Path(hass.config.path("kids_phone_backup_hold"))
     if snapshot:
         await manager.async_create_backup(
             agent_ids=[agent], include_addons=None, include_all_addons=False,
             include_database=False, include_folders=None, include_homeassistant=True,
-            name="Synthetic household", password=None)
+            name="Synthetic household", password=password)
+        assert not await asyncio.to_thread(marker.exists), "Backup marker left on source"
         return
 
     backups, errors = await manager.async_get_backups()
     assert not errors
     backup_id, = backups
+    assert backups[backup_id].agents[agent].protected == (password is not None)
     # Let the worker exit normally. The parent runs Core's startup extraction
     # only in a separate, newly created directory before starting the next worker.
     requests = []
     async def restart(call):
         requests.append(call.service)
     hass.services.async_register("homeassistant", "restart", restart)
-    await manager.async_restore_backup(
-        backup_id, agent_id=agent, password=None, restore_addons=None,
-        restore_database=False, restore_folders=None, restore_homeassistant=True)
+    async def restore(value):
+        await manager.async_restore_backup(
+            backup_id, agent_id=agent, password=value, restore_addons=None,
+            restore_database=False, restore_folders=None, restore_homeassistant=True)
+
+    if password is not None:
+        instruction = Path(hass.config.path(".HA_RESTORE"))
+        store = Path(hass.config.path(".storage", "kids_phone.household"))
+        before = await asyncio.to_thread(store.read_bytes)
+        for invalid in (None, secrets.token_urlsafe(32)):
+            try:
+                await restore(invalid)
+            except IncorrectPasswordError:
+                pass
+            else:
+                raise AssertionError("Unexpected restore authorization")
+            assert not requests and not await asyncio.to_thread(instruction.exists)
+            assert await asyncio.to_thread(store.read_bytes) == before
+        print("PASS missing and incorrect passwords left live household unchanged", flush=True)
+    await restore(password)
     assert requests == ["restart"]
 
 
-def extract_core_backup(source):
+def extract_core_backup(source, password):
     from homeassistant.backup_restore import restore_backup
 
     instruction = source / ".HA_RESTORE"
@@ -84,13 +106,15 @@ def extract_core_backup(source):
     archive = Path(request["path"])
     if (not archive.is_file() or archive.is_symlink() or
             archive.resolve().parent != source.resolve() / "backups" or
-            request["remove_after_restore"] or request["password"] is not None or
+            request["remove_after_restore"] or request["password"] != password or
             not request["restore_homeassistant"] or request["restore_database"]):
         raise RuntimeError("Expected local synthetic configuration backup")
     # Core clears the destination. Never accept an existing directory or a supplied path.
     fresh = Path(tempfile.mkdtemp(dir=source.parent))
     instruction.rename(fresh / instruction.name)
     assert restore_backup(str(fresh))
+    assert not (fresh / instruction.name).exists()
+    assert (fresh / "kids_phone_backup_hold").is_file(), "Backup omitted recovery marker"
     assert json.loads((fresh / ".HA_RESTORE_RESULT").read_bytes())["success"] is True
     return fresh
 
@@ -153,7 +177,7 @@ async def exercise(root, phase, fixture):
                 await admin("decision", id=request, approve=True, minutes=1)
                 if fixture["core"]:
                     await await_saved_identity(root, fixture["identity"])
-                    await core_backup(hass, True)
+                    await core_backup(hass, True, fixture["password"])
                 return
 
             if phase == "advance":
@@ -175,7 +199,7 @@ async def exercise(root, phase, fixture):
                 fixture["newer"] = latest["revision"]
                 assert fixture["newer"] >= fixture["revision"] + 3
                 if fixture["core"]:
-                    await core_backup(hass, False)
+                    await core_backup(hass, False, fixture["password"])
                 return
 
             for service in rules:
@@ -188,14 +212,17 @@ async def exercise(root, phase, fixture):
                 hold = data["restoreHold"]
                 assert hold["revision"] == fixture["revision"] and hold["phones"] == 2
                 assert hold["children"]["Demo"]["profile"] == "Young Kids"
-                assert hold["marker"] == (phase == "hold")
+                assert hold["marker"] == (phase == "hold" and not fixture["core"])
                 assert await phone(first, request=fixture["request"], kind="unlock") == held
                 await admin("family", numbers=[], owner_denied=True)
                 await admin("claim", owner_denied=True)
                 args = dict(session=hold["session"], expectedRevision=hold["revision"], confirm=True)
                 await admin("restore_resume", denied=True, **args)
                 if phase == "hold":
-                    await admin("restore_resume", owner_denied=True, **args)
+                    if fixture["core"]:
+                        await admin("restore_resume", owner_denied=True, **dict(args, confirm=False))
+                    else:
+                        await admin("restore_resume", owner_denied=True, **args)
                     fixture["holdSession"] = hold["session"]
                     return
                 assert hold["session"] == fixture["holdSession"]
@@ -247,7 +274,7 @@ def worker(pipe, root, phase):
         pipe.send(fixture)
 
 
-def rehearse(directory):
+def rehearse(directory, *, browser_review=None):
     root = directory / "isolated"
     root.mkdir()
     _, archive = integration(ROOT)
@@ -255,7 +282,11 @@ def rehearse(directory):
         assert Path(os.environ["KIDS_PHONE_ZIP"]).read_bytes() == archive
     with ZipFile(BytesIO(archive)) as bundle:
         bundle.extractall(root / COMPONENT)
-    fixture = synthetic_household(core=os.getenv("KIDS_PHONE_CORE_BACKUP") == "1")
+    mode = os.getenv("KIDS_PHONE_CORE_BACKUP", "0")
+    if mode not in {"0", "1", "encrypted"}:
+        raise ValueError("Expected backup mode 0, 1 or encrypted")
+    fixture = synthetic_household(core=mode != "0")
+    fixture["password"] = secrets.token_urlsafe(32) if mode == "encrypted" else None
 
     def launch(phase):
         nonlocal fixture
@@ -285,7 +316,7 @@ def rehearse(directory):
     launch("advance")
     assert store.read_bytes() != backup
     if fixture["core"]:
-        root = extract_core_backup(root)
+        root = extract_core_backup(root, fixture.pop("password"))
         assert (root / ".storage" / store.name).read_bytes() == backup
         assert saved_identity(root) == fixture["identity"], "Missing restored owner or integration"
         with ZipFile(BytesIO(archive)) as bundle:
@@ -295,9 +326,16 @@ def rehearse(directory):
     else:
         store.write_bytes(backup)
     marker = root / "kids_phone_restore"
-    marker.touch()
+    if not fixture["core"]:
+        marker.touch()
+    if browser_review is not None:
+        asyncio.run(browser_review(root, fixture))
+        return
     launch("hold")
-    marker.rename(directory / "consumed-marker")
+    if fixture["core"]:
+        assert not marker.exists() and not (root / "kids_phone_backup_hold").exists()
+    else:
+        marker.rename(directory / "consumed-marker")
     launch("resume")
     launch("restart")
 

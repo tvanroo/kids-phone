@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Home Assistant Core configuration backups now carry a recovery marker. A restored household requires owner review and per-phone verification. An interrupted backup can trigger that same review on the source server.
+* Added encrypted backup and mobile recovery rehearsals. The public repository checks reject Home Assistant restore instructions and backup archives.
 * Rehearse a local Home Assistant Core configuration backup, clean extraction and protected household recovery in the isolated test suite.
 * Resume phone repair when only the approved reserve remains. Reuse a readable reserve on rescan and stop the current sync if saving the replacement fails.
 * Require uninterrupted foreground access to finish offline PIN setup and unlock. Clear pending entries when the screen loses focus, show the retry countdown and reject a superseded result.

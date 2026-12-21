@@ -3,6 +3,8 @@ import asyncio
 import json
 import hashlib
 import os
+import secrets
+import tempfile
 from pathlib import Path
 import sys
 
@@ -36,13 +38,24 @@ async def test_pair(tmp_path):
         after = await asyncio.to_thread(descriptor, update/"agent.apk", update/"launcher.apk")
         assert after == json.loads((update/"update.json").read_text())
         assert after["version"] > before["version"] and after["signer"] == before["signer"]
-    for phase in ("android","android-resume"):
-        await run_phase(tmp_path,phase)
-    if os.getenv("KIDS_PHONE_RESTORE_TEST")=="1":
-        # Both server processes have exited. Only the disposable household is rolled back.
-        (tmp_path/".restore-snapshot").replace(tmp_path/".storage"/"kids_phone.household")
-        (tmp_path/"kids_phone_restore").touch()
-        await run_phase(tmp_path,"android-restore")
+    with tempfile.TemporaryDirectory(dir=tmp_path) as directory:
+        source = Path(directory) / "source"
+        source.mkdir()
+        for phase in ("android","android-resume"):
+            await run_phase(source,phase)
+        if os.getenv("KIDS_PHONE_RESTORE_TEST")=="1":
+            if os.getenv("KIDS_PHONE_CORE_BACKUP")=="encrypted":
+                # Core must have extracted a new configuration, including the private
+                # fixture identifier and an automatic hold, without a manual marker.
+                target, = (p for p in Path(directory).iterdir() if p != source)
+                assert (target/"kids_phone_backup_hold").is_file()
+                assert not (target/"kids_phone_restore").exists()
+                assert (target/".android-pair-test").read_bytes() == (source/".android-pair-test").read_bytes()
+            else:
+                target = source
+                (target/".restore-snapshot").replace(target/".storage"/"kids_phone.household")
+                (target/"kids_phone_restore").touch()
+            await run_phase(target,"android-restore")
 
 
 async def run_phase(tmp_path,phase):
@@ -165,9 +178,13 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
             await forward(port,"tcp:18464")
         if restoring:
             hold=(await admin("read"))["restoreHold"]
-            assert hold["phones"]==2 and hold["marker"]
+            assert hold["phones"]==2
             root=Path(hass.config.config_dir)
-            await asyncio.to_thread((root/"kids_phone_restore").rename,root/".used-marker")
+            if os.getenv("KIDS_PHONE_CORE_BACKUP")=="encrypted":
+                assert not hold["marker"] and not await asyncio.to_thread((root/"kids_phone_backup_hold").exists)
+            else:
+                assert hold["marker"]
+                await asyncio.to_thread((root/"kids_phone_restore").rename,root/".used-marker")
             await admin("restore_resume",session=hold["session"],expectedRevision=hold["revision"],confirm=True)
             hass.states.async_set("zone.test","0",{"latitude":0,"longitude":0,"radius":125})
             await step(b,"restoreHeld")
@@ -564,10 +581,16 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         snapshot=await admin("read")
         review=snapshot["children"]["B"]["switchRule"]
         assert review["state"]=="pending" and snapshot["revision"]==revision
+        archive_password = None
         if os.getenv("KIDS_PHONE_RESTORE_TEST")=="1":
-            import shutil
             root=Path(hass.config.config_dir)
-            await asyncio.to_thread(shutil.copyfile,root/".storage"/"kids_phone.household",root/".restore-snapshot")
+            if os.getenv("KIDS_PHONE_CORE_BACKUP")=="encrypted":
+                from restore_home import core_backup
+                archive_password = secrets.token_urlsafe(32)
+                await core_backup(hass, True, archive_password)
+            else:
+                import shutil
+                await asyncio.to_thread(shutil.copyfile,root/".storage"/"kids_phone.household",root/".restore-snapshot")
         await step(b,"profileSwitch",weekend=90)
         await admin("switch_approve",child="B",expectedId=rule,expectedRevision=revision,
                     reviewId=review["reviewId"])
@@ -580,6 +603,10 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         await admin("revoke", device=devices["A"])
         await step(a, "revoked")
         await step(b, "sync", expected=20)
+        if archive_password:
+            from restore_home import extract_core_backup
+            await core_backup(hass, False, archive_password)
+            await asyncio.to_thread(extract_core_backup, root, archive_password)
     finally:
         # A restarted emulator can lose its reverse mappings. Continue cleanup
         # on the other emulator and preserve the original test failure.

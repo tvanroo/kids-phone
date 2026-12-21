@@ -17,7 +17,7 @@ async def async_setup_entry(hass, entry):
     from homeassistant.helpers import entity_registry
     from homeassistant.auth.permissions.const import POLICY_READ
     from homeassistant.exceptions import HomeAssistantError
-    from . import pauses, rewards, switches, restore, repair
+    from . import backup, pauses, rewards, switches, restore, repair
     from .policy import RIGHTS, Household, initial, effective, attach_boundary, companion_health, digest
 
     from .policy import app_report, report_health, reported_settings
@@ -68,11 +68,14 @@ async def async_setup_entry(hass, entry):
     store=Store(hass,1,"kids_phone.household",private=True,atomic_writes=True)
     state=await store.async_load()
     # Hold restored data before registering any action, panel or sync endpoint.
-    if await restore.marked(hass):
+    archived = await backup.startup_marker(hass)
+    if archived or await restore.marked(hass):
         state=restore.quarantine(state)
         await store.async_save(state)
         if await Store(hass,1,"kids_phone.household",private=True,read_only=True).async_load()!=state:
             raise RuntimeError("Could not persist Kids Phone restore hold")
+        if archived:
+            await backup.consume(hass, archived)
     household=Household(state)
     lock=asyncio.Lock()
     errors=(KeyError,TypeError,ValueError,AttributeError,PermissionError,IndexError)
