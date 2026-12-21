@@ -31,6 +31,7 @@ async def issue_ticket(admin, origin, *, as_guest=False):
 
 async def zone_permissions(hass, admin, helper, origin):
     """A full Kids Phone delegation cannot substitute for native entity access."""
+    from homeassistant.auth.const import GROUP_ID_READ_ONLY
     from homeassistant.auth.permissions.const import POLICY_READ
 
     zone="zone.synthetic_school"
@@ -50,6 +51,16 @@ async def zone_permissions(hass, admin, helper, origin):
     owner=await admin("read")
     assert zone in owner["availableZones"]
     assert owner["profiles"][profile]["school"]["zone"]==zone
+    # Keep the original WebSocket open across both native group updates.
+    before=await admin("access",as_guest=True)
+    assert set(before)=={"accessStamp"}
+    await hass.auth.async_update_user(helper,group_ids=[GROUP_ID_READ_ONLY])
+    allowed=await admin("read",as_guest=True)
+    assert allowed["profiles"][profile]["school"]["zone"]==zone
+    assert before["accessStamp"]!=allowed["accessStamp"]
+    assert await admin("access",as_guest=True)=={"accessStamp":allowed["accessStamp"]}
+    await hass.auth.async_update_user(helper,group_ids=[])
+    assert await admin("access",as_guest=True)==before
     guest=await admin("read",as_guest=True)
     assert zone not in json.dumps(guest)
     await admin("preview",denied=True,name=profile,settings={})

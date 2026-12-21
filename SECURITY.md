@@ -10,6 +10,14 @@ Pairing checks zone access when the QR is issued, when the phone requests or ren
 
 Companion links require device and location permissions plus read access to the current and replacement trackers. Sensor freshness is limited to readable entities from the same Companion device. These checks govern Kids Phone. They do not change access through other Home Assistant dashboards or services.
 
+## Open dashboard sessions
+
+Every management command checks the current Home Assistant account. An open dashboard checks its access again five seconds after each successful check, with a five-second response deadline. This check returns only a comparison value for the signed-in user's permissions and visible location entities. It never authorizes a command. It does not include sensor readings or coordinates. Ordinary dashboard reads time out after ten seconds.
+
+The panel clears its contents after lost or changed access, an offline event, a failed check or a timeout. Adding or removing visible location entities can also trigger a refresh prompt. Unsaved edits are discarded. Select **Refresh status** to reload with the current permissions. A late response cannot restore a previous view after disconnection or account change.
+
+Browser suspension, background timer throttling and blocking dialogs can delay checks. A stale view is cleared on return to a visible tab when the last successful check is more than ten seconds old. Server checks cannot recall previously delivered information, screenshots or cached copies. Lock the parent device before leaving it unattended.
+
 ## Guardian access changes
 
 Home Assistant checks the approving account and Kids Phone permissions again before sending an unlock or extra-time approval. Approvals saved by older versions without a reviewer expire on reconciliation. Ask again with a fresh request. Removing rights cancels affected approvals even if restored later. An account disabled at delivery cannot authorize a new session. To withdraw access permanently, remove the guardian’s Kids Phone permissions before disabling the account.

@@ -3,6 +3,7 @@ import asyncio
 from copy import deepcopy
 from inspect import isawaitable
 import json
+import secrets
 import time
 from pathlib import Path
 
@@ -24,6 +25,20 @@ async def async_setup_entry(hass, entry):
                 and item.entity_id.partition(".")[0] in ("device_tracker","sensor","binary_sensor")
                 and user.permissions.check_entity(item.entity_id,POLICY_READ)}
 
+
+    # A comparison value only. Never accept this as proof of access.
+    session_salt=secrets.token_hex(32)
+    def access_stamp(user,rights,state):
+        scope=[session_salt,user.id,sorted(rights)]
+        if "location" in rights:
+            zones=set(hass.states.async_entity_ids("zone"))
+            for profile in state["profiles"].values():
+                zones.update(profile["zones"])
+            for child in state["children"].values():
+                zones.update(child["overrides"].get("zones",()))
+            scope.append(sorted(z for z in zones if user.permissions.check_entity(z.lower(),POLICY_READ)))
+            scope.append(sorted(mobile_entities(user).items()))
+        return digest(json.dumps(scope,separators=(",",":")))
 
     if "kids_phone" in hass.data:
         return False
@@ -158,7 +173,8 @@ async def async_setup_entry(hass, entry):
     @websocket_api.async_response
     async def manage(hass, connection, msg):
         async def action(h):
-            if connection.user.is_active is False or connection.user.system_generated is True:
+            current=await hass.auth.async_get_user(connection.user.id)
+            if current is not connection.user or not current.is_active or current.system_generated:
                 raise PermissionError
             if h.state is None:
                 if not connection.user.is_admin: raise PermissionError
@@ -173,6 +189,10 @@ async def async_setup_entry(hass, entry):
                                can_read_zone=lambda z: connection.user.permissions.check_entity(z.lower(),POLICY_READ),
                                zone_exists=lambda z: z in hass.states.async_entity_ids("zone"))
             grants=h.state["permissions"]
+            if op=="access":
+                if msg["args"] or not grants.get(uid):
+                    raise PermissionError
+                return {"accessStamp":access_stamp(current,grants[uid],h.state)}
             can_notify={"manage","unlock"}.issubset(grants.get(uid,()))
             if op=="request_events":
                 args=msg["args"]
@@ -232,12 +252,19 @@ async def async_setup_entry(hass, entry):
             if msg["op"]=="permissions":
                 target=await hass.auth.async_get_user(msg["args"]["user"])
                 if not target or not target.is_active or target.system_generated: raise PermissionError
-            data=await change(action)
+            if msg["op"]=="access":
+                # No copy, write, dashboard payload or audit event for a heartbeat.
+                async with lock:
+                    data=await action(household)
+            else:
+                data=await change(action)
             # Legacy panels treat every successful WebSocket response as a saved change.
             if data.get("ok") is False and not (
                 msg["op"]=="confirm" and msg["args"].get("reportAttempts") is True
             ):
                 raise ValueError
+            if msg["op"]=="read" and data.get("rights"):
+                data["accessStamp"]=access_stamp(connection.user,data["rights"],household.state)
             if msg["op"]=="read" and "location" in data.get("rights",[]):
                 data["availableZones"]=sorted(zone for zone in hass.states.async_entity_ids("zone")
                     if connection.user.permissions.check_entity(zone,POLICY_READ))

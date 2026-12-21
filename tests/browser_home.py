@@ -475,16 +475,41 @@ async def exercise(root):
                             break
                         await asyncio.sleep(.1)
                     else: raise AssertionError
-                    await approve.click()
+                    # The open guardian screen must clear without a click or a refresh.
                     await guardian.get_by_text("Access denied.",exact=False).wait_for()
+                    await call("decision",denied=True,id=second["request"],approve=True,minutes=1)
                     assert not await guardian.get_by_text("Demo",exact=False).count()
                     assert not await approve.count()
                     assert (await phone(second))["decision"]["state"]=="pending"
                     await refresh_guest.click()
                     await guardian.get_by_text("Access denied.",exact=False).wait_for()
                     assert not await guardian.get_by_text("Demo",exact=False).count()
+                    stage="native zone withdrawal on the open dashboard"
+                    from homeassistant.auth.const import GROUP_ID_READ_ONLY
+                    zone="zone.test_school"
+                    hass.states.async_set(zone,"0",dict(latitude=0,longitude=0,radius=90))
+                    await hass.auth.async_update_user(helper,group_ids=[GROUP_ID_READ_ONLY])
+                    await call("permissions",user=helper.id,rights=["profiles","location"])
+                    await call("profile",name="Young Kids",settings={"zones":[zone],"school":{"zone":zone}})
+                    await refresh_guest.click()
+                    await guardian.get_by_text("Starter profiles",exact=True).wait_for()
+                    assert await guardian.locator("option").filter(has_text=zone).count()
+                    await hass.auth.async_update_user(helper,group_ids=[])
+                    await guardian.get_by_text("Access changed.",exact=False).wait_for()
+                    assert not await guardian.locator("option").filter(has_text=zone).count()
+                    assert not await guardian.get_by_text("Demo",exact=False).count()
+                    await refresh_guest.click()
+                    await guardian.get_by_text("Starter profiles",exact=True).wait_for()
+                    assert not await guardian.locator("option").filter(has_text=zone).count()
+                    assert await guardian.get_by_text("Editing and pairing require",exact=False).count()
+                    print("PASS native permission loss clears an open browser and reloads a redacted view",flush=True)
+                    stage="deactivate guardian with dashboard open"
+                    await hass.auth.async_deactivate_user(helper)
+                    await guardian.get_by_text("Starter profiles",exact=True).wait_for(state="detached")
+                    assert not await guardian.get_by_text("Demo",exact=False).count()
+                    print("PASS account deactivation clears the active dashboard",flush=True)
                     await separate.close()
-                    print("PASS restricted guardian login, approval and live permission withdrawal",flush=True)
+                    print("PASS restricted guardian login, approval and automatic lock after permission withdrawal",flush=True)
                 except Exception as err:
                     print("Browser check failed",stage,type(err).__name__,err.__traceback__.tb_lineno,flush=True)
                     raise RuntimeError("Browser behavior failed") from None

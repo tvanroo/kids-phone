@@ -1,29 +1,98 @@
 class KidsPanel extends HTMLElement {
+  generation=0;
   set hass(h) {
-    this.h = h;
-    if (!this.root) {
-      this.root = this.attachShadow({mode:"open"});
+    const changed=this.h && (this.h.user?.id!==h.user?.id || this.h.connection!==h.connection);
+    this.h=h;
+    if(h.connected===false && this.root?.querySelector("main")){
+      this.lock();
+    }else if(!this.root || changed){
+      this.root??=this.attachShadow({mode:"open"});
       this.refresh();
     }
   }
-  async call(op,args={}) {
+  connectedCallback(){
+    if(this.root&&!this.root.querySelector("main"))this.refresh();
+    this.resume=()=>{
+      if(document.hidden || !this.stamp)return;
+      if(Date.now()-this.checked>10000)this.lock();
+      else this.checkAccess();
+    };
+    document.addEventListener("visibilitychange",this.resume);
+    window.addEventListener("pageshow",this.resume);
+    this.offline=()=>this.lock();
+    window.addEventListener("offline",this.offline);
+    window.addEventListener("pagehide",this.offline);
+  }
+  disconnectedCallback(){
+    this.invalidate();
+    this.root?.replaceChildren();
+    document.removeEventListener("visibilitychange",this.resume);
+    window.removeEventListener("pageshow",this.resume);
+    window.removeEventListener("offline",this.offline);
+    window.removeEventListener("pagehide",this.offline);
+  }
+  invalidate(){
+    this.generation++;
+    clearTimeout(this.timer);
+    clearTimeout(this.deadline);
+    this.stamp=null;
+    this.checking=false;
+  }
+  lock(message="Access could not be verified. Reconnect to Home Assistant and refresh."){
+    this.invalidate();
+    const main=this.root?.querySelector("main");
+    if(!main)return;
+    const alert=main.querySelector("#error");
+    alert.textContent=message;
+    alert.dataset.denied="true";
+    const retry=document.createElement("button");
+    retry.textContent="Refresh status";
+    retry.onclick=()=>this.refresh();
+    main.replaceChildren(main.querySelector("h1"),alert,retry);
+  }
+  watch(){
+    this.checked=Date.now();
+    this.timer=setTimeout(()=>this.checkAccess(),5000);
+  }
+  async checkAccess(){
+    if(!this.stamp || this.checking)return;
+    this.checking=true;
+    const generation=this.generation;
+    clearTimeout(this.timer);
+    this.deadline=setTimeout(()=>{if(generation===this.generation)this.lock()},5000);
     try{
-      return await this.h.callWS({type:"kids_phone/manage",op,args});
-    }catch(error){
-      if(error?.code==="access_denied"){
-        const main=this.root.querySelector("main");
-        const alert=main.querySelector("#error");
-        alert.textContent="Access denied. Check your Kids Phone permissions with a parent, then refresh.";
-        alert.dataset.denied="true";
-        const retry=document.createElement("button");
-        retry.textContent="Refresh status";
-        retry.onclick=()=>this.refresh();
-        main.replaceChildren(main.querySelector("h1"),alert,retry);
+      const result=await this.call("access");
+      if(generation!==this.generation)return;
+      clearTimeout(this.deadline);
+      this.checking=false;
+      if(result?.accessStamp!==this.stamp){
+        this.lock("Access changed. Refresh to load the current permissions.");
+        return;
       }
+      this.watch();
+    }catch{
+      if(generation===this.generation)this.lock();
+    }
+  }
+  async call(op,args={}) {
+    const generation=this.generation;
+    try{
+      const result=await this.h.callWS({type:"kids_phone/manage",op,args});
+      if(generation!==this.generation)throw Error();
+      return result;
+    }catch(error){
+      if(generation===this.generation && error?.code==="access_denied")
+        this.lock("Access denied. Check your Kids Phone permissions with a parent, then refresh.");
       throw error;
     }
   }
   async refresh(){
+    this.invalidate();
+    const generation=this.generation;
+    const call=(op,args)=>{
+      if(generation!==this.generation)throw Error();
+      return this.call(op,args);
+    };
     const root=this.root;
     root.innerHTML=`<style>
     :host{display:block;background:var(--primary-background-color);color:var(--primary-text-color);height:100%;overflow:auto}
@@ -51,6 +120,7 @@ class KidsPanel extends HTMLElement {
     const el=(parent,tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;parent.append(node);return node};
     const main=root.querySelector("main");
     const err=()=>{
+      if(generation!==this.generation)return;
       const alert=root.querySelector("#error");
       if(!alert.dataset.denied)alert.textContent="Changes could not be confirmed. Refresh before retrying and check your permissions and settings.";
     };
@@ -178,14 +248,27 @@ class KidsPanel extends HTMLElement {
     };
     const block=title=>{const item=el(main,"section");el(item,"strong",title);return item};
     try{
-      const d=await this.call("read");
-      if(d.setup){btn(main,"Designate me as first parent",async()=>{await this.call("claim");await this.refresh()});return}
+      if(this.h.connected===false)return this.lock();
+      this.deadline=setTimeout(()=>{if(generation===this.generation)this.lock()},10000);
+      let d;
+      try{d=await call("read")}catch{
+        if(generation===this.generation)this.lock();
+        return;
+      }
+      if(generation!==this.generation)return;
+      clearTimeout(this.deadline);
+      if(this.h.connected===false)return this.lock();
+      if(d.accessStamp){
+        this.stamp=d.accessStamp;
+        this.watch();
+      }
+      if(d.setup){btn(main,"Designate me as first parent",async()=>{await call("claim");await this.refresh()});return}
       if(d.recovery){
         const recovery=block("Recover parent access");
         el(recovery,"p","No active parent has all permissions. As the Home Assistant owner, you can restore full access to your account. This removes inactive accounts’ grants and pending enrollments. Confirmed phones and child settings stay in place.");
         btn(recovery,"Recover full access",async()=>{
           if(!confirm("Grant full parent permissions to your Home Assistant owner account?"))return;
-          await this.call("recover",{confirm:true});
+          await call("recover",{confirm:true});
           await this.refresh();
         });
         if(!d.rights)return;
@@ -201,7 +284,7 @@ class KidsPanel extends HTMLElement {
       const save=async(op,args)=>{
         main.querySelector("#saved")?.remove();
         if(["child","family","profile","reset"].includes(op))args.expectedRevision=d.revision;
-        await this.call(op,args);
+        await call(op,args);
         await this.refresh();
         if(root.querySelector("#error").textContent)return;
         const success=el(root.querySelector("main"),"p","Saved in Home Assistant. Phones report changes after sync.");
@@ -521,7 +604,7 @@ class KidsPanel extends HTMLElement {
             }
             entry.value="";
             message.textContent="";
-            const result=await this.call("confirm",{device:id,confirmation,reportAttempts:true});
+            const result=await call("confirm",{device:id,confirmation,reportAttempts:true});
             if(result?.ok===false && result.remaining!==0){
               message.textContent="Code did not match. Check the latest code on this phone."+
                 (result.remaining===1?" One attempt left.":result.remaining===2?" Two attempts left.":"");
@@ -759,7 +842,7 @@ class KidsPanel extends HTMLElement {
           const l=field(b,"Local HTTPS address",location.origin);
           const e=field(b,"External HTTPS address");
           btn(b,"Pair phone",async()=>{
-            const {qr}=await this.call("pair",{child:name,hosts:[l.value,e.value]});
+            const {qr}=await call("pair",{child:name,hosts:[l.value,e.value]});
             b.querySelector("img")?.remove();const img=el(b,"img");img.src=qr;img.alt="Single-use pairing code. Refresh status after scanning.";setTimeout(()=>img.remove(),180000);
           })
         }
@@ -886,7 +969,7 @@ class KidsPanel extends HTMLElement {
             if(!schoolStart.reportValidity()||!schoolEnd.reportValidity())return;
             settings.school={zone:zone.value,start:schoolStart.value,end:schoolEnd.value};
             settings.zones=zone.value?[zone.value]:[];
-            const preview=await this.call("preview",{name,settings});
+            const preview=await call("preview",{name,settings});
             if(confirm("Apply to "+(preview.affected.join(", ")||"this profile")+"?"))await save("profile",{name,settings})});
         }
       }

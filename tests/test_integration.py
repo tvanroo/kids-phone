@@ -13,7 +13,9 @@ async def test_registration(tmp_path):
     hass = HomeAssistant(str(tmp_path))
     http = MagicMock()
     http.async_register_static_paths = AsyncMock()
-    with patch.object(type(hass), "http", http, create=True), \
+    auth=MagicMock()
+    with patch.object(type(hass), "auth", auth, create=True), \
+         patch.object(type(hass), "http", http, create=True), \
          patch("homeassistant.components.panel_custom.async_register_panel", new_callable=AsyncMock) as panel, \
          patch("homeassistant.components.websocket_api.async_register_command") as ws:
         assert await async_setup_entry(hass, None)
@@ -30,6 +32,8 @@ async def test_registration(tmp_path):
         conn = MagicMock()
         conn.user.id = "parent"
         conn.user.is_admin = True
+        conn.user.system_generated = False
+        auth.async_get_user=AsyncMock(return_value=conn.user)
 
         async def dispatch(op, **args):
             conn.reset_mock()
@@ -86,6 +90,8 @@ async def test_pending_issuer_and_durable_replacement(tmp_path):
         assert (await post(renew)).status==403
         conn=MagicMock()
         conn.user.id="parent"
+        conn.user.system_generated=False
+        auth.async_get_user.side_effect=lambda uid: conn.user if uid=="parent" else issuer
         args=dict(device=device,confirmation=first)
         await ws.call_args.args[1].__wrapped__(hass,conn,dict(id=1,op="confirm",args=args))
         conn.send_error.assert_called_once()

@@ -23,6 +23,7 @@ async def test_owner_recovery(tmp_path):
     owner, parent, helper = user("owner", True), user("parent"), user("helper")
     directory = [owner, parent, helper]
     auth = MagicMock()
+    auth.async_get_user = AsyncMock(side_effect=lambda uid: next((u for u in directory if u.id==uid),None))
     auth.async_get_users = AsyncMock(side_effect=lambda: list(directory))
     with patch.object(type(hass), "http", http, create=True), \
          patch.object(type(hass), "auth", auth, create=True), \

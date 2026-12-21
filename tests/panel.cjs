@@ -933,3 +933,115 @@ test("restricted locations cannot be overwritten through redacted controls",asyn
   for(const label of ["Confirm phone","Pair phone","Add child","Save child","Duplicate","Save tracker link"])
     assert.ok(!buttons.includes(label),label);
 });
+
+async function sessionPanel(t) {
+  const {window}=new JSDOM("<body></body>",{runScripts:"outside-only"});
+  t.after(()=>window.close());
+  const timers=new Map();
+  let seq=0;
+  window.setTimeout=(fn,delay)=>{timers.set(++seq,{fn,delay});return seq};
+  window.clearTimeout=id=>timers.delete(id);
+  window.eval(fs.readFileSync("custom_components/kids_phone/panel.js","utf8"));
+  const panel=window.document.createElement("kids-phone-panel");
+  window.document.body.append(panel);
+  const data={accessStamp:"first",rights:["unlock"],children:{Sample:{profile:"Primary"}},devices:{}};
+  panel.hass={user:{id:"first"},callWS:async({op})=>op==="read"?data:{accessStamp:data.accessStamp}};
+  await new Promise(setImmediate);
+  const visible=()=>panel.shadowRoot.textContent.includes("Sample");
+  assert.ok(visible());
+  function tick(){
+    assert.equal(timers.size,1);
+    const [id,timer]=timers.entries().next().value;
+    assert.equal(timer.delay,5000);
+    timers.delete(id);
+    return timer.fn();
+  }
+  return {panel,visible,tick,timers,window,data};
+}
+
+test("access checks preserve active forms and clear stale data on partial permission loss",async t=>{
+  const {panel,visible,tick,timers,data}=await sessionPanel(t);
+  const main=panel.shadowRoot.querySelector("main");
+  const control=main.querySelector("section");
+  await tick();
+  assert.ok(visible());
+  assert.equal(main.querySelector("section"),control);
+  data.accessStamp="changed";
+  await tick();
+  assert.ok(!visible());
+  assert.match(main.textContent,/Access changed/);
+  assert.equal(timers.size,0);
+});
+
+test("a stalled access check times out and a late success cannot restore data",async t=>{
+  const {panel,visible,tick,timers}=await sessionPanel(t);
+  let finish;
+  panel.h.callWS=()=>new Promise(resolve=>finish=resolve);
+  const response=tick();
+  tick();
+  assert.ok(!visible());
+  finish({accessStamp:"first"});
+  await response;
+  assert.ok(!visible());
+  assert.equal(timers.size,0);
+});
+
+test("switching accounts ignores a late read and disconnect clears the panel",async t=>{
+  const {panel,visible,timers,data}=await sessionPanel(t);
+  let finish;
+  panel.h.callWS=()=>new Promise(resolve=>finish=resolve);
+  const previous=panel.refresh();
+  panel.hass={user:{id:"second"},callWS:async()=>({...data,children:{}})};
+  await new Promise(setImmediate);
+  finish(data);
+  await previous;
+  assert.ok(!visible());
+  assert.equal(timers.size,1);
+  panel.remove();
+  assert.equal(timers.size,0);
+  assert.equal(panel.shadowRoot.textContent,"");
+});
+
+test("offline and page exit immediately clear protected data",async t=>{
+  for(const event of ["offline","pagehide"]){
+    const {window,visible,timers}=await sessionPanel(t);
+    window.dispatchEvent(new window.Event(event));
+    assert.ok(!visible());
+    assert.equal(timers.size,0);
+  }
+});
+
+test("disconnect during refresh blocks late data and retry until reconnected",async t=>{
+  const {panel,visible,timers,data}=await sessionPanel(t);
+  let finish;
+  panel.h.callWS=()=>new Promise(resolve=>finish=resolve);
+  const read=panel.refresh();
+  panel.hass={...panel.h,connected:false};
+  finish(data);
+  await read;
+  assert.ok(!visible());
+  assert.equal(timers.size,0);
+  await panel.refresh();
+  assert.equal(timers.size,0);
+  panel.hass={...panel.h,connected:true,callWS:async()=>data};
+  await panel.refresh();
+  assert.ok(visible());
+});
+
+test("a stalled manual read has a deadline and a working retry",async t=>{
+  const {panel,visible,timers,data}=await sessionPanel(t);
+  let finish;
+  panel.h.callWS=()=>new Promise(resolve=>finish=resolve);
+  const request=panel.refresh();
+  const [id,timeout]=timers.entries().next().value;
+  assert.equal(timeout.delay,10000);
+  timers.delete(id);
+  timeout.fn();
+  assert.ok(!visible());
+  panel.h.callWS=async()=>data;
+  await panel.shadowRoot.querySelector("button").onclick();
+  finish({...data,children:{}});
+  await request;
+  assert.ok(visible());
+  assert.equal(timers.size,1);
+});

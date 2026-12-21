@@ -18,7 +18,9 @@ async def test_pending_request_events(tmp_path):
     hass = HomeAssistant(str(tmp_path))
     http = MagicMock()
     http.async_register_static_paths = AsyncMock()
-    with patch.object(type(hass), "http", http, create=True), \
+    auth=MagicMock()
+    with patch.object(type(hass), "auth", auth, create=True), \
+         patch.object(type(hass), "http", http, create=True), \
          patch("homeassistant.components.panel_custom.async_register_panel", new_callable=AsyncMock), \
          patch("homeassistant.components.websocket_api.async_register_command") as ws, \
          patch("homeassistant.helpers.entity_registry.async_get", return_value=MagicMock()):
@@ -33,6 +35,7 @@ async def test_pending_request_events(tmp_path):
             conn.user.is_owner = False
             conn.user.is_active = True
             conn.user.system_generated = False
+            auth.async_get_user=AsyncMock(return_value=conn.user)
             await manage(hass, conn, dict(id=1, type="kids_phone/manage", op=op, args=args))
             if conn.send_error.called:
                 assert not conn.send_result.called
