@@ -98,7 +98,7 @@ async def instance(root,claim=True,with_reminder=False,installer=None):
             ws=await connect(parent)
             guest=await connect(helper)
             count=0
-            async def call(op, *, denied=False, as_guest=False, owner_denied=False, race=False, **args):
+            async def call(op, *, denied=False, as_guest=False, owner_denied=False, race=False, expected_error=None, **args):
                 nonlocal count
                 count+=1
                 request_id=count
@@ -106,6 +106,9 @@ async def instance(root,claim=True,with_reminder=False,installer=None):
                 await channel.send_json(dict(id=request_id,type="kids_phone/manage",op=op,args=args))
                 result=await channel.receive_json(timeout=10)
                 assert result["id"]==request_id
+                if expected_error:
+                    assert not result["success"] and result["error"]["code"]==expected_error
+                    return
                 if race:
                     if not result["success"]:
                         assert result["error"]["code"]=="invalid_request"

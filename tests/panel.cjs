@@ -2029,3 +2029,19 @@ test("profile review includes household effects without private rule details",as
   assert.doesNotMatch(limited.root.textContent,/Pause rules · 2|Approve switch/);
   assert.match(limited.root.textContent,/Cancel switch/);
 });
+
+test("uncertain storage clears controls and requires a fresh read before retry",async()=>{
+  const {root,click}=await render({setup:true});
+  const calls=[];
+  root.host.h.callWS=async ({op})=>{
+    calls.push(op);
+    if(op==="read")return {setup:true};
+    throw {code:"storage_error"};
+  };
+  await click("Designate me");
+  assert.match(root.querySelector("#error").textContent,/Changes may have been saved/);
+  assert.deepEqual([...root.querySelectorAll("button")].map(b=>b.textContent),["Refresh status"]);
+  await click("Refresh status");
+  assert.deepEqual(calls,["claim","read"]);
+  assert.equal(root.querySelector("#error").textContent,"");
+});

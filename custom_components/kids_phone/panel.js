@@ -89,6 +89,8 @@ class KidsPanel extends HTMLElement {
       if(generation!==this.generation)throw Error();
       return result;
     }catch(error){
+      if(generation===this.generation && error?.code==="storage_error")
+        this.lock("Home Assistant could not verify household storage. Changes may have been saved. Refresh status and check the result before trying again.");
       if(generation===this.generation && error?.code==="access_denied")
         this.lock("Access denied. Check your Kids Phone permissions with a parent, then refresh.");
       throw error;

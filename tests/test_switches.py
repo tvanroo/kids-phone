@@ -380,3 +380,50 @@ async def test_first_refresh_after_pause_issuer_deactivation_is_consistent(famil
     assert first["impact"]["activePauses"] == 0
     assert first["reviewId"] != before["reviewId"]
     assert first == await f.read()
+
+
+async def test_uncertain_save_cannot_be_overwritten_or_replayed(family):
+    f = family
+    rule = await f.arm("Holiday", automatic=False)
+    await f.trigger(rule)
+    args = dict(child="One", expectedId=rule, expectedRevision=f.rev,
+                reviewId=(await f.read())["reviewId"])
+    with patch.object(Store, "async_load", side_effect=OSError):
+        await f.manage("switch_approve", denied=True, **args)
+        await f.manage("access", denied=True)
+        await f.manage("read", denied=True)
+    # Simulate a readable but unexpected file. It must never be overwritten.
+    with patch.object(Store, "async_load", return_value={"revision": 999}), \
+         patch.object(Store, "async_save") as save:
+        await f.manage("request_events", enabled=True, denied=True)
+        save.assert_not_called()
+    await f.manage("switch_approve", denied=True, **args)
+    assert (await f.read())["state"] == "applied"
+    assert f.home.state["revision"] == f.rev + 1
+    assert sum(e["operation"] == "switch_apply" for e in f.home.state["events"]) == 1
+
+
+async def test_disconnected_approver_does_not_release_an_inflight_write(family):
+    f = family
+    rule = await f.arm("Holiday", automatic=False)
+    await f.trigger(rule)
+    entered, release = asyncio.Event(), asyncio.Event()
+    original = Store.async_save
+
+    async def delayed_save(store, data):
+        entered.set()
+        await release.wait()
+        await original(store, data)
+
+    with patch.object(Store, "async_save", delayed_save):
+        caller = asyncio.create_task(f.manage("switch_approve", child="One", expectedId=rule,
+                                             expectedRevision=f.rev, reviewId=(await f.read())["reviewId"]))
+        await asyncio.wait_for(entered.wait(), 3)
+        caller.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await caller
+        next_read = asyncio.create_task(f.read())
+        await asyncio.sleep(0)
+        release.set()
+        assert (await asyncio.wait_for(next_read, 3))["state"] == "applied"
+    assert f.home.state["revision"] == f.rev + 1

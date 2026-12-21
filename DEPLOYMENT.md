@@ -103,6 +103,10 @@ For rehearsal, stop the test server, preserve its existing component directory o
 
 If an upgrade fails, isolate the test network and restore the matching pre-upgrade server and emulator snapshots together. Never force an APK downgrade or reuse a rolled-back server against a live household. Recheck connectivity, policy revision, offline PIN, parent expiry and device revocations. Revoked credentials must stay revoked. If that cannot be demonstrated, keep the snapshot isolated. A separate server-only restore drill keeps newer phone policies in place until an owner verifies each phone. A coordinated phone and server rollback is still open. Production rollback, signing and unattended updates remain separate gates.
 
+## When a save cannot be verified
+
+Keep the phone with a parent. Choose **Refresh status** and check the current setting, pending approvals and phone reports before repeating an action. A connection failure can occur after a save. If verification keeps failing, check Home Assistant storage availability and free space. Preserve the current file and backup before any recovery. Avoid replacing household storage while Home Assistant is running. Check the restore procedure before starting from an older copy.
+
 ## Restore a household while phones retain newer policies
 
 Use this drill only with isolated synthetic data. You need the Home Assistant owner account, access to the stopped server's configuration directory, a protected copy of the original backup and the offline PIN on each phone. Use current matching apps and integration. **Do not start a restored server on a live network.** Ensure that only one server can answer either phone address. Disable old automations, verify Home Assistant users and sessions separately, and isolate both phones until review.

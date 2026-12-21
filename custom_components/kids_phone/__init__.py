@@ -124,8 +124,47 @@ async def async_setup_entry(hass, entry):
                 if not issuer.permissions.check_entity(zone,POLICY_READ) or zone not in hass.states.async_entity_ids("zone"):
                     raise PermissionError
 
+    # Only one write may be in flight. A cancelled caller must not cancel the
+    # executor write or allow the next request to start from an older snapshot.
+    pending_write = None
+    persisted = deepcopy(state)
+
+    async def save_candidate(candidate):
+        try:
+            await store.async_save(candidate.state)
+        except (OSError, HomeAssistantError):
+            # The write may already have committed. Only readback can decide.
+            return
+
+    async def reconcile():
+        nonlocal pending_write, persisted
+        if pending_write is None:
+            return True
+        writer, candidate, notify = pending_write
+        await asyncio.shield(writer)
+        try:
+            reader = Store(hass, 1, "kids_phone.household", private=True, read_only=True)
+            saved = await reader.async_load()
+        except (OSError, HomeAssistantError) as err:
+            raise StorageError from err
+        if saved != candidate.state:
+            if saved != persisted:
+                # Unknown snapshot. Refuse reads and writes until verified.
+                raise StorageError
+            pending_write = None
+            return False
+        persisted = saved
+        household.state = candidate.state
+        household.tickets = candidate.tickets
+        pending_write = None
+        if notify:
+            hass.bus.async_fire("kids_phone_request_pending", {"kind":notify})
+        return True
+
     async def change(callback, *, phone=False, request_device=None, claims=None):
+        nonlocal pending_write
         async with lock:
+            await reconcile()
             candidate=Household(deepcopy(household.state))
             candidate.tickets=household.tickets.copy()
             response=callback(candidate)
@@ -186,19 +225,11 @@ async def async_setup_entry(hass, entry):
                 await pauses.deliver(candidate.state,request_device,response,hass.auth)
             notify=pending_event(household.state,candidate.state,response) if phone else None
             if candidate.state!=household.state:
-                try:
-                    await store.async_save(candidate.state)
-                    # HA may log write failures without raising. A fresh reader
-                    # avoids returning the writer's queued data during shutdown.
-                    reader=Store(hass,1,"kids_phone.household",private=True,read_only=True)
-                    if await reader.async_load()!=candidate.state:
-                        raise StorageError
-                except OSError as err:
-                    raise StorageError from err
-            household.state=candidate.state
-            household.tickets=candidate.tickets
-            if notify:
-                hass.bus.async_fire("kids_phone_request_pending",{"kind":notify})
+                pending_write = (hass.async_create_task(save_candidate(candidate)), candidate, notify)
+                if not await reconcile():
+                    raise StorageError
+            else:
+                household.tickets = candidate.tickets
             return response
 
     async def activate_profile(call):
@@ -365,6 +396,7 @@ async def async_setup_entry(hass, entry):
             if msg["op"]=="access":
                 # No copy, write, dashboard payload or audit event for a heartbeat.
                 async with lock:
+                    await reconcile()
                     data=await action(household)
             else:
                 data=await change(action)
@@ -401,7 +433,7 @@ async def async_setup_entry(hass, entry):
                 data=dict(data,qr=qr) if msg["op"]=="repair_begin" else {"qr":qr}
             connection.send_result(msg["id"],data)
         except StorageError:
-            connection.send_error(msg["id"],"storage_error","Could not save settings. Please retry.")
+            connection.send_error(msg["id"],"storage_error","Storage could not be verified. Refresh status before retrying.")
         except PermissionError:
             connection.send_error(msg["id"],"access_denied","Check Kids Phone permissions.")
         except errors:
