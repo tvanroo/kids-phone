@@ -110,14 +110,21 @@ def main(both, parent, exit_test, reboot):
         reboot_check()
         return
     action = "END_SESSION" if parent else "CHECK_BUDGET"
-    # Wait for the launcher's normal policy read to start the non-instrumented agent.
+    # The fixture registers the alarm before it exits. Home can be resumed
+    # before its first provider read, so observe the agent before leaving Home.
     for _ in range(40):
         alarms = adb("shell", "dumpsys", "alarm")
         if re.search(r"tag=.*org[.]kidsphone[.]agent[.]" + action + r"\s+type=.*window=0\b", alarms):
-            break
+            rows = adb("shell", "ps", "-A", "-o", "PID,NAME").splitlines()
+            agents = [row.split()[0] for row in rows if row.split()[-1:] == [AGENT]]
+            if agents:
+                require(len(agents) == 1 and re.fullmatch("[1-9][0-9]*", agents[0]),
+                        "Expected a single agent process")
+                pid = agents[0]
+                break
         time.sleep(.25)
     else:
-        raise RuntimeError("No backup timer registered")
+        raise RuntimeError("Did not observe both an exact alarm and a running agent on Home")
     if exit_test:
         start = elapsed()
         pid = terminate_debug_process("org.kidsphone.launcher", deadline)
@@ -146,10 +153,6 @@ def main(both, parent, exit_test, reboot):
         adb("shell", "am", "start", "-n", APP)
     target = "com.android.settings/" if parent else APP
     foreground(target, 8, parent=parent)
-    # Home can lose its provider connection as it exits. Record the agent
-    # before terminating Home so we can also recognize an intervening exit.
-    pid = adb("shell", "pidof", AGENT)
-    require(re.fullmatch("[1-9][0-9]*", pid), "Expected a single agent process")
     if both:
         terminate_debug_process("org.kidsphone.launcher", deadline)
         time.sleep(1)

@@ -474,3 +474,9 @@ adb -s "$ANDROID_SERIAL" shell dumpsys activity activities | grep -E 'mLockTaskM
 Require one passing test, `org.kidsphone.launcher/.Home` resumed and `mLockTaskModeState=LOCKED`. Discard the disposable emulator after checking the result.
 
 The test presses Parent access from Home, populates the PIN inside the agent process and puts the display to sleep. It checks that wake leaves the entry empty and the kiosk locked. It simulates focus loss during verification and requires a charged retry with no parent session. A successful retry must open a three-minute session, release lock task and expose Return to kids mode without navigation through the stock launcher. Pressing that button must restore locked Home with Phone and Parent access visible and the dialer still eligible. No phone call is placed. The test does not exercise a vendor keyboard, a secure device credential or automatic expiry.
+
+### Managed recovery observations
+
+Android 12 and 16 passed the managed offline unlock test. Before the launcher change, the Android 12 emulator exposed its stock launcher after successful release and lacked a direct return button. The updated build passed the immediate return check with locked Home observed independently after instrumentation exited. The Android 12 run also passed with a clean build of `a696bde`.
+
+With the clean package on Android 16, the timer rehearsal waited for both the exact alarm and the running agent before leaving Home. Waiting for the alarm alone had let the script leave Home before the agent process started. Samples before expiry showed both main processes absent. Locked Home was observed 1,032 ms after parent expiry in Settings and 904 ms after scheduled withdrawal of the optional foreground app. Both runs retained dialer eligibility. The separate fallback check recovered in 350 ms without sampling an unlocked state or Settings. These observations do not bound delays on other devices or rule out transitions between samples.
