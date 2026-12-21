@@ -141,7 +141,14 @@ class ManagedPinTest {
             shell("wm dismiss-keyguard")
         }
         await("wake") { resumed() }
-        check(locked() && !c.active() && button(c.packageName,"Unlock offline")==null)
+        // Window focus can return before the first post-wake Compose frame.
+        // Require cleared input and confinement throughout accessibility refresh.
+        await("cleared unlock control") {
+            check(locked() && !c.active())
+            inst.runOnMainSync { check(activity.pin.isEmpty()) }
+            resumed() && nodes().any { it.packageName==c.packageName && it.text?.toString()=="Unlock offline" } &&
+                button(c.packageName,"Unlock offline")==null
+        }
         inst.runOnMainSync {
             activity.pin=code
             activity.submitPin()
