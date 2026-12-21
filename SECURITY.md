@@ -112,6 +112,10 @@ An offline device cannot learn of remote revocation until its next sync. Keep th
 
 The parent must explicitly choose Ask for a package. The owner stores its prepared Ask packages separately so a later switch to Allow cannot silently confer permanent kiosk access. Grants bind the phone, request, package, policy revision, local day and boot. The agent and launcher evaluate existing restrictions on each use. A local expiry timer requests withdrawal from lock task. Android can delay delivery and ordinary installation cannot force an open activity to close. Recheck package provenance and permissions after every app change. Approval covers a package name, without independently authenticating a particular installed build.
 
+## Parent app access
+
+Workspace shortcuts require the same active session at selection and launch. The agent targets an explicit enabled activity in a known preinstalled or updated system package. It passes no account, message or record. Normal editors use their own privileges and may retain drafts, notifications and recent task previews. The launcher and agent reserve supported native contact and calendar editors from child shortcuts. This does not cover every vendor editor or paths through the dialer. Test these separately. A timer cannot enforce confinement on an ordinary installation.
+
 ## Temporary SMS contacts
 
 The agent accepts a manually entered international number. It does not query the inbox or suggest recipients. The number travels to Home Assistant and can remain in private storage and backups. Protect those backups. Request events contain only the kind. Viewing and deciding a contact request requires manage, profiles, unlock and contacts permissions. Home Assistant rechecks the issuer before grant delivery.

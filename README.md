@@ -143,7 +143,7 @@ In parent mode, open **Contacts** and **Calendar** in the launcher and grant rea
 
 The calendar shows the next 30 days from visible device calendars. Private and confidential events show their time and **Busy**. Titles with an address marker show **Calendar event**. Canceled and declined entries are skipped. Names and titles can still contain personal details. Review the synced accounts and calendars before handoff.
 
-These lists stay read-only in the launcher. Use the normal apps during a parent session to edit records. Check the launcher again after the changes reach Android. Account sync and other apps have their own settings.
+These lists stay read-only in the launcher. Unlock **Parent access** and choose **Open Workspace** in the agent to edit records. Save before the timer ends. This menu can open preinstalled Contacts, Calendar, Gmail, Drive, Docs, Sheets and Slides when supported. A missing shortcut can mean the app is absent, suspended, disabled or installed separately. On ordinary installations an open app can remain usable after the timer ends. Check the launcher again after the changes reach Android. Account sync and other apps have their own settings.
 
 ### Choose who can text in kids mode
 

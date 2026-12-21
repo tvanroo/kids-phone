@@ -16,17 +16,24 @@ class KioskBase:Activity() {
 
     // Never trust an intent alone. Android may recreate this task with an
     // old release intent long after the parent session expired.
+    private var releasing=false
     private fun releaseParent(request:Intent) {
         if(request.action!=RELEASE || !snapshot().parent) return
         if(runCatching { stopLockTask() }.isFailure)return
-        // Releasing the locked stack can remove Main and reveal the previous
-        // system launcher. Give the parent a direct way to end the session.
-        if(snapshot().parent)runCatching {
-            startActivity(Intent().setClassName("org.kidsphone.agent","org.kidsphone.agent.Main")
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP))
-        }
-        finish()
+        // Android can still clear the old Main task asynchronously after
+        // stopLockTask returns. Keep this base visible through that transition.
+        releasing=true
+        window.decorView.removeCallbacks(retry)
+        window.decorView.postDelayed({
+            if(!isFinishing && !isDestroyed) {
+                if(snapshot().parent)runCatching {
+                    startActivity(Intent().setClassName("org.kidsphone.agent","org.kidsphone.agent.Main")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                }
+                finish()
+            }
+        },350)
     }
 
     override fun onNewIntent(intent:Intent) {
@@ -35,7 +42,7 @@ class KioskBase:Activity() {
     }
 
     private fun home() {
-        if(isFinishing || isDestroyed) return
+        if(releasing || isFinishing || isDestroyed) return
         runCatching {
             startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
                 .setClass(this,Home::class.java)
@@ -78,7 +85,7 @@ class KioskBase:Activity() {
     override fun onWindowFocusChanged(hasFocus:Boolean) {
         super.onWindowFocusChanged(hasFocus)
         window.decorView.removeCallbacks(retry)
-        if(hasFocus && !isFinishing) {
+        if(hasFocus && !releasing && !isFinishing) {
             val now=android.os.SystemClock.elapsedRealtime()
             if(now-since>15000L) attempts=0
             if(attempts==0) since=now

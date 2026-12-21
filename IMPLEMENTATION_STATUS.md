@@ -22,7 +22,7 @@
 | 16 | Silent retention | Synthetic inbox filtering and parent review | Check every notification surface, backups, other readers, lock screen and connected devices. |
 | 17 | Messaging options | Profile and child modes for individual SMS, receive-only access and fresh approval periods after Off | Missed-revision revocation tested in isolation. Verify real carrier behavior. Establish supported media, group and RCS behavior. |
 | 18 | Read-only views | Local contacts and calendar views with masked address labels, private time slots and live provider updates | Validate event details, invitations and contact links cannot open editing or mail. |
-| 19 | Workspace | Relies on existing Android account sync | Demonstrate writable parent apps, sync continuity and no child access to email or account settings. |
+| 19 | Workspace | Timed parent shortcuts to supported preinstalled editors and Google apps. Account sync remains with Android | Verify signed-in apps, sync continuity and no child access to email or account settings. |
 | 20 | App lifecycle | Owner suspension, parent restoration, lock task withdrawal and per-app observations | Verify alternate entry points, removal outcomes, package changes and recovery after process death. |
 | 21 | App sources | Parent-only system Play and removal settings, device-specific local APK approval and verified owner installation | Verify actual Play flow, file picker, ordinary confirmation and update recovery. |
 | 22 | Apple Music | Named profile and child controls, foreground caps, inherited rules, exception review and explicit content limitation notice. Two Android 12 emulators evaluated access changes. | Test the installed app, account restrictions, notifications and background playback on hardware. |

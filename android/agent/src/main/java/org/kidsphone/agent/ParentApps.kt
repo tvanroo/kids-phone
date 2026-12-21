@@ -175,3 +175,53 @@ internal fun ParentApps(activity:Main, busy:Boolean, tick:Int) {
         if (current+1<apps.size) TextButton(onClick={index=current+1}) { Text("Next app") }
     }
 }
+
+internal enum class WorkspaceApp(val label:String,vararg val packages:String) {
+    CONTACTS("Contacts","com.google.android.contacts","com.android.contacts","com.samsung.android.app.contacts"),
+    CALENDAR("Calendar","com.google.android.calendar","com.android.calendar","com.samsung.android.calendar"),
+    MAIL("Gmail","com.google.android.gm","com.google.android.gm.lite"),
+    DRIVE("Drive","com.google.android.apps.docs"),
+    DOCS("Docs","com.google.android.apps.docs.editors.docs"),
+    SHEETS("Sheets","com.google.android.apps.docs.editors.sheets"),
+    SLIDES("Slides","com.google.android.apps.docs.editors.slides")
+}
+
+internal fun Context.workspaceIntent(app:WorkspaceApp,sessionStart:Long):Intent? {
+    fun current()=active() && prefs().getLong("start",-1)==sessionStart
+    if(!current())return null
+    return app.packages.firstNotNullOfOrNull { pkg ->
+        runCatching {
+            if(packageManager.isPackageSuspended(pkg))return@runCatching null
+            val main=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
+            // Resolve a single launcher activity, never let a chooser or deep link into this flow.
+            val component=packageManager.getLaunchIntentForPackage(pkg)?.component ?: return@runCatching null
+            if(component.packageName!=pkg)return@runCatching null
+            systemTarget(main.setComponent(component),pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }.getOrNull()
+    }?.takeIf { current() }
+}
+
+@Composable
+internal fun ParentWorkspace(activity:Main,busy:Boolean) {
+    val start=activity.prefs().getLong("start",-1)
+    var expanded by remember(start) { mutableStateOf(false) }
+    var failed by remember(start) { mutableStateOf(false) }
+    OutlinedButton(enabled=!busy,onClick={ expanded=!expanded; failed=false }) {
+        Text(if(expanded)"Close Workspace" else "Open Workspace")
+    }
+    if(!expanded)return
+    val available=remember(start) { WorkspaceApp.entries.filter { activity.workspaceIntent(it,start)!=null } }
+    for(app in available) {
+        OutlinedButton(enabled=!busy,onClick={
+            failed=runCatching {
+                val target=checkNotNull(activity.workspaceIntent(app,start))
+                check(activity.hasWindowFocus() && activity.active() && activity.prefs().getLong("start",-1)==start)
+                activity.startActivity(target)
+                expanded=false
+            }.isFailure
+        }) { Text(app.label) }
+    }
+    if(failed)Text("Could not open the app. Check parent access and reopen Workspace.")
+    Text("Only supported preinstalled apps appear. Use their normal account and editing controls. Save changes before parent time ends.")
+    if(!activity.owner())Text("Ordinary installs cannot close an open app when time runs out.")
+}

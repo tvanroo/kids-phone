@@ -15,6 +15,8 @@ internal fun knownParentOnly(pkg:String):Boolean = when (pkg) {
     "com.android.browser", "com.android.chrome", "com.chrome.beta", "com.chrome.dev",
     "com.chrome.canary", "org.mozilla.firefox", "org.mozilla.firefox_beta",
     "com.sec.android.app.sbrowser", "com.microsoft.emmx", "com.brave.browser",
+    "com.android.contacts", "com.google.android.contacts", "com.samsung.android.app.contacts",
+    "com.android.calendar", "com.google.android.calendar", "com.samsung.android.calendar",
     "com.google.android.gm", "com.google.android.gm.lite", "com.android.email",
     "com.samsung.android.email.provider", "com.microsoft.office.outlook",
     "org.kidsphone.agent", "org.kidsphone.launcher",

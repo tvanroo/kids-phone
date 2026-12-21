@@ -54,6 +54,39 @@ class ManagedPinTest {
         await(label) { button(pkg,label)?.performAction(AccessibilityNodeInfo.ACTION_CLICK)==true }
     }
 
+    private fun nodes():List<AccessibilityNodeInfo> = buildList {
+        fun walk(n:AccessibilityNodeInfo?) {
+            if(n==null)return
+            if(n.isVisibleToUser)add(n)
+            for(i in 0 until n.childCount)walk(n.getChild(i))
+        }
+        walk(inst.uiAutomation.rootInActiveWindow)
+    }
+
+    private fun saveContact(pkg:String) {
+        fun tap(label:String)=await(label) {
+            var node=nodes().firstOrNull { it.packageName==pkg &&
+                (it.contentDescription?.toString()==label || it.text?.toString().equals(label,true)) } ?: return@await false
+            while(!node.isClickable)node=node.parent ?: return@await false
+            node.performAction(AccessibilityNodeInfo.ACTION_CLICK)==true
+        }
+        fun enter(label:String,value:String)=await(label) {
+            val node=nodes().firstOrNull { it.packageName==pkg && it.isEditable &&
+                (it.hintText?.toString()==label || it.text?.toString()==label) }
+            node?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,android.os.Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value)
+            })==true
+        }
+        val google=pkg=="com.google.android.contacts"
+        tap(if(google)"Create contact" else "Create new contact")
+        if(!google)tap("Cancel")
+        enter(if(google)"+1" else "Phone","5550184")
+        enter("First name","DemoParent")
+        tap("Save")
+        await("saved contact") { nodes().any { it.packageName==pkg && !it.isEditable &&
+            it.text?.contains("DemoParent")==true } }
+    }
+
     private fun verifyHome() {
         await("locked") { locked() && !c.active() }
         await("phone button") { button(launcher,"Phone")!=null }
@@ -73,8 +106,10 @@ class ManagedPinTest {
         check(c.owner() && c.prefs().all.isEmpty() && !c.active())
         val code=(10000000+SecureRandom().nextInt(90000000)).toString()
         c.preparePin(code,code).finish()
+        val edit=InstrumentationRegistry.getArguments().getString("workspaceParent")=="yes"
+        val minutes=if(edit)1 else 3
         c.applyPolicy(JSONObject().put("schema",1).put("revision",1)
-            .put("numbers",JSONArray()).put("offlineMinutes",3))
+            .put("numbers",JSONArray()).put("offlineMinutes",minutes))
         val kiosk=KioskSupervisor(c)
         c.session(1)
         kiosk.configure(true)
@@ -120,8 +155,29 @@ class ManagedPinTest {
         inst.runOnMainSync { activity.pin=code }
         click(c.packageName,"Unlock offline")
         await("parent session") { c.active() && am.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_NONE }
-        check(c.prefs().getInt("minutes",0)==3 && !c.prefs().contains("fails"))
-        click(c.packageName,"Return to kids mode")
+        check(c.prefs().getInt("minutes",0)==minutes && !c.prefs().contains("fails"))
+        if(edit) {
+            val start=c.prefs().getLong("start",-1)
+            check(c.workspaceIntent(WorkspaceApp.CONTACTS,start-1)==null)
+            val contacts=checkNotNull(c.workspaceIntent(WorkspaceApp.CONTACTS,start))
+            val pkg=checkNotNull(contacts.component).packageName
+            check(pkg in setOf("com.android.contacts","com.google.android.contacts") && contacts.data==null && contacts.extras==null)
+            click(c.packageName,"Open Workspace")
+            click(c.packageName,"Contacts")
+            saveContact(pkg)
+            check(c.active() && !locked())
+            inst.uiAutomation.grantRuntimePermission(launcher,android.Manifest.permission.READ_CONTACTS)
+            SystemClock.sleep((start+60000-SystemClock.elapsedRealtime()).coerceAtLeast(0))
+            verifyHome()
+            check(WorkspaceApp.entries.all { c.workspaceIntent(it,start)==null })
+            click(launcher,"Contacts")
+            await("saved number") {
+                nodes().any { it.packageName==launcher && it.text?.contains("DemoParent")==true &&
+                    !it.isClickable && !it.isEditable && !it.isLongClickable }
+            }
+            check(locked() && !c.active())
+            click(launcher,"Back home")
+        } else click(c.packageName,"Return to kids mode")
         verifyHome()
         if(InstrumentationRegistry.getArguments().getString("workspaceTest")=="locked") {
             // Instrumenting Home itself would stop the locked task. Observe it from the agent.

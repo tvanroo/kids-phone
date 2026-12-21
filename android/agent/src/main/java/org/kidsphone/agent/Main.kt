@@ -238,7 +238,10 @@ class Main:ComponentActivity(){
                         Button(enabled=ready && valid,onClick={submitPin()}){
                             Text(if(setup)"Save PIN" else "Unlock offline")
                         }
-                    } else Button(onClick={ session(0);version++;status="Session ended" }) { Text("Return to kids mode") }
+                    } else {
+                        ParentWorkspace(this@Main,busy)
+                        Button(onClick={ session(0);version++;status="Session ended" }) { Text("Return to kids mode") }
+                    }
                     if(!setup && active() && !pref.contains("hosts")){
                         Button(enabled=!busy,onClick={scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))}){Text("Scan Home Assistant QR")}
                     }

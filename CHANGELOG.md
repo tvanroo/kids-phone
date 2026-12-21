@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Open supported preinstalled Workspace apps from parent controls. Reserve native Contacts and Calendar editors from child shortcuts and delay reopening controls while Android clears locked tasks.
 * Hide email-like labels and private appointment titles in the launcher. Refresh open contacts and calendar lists when Android reports changes.
 * Show default Home and SMS issues and distinguish missing SMS permissions from unknown or outdated reports.
 * Reopen parent controls after releasing the managed kiosk so a parent can return to kids mode directly.

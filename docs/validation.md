@@ -508,3 +508,19 @@ These are permission and role observations. Use the separate SMS role rehearsal 
 The paired SMS permission run passed on Android 12 and 16, including loss of the entire launcher report. Android 16 also passed the Home default transition. Direct calls from the shell to the SMS status provider were denied on both versions. The mobile browser rehearsal used synthetic reports and passed the missing receive permission warning and recovery workflow.
 
 During a fresh Android 12 run, the send grant appeared missing before sync but present in the dashboard response. The initial check did not sample the grant after sync, so the reason for the discrepancy is unresolved. The agent now checks grants on both sides of its launcher query. The paired test independently checks Android before and after each withdrawal report. When changing roles or permissions, wait for Android to settle, sync again and check the device directly.
+
+### Parent editor and timed return
+
+On a fresh English KidsPair Device Owner emulator with no accounts, install the same APKs as in the locked launcher test. Keep the screen awake and grant exact alarm access on this disposable image. Run this separately from the other recovery tests because each needs empty agent preferences.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell appops set org.kidsphone.agent SCHEDULE_EXACT_ALARM allow
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e managedPin yes -e workspaceParent yes \
+  -e class org.kidsphone.agent.ManagedPinTest \
+  org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+adb -s "$ANDROID_SERIAL" shell dumpsys activity activities | grep mLockTaskModeState
+```
+
+Expect one passing test and LOCKED. The test interrupts offline unlock, retries, rejects a stale session, opens Workspace and saves a synthetic local contact using the installed Contacts UI. It grants the launcher read access and waits for the one-minute session to expire with Contacts foregrounded. It checks the locked home screen, denied shortcuts and a static contact row. This tests local editing only. Repeat with a disposable synced account before relying on account separation.
+
+Android 12 with AOSP Contacts and Android 16 with Google Contacts passed on fresh English KidsPair images. Both ended on the locked launcher with the saved local contact visible read-only. No Google account was connected.
