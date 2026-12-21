@@ -363,6 +363,12 @@ class Household:
                         if status and (observed:=app_report(status,policy)):
                             info["status"]["apps"]=observed
                     if APK_RIGHTS.issubset(rights):
+                        claim=d.get("lastPlatformClaim")
+                        if (isinstance(claim,dict) and type(claim.get("version")) is int
+                                and 0<claim["version"]<=2_100_000_000 and type(claim.get("at")) is int
+                                and now-2592000<claim["at"]<=now):
+                            info["lastPlatformClaim"]={"version":claim["version"],"at":claim["at"],
+                                                       "reported":claim.get("reported") is True}
                         for field in INSTALL_FIELDS:
                             if grant:=current_install(s,d,policy,now,field):
                                 info[field]=grant
@@ -530,6 +536,8 @@ class Household:
         status=body.get("status",{})
         require(type(status) is dict)
         d["status"]=reported_settings(status)
+        if "platformClaim" not in body and isinstance(d.get("lastPlatformClaim"),dict):
+            d["lastPlatformClaim"]["reported"]=True
         p=effective(s,d["child"])
         if observed:=app_report(status,p):
             d["status"]["apps"]=observed

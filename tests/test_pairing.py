@@ -266,6 +266,8 @@ async def exercise(hass,admin,ca,server_port,run,resume):
             with patch.object(web,"json_response",interrupt_claim):
                 await step(a,"platformInterrupted")
             assert dropped and await pair(a)==before
+            claim=(await admin("read"))["devices"][devices["A"]]["lastPlatformClaim"]
+            assert claim["reported"] and claim["version"]==descriptor["version"]
             assert "platformApproval" not in (await admin("read"))["devices"][devices["A"]]
             await approve()
             await step(a,"platformInstall")
@@ -279,6 +281,8 @@ async def exercise(hass,admin,ca,server_port,run,resume):
             assert await pair(a)==expected and await pair(b)==before
             await step(a,"platformVerified")
             records=(await admin("read"))["devices"]
+            assert records[devices["A"]]["lastPlatformClaim"]["reported"]
+            assert "lastPlatformClaim" not in records[devices["B"]]
             for app in apps:
                 assert records[devices["A"]]["status"][app]==descriptor["version"]
                 assert records[devices["B"]]["status"][app]<descriptor["version"]

@@ -6,7 +6,7 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
-- Parents can approve both Kids Phone APKs for a single phone. The dashboard shows installed version reports. The agent checks both selected files and claims approval before submitting one Android installation.
+- Parents can approve both Kids Phone APKs for a single phone. The dashboard flags mismatched versions and separates approval consumption from later phone reports. The agent checks both selected files and claims approval before submitting one Android installation.
 
 - The launcher rechecks its SMS role while the inbox is open and immediately before submission. A disposable emulator test checks role loss, recovery and message visibility across approval changes.
 - Android 12 compatibility coverage includes two-phone enrollment, app management, kiosk restrictions, read-only contacts and calendar, and budget enforcement.

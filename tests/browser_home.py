@@ -148,6 +148,26 @@ async def exercise(root):
                     await page.get_by_role("button",name="Cancel paired update").click()
                     await page.get_by_text("Update agent and launcher together",exact=True).wait_for()
                     assert "platformApproval" not in await phone(report)
+                    stage="mobile post-claim reports"
+                    await page.get_by_text("Update agent and launcher together",exact=True).click()
+                    await selection.set_input_files({"name":"pair.json","mimeType":"application/json",
+                                                     "buffer":json.dumps(item).encode()})
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await confirm.click()
+                    await page.get_by_text("Kids Phone update · review or cancel",exact=True).wait_for()
+                    synced=await phone(report)
+                    uid=synced["platformApproval"]["id"]
+                    report["status"]["revision"]=synced["policy"]["revision"]
+                    assert (await phone(dict(report,platformClaim=uid)))["platformClaimed"]==uid
+                    refresh=page.get_by_role("button",name="Refresh status")
+                    await refresh.click()
+                    await page.get_by_text("Installation unconfirmed.",exact=False).wait_for()
+                    for agent,launcher,message in ((1,1,"still report an older version"),
+                                                   (2,1,"Version mismatch."),
+                                                   (2,2,"Both reported codes match")):
+                        await phone({"status":{"agent":agent,"launcher":launcher}})
+                        await refresh.click()
+                        await page.get_by_text(message,exact=False).wait_for()
                     assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
                 except Exception as err:
                     print("Browser check failed",stage,type(err).__name__,err.__traceback__.tb_lineno,flush=True)

@@ -156,6 +156,23 @@ class KidsPanel extends HTMLElement {
         const observed="Agent "+(versionCode(agent)?agent:"unknown")+" · Launcher "+(versionCode(launcher)?launcher:"unknown");
         if(v.confirmed)el(b,"small","Last reported version codes · "+observed);
         const canInstall=v.confirmed && ["manage","profiles","updates","devices"].every(can);
+        const claim=v.lastPlatformClaim;
+        const known=versionCode(agent)&&versionCode(launcher);
+        if(v.confirmed && v.freshness==="recent" && known && agent!==launcher)
+          el(b,"p","Version mismatch. Keep the phone with a parent. Check both apps and use a trusted repair pair newer than both installed versions.");
+        if(canInstall && versionCode(claim?.version)){
+          el(b,"small","Last paired approval consumed · version "+claim.version+" · "+new Date(claim.at*1000).toLocaleString());
+          if(claim.reported!==true || v.freshness!=="recent" || !known)
+            el(b,"p","Installation unconfirmed. Sync again to report both installed versions.");
+          else if(agent===launcher){
+            if(agent===claim.version)
+              el(b,"small","Both reported codes match the last claimed version. Check the signer and kiosk on the phone before returning it.");
+            else if(agent<claim.version)
+              el(b,"p","Both apps still report an older version. Check Android for a pending or failed install before approving another update.");
+            else
+              el(b,"p","Both apps report a newer version than the last claim. Verify the update source and signer on the phone.");
+          }
+        }
         if(canInstall && (v.platformApproval || v.apkApproval))
           el(b,"small","Only one installation approval per phone can be active. Cancel it or wait for expiry before approving another.");
         if(canInstall && !v.apkApproval){

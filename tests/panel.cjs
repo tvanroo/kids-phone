@@ -346,3 +346,26 @@ test("one installation approval per phone and maximum version code",async()=>{
   assert.match(single.root.textContent,/Cancel APK approval/);
   assert.doesNotMatch(single.root.textContent,/Paired update descriptor/);
 });
+
+test("update reporting distinguishes consumption, fresh matches and drift",async()=>{
+  const data=platformData();
+  const phone=data.devices.phone;
+  const text=async()=> (await render(data)).root.textContent;
+  assert.match(await text(),/Version mismatch/);
+  phone.lastPlatformClaim={version:13,at:1800000000,reported:false};
+  phone.status={agent:13,launcher:13};
+  assert.match(await text(),/Installation unconfirmed/);
+  phone.lastPlatformClaim.reported=true;
+  assert.match(await text(),/Both reported codes match/);
+  phone.freshness="stale";
+  assert.doesNotMatch(await text(),/Both reported codes match/);
+  phone.freshness="recent";
+  delete phone.status.launcher;
+  assert.match(await text(),/Installation unconfirmed/);
+  phone.status={agent:12,launcher:12};
+  assert.match(await text(),/still report an older version/);
+  phone.status={agent:14,launcher:14};
+  assert.match(await text(),/Verify the update source/);
+  data.rights=[];
+  assert.doesNotMatch(await text(),/Last paired approval consumed/);
+});

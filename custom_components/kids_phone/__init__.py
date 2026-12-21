@@ -93,6 +93,11 @@ async def async_setup_entry(hass, entry):
                         # requires a fresh approval, even after an agent restart.
                         device.pop(field)
                         response[kind+"Claimed"]=response[field]["id"]
+                        if kind=="platform":
+                            # The claim carries a pre-install report. Only a later sync
+                            # can supply evidence about the installed versions.
+                            device["lastPlatformClaim"]={"version":response[field]["version"],
+                                                         "at":now,"reported":False}
                         events=[e for e in candidate.state["events"] if e["at"]>now-2592000][-499:]
                         candidate.state["events"]=events+[{"at":now,"actor":issuer,"operation":kind+"_claim"}]
             notify=pending_event(household.state,candidate.state,response) if phone else None

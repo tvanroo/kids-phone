@@ -158,6 +158,15 @@ async def test_claim_transaction(paired, tmp_path):
         assert sum(r.get("platformApproval",{}).get("id")==uid for r in replies) == 1
         assert "platformApproval" not in h.state["devices"][device]
         assert h.state["events"][-1]["operation"] == "platform_claim"
+        def receipt():
+            return h.admin("parent","read",{})["devices"][device]["lastPlatformClaim"]
+        assert receipt()==dict(version=4,at=h.state["events"][-1]["at"],reported=False)
+        assert "lastPlatformClaim" not in json.loads((await post(body)).body)
+        assert not receipt()["reported"]
+        assert "lastPlatformClaim" not in json.loads((await post(dict(status=status))).body)
+        assert receipt()["reported"]
+        h.admin("parent","permissions",dict(user="viewer",rights=["devices"]))
+        assert "lastPlatformClaim" not in h.admin("viewer","read",{})["devices"][device]
         assert "platformClaimed" not in json.loads((await post(body)).body)
         for claiming in (False,True):
             uid = approve()
@@ -166,3 +175,19 @@ async def test_claim_transaction(paired, tmp_path):
             assert "platformClaimed" not in result and "platformApproval" not in result
             assert "platformApproval" not in h.state["devices"][device]
             user.is_active = True
+
+
+def test_last_claim_is_bounded_and_cannot_be_written_by_phone(paired, monkeypatch):
+    h, device, key, args, status = paired
+    now = 1800000000
+    monkeypatch.setattr("custom_components.kids_phone.policy.time.time", lambda: now)
+    def read():
+        return h.admin("parent","read",{})["devices"][device]
+    forged = dict(version=99,at=now,reported=True)
+    h.phone(device,key,dict(status=dict(status,lastPlatformClaim=forged),lastPlatformClaim=forged))
+    assert "lastPlatformClaim" not in read() and "lastPlatformClaim" not in read()["status"]
+    record = h.state["devices"][device]
+    record["lastPlatformClaim"] = dict(version=4,at=now,reported=False,extra="private")
+    assert read()["lastPlatformClaim"] == dict(version=4,at=now,reported=False)
+    now += 30*86400
+    assert "lastPlatformClaim" not in read()
