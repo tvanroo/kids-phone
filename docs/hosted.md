@@ -35,7 +35,7 @@ Run `python3 -m pytest -q tests/test_hosted.py tests/test_identity.py`. With Pla
 
 ### H3 staging evidence
 
-Use Edit rules to change a child's texting mode, opening hours, bedtime and app rules. Parent approval of a phone contact can grant individual or family access. Device reports distinguish pending policy from current reported kiosk state. Use Refresh status for updates. This is a subset of the HA controls. Native location and complete parity remain open.
+Use Edit rules to change a child's texting mode, opening hours, bedtime and app rules. Parent approval of a phone contact can grant individual or family access. Device reports distinguish pending policy from current reported kiosk state. The visible browser checks for changes every five seconds. It defers replacing content while you edit or review a one-time code. Refresh status fetches changes on demand. This is a subset of the HA controls. Native location and complete parity remain open.
 
 The browser-only preview deliberately disables enrollment. The TLS harness enables it with isolated addresses. With two disposable KidsPair AVDs running on 5586 and 5588, install the debug Agent, Launcher and Agent instrumentation packages. Run `PYTHONPATH=. python tests/hosted_android.py` with the test dependencies and adb available. The test starts its own short-lived TLS endpoint, pairs separate households, confirms each challenge and checks the Agent's applied revision. No HA process or real device is required.
 

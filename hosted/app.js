@@ -2,7 +2,42 @@
 const el = id => document.getElementById(id);
 const money = n => "$" + (n / 100).toFixed(2);
 const date = n => new Date(n * 1000).toLocaleString();
-let state, busy = false;
+let state, busy = false, generation = 0, polling = false, dirty = false;
+document.addEventListener("input",e=>{if(e.target.closest("#dashboard")) dirty=true;});
+async function refreshIfChanged(){
+  if(!state?.user || document.hidden || busy || polling)return;
+  const current=generation;
+  polling=true;
+  try{
+    const response=await fetch("/api",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({op:"read"}),signal:AbortSignal.timeout(6000)});
+    if(!response.ok)throw Error();
+    const next=await response.json();
+    if(current!==generation)return;
+    if(next.user!==state.user || next.role!==state.role){
+      el("dashboard").hidden=true;
+      el("confirm").close();
+      location.reload();
+      return;
+    }
+    const changed=["revision","available","phones","members","suggestions","plan","linkStatus"]
+      .some(field=>JSON.stringify(next[field])!==JSON.stringify(state[field]));
+    el("activity").textContent="";
+    if(!changed)return;
+    if(dirty || el("confirm").open || !el("notice").hidden || !el("rules").hidden ||
+       el("linkCode").textContent || state.action?.qr){
+      el("activity").textContent="Family activity changed. Refresh status after saving your work.";
+      return;
+    }
+    state=next;
+    render(state);
+  }catch{
+    if(current===generation)el("activity").textContent="Connection unavailable. Showing the last report.";
+  }finally{polling=false;}
+}
+setInterval(refreshIfChanged,5000);
+document.addEventListener("visibilitychange",refreshIfChanged);
+window.addEventListener("pageshow",refreshIfChanged);
 
 function tab(name) {
   for (const button of document.querySelectorAll("[data-tab]")) {
@@ -68,8 +103,10 @@ function render(s) {
   el("child").hidden = !s.available || s.role==="viewer";
   el("contact").hidden = !s.available || s.role==="viewer" || !kids.length;
   el("empty").hidden = !!kids.length || !s.available;
+  const previousScope=el("scope").value;
   el("profiles").replaceChildren(...s.profiles.map(name => new Option(name,name)));
   el("scope").replaceChildren(new Option("Whole family",""), ...kids.map(k=>new Option(k+" only",k)));
+  if(kids.includes(previousScope))el("scope").value=previousScope;
   function cards(id, rows) {
     el(id).replaceChildren(...rows.map(text => {
       const card = document.createElement("article");
@@ -85,12 +122,15 @@ function render(s) {
 async function send(op, fields={}) {
   if (busy) return;
   busy = true;
+  generation++;
   el("error").textContent = "";
   try {
     const response = await fetch("/api",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({op,period:state?.plan?.id,revision:state?.revision,...fields})});
     if (!response.ok) throw Error();
     state = await response.json();
+    dirty=false;
+    el("activity").textContent="";
     render(state);
     return true;
   } catch {

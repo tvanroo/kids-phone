@@ -100,6 +100,9 @@ def dispatch(db, cookie, data, now, hosts=()):
                 con.commit()
                 return {"signedOut": True}, ""
             name,tenant,role = who
+        if op in ("invite","remove","link","unlink","export") and "period" in data:
+            current = transact(con,tenant,{"op":"read"},now)
+            require(data["period"] == current["plan"]["id"])
         require(op != "tick")
         require(role == "owner" or op == "read" or role == "parent" and op in ("child","contact","review","rules"))
         if op == "erase":
@@ -136,6 +139,8 @@ def dispatch(db, cookie, data, now, hosts=()):
             data = {"op":"read"}
         result = transact(con,tenant,data,now,hosts)
         result.update(user=name,role=role)
+        if role=="viewer":
+            result.pop("suggestions",None)
         if recovery:
             result["recovery"] = recovery
         if invitation:

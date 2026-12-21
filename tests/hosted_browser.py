@@ -8,6 +8,10 @@ from threading import Thread
 from playwright.sync_api import sync_playwright, expect
 
 from hosted.preview import serve, schedule
+from hosted.identity import dispatch
+from hosted.phones import sync
+from unittest.mock import patch
+import json
 
 
 def run(browser, server, width):
@@ -42,6 +46,46 @@ def run(browser, server, width):
     page.get_by_label("Android package").fill("org.example.reader")
     click("Save rules")
     expect(page.locator("#people")).to_contain_text("20:30")
+    if width==768:
+        cookie=next(c["value"] for c in context.cookies() if c["name"]=="kp_parent")
+        def owner(op,**fields):
+            return dispatch(server.db,cookie,dict(op=op,**fields),server.clock(),["https://example.org"])[0]
+        current=owner("read")
+        binding=dict(period=current["plan"]["id"],revision=current["revision"])
+        device,proof=secrets.token_hex(16),secrets.token_hex(32)
+        with patch("segno.make") as encoder:
+            owner("pair",child="Demo",**binding)
+            ticket=json.loads(encoder.call_args.args[0])["ticket"]
+        confirmation=sync(server.db,device,proof,{"ticket":ticket},server.clock())["confirmation"]
+        owner("confirm",device=device,confirmation=confirmation,**binding)
+        entry=dict(name="Friend",number="+1"+"2025550111")
+        sync(server.db,device,proof,dict(addressBook=True,suggestContact=entry),server.clock())
+        page.get_by_role("button",name="Approve for Demo").click(timeout=12000)
+        expect(page.locator("#pending")).to_be_empty()
+        assert entry["number"] in sync(server.db,device,proof,{},server.clock())["policy"]["numbers"]
+    if width==360:
+        click("Parents")
+        page.get_by_label("Invited username").fill("guest")
+        click("Create invitation")
+        expect(page.locator("#once")).not_to_be_empty()
+        code=page.locator("#once").text_content()
+        click("Done")
+        other=browser.new_context()
+        guest=other.new_page()
+        guest.set_default_timeout(12000)
+        guest.goto(origin)
+        guest.get_by_label("Parent username").fill("guest")
+        guest.get_by_label("Passphrase (15 or more").fill(secrets.token_urlsafe(24))
+        guest.get_by_text("Join a family or recover access").click()
+        guest.get_by_label("Invitation or recovery code").fill(code)
+        guest.get_by_role("button",name="Join family").click()
+        expect(guest.locator("#people")).to_contain_text("Demo")
+        expect(guest.locator("#child")).to_be_hidden()
+        expect(guest.locator('[data-tab="billing"]')).to_be_hidden()
+        page.get_by_role("button",name="Remove access").click(timeout=12000)
+        click("Remove")
+        expect(guest.locator("#welcome")).to_be_visible(timeout=12000)
+        other.close()
     click("Contacts")
     page.locator('#contact input[name="name"]').fill("Example")
     page.get_by_label("International number").fill("+1"+"2025550100")

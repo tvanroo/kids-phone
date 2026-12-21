@@ -147,7 +147,8 @@ def transact(con, tenant, data, now, hosts=()):
                 else:
                     raise ValueError("Unknown command")
     state["plan"] = plan
-    con.execute("INSERT OR REPLACE INTO homes VALUES(?,?)", (tenant, json.dumps(state)))
+    if op not in ("read","export"):
+        con.execute("INSERT OR REPLACE INTO homes VALUES(?,?)", (tenant, json.dumps(state)))
     events = con.execute("SELECT event,cents,at FROM journal WHERE tenant=? ORDER BY rowid", (tenant,)).fetchall()
     rules = {child:{field:values.get("overrides",{}).get(field,home["profiles"][values["profile"]][field])
                     for field in ("apps","texting","weekdayStart","weekendStart","end")}
