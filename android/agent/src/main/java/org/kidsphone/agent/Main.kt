@@ -264,7 +264,7 @@ class Main:ComponentActivity(){
                     if(intent.getBooleanExtra("showContacts",false) && pref.contains("policy") && !active()){
                         val current=policy()
                         val access=if(current.has("textPlan"))runCatching { textAccess(current) }.getOrDefault(org.json.JSONObject()) else null
-                        AddressBook(access,pref.getString("addressBook",null),pref.getString("outgoingContact",null),busy,
+                        AddressBook(access,pref.getString("contactCountry",null),pref.getString("addressBook",null),pref.getString("outgoingContact",null),busy,
                             onBack={ finish() }, onSync={ task { sync() } }, onSave={ contact ->
                                 task {
                                     synchronized(transportLock) {
@@ -400,12 +400,10 @@ class Main:ComponentActivity(){
                                     }
                                 } else {
                                     Text("Ask a parent to text a number for up to "+rule.optInt("minutes")+" minutes today.")
-                                    OutlinedTextField(number,{if(it.length<=16)number=it},singleLine=true,
-                                        label={Text("Number with + and country code")},
-                                        keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(
-                                            keyboardType=androidx.compose.ui.text.input.KeyboardType.Phone))
-                                    Button(enabled=!busy && internationalNumber.matches(number),onClick={
-                                        val requested=number
+                                    val country=pref.getString("contactCountry",null)
+                                    val normalized=ContactNumberField(number,country) { number=it }
+                                    Button(enabled=!busy && normalized!=null,onClick={
+                                        val requested=normalized ?: return@Button
                                         task{askForContact(requested)}
                                     }){Text("Ask to text this number")}
                                 }

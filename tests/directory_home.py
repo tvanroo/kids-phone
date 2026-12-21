@@ -45,6 +45,7 @@ async def run(root):
             await call("confirm", device=device, confirmation=(await sync(ticket=ticket))["confirmation"])
             person = dict(name="Example", number="+1"+"2025550101", address="Example Street")
             result = await sync(addressBook=True, suggestContact=person)
+            assert result["contactCountry"] == "GB"
             assert result["addressBook"] == [dict(person, pending=True)]
             assert not result["policy"]["numbers"]
             state = await call("read")

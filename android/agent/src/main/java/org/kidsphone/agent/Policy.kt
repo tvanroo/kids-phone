@@ -192,7 +192,14 @@ private fun Context.receiveCapabilityChange(old:JSONObject, next:JSONObject):Boo
     val edit=prefs().edit().putString("policy",p.toString()).putString("periods",visiblePeriods.toString())
         .putString("boundary",boundary?.toString())
     if(response!=null)edit.putString("textBoundaries",response.optJSONObject("textBoundaries")?.toString())
-    if(response!=null)edit.putString("addressBook",response.optJSONArray("addressBook")?.toString())
+    if(response!=null) {
+        val contacts=response.optJSONArray("addressBook")
+        edit.putString("addressBook",contacts?.toString())
+        val approved=if(contacts==null) emptyList() else (0 until contacts.length()).mapNotNull {
+            contacts.getJSONObject(it).takeUnless { row -> row.optBoolean("pending") }?.getString("number")
+        }
+        edit.putString("contactCountry",ContactNumber.region(response.opt("contactCountry") as? String,approved))
+    }
     if(!p.textingMode().send)edit.remove("contactState")
     if(response!=null) stageTime(edit,p,response,started)
     commitWithPause(edit,p,response,started)

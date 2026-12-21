@@ -18,7 +18,7 @@ async def async_setup_entry(hass, entry):
     from homeassistant.helpers import entity_registry
     from homeassistant.auth.permissions.const import POLICY_READ
     from homeassistant.exceptions import HomeAssistantError
-    from . import backup, pauses, rewards, switches, restore, repair
+    from . import backup, directory, pauses, rewards, switches, restore, repair
     from .policy import RIGHTS, Household, initial, effective, attach_boundary, companion_health, digest
 
     from .policy import app_report, report_health, reported_settings
@@ -187,6 +187,11 @@ async def async_setup_entry(hass, entry):
             if phone and response.get("pending"):
                 await check_issuer(candidate.state["devices"][request_device],candidate.state)
             if phone:
+                if "addressBook" in response:
+                    # Formatting metadata only. Keep the signed-in phone's policy revision unchanged.
+                    country = directory.book(candidate.state).get("country") or hass.config.country
+                    if country and country.upper() in directory.REGIONS:
+                        response["contactCountry"] = country.upper()
                 decision=response.get("decision",{})
                 if decision.get("kind")=="unlock" and decision["state"]=="approved":
                     req=candidate.state["requests"][decision["id"]]
