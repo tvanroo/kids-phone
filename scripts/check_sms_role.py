@@ -130,7 +130,43 @@ def main():
     adb("emu","sms","send",second,later)
     open_messages()
     screen("KIDS PHONE",visible,later,forbidden=(private,temporary))
-    print("PASS recipient checks, synthetic SMS visibility, role loss, recovery and approval boundary")
+    print("Stage receive-only with existing approved history",flush=True)
+    fixture("InboxFixture","-e","demoStep","receive")
+    time.sleep(2)
+    screen("KIDS PHONE","Messages",forbidden=("Text message","Phone number","Send",private,temporary))
+    access("receive")
+    readonly="ReadOnly"+suffix
+    adb("emu","sms","send",first,readonly)
+    open_messages()
+    screen("KIDS PHONE","Read only",readonly,later,
+           forbidden=("Text message","Phone number","Send",private,temporary))
+    print("Stage texting disabled with silent retention",flush=True)
+    fixture("InboxFixture","-e","demoStep","off")
+    time.sleep(2)
+    history=(private,temporary,visible,later,readonly)
+    screen("KIDS PHONE","Contacts",forbidden=("Messages","Text message","Send",*history))
+    access("off")
+    retained="Retained"+suffix
+    adb("emu","sms","send",first,retained)
+    adb("shell","am","start","-W","-n",LAUNCHER+"/.Home")
+    screen("KIDS PHONE","Contacts",forbidden=("Messages","Text message","Send",retained,*history))
+    print("Stage unrestricted parent review while texting disabled",flush=True)
+    fixture("InboxFixture","-e","demoStep","parentOff")
+    try:
+        access("parentOff")
+        open_messages()
+        screen("PARENT MODE","Send",retained)
+    finally:
+        fixture("InboxFixture","-e","demoStep","resume")
+    print("Stage restored texting with new approval periods",flush=True)
+    time.sleep(2)
+    screen("KIDS PHONE","Messages",forbidden=(retained,*history))
+    access("resume")
+    fresh="Fresh"+suffix
+    adb("emu","sms","send",first,fresh)
+    open_messages()
+    screen("KIDS PHONE","Send",fresh,forbidden=(retained,*history))
+    print("PASS recipient checks, role loss, read-only and disabled texting, parent review and fresh approval history")
 
 
 if __name__=="__main__":

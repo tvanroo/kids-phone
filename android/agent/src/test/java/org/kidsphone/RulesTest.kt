@@ -5,6 +5,17 @@ import org.junit.Test
 import java.time.LocalTime
 
 class RulesTest {
+    @Test fun childTextingModes() {
+        assertEquals(TextingMode.APPROVED, TextingMode.fromWire(null))
+        assertTrue(TextingMode.fromWire("approved").send)
+        assertTrue(TextingMode.fromWire("receive").read)
+        assertFalse(TextingMode.fromWire("receive").send)
+        for (invalid in listOf("off","", "RECEIVE", true, 1, Any())) {
+            assertFalse(TextingMode.fromWire(invalid).read)
+            assertFalse(TextingMode.fromWire(invalid).send)
+        }
+    }
+
     @Test fun approvalDoesNotExposeHistory() {
         val old = mapOf("family" to 1L, "removed" to 2L)
         val next = approvalPeriods(old, setOf("family","new"), 3L)

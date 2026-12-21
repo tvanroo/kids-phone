@@ -143,6 +143,7 @@ class KidsPanel extends HTMLElement {
     };
     const validPackage=pkg=>typeof pkg==="string" && pkg.length<=255 && !pkg.startsWith("org.kidsphone.") &&
       /^[A-Za-z][a-zA-Z0-9_]*(\.[A-Za-z][a-zA-Z0-9_]*)+$/.test(pkg);
+    const textingModes={approved:"Send and receive",receive:"Receive only",off:"Off"};
     const musicPackage="com.apple.android.music";
     const appModes={allow:"Allow",ask:"Ask a parent",install:"Request installation",hide:"Hide",block:"Block requested"};
     const musicNotice="Kids Phone cannot filter explicit songs or verify Apple Music content settings.";
@@ -423,7 +424,7 @@ class KidsPanel extends HTMLElement {
           weekdayStart:"Weekday start",weekendStart:"Weekend start",end:"End time",appMinutes:"App limits in minutes",
           apps:"App access",dns:"Private DNS",vpn:"VPN package",offlineMinutes:"Offline parent minutes",
           onlineMinutes:"Online parent minutes",requests:"Requests",
-          zones:"Zones",school:"School",media:"Message media",breaks:"Weekly breaks",warnings:"Time warnings"};
+          zones:"Zones",school:"School",texting:"Kids mode texting",media:"Message media",breaks:"Weekly breaks",warnings:"Time warnings"};
         const settings=(box,policy)=>{
           for(const [key,value] of Object.entries(policy)){
             if(key==="explicitFilter"){
@@ -486,6 +487,29 @@ class KidsPanel extends HTMLElement {
         if(!d.rights)return;
       }
       const can=r=>d.rights.includes(r);
+      const editTexting=can("profiles") && can("contacts");
+      const textingEditor=(box,value,getProfile)=>{
+        const options=getProfile?{"":"Follow profile",...textingModes}:textingModes;
+        const choice=select(box,getProfile?"Child texting":"Profile texting",options,value??(getProfile?"":"approved"));
+        choice.disabled=!editTexting;
+        if(!editTexting)el(box,"small","Changing texting requires profile and contact permissions.");
+        const hint=el(box,"small");
+        hint.setAttribute("role","status");
+        const update=()=>{
+          const mode=choice.value || getProfile?.()?.texting || "approved";
+          const source=getProfile?(choice.value?"Child override":"From profile"):"Profile default";
+          const detail=mode==="off"?"Kids cannot view or send texts. When texting resumes, earlier messages stay hidden.":
+            mode==="receive"?"Kids can read texts from approved numbers but cannot send. Phones without mode support get no approved numbers after sync.":
+            "Kids can read and send one-to-one texts with approved numbers.";
+          hint.textContent=source+" · "+textingModes[mode]+". "+detail+
+            (mode==="approved"?"":" Temporary texting is inactive in this mode.");
+          return mode;
+        };
+        choice.onchange=update;
+        update();
+        el(box,"small","Applies in kids mode after sync. Parent texting and phone calls stay available.");
+        return {choice,update};
+      };
       const installable=(phone,pkg)=>{
         const child=d.children[phone.child];
         const vpn=child?.overrides?.vpn??d.profiles?.[child?.profile]?.vpn;
@@ -549,7 +573,7 @@ class KidsPanel extends HTMLElement {
             onlineMinutes:"Online parent minutes",offlineMinutes:"Offline parent minutes",apps:"App access",
             appMinutes:"Daily app minutes",staleMinutes:"Report age limit in minutes",vpn:"VPN package",
             dns:"Private DNS host",requests:"Requests",school:"School",
-            breaks:"Weekly breaks",zones:"Zones",media:"Message media",bonus:"Bonus minutes",warnings:"Time warnings"};
+            breaks:"Weekly breaks",zones:"Zones",texting:"Kids mode texting",media:"Message media",bonus:"Bonus minutes",warnings:"Time warnings"};
           for(const {field,before,after} of preview.changes)
             diff(Object.hasOwn(names,field)?names[field]:field,before,after);
           if(!preview.changes.length)el(box,"p","The current effective settings match. Future edits to the target profile will apply.");
@@ -907,7 +931,21 @@ class KidsPanel extends HTMLElement {
           el(b,"p","Installation requests are enabled but this phone has not reported support. Update the agent and sync.");
         if(v.confirmed && v.appRequestsConfigured===true && v.status?.appRequests!==true)
           el(b,"p","App requests are enabled but this phone has not reported support for temporary access. Update both Kids Phone apps, prepare the kiosk again and sync.");
-        if(v.confirmed && v.contactRequestsConfigured===true && v.status?.contactRequests!==true)
+        if(v.confirmed && can("contacts") && Object.hasOwn(textingModes,v.textingMode)){
+          el(b,"p","Requested texting · "+textingModes[v.textingMode]);
+          const current=v.freshness==="recent" && Number.isInteger(v.status?.revision) && v.status.revision===d.revision;
+          if(!current)
+            el(b,"small","Waiting for a recent report for this policy. Sync before relying on texting restrictions.");
+          if(v.status?.textingModes!==true)
+            el(b,"small","Texting mode support unconfirmed. Update both Kids Phone apps and sync."+
+              (v.textingMode==="receive"?" Receive only falls back to no approved numbers on unsupported phones after sync.":""));
+          else if(current){
+            el(b,"small","Phone reports texting mode support. Check restrictions on the phone in kids mode.");
+            if(v.status.sms!==true)
+              el(b,"small","Default SMS role unconfirmed. Check the phone before handoff.");
+          }
+        }
+        if(v.confirmed && (v.textingMode??"approved")==="approved" && v.contactRequestsConfigured===true && v.status?.contactRequests!==true)
           el(b,"p","Contact requests are enabled but this phone has not reported support for temporary texting. Update both Kids Phone apps and sync.");
         if(v.status){
           const answer=k=>v.status[k]===true?"yes":v.status[k]===false?"no":"unknown";
@@ -1349,6 +1387,8 @@ class KidsPanel extends HTMLElement {
           if(!["manage","profiles","unlock","contacts"].every(can))continue;
           const phone=d.devices[r.device];
           if(!phone?.confirmed || !d.children[phone.child])continue;
+          const child=d.children[phone.child];
+          if((phone.textingMode??child.overrides?.texting??d.profiles?.[child.profile]?.texting??"approved")!=="approved")continue;
           const b=block(phone.child+" requests temporary texting · "+r.device.slice(-8));
           if(r.revision!==d.revision || typeof r.number!=="string" || !/^\+[1-9][0-9]{7,14}$/.test(r.number) ||
               !Number.isInteger(r.minutes) || r.minutes<1 || r.minutes>60){
@@ -1416,7 +1456,7 @@ class KidsPanel extends HTMLElement {
           const n=can("contacts")?field(b,"Additional approved numbers",c.numbers.join(", ")):null;
           const overrides=c.overrides||{};
           const fields={};
-          let apps,limits,timeOverride,scheduleOverride,contactOverride,appOverride,installOverride,breaks;
+          let apps,limits,texting,timeOverride,scheduleOverride,contactOverride,appOverride,installOverride,breaks;
           if(can("profiles")){
             el(b,"small","Leave minutes blank to follow the selected profile. Launch limits require Android usage access.");
             for(const [key,label] of Object.entries({weekday:"Weekday minutes",weekend:"Weekend minutes",onlineMinutes:"Online parent minutes",offlineMinutes:"Offline parent minutes"})){
@@ -1425,7 +1465,17 @@ class KidsPanel extends HTMLElement {
             }
             breaks=breakEditor(b,overrides.breaks,()=>d.profiles[profile.value].breaks||[]);
             limits=limitEditor(b,overrides.appMinutes,()=>d.profiles[profile.value],overrides.individual);
+            texting=textingEditor(b,overrides.texting,()=>d.profiles[profile.value]);
+            if(!editTexting && overrides.texting===undefined){
+              for(const option of profile.options)
+                option.disabled=(d.profiles[option.value].texting??"approved")!==(d.profiles[c.profile].texting??"approved");
+            }
+            const updateTexting=()=>{
+              const mode=texting.update();
+              if(contactOverride)contactOverride.disabled=mode!=="approved";
+            };
             profile.onchange=()=>{
+              updateTexting();
               apps?.update();
               limits.update();
               breaks.update();
@@ -1439,7 +1489,9 @@ class KidsPanel extends HTMLElement {
             el(b,"small","Lets this child ask to use optional apps during a break, before opening or after bedtime. A parent must approve each exception.");
             contactOverride=select(b,"Contact requests",{"":"Follow profile",yes:"Allow",no:"Disable"},
               overrides.requests?.contact?.enabled===undefined?"":overrides.requests.contact.enabled?"yes":"no");
-            el(b,"small","Lets this child ask a parent for permission to text a new number temporarily.");
+            texting.choice.onchange=updateTexting;
+            updateTexting();
+            el(b,"small","Lets this child request a new number temporarily. The saved preference applies only with Send and receive.");
             appOverride=select(b,"App requests",{"":"Follow profile",yes:"Allow",no:"Disable"},
               overrides.requests?.app?.enabled===undefined?"":overrides.requests.app.enabled?"yes":"no");
             el(b,"small","Only apps set to Ask a parent are eligible for temporary access.");
@@ -1447,7 +1499,7 @@ class KidsPanel extends HTMLElement {
               overrides.requests?.install?.enabled===undefined?"":overrides.requests.install.enabled?"yes":"no");
             el(b,"small","This child may request a parent installation only for eligible missing apps set to Request installation.");
             apps=appEditor(b,overrides.apps,()=>d.profiles[profile.value]);
-            if(Object.keys(overrides).length)btn(b,"Reset all overrides",async()=>{
+            if(Object.keys(overrides).length && (editTexting || overrides.texting===undefined))btn(b,"Reset all overrides",async()=>{
               if(confirm("Keep the child’s contacts and restore all profile settings?"))
                 await save("child",{name,profile:c.profile,overrides:{}});
             });
@@ -1460,6 +1512,11 @@ class KidsPanel extends HTMLElement {
               for(const [key,x] of Object.entries(fields)){
                 if(!x.checkValidity())throw Error();
                 if(x.value!=="")patch[key]=Number(x.value);
+              }
+              if(editTexting){
+                if(texting.choice.selectedIndex<0)throw Error();
+                if(texting.choice.value)patch.texting=texting.choice.value;
+                else delete patch.texting;
               }
               const rules=breaks.read();
               if(rules===false)return;
@@ -1519,8 +1576,11 @@ class KidsPanel extends HTMLElement {
         });
         const b=block("Add a child");const n=field(b,"Display name");
         const p=el(b,"select");p.ariaLabel="Profile";
-        editableProfiles.forEach(x=>el(p,"option",x));
-        if(!editableProfiles.length)el(b,"small",zoneNotice);
+        const assignable=editableProfiles.filter(x=>editTexting || (d.profiles[x].texting??"approved")==="approved");
+        assignable.forEach(x=>el(p,"option",x));
+        if(assignable.length<editableProfiles.length)
+          el(b,"small","Assigning a restricted texting profile requires profile and contact permissions.");
+        if(!assignable.length){if(!editableProfiles.length)el(b,"small",zoneNotice);}
         else btn(b,"Add child",()=>{if(d.children[n.value.trim()])throw Error();return save("child",{name:n.value.trim(),profile:p.value})});
       }
       if(can("profiles")){
@@ -1534,11 +1594,11 @@ class KidsPanel extends HTMLElement {
             continue;
           }
           const f={};
-          btn(b,"Duplicate",async()=>{
+          if(editTexting || (p.texting??"approved")==="approved")btn(b,"Duplicate",async()=>{
             const copy=prompt("New profile name")?.trim();
             if(copy && !Object.hasOwn(d.profiles,copy))await save("profile",{name:copy,source:name,settings:{}});
           });
-          if(["Young Kids","Older Kids","Teens"].includes(name))btn(b,"Restore defaults",async()=>{
+          if(["Young Kids","Older Kids","Teens"].includes(name) && (editTexting || (p.texting??"approved")==="approved"))btn(b,"Restore defaults",async()=>{
             if(confirm("Restore defaults for every child using this profile?"))await save("reset",{name});
           });
           const readApps=appEditor(b,p.apps);
@@ -1567,6 +1627,7 @@ class KidsPanel extends HTMLElement {
           const schoolStart=field(b,"School starts",p.school.start,"time");
           const schoolEnd=field(b,"School ends",p.school.end,"time");
           schoolStart.required=schoolEnd.required=true;
+          const texting=textingEditor(b,p.texting);
           const requests={};
           for(const key of ["time","schedule","contact","app","install"]){
             const rule=p.requests?.[key];
@@ -1578,7 +1639,7 @@ class KidsPanel extends HTMLElement {
               app?
               "Set eligible apps to Ask a parent and prepare the Device Owner kiosk again. Each approval applies to one phone. Schedules, school restrictions and time limits still apply.":
               contact?
-              "Let children ask to text a new number. A parent must approve each number for one phone. Access ends by local midnight. Earlier texts stay hidden.":
+              "Only children using Send and receive can ask to text a new number. A parent must approve each number for one phone. Access ends by local midnight. Earlier texts stay hidden.":
               schedule?
               "Let children request a temporary exception to one weekly break, opening time or bedtime. The timer starts on approval and ends no later than the end of that interval. Other schedule rules, school restrictions and time budgets stay in effect.":
               "Approval starts the timer immediately and increases the shared daily allowance on one phone. Per-app limits and schedules still apply.");
@@ -1604,6 +1665,10 @@ class KidsPanel extends HTMLElement {
           btn(b,"Review changes",async()=>{
             const settings={apps:readApps.read(),breaks:breaks.read()};
             if(settings.apps===false)return;
+            if(editTexting){
+              if(!Object.hasOwn(textingModes,texting.choice.value))throw Error();
+              settings.texting=texting.choice.value;
+            }
             settings.appMinutes=dailyLimits.read();
             if(settings.appMinutes===false)return;
             if(settings.breaks===false)return;
@@ -1625,6 +1690,12 @@ class KidsPanel extends HTMLElement {
             settings.zones=zone.value?[zone.value]:[];
             const preview=await call("preview",{name,settings,expectedRevision:d.revision});
             const review=["Apply to "+(preview.affected.join(", ")||"this profile")+"?"];
+            if(editTexting && settings.texting!==(p.texting??"approved")){
+              review.push("Texting · "+textingModes[settings.texting]+". Child overrides stay in effect.");
+              if(settings.texting==="off")review.push("Earlier texts stay hidden after texting resumes.");
+              const kept=preview.affected.filter(child=>d.children[child]?.overrides?.texting!==undefined);
+              if(kept.length)review.push("Kept texting overrides · "+kept.join(", "));
+            }
             const changed=(before={},after={})=>[...new Set([...Object.keys(before),...Object.keys(after)])]
               .filter(pkg=>before[pkg]!==after[pkg]);
             const accessChanges=changed(p.apps,settings.apps);

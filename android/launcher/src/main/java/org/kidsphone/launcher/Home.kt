@@ -46,7 +46,7 @@ class Home:ComponentActivity(){
     private fun refresh(){
         val next=if(getSystemService(android.os.UserManager::class.java).isUserUnlocked) snapshot() else Snapshot()
         if(next.parent!=state.parent || next.periods.toString()!=state.periods.toString() ||
-            (page=="Messages" && !hasSmsRole())){
+            (page=="Messages" && (!hasSmsRole() || !next.sameMessageAccess(state) || !next.texting.read))){
             lines=emptyList()
             page="Home"
         }
@@ -73,8 +73,8 @@ class Home:ComponentActivity(){
     }
     override fun onResume(){super.onResume();refresh()}
     override fun onStop(){page="Home";lines=emptyList();super.onStop()}
-    private fun readView(name:String):List<String> {
-        if(name=="Messages") return messages()
+    private fun readView(name:String,expected:Snapshot):List<String> {
+        if(name=="Messages") return messages(expected)
         if(name=="Contacts"){
             val phones=ContactsContract.CommonDataKinds.Phone.CONTENT_URI
             return contentResolver.query(phones,arrayOf("display_name","data1"),null,null,"display_name")?.use{c->
@@ -93,7 +93,7 @@ class Home:ComponentActivity(){
         setContent {
             val role=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){refresh()}
             val permissions=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){refresh()}
-            var notice by remember(state.parent) {mutableStateOf("")}
+            var notice by remember(state.parent,state.texting,state.settings.optLong("revision")) {mutableStateOf("")}
             var clock by remember{mutableStateOf("")}
             LaunchedEffect(Unit){
                 while(true){
@@ -150,9 +150,10 @@ class Home:ComponentActivity(){
             BackHandler(title!="Home"){page="Home";lines=emptyList()}
             LaunchedEffect(title,state.parent){
                 while(title!="Home" && title==page){
-                    val result=withContext(Dispatchers.IO){runCatching{readView(title)}.getOrElse{listOf("Access required in parent setup")}}
+                    val expected=state
+                    val result=withContext(Dispatchers.IO){runCatching{readView(title,expected)}.getOrElse{listOf("Access required in parent setup")}}
                     refresh()
-                    if(page==title)lines=result
+                    if(page==title && (title!="Messages" || expected.sameMessageAccess(state)))lines=result
                     delay(if(title=="Messages")2000 else 30000)
                 }
             }
@@ -165,6 +166,7 @@ class Home:ComponentActivity(){
                             if(state.settings.has("boundary")) Text("School rules use this phone’s location when available")
                             Button(onClick={runCatching{startActivity(Intent(Intent.ACTION_DIAL))}.onFailure{notice="Dialer unavailable"}},modifier=Modifier.fillMaxWidth().height(68.dp)){Text("Phone",fontSize=22.sp)}
                             listOf("Messages","Contacts","Calendar").forEach { item->
+                                if(item=="Messages" && !state.texting.read)return@forEach
                                 OutlinedButton(modifier=Modifier.fillMaxWidth().height(58.dp),shape=RoundedCornerShape(18.dp),
                                     onClick={
                                         notice=""
@@ -172,7 +174,8 @@ class Home:ComponentActivity(){
                                             "Messages"->hasSmsRole()
                                             else->checkSelfPermission("android.permission.READ_"+item.uppercase())==0
                                         }
-                                        if(granted)page=item
+                                        if(item=="Messages" && !state.sameMessageAccess(snapshot()))refresh()
+                                        else if(granted)page=item
                                         else if(!state.parent)notice="Ask a parent to finish setup"
                                         else if(item=="Messages")role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_SMS))
                                         else permissions.launch(arrayOf("android.permission.READ_"+item.uppercase()))
@@ -234,12 +237,15 @@ class Home:ComponentActivity(){
                             Text(notice)
                         }else{
                             TextButton(onClick={page="Home";lines=emptyList()}){Text("Back home")}
-                            if(title=="Messages"){
+                            if(title=="Messages" && state.texting.read && !state.texting.send)
+                                Text("Read only · Approved numbers")
+                            if(title=="Messages" && state.texting.send){
+                                val draft=remember {state}
                                 var address by remember {mutableStateOf("")}
                                 var body by remember {mutableStateOf("")}
                                 OutlinedTextField(address,{address=it},singleLine=true,label={Text("Phone number")})
                                 OutlinedTextField(body,{body=it},label={Text("Text message")})
-                                Button(onClick={runCatching{send(address,body)}.onSuccess{body="";notice="Submitted"}.onFailure{notice="Unable to send. Check the approved number."}}){Text("Send")}
+                                Button(onClick={runCatching{send(address,body,draft)}.onSuccess{body="";notice="Submitted"}.onFailure{notice="Unable to send. Check the approved number."}}){Text("Send")}
                                 Text(notice)
                             }
                             if(lines.isEmpty())Text("Nothing to show")

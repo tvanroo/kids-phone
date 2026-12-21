@@ -14,9 +14,13 @@ import com.google.i18n.phonenumbers.PhoneNumberUtil
 import org.json.JSONObject
 import android.provider.Telephony.Sms
 import java.util.UUID
+import org.kidsphone.TextingMode
 
 data class Snapshot(val parent:Boolean=false,val settings:JSONObject=JSONObject(),val periods:JSONObject=JSONObject(),val owner:Boolean=false) {
-    fun allows(number:String) = number.isNotBlank() && (parent || periods.optLong(number,0)>0)
+    val texting = if(parent) TextingMode.APPROVED else TextingMode.fromWire(settings.opt("texting"))
+    fun allows(number:String) = number.isNotBlank() && (parent || (texting.send && periods.optLong(number,0)>0))
+    fun sameMessageAccess(other:Snapshot) = parent==other.parent && texting==other.texting &&
+        periods.toString()==other.periods.toString() && settings.optLong("revision")==other.settings.optLong("revision")
 }
 fun Context.snapshot():Snapshot = runCatching {
     // Keep Home alive if the agent process exits mid-read. A failed read yields
@@ -40,7 +44,7 @@ private val Context.history get() = getSharedPreferences("sms-bindings-v2", Cont
 
 private fun Context.record(address:String,body:String,outgoing:Boolean,policy:Snapshot,date:Long=System.currentTimeMillis()):Long {
     val canonical=number(address)
-    val period=if(policy.parent || canonical.isEmpty()) 0L else policy.periods.optLong(canonical,0)
+    val period=if(policy.parent || !policy.texting.read || canonical.isEmpty()) 0L else policy.periods.optLong(canonical,0)
     val values=ContentValues().apply{
         put("address",address);put("body",body);put("date",date)
         put("read",1);put("seen",1)
@@ -76,10 +80,11 @@ internal fun Context.hasSmsRole():Boolean = runCatching {
         checkSelfPermission(android.Manifest.permission.READ_SMS)==PackageManager.PERMISSION_GRANTED
 }.getOrDefault(false)
 
-fun Context.messages():List<String>{
+fun Context.messages(expected:Snapshot?=null):List<String>{
     check(hasSmsRole())
     val p=snapshot()
-    return buildList {
+    if(!p.texting.read || (expected!=null && !expected.sameMessageAccess(p)))return emptyList()
+    val rows=buildList {
         contentResolver.query(Sms.CONTENT_URI,columns,"type IN (1,2,4,5)",null,"date DESC")?.use { cursor->
             while(cursor.moveToNext() && size<100){
                 val id=cursor.getLong(0)
@@ -104,6 +109,7 @@ fun Context.messages():List<String>{
             }
         }
     }
+    return if(hasSmsRole() && p.sameMessageAccess(snapshot()))rows else emptyList()
 }
 
 private const val RESULT_ACTION="org.kidsphone.launcher.SMS_SENT"
@@ -158,8 +164,9 @@ internal fun Context.authorizeSms(raw:String,text:String):Pair<String,Snapshot> 
     return n to p
 }
 
-fun Context.send(raw:String,text:String){
+fun Context.send(raw:String,text:String, draft:Snapshot?=null){
     val (n,p)=authorizeSms(raw,text)
+    if(draft!=null)check(draft.sameMessageAccess(p))
     val sms=getSystemService(SmsManager::class.java)
     val parts=sms.divideMessage(text)
     require(parts.isNotEmpty())
@@ -177,7 +184,7 @@ fun Context.send(raw:String,text:String){
             PendingIntent.getBroadcast(this,0,intent,PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE)
         }
         val (verified,fresh)=authorizeSms(n,text)
-        check(verified==n && fresh.parent==p.parent && fresh.periods.optLong(n)==p.periods.optLong(n))
+        check(verified==n && fresh.sameMessageAccess(p))
         sms.sendMultipartTextMessage(n,null,parts,callbacks,null)
     } catch(failure:Exception){
         setState(id,date,SendState.FAILED)

@@ -437,3 +437,19 @@ The harness waits for the owner and Kids Phone entry to reach disk. It checks th
 Expect an identical household store, owner, entry and packaged integration files. The archive itself must contain `kids_phone_backup_hold`. A fresh server must consume it only after persisting the hold. The manual marker stays absent in this flow. Confirm old actions are blocked, the owner can resume just one phone and the other phone stays held through another restart. The mobile browser test checks the review, code entry, reconnection and discard controls with the same preparation.
 
 The archive excludes the recorder database, add-ons and extra folders. These tests do not cover Supervisor, remote storage, production certificates or Companion recovery.
+
+## Texting modes and approval history
+
+With both test APKs installed, run the SMS role rehearsal on a fresh ordinary emulator. On Android 12 the launcher kept existing approved history readable without a composer in Receive only. Off hid Messages and retained synthetic incoming SMS for parent review. The launcher excluded earlier rows after a new approval period. No carrier traffic was sent. The mobile browser rehearsal also exercised the starter profile, child override, return to inheritance and delivery to a client without mode support.
+
+For mixed-version checks, use a separate, unpaired ordinary emulator with the current debug agent and its instrumentation APK. Install the debug launcher built at `4cf94ce`, replace it with the current build and then reinstall the previous build. Use the same signing identity and preserve app data. After each install run the following with `PHASE` set to `legacy`, `current` and `rollback` respectively.
+
+```sh
+adb -s "$EMULATOR" shell am instrument -w -e textingPhase "$PHASE" \
+  -e class org.kidsphone.agent.TextingCompatibilityTest \
+  org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+All three stages passed on Android 12. The agent accepted the newly supported recipient list at the same revision, rejected unrelated changes and withheld periods immediately on launcher rollback, before the next policy exchange. This checks launcher replacement with a current agent only.
+
+Add `KIDS_PHONE_TEXTING_TEST=1` to the two-phone pairing rehearsal. Check that one child can follow Receive only while the other keeps two-way texting. Remove the override during Off, skip that exchange on the second phone and verify both receive fresh access on reconnect. This simulates missing policy exchanges without interrupting the network.

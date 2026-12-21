@@ -102,7 +102,8 @@ class PolicyProvider:ContentProvider(){
         return Bundle().apply {
             putBoolean("parent",c.active())
             putBoolean("owner",c.owner())
-            val current=c.policy()
+            val saved=c.prefs().getString("policy","{}")
+            val current=JSONObject(requireNotNull(saved))
             c.prefs().getString("boundary",null)?.let { current.put("boundary",JSONObject(it)) }
             current.put("extraMinutes",c.extraMinutes())
             c.attachSchedule(current)
@@ -110,6 +111,8 @@ class PolicyProvider:ContentProvider(){
             if(!getBoolean("parent")) c.attachPause(current)
             putString("policy",current.toString())
             putString("periods",c.smsPeriods().toString())
+            // A concurrent policy change must not pair old send permissions with new grants.
+            check(saved==c.prefs().getString("policy","{}") && getBoolean("parent")==c.active())
         }
     }
     override fun query(u:Uri,p:Array<out String>?,s:String?,a:Array<out String>?,o:String?)=null
@@ -117,6 +120,20 @@ class PolicyProvider:ContentProvider(){
     override fun insert(u:Uri,v:ContentValues?)=null
     override fun delete(u:Uri,s:String?,a:Array<out String>?)=0
     override fun update(u:Uri,v:ContentValues?,s:String?,a:Array<out String>?)=0
+}
+
+// A launcher upgrade may make an unchanged receive-only rule readable. A
+// downgrade must withdraw the grants. No other same-revision edits are allowed.
+private fun Context.receiveCapabilityChange(old:JSONObject, next:JSONObject):Boolean {
+    if(old.textingMode()!=TextingMode.RECEIVE || next.textingMode()!=TextingMode.RECEIVE ||
+        !old.has("approvalPeriods") || !next.has("approvalPeriods"))return false
+    val available=next.getJSONArray("numbers").length()>0
+    if(available==(old.getJSONArray("numbers").length()>0) || available!=supportsTextingModes())return false
+    fun withoutNumbers(policy:JSONObject)=JSONObject(policy.toString()).apply {
+        remove("numbers")
+        remove("approvalPeriods")
+    }.toString()
+    return withoutNumbers(old)==withoutNumbers(next)
 }
 
 @Synchronized fun Context.applyPolicy(p:JSONObject,boundary:JSONObject?=null,
@@ -133,7 +150,7 @@ class PolicyProvider:ContentProvider(){
     require(next.all { it.matches(Regex("""\+[1-9][0-9]{7,14}""")) })
     val cached=policy()
     val previousRev=cached.optLong("revision",0)
-    if(rev==previousRev) require(cached.toString()==p.toString())
+    if(rev==previousRev) require(cached.toString()==p.toString() || receiveCapabilityChange(cached,p))
     val periods=if(p.has("approvalPeriods")) {
         val supplied=p.getJSONObject("approvalPeriods")
         require(supplied.keys().asSequence().toSet()==next)
@@ -148,10 +165,12 @@ class PolicyProvider:ContentProvider(){
         val old=JSONObject(prefs().getString("periods","{}")!!)
         val previous=if(rev-previousRev<=1) old.keys().asSequence().associateWith { old.getLong(it) }
             else emptyMap()
-        JSONObject(approvalPeriods(previous,next,rev))
+        JSONObject(approvalPeriods(previous,if(p.textingMode().read)next else emptySet(),rev))
     }
-    val edit=prefs().edit().putString("policy",p.toString()).putString("periods",periods.toString())
+    val visiblePeriods=if(p.textingMode().read) periods else JSONObject()
+    val edit=prefs().edit().putString("policy",p.toString()).putString("periods",visiblePeriods.toString())
         .putString("boundary",boundary?.toString())
+    if(!p.textingMode().send)edit.remove("contactState")
     if(response!=null) stageTime(edit,p,response,started)
     commitWithPause(edit,p,response,started)
     KioskSupervisor(this).reconcile()
@@ -245,6 +264,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
         message.put("request",app).put("kind","app").put("package",pending.pkg)
     }
     val report=JSONObject().put("installRequests",true).put("appRequests",supportsAppRequests()).put("contactRequests",true).put("scheduleExceptions",supportsExceptions()).put("owner",owner()).put("revision",policy().optLong("revision",0)).put("agent",packageManager.getPackageInfo(packageName,0).longVersionCode)
+    report.put("textingModes",supportsTextingModes())
     val launcher="org.kidsphone.launcher"
     val home=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
     packageManager.resolveActivity(home,android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.let {

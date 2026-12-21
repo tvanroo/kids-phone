@@ -335,6 +335,30 @@ class PairingTest {
                         check(boundary.getString("id")=="zone.test" && boundary.getInt("radius")==125)
                     } else check(!prefs.contains("boundary"))
                 }
+                "texting" -> {
+                    val mode=fixture.getString("mode")
+                    val before=c.smsPeriods()
+                    check(!c.active() && c.sync().startsWith("Received policy"))
+                    val policy=c.policy()
+                    val periods=c.smsPeriods()
+                    check(policy.optString("texting","approved")==mode)
+                    check(c.contactState()==null && !c.active())
+                    if(mode!="approved")check(policy.contactRule()==null)
+                    if(mode=="off") {
+                        check(periods.length()==0 && policy.getJSONArray("numbers").length()==0)
+                    } else {
+                        check(periods.length()==1 && policy.getJSONArray("numbers").length()==1)
+                        val number=policy.getJSONArray("numbers").getString(0)
+                        val epoch=periods.getLong(number)
+                        check(epoch==policy.getJSONObject("approvalPeriods").getLong(number))
+                        when(fixture.getString("history")) {
+                            "same" -> check(before.getLong(number)==epoch)
+                            "new" -> check(before.getLong(number)!=epoch)
+                            "resume" -> check(before.length()==0)
+                            else -> error("Unknown history expectation")
+                        }
+                    }
+                }
                 "music" -> {
                     check(c.sync().startsWith("Received policy"))
                     val current=c.policy()

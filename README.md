@@ -137,6 +137,20 @@ Changing the policy, restarting the phone or reaching the local deadline ends th
 
 Only one app request can be active per phone. A reboot or received policy revision ends the grant. Changing Ask to Allow requires local kiosk preparation again. A delayed Android timer can leave an app running past its deadline. Ordinary installation controls the shortcut only.
 
+### Choose who can text in kids mode
+
+1. Make Kids Phone the default SMS app. In Home Assistant, enter full international numbers with a leading plus sign under **Shared family contacts**. Choose **Save family list**. Add any **Additional approved numbers** on the individual child and choose **Save child**. Either list grants access. Removing a number from just one list leaves it approved if it remains on the other.
+2. With both profile and contact permissions, open **Starter profiles**, select **Profile texting** and choose **Review changes**. Confirm the affected children. To change one child, set **Child texting** and choose **Save child**. Select **Follow profile** to restore inheritance.
+3. Sync each phone. Check **Requested texting**, the latest policy report and the default SMS role. Try the actual controls in kids mode. An offline phone keeps its previous rule until it syncs.
+
+| Mode | What the child can do |
+| --- | --- |
+| Send and receive (default) | Read and send individual SMS with approved numbers. Temporary texting can be enabled separately. |
+| Receive only | Read approved texts from the current approval period. The composer and temporary texting are unavailable. |
+| Off | Messages is hidden. The launcher retains incoming SMS for parent review. Temporary texting is unavailable. |
+
+**Off resets history for the child.** When texting resumes, each approved number starts a new period. Earlier messages stay private, including those received while texting was off. Switching directly between two-way and receive-only access preserves uninterrupted approvals. Calls and parent-mode SMS remain available in all three modes. Ordinary installation cannot lock down other messaging apps.
+
 ### Temporary texting with a new number
 
 1. Install the matching integration and both Android apps. Make Kids Phone the default SMS app. In **Starter profiles**, find **Temporary texting**. Older Kids and Teens start enabled. Young Kids starts disabled. Each starts with 15 minutes of access, 30 minutes to answer and a 30-minute wait after a decline. Use **Contact requests** on a child to override the profile.

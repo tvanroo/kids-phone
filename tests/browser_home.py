@@ -266,6 +266,51 @@ async def exercise(root):
                     await field.fill(code.upper())
                     await submit.click()
                     await page.get_by_text("Phone confirmed.",exact=False).wait_for()
+                    stage="mobile texting controls"
+                    approved_number="+1"+"2025550111"
+                    async def refresh_family(numbers):
+                        old=await page.get_by_role("button",name="Refresh status",exact=True).element_handle()
+                        await call("family",numbers=numbers)
+                        await old.click()
+                        await old.wait_for_element_state("hidden")
+                    await refresh_family([approved_number])
+                    await page.get_by_text("Requested texting · Send and receive",exact=True).wait_for()
+                    async def set_profile_texting(mode):
+                        nonlocal stage
+                        stage="open texting profile"
+                        await profile.locator("summary").filter(has_text="Young Kids ·").first.click()
+                        stage="choose texting mode"
+                        await profile.get_by_role("combobox",name="Profile texting",exact=True).select_option(mode)
+                        page.once("dialog",lambda dialog: dialog.accept())
+                        stage="review texting mode"
+                        await profile.get_by_role("button",name="Review changes",exact=True).click()
+                    async def set_child_texting(mode):
+                        await child.get_by_role("combobox",name="Child texting",exact=True).select_option(mode)
+                        await child.get_by_role("button",name="Save child",exact=True).click()
+                    await set_profile_texting("receive")
+                    receive=page.get_by_text("Requested texting · Receive only",exact=True)
+                    await receive.wait_for()
+                    assert await child.get_by_role("combobox",name="Child texting",exact=True).input_value()==""
+                    assert not (await phone({}))["policy"]["numbers"]
+                    capable={"status":{"textingModes":True,"sms":True}}
+                    readonly=(await phone(capable))["policy"]
+                    assert readonly["texting"]=="receive" and readonly["numbers"]==[approved_number]
+                    assert not readonly["requests"]["contact"]["enabled"]
+                    await set_child_texting("off")
+                    await page.get_by_text("Requested texting · Off",exact=True).wait_for()
+                    closed=(await phone(capable))["policy"]
+                    assert closed["texting"]=="off" and not closed["numbers"] and not closed["approvalPeriods"]
+                    assert await page.locator("kids-phone-panel main").evaluate("e=>e.scrollWidth<=e.clientWidth")
+                    await set_child_texting("")
+                    await receive.wait_for()
+                    resumed=(await phone(capable))["policy"]
+                    assert resumed["texting"]=="receive" and resumed["numbers"]==[approved_number]
+                    assert resumed["approvalPeriods"]!=readonly["approvalPeriods"]
+                    await set_profile_texting("approved")
+                    await page.get_by_text("Requested texting · Send and receive",exact=True).wait_for()
+                    assert (await phone(capable))["policy"]["requests"]["contact"]["enabled"]
+                    await refresh_family([])
+                    print("PASS mobile texting controls, compatibility, fresh approvals and inheritance",flush=True)
                     stage="mobile credential repair"
                     revision=(await call("read"))["revision"]
                     inherited=(await phone({}))["policy"]
@@ -576,7 +621,7 @@ async def exercise(root):
                     approve=guardian.get_by_role("button",name="Approve",exact=True)
                     await approve.wait_for()
                     for text in ("Parent permissions","Shared family contacts","Update agent and launcher together",
-                                 "Pair phone","Repair phone credential","Save child","Configured apps","Last paired approval consumed",
+                                 "Pair phone","Repair phone credential","Save child","Child texting","Profile texting","Requested texting","Configured apps","Last paired approval consumed",
                                  music,"Apple Music access","Add Apple Music limit",music_notice,
                                  install_package,"requests installation","Approve installation handoff","Decline installation request",
                                  "requests temporary app access","Approve temporary app access","Decline app request",

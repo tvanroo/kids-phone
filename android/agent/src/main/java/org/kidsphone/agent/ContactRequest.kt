@@ -1,14 +1,23 @@
 package org.kidsphone.agent
 
 import android.content.Context
+import android.content.pm.PackageManager
+import org.kidsphone.TextingMode
 import android.os.SystemClock
 import java.time.Duration
 import java.time.ZonedDateTime
 import org.json.JSONObject
 
+internal fun Context.supportsTextingModes()=runCatching {
+    packageManager.getApplicationInfo("org.kidsphone.launcher",PackageManager.GET_META_DATA)
+        .metaData?.getBoolean("org.kidsphone.textingModes")==true
+}.getOrDefault(false)
+
+internal fun JSONObject.textingMode()=TextingMode.fromWire(opt("texting"))
+
 internal val internationalNumber=Regex("""\+[1-9][0-9]{7,14}""")
 internal fun JSONObject.contactRule()=optJSONObject("requests")?.optJSONObject("contact")
-    ?.takeIf { it.opt("enabled")==true }
+    ?.takeIf { textingMode().send && it.opt("enabled")==true }
 
 internal data class ContactState(val id:String,val number:String,val deadline:Long,val granted:Boolean)
 
@@ -27,6 +36,9 @@ internal fun Context.contactState():ContactState? {
 // A temporary approval never enters the durable list or inherits its history.
 // Use a separate range above all server epochs, keyed to this phone's random request.
 @Synchronized internal fun Context.smsPeriods():JSONObject {
+    // Older launchers interpret every readable period as permission to send.
+    val mode=policy().textingMode()
+    if(!mode.read || (!mode.send && !supportsTextingModes()))return JSONObject()
     val result=JSONObject(prefs().getString("periods","{}")!!)
     val state=contactState()?.takeIf { it.granted } ?: return result
     if(!result.has(state.number)) result.put(state.number,(1L shl 52) or state.id.take(13).toLong(16))
@@ -34,7 +46,7 @@ internal fun Context.contactState():ContactState? {
 }
 
 internal fun Context.askForContact(number:String):String = synchronized(transportLock) {
-    check(!active())
+    check(!active() && policy().textingMode().send)
     require(internationalNumber.matches(number))
     val state=contactState()
     if(state!=null) {

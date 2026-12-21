@@ -24,6 +24,7 @@ def preset(i):
         "requests": {key: {"enabled": key in enabled, "cooldown": 30, "expires": 30,
             "permanent": False, "minutes": minutes.get(key,15)}
             for key in REQUESTS},
+        "texting": "approved",
         "media": {key:False for key in ("pictures","video","files","groups","links","delete")},
         "apps": {}, "appMinutes": {}, "dns": "family.cloudflare-dns.com", "vpn": "",
         "school": {"zone": "", "start":"08:00","end":"15:00"},
@@ -81,6 +82,7 @@ def valid_app_package(pkg):
 
 
 def validate(p):
+    require(p.get("texting","approved") in ("approved", "receive", "off"))
     validate_breaks(p.get("breaks",[]))
     limits=p.get("appMinutes",{})
     require(type(limits) is dict and len(limits)<=200)
@@ -113,6 +115,8 @@ def child_settings(profile,overrides,*,legacy_wire=False):
     if "explicitFilter" in overrides and (not legacy_wire or "explicitFilter" not in profile):
         overrides=overrides.copy()
         overrides.pop("explicitFilter",None)
+    if "texting" not in profile and (not legacy_wire or "texting" in overrides):
+        profile=dict(profile, texting="approved")
     settings=merge(profile,overrides)
     if not legacy_wire:
         settings.pop("explicitFilter",None)
@@ -127,6 +131,13 @@ def effective(state,child,*,legacy_wire=False):
     profile=state["profiles"][c["profile"]]
     settings=child_settings(profile,c["overrides"],legacy_wire=legacy_wire)
     allowed=sorted(set(state["family"]+c["numbers"]))
+    mode=settings.get("texting","approved")
+    if mode!="approved":
+        settings["requests"]["contact"]["enabled"]=False
+    if mode=="off":
+        # Rotating the grant on return prevents skipped offline revisions from
+        # restoring messages sent before or during the disabled period.
+        allowed=[]
     result=dict(settings, schema=1, revision=state["revision"], numbers=allowed)
     # Old stores keep their original wire representation until the first edit.
     # Never infer uninterrupted approval from a phone's last observed revision.
@@ -204,7 +215,7 @@ APP_STATES = frozenset({
 
 BOOLEAN_REPORTS = frozenset({
     "owner", "sms", "home", "kiosk", "dns", "vpn", "networkJournal", "vpnConfigured", "usage",
-    "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "appMinutes", "appPause", "timeReward", "scheduleExceptions", "contactRequests", "appRequests", "installRequests",
+    "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "appMinutes", "appPause", "timeReward", "scheduleExceptions", "textingModes", "contactRequests", "appRequests", "installRequests",
 })
 
 
@@ -560,6 +571,8 @@ class Household:
                     info["status"]=reported_settings(status)
                 if d["confirmed"]:
                     policy=effective(s,d["child"])
+                    if "contacts" in rights:
+                        info["textingMode"]=policy["texting"]
                     if "profiles" in rights:
                         info["appMinutesConfigured"]=bool(policy.get("appMinutes"))
                     if "manage" in rights and "profiles" in rights:
@@ -610,6 +623,7 @@ class Household:
             result=deepcopy(response)
             for profile in result.get("profiles",{}).values():
                 profile.pop("explicitFilter",None)
+                profile.setdefault("texting","approved")
                 if restricted(profile):
                     profile["zones"]=[]
                     profile["school"]["zone"]=""
@@ -665,11 +679,13 @@ class Household:
             s["devices"]={k:d for k,d in s["devices"].items() if d["confirmed"] or d.get("issuer")!=uid}
         elif op in ("profile","reset","preview"):
             name=label(args["name"])
-            base={"breaks":[],"appMinutes":{},**s["profiles"][args.get("source",name)]}
+            base={"breaks":[],"appMinutes":{},"texting":"approved",**s["profiles"][args.get("source",name)]}
             base.pop("explicitFilter",None)
             check(base)
             check(s["profiles"].get(name,{}))
             p=preset(PRESETS.index(name)) if op=="reset" else validate(merge(base,args["settings"]))
+            if p["texting"]!=s["profiles"].get(name,{}).get("texting","approved"):
+                authorize(s,user,"contacts")
             check(p,assigning=True)
             affected=[n for n,c in s["children"].items() if c["profile"]==name]
             for child in affected:
@@ -692,9 +708,14 @@ class Household:
             if previous:
                 check(effective(s,name))
                 check(s["profiles"][previous["profile"]])
-            profile={"breaks":[],"appMinutes":{},**s["profiles"][args["profile"]]}
+            profile={"breaks":[],"appMinutes":{},"texting":"approved",**s["profiles"][args["profile"]]}
             check(profile)
-            check(child_settings(profile,overrides),assigning=True)
+            proposed=child_settings(profile,overrides)
+            prior=effective(s,name)["texting"] if previous else "approved"
+            if proposed["texting"]!=prior or overrides.get("texting")!=inherited.get("texting"):
+                authorize(s,user,"profiles")
+                authorize(s,user,"contacts")
+            check(proposed,assigning=True)
             s["children"][name]={"profile":args["profile"],"numbers":contacts,"overrides":overrides}
         elif op=="pair":
             require(args["child"] in s["children"])
@@ -765,6 +786,7 @@ class Household:
             for profile in s["profiles"].values():
                 profile.setdefault("breaks",[])
                 profile.setdefault("appMinutes",{})
+                profile.setdefault("texting","approved")
                 profile.pop("explicitFilter",None)
             for child in s["children"].values():
                 child["overrides"].pop("explicitFilter",None)
@@ -849,6 +871,11 @@ class Household:
         # Android compares JSON byte order at equal revisions. Preserve the
         # original legacy shape only on the wire until the next policy edit.
         p=effective(s,d["child"],legacy_wire=True)
+        # A legacy sender could turn receive-only into two-way access. Never
+        # give it a recipient list. Capability changes affect this phone only.
+        if p.get("texting")=="receive" and reported.get("textingModes") is not True:
+            p["numbers"]=[]
+            p["approvalPeriods"]={}
         if observed:=app_report(status,p):
             d["status"]["apps"]=observed
         out={"policy":p}

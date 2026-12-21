@@ -41,6 +41,7 @@ def quarantine(previous):
     for profile in state["profiles"].values():
         profile.setdefault("breaks", [])
         profile.setdefault("appMinutes", {})
+        profile.setdefault("texting", "approved")
     retire_filter(state)
     waiting = {}
     for device, record in {**previous.get("restorePending", {}), **previous["devices"]}.items():

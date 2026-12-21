@@ -197,3 +197,38 @@ async def test_ha_event_and_issuer_recheck(tmp_path):
         assert "contactGrant" not in expired and expired["decision"]["state"] == "expired"
         user.is_active = True
         assert "contactGrant" not in await sync()
+
+
+@pytest.mark.parametrize("mode", ["off", "receive"])
+def test_texting_restrictions_withdraw_contact_grants_and_limit_delivery(home, mode):
+    h, phone, _ = home
+    h.admin("parent", "family", dict(numbers=[OTHER]))
+    pending = ask(h)
+    h.phone(*phone, pending)
+    h.admin("parent", "decision", dict(id=pending["request"], approve=True, minutes=5))
+    assert h.phone(*phone, {})["contactGrant"]["number"] == NUMBER
+    h.admin("parent", "profile", dict(name="Young Kids", settings={"texting":mode}))
+    revision = h.state["revision"]
+    assert pending["request"] not in h.state["requests"]
+    h.admin("parent", "permissions", dict(user="editor", rights=["manage","profiles"]))
+    first = None
+    for reported in (None, 1, "true", False, True, False, True):
+        body = ask(h)
+        if reported is not None:
+            body["status"]["textingModes"] = reported
+        reply = h.phone(*phone, body)
+        assert reply["decision"]["state"] == "disabled" and "contactGrant" not in reply
+        policy = reply["policy"]
+        assert policy["texting"] == mode and policy["revision"] == revision
+        assert policy["requests"]["contact"]["enabled"] is False
+        targets = [OTHER] if mode == "receive" and reported is True else []
+        assert policy["numbers"] == targets and list(policy["approvalPeriods"]) == targets
+        rest = {k:v for k,v in policy.items() if k not in ("numbers","approvalPeriods")}
+        if first is None:
+            first = json.dumps(rest)
+        assert first == json.dumps(rest)
+        owner = h.admin("parent", "read", {})["devices"][phone[0]]
+        assert owner["textingMode"] == mode and owner["contactRequestsConfigured"] is False
+        assert owner["status"].get("textingModes") is (reported if type(reported) is bool else None)
+        assert "textingMode" not in h.admin("editor", "read", {})["devices"][phone[0]]
+    assert h.state["requests"] == {}

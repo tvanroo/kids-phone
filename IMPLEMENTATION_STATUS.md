@@ -20,7 +20,7 @@
 | 14 | Calling | Dialer shortcut and dialer included in test kiosk | Validate inbound, unrestricted outbound and emergency UI on each carrier and handset. |
 | 15 | Approved SMS | Default SMS role checks on opening, reading and submitting, normalized recipients, family and child lists | Verify outbound and inbound on carrier, number variants, short codes and alternate reply paths. |
 | 16 | Silent retention | Synthetic inbox filtering and parent review | Check every notification surface, backups, other readers, lock screen and connected devices. |
-| 17 | Messaging options | Approval periods and basic individual texts | Missed-revision revocation tested in isolation. Verify real carrier behavior. Establish supported media, group and RCS behavior. |
+| 17 | Messaging options | Profile and child modes for individual SMS, receive-only access and fresh approval periods after Off | Missed-revision revocation tested in isolation. Verify real carrier behavior. Establish supported media, group and RCS behavior. |
 | 18 | Read-only views | Contacts and calendar provider readers tested with synthetic Android records on both installation types | Validate event details, invitations and contact links cannot open editing or mail. |
 | 19 | Workspace | Relies on existing Android account sync | Demonstrate writable parent apps, sync continuity and no child access to email or account settings. |
 | 20 | App lifecycle | Owner suspension, parent restoration, lock task withdrawal and per-app observations | Verify alternate entry points, removal outcomes, package changes and recovery after process death. |

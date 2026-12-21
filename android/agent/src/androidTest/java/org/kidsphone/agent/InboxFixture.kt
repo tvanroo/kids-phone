@@ -17,7 +17,10 @@ class InboxFixture {
         check(!c.prefs().contains("hosts"))
         val first = "+1"+"2025550100"
         val second = "+1"+"2025550101"
-        check(c.policy().getJSONArray("numbers").getString(0)==first)
+        check(c.prefs().getBoolean("fixture",false))
+        if(op=="parentOff" || op=="resume") {
+            check(c.policy().getString("texting")=="off" && c.smsPeriods().length()==0)
+        } else check(c.policy().getJSONArray("numbers").getString(0)==first)
         when (op) {
             "parent" -> {
                 val proof=randomHex(32)
@@ -63,6 +66,36 @@ class InboxFixture {
                 c.session(0)
                 c.applyPolicy(JSONObject().put("revision",5).put("schema",1)
                     .put("numbers",JSONArray().put(first).put(second)))
+            }
+            "receive", "off", "resume" -> {
+                c.session(0)
+                val revision=when(op) { "receive" -> 6; "off" -> 7; else -> 8 }
+                check(c.policy().getInt("revision")==revision-1)
+                val prior=c.smsPeriods()
+                val numbers=if(op=="off") JSONArray() else JSONArray().put(first).put(second)
+                val rule=JSONObject().put("enabled",true).put("minutes",5).put("expires",30)
+                val policy=JSONObject().put("revision",revision).put("schema",1)
+                    .put("texting",if(op=="resume")"approved" else op)
+                    .put("numbers",numbers).put("requests",JSONObject().put("contact",rule))
+                if(op=="off")policy.put("approvalPeriods",JSONObject())
+                if(op=="resume")policy.put("approvalPeriods",JSONObject()
+                    .put(first,(1L shl 51)+8).put(second,(1L shl 51)+9))
+                c.applyPolicy(policy)
+                if(op!="resume") {
+                    // Even stale contact-request settings must not enable a temporary grant.
+                    runCatching { c.askForContact("+1"+"2025550102") }
+                    check(c.contactState()==null)
+                }
+                val current=c.smsPeriods()
+                when(op) {
+                    "receive" -> for(n in listOf(first,second))check(prior.getLong(n)==current.getLong(n))
+                    "off" -> check(current.length()==0)
+                    else -> check(current.getLong(first)==(1L shl 51)+8 && current.getLong(second)==(1L shl 51)+9)
+                }
+            }
+            "parentOff" -> {
+                c.session(1)
+                check(c.active())
             }
             "expired" -> assertFalse(c.active())
             else -> error("Unknown step")

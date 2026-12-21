@@ -239,6 +239,8 @@ Hiding an icon alone cannot protect an app. Test notifications, links, sharing a
 
 ## Texting on Android phones
 
+**Individual SMS.** All starter profiles default to approved two-way texting. A child can inherit the profile or use a separate mode. Receive only keeps approved history readable and prevents sending. Off hides Messages and ends every approval period for that child. Both restrictions disable temporary texting. Calls and parent-mode SMS remain available. See [setup and checks](../README.md#choose-who-can-text-in-kids-mode).
+
 **Proposed feature controls.** Apply each child's settings to both sending and receiving. For example, enabling pictures for one child should leave siblings on text only. Keep disabled content private for parents. If group chat is enabled, require every participant to be approved. Hide the entire thread if a participant is unknown. Only offer features verified on the phone and carrier.
 
 **Proposed approval rules.** Only parents can approve specific numbers. Editing a synced contact does not approve a new number. After a number leaves both applicable lists, hide the conversation and block new outgoing texts in kiosk mode. Retain the history for parents.

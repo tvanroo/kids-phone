@@ -77,6 +77,8 @@ For [installation requests](README.md#installation-requests), use matching versi
 
 For [temporary app access](README.md#temporary-app-access), use the same version of the integration and both apps. A previous integration may reject profiles with Ask rules. Before rolling back, change those rules to Hide, sync both phones and verify the app is unavailable. Keep a matching backup. Never assume a missing dashboard warning means a phone is enforcing a grant.
 
+Install the matching integration, agent and launcher before [configuring texting](README.md#choose-who-can-text-in-kids-mode). Existing profiles default to **Send and receive**. With **Receive only**, the server withholds approved numbers on sync if the phone has not reported mode support. Update both apps and sync again. Check the current report, then verify the inbox and composer directly. Keep the phone with an adult during any version mismatch or rollback.
+
 If temporary contact requests are enabled, check the [temporary texting flow](README.md#temporary-texting-with-a-new-number) using synthetic numbers. Install the matching server and agent before testing. Verify the grant on the requesting phone and its absence on a sibling phone. Repeat after expiry with management offline.
 
 For optional third-party APK testing follow the [approval procedure](docs/local-apk.md) and [isolated rehearsal](docs/validation.md#local-apk-installation-rehearsal). Keep the test fixture outside the deployment bundle.

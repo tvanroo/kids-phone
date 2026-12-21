@@ -549,6 +549,31 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
                 assert records[devices["A"]]["status"][app]==descriptor["version"]
                 assert records[devices["B"]]["status"][app]<descriptor["version"]
             assert all("platformApproval" not in d for d in records.values())
+        if os.getenv("KIDS_PHONE_TEXTING_TEST") == "1":
+            # Compare the shared rule with a sibling override. B misses the entire
+            # revocation window, so its previous local history must still be invalidated.
+            snapshot = await admin("read")
+            overrides = snapshot["children"]["B"]["overrides"]
+            for item in devices.values():
+                assert snapshot["devices"][item]["status"]["textingModes"] is True
+            async def profile_texting(mode):
+                await admin("profile", name="Young Kids", settings={"texting": mode})
+            async def child_texting(mode=None):
+                rules = dict(overrides) if mode is None else dict(overrides, texting=mode)
+                await admin("child", name="B", profile="Young Kids", overrides=rules)
+            await child_texting("approved")
+            await profile_texting("receive")
+            await step(a, "texting", mode="receive", history="same")
+            await step(b, "texting", mode="approved", history="same")
+            await profile_texting("off")
+            await step(a, "texting", mode="off")
+            await step(b, "texting", mode="approved", history="same")
+            await child_texting()
+            snapshot = await admin("read")
+            assert all(snapshot["devices"][item]["textingMode"] == "off" for item in devices.values())
+            await profile_texting("approved")
+            await step(a, "texting", mode="approved", history="resume")
+            await step(b, "texting", mode="approved", history="new")
         if os.getenv("KIDS_PHONE_MUSIC_TEST")=="1":
             # No third-party app or account. Exercise the actual package rule and shared Android evaluator.
             music="com.apple.android.music"

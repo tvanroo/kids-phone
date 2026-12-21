@@ -2,6 +2,19 @@ package org.kidsphone
 
 import java.time.LocalTime
 
+/** Omitted on legacy profiles. Explicit null and unknown values close child messaging. */
+enum class TextingMode(val read:Boolean, val send:Boolean) {
+    APPROVED(true,true), RECEIVE(true,false), OFF(false,false);
+
+    companion object {
+        fun fromWire(value:Any?):TextingMode = when {
+            value === null || value == "approved" -> APPROVED
+            value == "receive" -> RECEIVE
+            else -> OFF
+        }
+    }
+}
+
 /** An approval period survives changes to unrelated fields and overlapping lists. */
 fun approvalPeriods(old: Map<String,Long>, allowed: Set<String>, revision: Long) =
     allowed.associateWith { old[it] ?: revision }

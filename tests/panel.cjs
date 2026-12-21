@@ -1845,3 +1845,89 @@ test("shared profile review identifies retained app rules and limits before a pa
   assert.equal(calls[0][1].expectedRevision,8);
   assert.equal(calls[0][0],"preview");
 });
+
+test("texting defaults and child override preview follow the selected profile and preserve other requests",async()=>{
+  const data=contactData();
+  data.profiles.Quiet={...data.profiles.Family,texting:"receive"};
+  const {input,root,click,calls}=await render(data);
+  assert.equal(input("Profile texting").value,"approved");
+  const profile=input("Profile"),child=input("Child texting"),requests=input("Contact requests");
+  assert.equal(child.value,"");
+  assert.match(root.textContent,/From profile · Send and receive/);
+  profile.value="Quiet";
+  profile.onchange();
+  assert.match(root.textContent,/From profile · Receive only/);
+  assert.equal(requests.disabled,true);
+  child.value="approved";
+  child.onchange();
+  assert.equal(requests.disabled,false);
+  requests.value="yes";
+  child.value="off";
+  child.onchange();
+  assert.match(root.textContent,/Child override · Off/);
+  assert.match(root.textContent,/earlier messages stay hidden/);
+  assert.equal(requests.disabled,true);
+  await click("Save child");
+  assert.equal(calls[0][1].profile,"Quiet");
+  assert.deepEqual(calls[0][1].overrides,{texting:"off",requests:{schedule:{enabled:true},contact:{enabled:true}}});
+  data.children.Demo.overrides.texting="off";
+  const reset=await render(data);
+  reset.input("Child texting").value="";
+  await reset.click("Save child");
+  assert.deepEqual(reset.calls[0][1].overrides,{requests:{schedule:{enabled:true}}});
+});
+
+test("profile texting review calls out preserved overrides and hidden history",async()=>{
+  const data=contactData();
+  data.children.Demo.overrides.texting="receive";
+  const {input,root,click,calls}=await render(data);
+  let message;
+  root.ownerDocument.defaultView.confirm=text=>{message=text;return true;};
+  input("Profile texting").value="off";
+  await click("Review changes");
+  assert.match(message,/Texting · Off/);
+  assert.match(message,/Earlier texts stay hidden/);
+  assert.match(message,/Kept texting overrides · Demo/);
+  assert.deepEqual(calls.map(([op,args])=>[op,args.settings.texting]),[["preview","off"],["profile","off"]]);
+});
+
+test("texting controls require contacts and profiles while other edits preserve the saved mode",async()=>{
+  const data=contactData();
+  data.children.Demo.overrides.texting="off";
+  data.devices.phone12345678.textingMode="off";
+  data.rights=data.rights.filter(r=>r!=="contacts");
+  const {input,root,click,calls}=await render(data);
+  assert.equal(input("Child texting").disabled,true);
+  assert.equal(input("Profile texting").disabled,true);
+  assert.doesNotMatch(root.textContent,/Reset all overrides|Requested texting/);
+  input("Child texting").value="approved";
+  await click("Save child");
+  assert.equal(calls[0][1].overrides.texting,"off");
+  const contact=await render({...data,rights:["manage","contacts"]});
+  assert.doesNotMatch(contact.root.textContent,/Child texting|Profile texting/);
+  assert.match(contact.root.textContent,/Requested texting · Off/);
+});
+
+test("texting reports separate requested mode, capability, freshness and SMS role",async()=>{
+  const data=contactData();
+  const phone=data.devices.phone12345678;
+  for(const mode of ["off","receive"]){
+    phone.textingMode=mode;
+    const {root}=await render(data);
+    assert.doesNotMatch(root.textContent,/Approve temporary texting/);
+    assert.ok(!root.textContent.includes(data.requests.one.number));
+    assert.match(root.textContent,/Texting mode support unconfirmed/);
+  }
+  assert.match((await render(data)).root.textContent,/Receive only falls back to no approved numbers/);
+  phone.status={revision:data.revision,textingModes:true,sms:false};
+  phone.freshness="stale";
+  assert.doesNotMatch((await render(data)).root.textContent,/Phone reports texting mode support/);
+  phone.freshness="recent";
+  phone.status.revision--;
+  assert.match((await render(data)).root.textContent,/Waiting for a recent report for this policy/);
+  phone.status.revision++;
+  const {root}=await render(data);
+  assert.match(root.textContent,/Requested texting · Receive only/);
+  assert.match(root.textContent,/Phone reports texting mode support/);
+  assert.match(root.textContent,/Default SMS role unconfirmed/);
+});

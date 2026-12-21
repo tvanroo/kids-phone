@@ -252,3 +252,18 @@ async def test_review_only_preview_cannot_be_promoted_after_other_approval_clear
     await f.trigger(rule)
     assert (await f.read())["state"] == "pending"
     assert f.home.state["revision"] == f.rev
+
+
+async def test_texting_change_requires_review_even_with_stricter_hours(family):
+    f = family
+    f.home.state["profiles"]["Study"]["texting"] = "off"
+    rule = await f.arm("Study", automatic=False)
+    await f.trigger(rule)
+    pending = await f.read()
+    assert pending["state"] == "pending"
+    assert dict(field="texting", before="approved", after="off") in pending["changes"]
+    assert effective(f.home.state, "One")["texting"] == "approved"
+    args = dict(child="One", expectedId=rule, reviewId=pending["reviewId"], expectedRevision=f.rev)
+    await f.manage("switch_approve", actor="guest", denied=True, **args)
+    await f.manage("switch_approve", actor="guardian", **args)
+    assert effective(f.home.state, "One")["texting"] == "off"

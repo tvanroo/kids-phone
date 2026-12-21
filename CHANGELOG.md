@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Choose Send and receive, Receive only or Off for each profile or child. Turning texting back on starts fresh approval periods and keeps earlier messages private for parents.
 * Home Assistant Core configuration backups now carry a recovery marker. A restored household requires owner review and per-phone verification. An interrupted backup can trigger that same review on the source server.
 * Added encrypted backup and mobile recovery rehearsals. The public repository checks reject Home Assistant restore instructions and backup archives.
 * Rehearse a local Home Assistant Core configuration backup, clean extraction and protected household recovery in the isolated test suite.
