@@ -221,3 +221,11 @@ python3 scripts/check_sms_role.py
 Use `--port 5590` for an additional ordinary KidsPair emulator. The default is port 5588. The check uses the same authorization function as the SMS composer. It tests an approved number, a second number before and after approval, parent access, a multi-recipient string, invalid text and loss of the SMS role. It never calls the send operation.
 
 The complete SMS role and recipient check passed on the API 31 and 36 ordinary emulators. The check reads launcher controls in memory. It requires a visible approved message, removes the SMS role while the inbox is open, checks the parent setup prompt and restores the role. Parent mode must show the earlier unapproved text. After approval, kids mode must show the new text and withhold the old one. This tests the launcher only. Another SMS app may handle messages and notifications during role loss. No carrier SMS is sent.
+
+## Paired update acceptance
+
+A clean local checkout of `9f94e0d` produced the same debug APKs, integration ZIP and checksum list as the working checkout with the same cached toolchain and debug signing identity. This checks local repeatability only. HACS 2.0.5 downloaded the public integration and the isolated server retained the test child after restart.
+
+The [replacement test](platform-updates.md#check-automatic-return-during-replacement) passed on fresh API 31 and 36 pairs. Both reported the locked launcher before host verification, cleared the active parent session and retained both protections. On API 36, early provisioning sometimes failed while Android was starting, even with no listed accounts. A separate run failed during policy sync. The successful retry used fresh emulators, waited another 65 seconds after boot completion before installation and another 10 seconds after provisioning before running the test. Treat those delays as observations. Verify readiness and discard a disposable instance if provisioning fails. Never remove accounts or administrators to force this test onto a real phone.
+
+On the ordinary API 36 sibling, recipient filtering, synthetic inbound SMS, role loss and recovery, approval history and the read-only provider checks passed after pairing. These checks do not establish real carrier delivery, Google Workspace sync or uninterrupted protection while Android replaces a running app.

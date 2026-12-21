@@ -15,7 +15,7 @@
 | 09 | Inheritance | Profile edits, app overrides and clearing overrides | Two-tab stale saves and child override reset tested. Verify legacy profile migrations and preview parity. |
 | 10 | Delegation | Explicit grants and server-side authorization | Two isolated browser logins tested with unlock-only delegation and removal. Verify native Home Assistant entity permissions and deactivation. |
 | 11 | Parent access | Online approval, local PIN, retry delay and request expiry | Verify failed attempts, changed time, unavailable server and safe PIN recovery. |
-| 12 | Timed return | Elapsed-time and boot checks with launcher relock, including Android 12 paired replacement in parent mode | Check continuity through process death, failed updates and foreground app switches. |
+| 12 | Timed return | Elapsed-time and boot checks with launcher relock, including Android 12 and 16 paired replacement in parent mode | Check continuity through process death, failed updates and foreground app switches. |
 | 13 | Offline operation | Last received policy retained | Verify prolonged isolation, role changes and reconciliation without an unrestricted interval. |
 | 14 | Calling | Dialer shortcut and dialer included in test kiosk | Validate inbound, unrestricted outbound and emergency UI on each carrier and handset. |
 | 15 | Approved SMS | Default SMS role checks on opening, reading and submitting, normalized recipients, family and child lists | Verify outbound and inbound on carrier, number variants, short codes and alternate reply paths. |
