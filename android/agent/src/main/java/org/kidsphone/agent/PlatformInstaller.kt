@@ -26,7 +26,7 @@ private val journalLock = Any()
 
 private fun ByteArray.hexDigest() = joinToString("") { "%02x".format(it) }
 
-private fun InputStream.copyChecked(expected: String, output: OutputStream? = null) {
+private fun InputStream.copyChecked(expected: String, output: OutputStream, space: StagingSpace? = null) {
     val digest = MessageDigest.getInstance("SHA-256")
     var total = 0L
     val buf = ByteArray(65536)
@@ -36,7 +36,8 @@ private fun InputStream.copyChecked(expected: String, output: OutputStream? = nu
         total += count
         require(count > 0 && total <= MAX_FILE)
         digest.update(buf, 0, count)
-        output?.write(buf, 0, count)
+        space?.beforeWrite(count)
+        output.write(buf, 0, count)
     }
     require(total > 0 && digest.digest().hexDigest() == expected)
 }
@@ -103,6 +104,7 @@ private fun Context.clearStaging() {
 internal fun Context.reconcilePlatform() = synchronized(journalLock) {
     if (submitting.get()) return@synchronized
     clearStaging()
+    clearOrphanApks()
     val p = installPrefs()
     val id = p.getInt(SESSION, -1)
     if (id < 0) return@synchronized
@@ -137,6 +139,7 @@ internal fun Context.installPlatform(
     val installer = packageManager.packageInstaller
     var id = -1
     var committed = false
+    var failureMessage = "Submission failed. Check approval and both packages."
     try {
         check(packageName == AGENT && supportsPlatformInstall() && (owner() || packageManager.canRequestPackageInstalls()))
         check(!journal.contains(SESSION) && !journal.contains("installSession"))
@@ -149,10 +152,12 @@ internal fun Context.installPlatform(
         val parts = listOf(Part(AGENT, grant.agentSha256, File(dir,"agent.apk")),
             Part(LAUNCHER, grant.launcherSha256, File(dir,"launcher.apk")))
         for ((part, input) in parts.zip(listOf(agent, launcher))) {
-            part.file.outputStream().use { input.copyChecked(part.sha,it) }
+            part.file.outputStream().use { input.copyChecked(part.sha,it,StagingSpace(this)) }
             part.verify(packageManager,grant)
             fresh()
         }
+        // Android needs another copy of both verified APKs before commit.
+        requireInstallSpace(parts.sumOf { it.file.length() })
         fun params() = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             if (!owner()) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
         }
@@ -196,6 +201,7 @@ internal fun Context.installPlatform(
                 fresh()
                 check(!journal.contains("installSession") && platformWindow(journal))
                 parts.forEach { it.verify(packageManager,grant) }
+                requireInstallSpace(0)
                 check(consumePlatformApproval(grant,sessionStart))
                 check(journal.edit().putString(STATE,"Waiting for Android.").commit())
                 check(platformWindow(journal) && !journal.contains("installSession"))
@@ -203,15 +209,17 @@ internal fun Context.installPlatform(
                 committed = true
             }
         }
+    } catch (error: Exception) {
+        failureMessage = error.installFailure(failureMessage)
+        throw error
     } finally {
         try {
             if (!committed && id >= 0) synchronized(journalLock) {
                 installer.abandonPair(journal,id)
-                journal.finishPlatform(id,"Submission failed. Check approval and both packages.")
+                journal.finishPlatform(id,failureMessage)
             }
-            clearStaging()
         } finally {
-            submitting.set(false)
+            try { clearStaging() } finally { submitting.set(false) }
         }
     }
 }
@@ -253,6 +261,7 @@ internal class PlatformResult : BroadcastReceiver() {
                     p.finishPlatform(id,"Both platform versions and signing certificates verified.")
                 else p.edit().putString(STATE,"Android completed the update. Verify both versions.").apply()
             }
+            PackageInstaller.STATUS_FAILURE_STORAGE -> p.finishPlatform(id,STORAGE_MESSAGE)
             else -> p.finishPlatform(id,"Android did not complete the platform update.")
         }
         Unit

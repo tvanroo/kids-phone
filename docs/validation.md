@@ -147,6 +147,20 @@ done
 
 Both suites passed on both emulators. The owner run checked package suspension through Android's package manager, parent restoration, reapplication, Hide, preservation of a pre-existing suspension and dialer access. The ordinary run checked that the requested block left the test app unsuspended. The app details action resolved to an explicit system target only during a valid parent session for an eligible configured package. The emulator image supplied a license checker without a Play listing handler. A store installation, uninstallation, publisher verification and third-party behavior remain separate tests.
 
+## Low storage during installation
+
+Prepare the two [paired update emulators](platform-updates.md#prepare-a-test-pair), including the version 1 APKs, target pair directory, ZIP and Device Owner on port 5586 only. Build the fixture and run from the repository root.
+
+```sh
+(cd android && gradle -PwithInstallFixture :fixture:assembleDebug)
+KIDS_PHONE_PAIR_TEST=1 KIDS_PHONE_GUARD_TEST=1 KIDS_PHONE_INSTALL_FIXTURE=1 \
+  .venv/bin/python -m pytest -q tests/test_pairing.py
+```
+
+Keep `KIDS_PHONE_PLATFORM_DIR` and `KIDS_PHONE_ZIP` set. Before simulating storage pressure, the agent stages a verified fixture APK and ends parent access. Cleanup must leave the active file intact. The instrumentation process then stops itself before the approval claim. The server must retain the approval and the fixture app must remain absent. A different process checks that the file survived and that reconciliation removes it before retrying.
+
+The fixture overrides only the free-space reading for two attempts per path. One drops below the 64 MiB reserve after data reaches the cache, during the second file for paired updates. The other drops after Android opens the installer sessions. Both must report a storage failure, leave no new sessions or staged APKs, and preserve approval for a retry. The paired update also checks the saved failure message. The successful retry uses real Android installation and isolated Home Assistant approvals. A separate assertion checks nested ENOSPC error handling. These checks do not fill the disk or reproduce flash failure.
+
 ## Local APK installation rehearsal
 
 Use only the disposable two-phone setup above, with the first emulator provisioned as Device Owner and the second an ordinary install. Start with no fixture installed. The optional Gradle project builds an unrelated, no-permission application. The preview bundle excludes it.

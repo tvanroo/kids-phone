@@ -326,7 +326,7 @@ class Main:ComponentActivity(){
                                         }
                                     }
                                     "Update submitted. Check both versions after sync."
-                                }.getOrDefault("Update not confirmed. Check both files, parent access, approval and connection.")
+                                }.getOrElse { it.installFailure("Update not confirmed. Check both files, parent access, approval and connection.") }
                             }
                         }
                         ApprovedInstall(this@Main,busy,version) { grant,start,uri->
@@ -335,7 +335,7 @@ class Main:ComponentActivity(){
                                     check(active() && uri.scheme=="content" && apkApproval()==grant)
                                     requireNotNull(contentResolver.openInputStream(uri)).use { installApproved(it,grant,start) }
                                     "Submitted to Android. Check installation status."
-                                }.getOrDefault("Could not install. Check the file, approval, connection and parent session.")
+                                }.getOrElse { it.installFailure("Could not install. Check the file, approval, connection and parent session.") }
                             }
                         }
                     }

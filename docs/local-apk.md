@@ -2,6 +2,8 @@
 
 Use a disposable test phone and an isolated household. This workflow handles a single Android package file supplied by a parent. Neither Home Assistant nor Kids Phone downloads a file from an arbitrary URL. Split APKs, bundles, signer changes, multiple signers, downgrades and Kids Phone platform updates are outside this workflow.
 
+Check [available storage](platform-updates.md#check-available-storage) before installing. Allow for a cache copy and an installer copy of the approved APK plus working space. If storage runs low, free space without removing Kids Phone data. Sync and check both the installation request and the exact APK approval before retrying.
+
 ## Review the exact artifact
 
 1. Choose a publisher you trust and get the APK directly from that publisher. For a GitHub release, confirm the project, publisher and release independently. Stop if you cannot independently establish the signing certificate fingerprint, expected file digest and version code. A checksum copied from the same untrusted file is insufficient.

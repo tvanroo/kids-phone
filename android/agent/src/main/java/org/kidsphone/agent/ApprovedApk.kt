@@ -100,11 +100,32 @@ internal fun Context.checkArchive(file:File,grant:ApprovedApk) {
         existing.longVersionCode<grant.version)
 }
 
+// Resume and boot cleanup may run concurrently with a parent submission.
+// Keep ownership under one short lock, never across provider reads or IPC.
+private val stagingLock=Any()
+private var activeStage:File?=null
+private val stagedName=Regex("""approved-[0-9]+[.]apk""")
+
+internal fun Context.clearOrphanApks() {
+    val dir=cacheDir
+    synchronized(stagingLock) {
+        dir.listFiles()?.forEach { file ->
+            if(file!=activeStage && stagedName.matches(file.name) && file.isFile)file.delete()
+        }
+    }
+}
+
 internal fun Context.stageApproved(input:InputStream, grant:ApprovedApk, sessionStart:Long,
                                    submit:(File)->Unit) {
-    val file=File.createTempFile("approved-", ".apk",cacheDir)
+    clearOrphanApks()
+    val dir=cacheDir
+    val file=synchronized(stagingLock) {
+        check(activeStage==null)
+        File.createTempFile("approved-", ".apk",dir).also { activeStage=it }
+    }
     try {
         val digest=MessageDigest.getInstance("SHA-256")
+        val space=StagingSpace(this)
         file.outputStream().use { out->
             val buffer=ByteArray(65536)
             var size=0L
@@ -114,6 +135,7 @@ internal fun Context.stageApproved(input:InputStream, grant:ApprovedApk, session
                 size+=n
                 require(n>0 && size<=MAX_BYTES)
                 digest.update(buffer,0,n)
+                space.beforeWrite(n)
                 out.write(buffer,0,n)
             }
         }
@@ -121,7 +143,12 @@ internal fun Context.stageApproved(input:InputStream, grant:ApprovedApk, session
         checkArchive(file,grant)
         check(apkApproval()==grant && prefs().getLong("start",-1)==sessionStart)
         submit(file)
-    } finally { file.delete() }
+    } finally {
+        synchronized(stagingLock) {
+            activeStage=null
+            file.delete()
+        }
+    }
 }
 
 internal fun Context.installPrefs()=applicationContext.getSharedPreferences("install",Context.MODE_PRIVATE)
@@ -151,6 +178,7 @@ internal fun Context.installApproved(input:InputStream,grant:ApprovedApk,session
     check(owner() || packageManager.canRequestPackageInstalls())
     check(grant==apkApproval() && prefs().getLong("start",-1)==sessionStart)
     stageApproved(input,grant,sessionStart) { file->
+        requireInstallSpace(file.length())
         val params=PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(grant.pkg)
         params.setSize(file.length())
@@ -167,6 +195,7 @@ internal fun Context.installApproved(input:InputStream,grant:ApprovedApk,session
                 synchronized(transportLock) {
                     // Offline policy remains usable. Installing requires a fresh server decision.
                     check(!journal.contains("installSession") && !journal.contains("platformSession") && apkApproval()==grant)
+                    requireInstallSpace(0)
                     check(prefs().getLong("start",-1)==sessionStart && claimApk(grant))
                     check(grant==apkApproval() && prefs().getLong("start",-1)==sessionStart)
                     checkArchive(file,grant)
@@ -208,7 +237,10 @@ class InstallResult:BroadcastReceiver(){
             runCatching { context.packageManager.packageInstaller.abandonSession(id) }
         }
         p.edit().remove("installSession").putString("installState",
-            if(status==PackageInstaller.STATUS_SUCCESS)"Android confirmed installation"
-            else "Installation did not complete. Review the approval.").commit()
+            when(status) {
+                PackageInstaller.STATUS_SUCCESS -> "Android confirmed installation"
+                PackageInstaller.STATUS_FAILURE_STORAGE -> STORAGE_MESSAGE
+                else -> "Installation did not complete. Review the approval."
+            }).commit()
     }
 }

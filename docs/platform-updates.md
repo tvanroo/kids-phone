@@ -31,6 +31,12 @@ python3 scripts/platform_descriptor.py "$out/agent.apk" "$out/launcher.apk" "$ou
 
 The tool checks both signatures and package names and requires matching version codes, version names, debug flags and signing certificates. The descriptor contains the target code, two file hashes and the signer fingerprint. It does not establish publisher trust. Independently check those values against the trusted build records. Keep debug builds in the lab.
 
+## Check available storage
+
+Leave space for both APKs in the agent cache and another copy in the Android installer. The agent checks free space as files arrive, before opening installer sessions and before claiming approval. It aims to leave at least 64 MiB available on the cache volume. This is a preview safeguard. Android may need additional space for installation. Another process can consume space between checks.
+
+If the agent reports a storage problem, keep the phone with a parent. Check the installed versions, free space without clearing Kids Phone data and sync. Review the approval on the dashboard. A failure before the claim can leave the original approval available until expiry. If it was consumed or expired, verify both files again and obtain fresh approval. Confirm both versions and the kiosk state after retrying.
+
 ## Approve and apply
 
 1. Sync the phone and check its identity and both reported version codes in Home Assistant. Sign in as a designated parent with manage, profiles, updates and devices permissions.

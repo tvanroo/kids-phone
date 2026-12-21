@@ -87,7 +87,7 @@ Install the matching integration, agent and launcher before [configuring texting
 
 If temporary contact requests are enabled, check the [temporary texting flow](README.md#temporary-texting-with-a-new-number) using synthetic numbers. Install the matching server and agent before testing. Verify the grant on the requesting phone and its absence on a sibling phone. Repeat after expiry with management offline.
 
-For optional third-party APK testing follow the [approval procedure](docs/local-apk.md) and [isolated rehearsal](docs/validation.md#local-apk-installation-rehearsal). Keep the test fixture outside the deployment bundle.
+For either installation path, check [phone storage and retry steps](docs/platform-updates.md#check-available-storage). For optional third-party APK testing follow the [approval procedure](docs/local-apk.md) and [isolated rehearsal](docs/validation.md#local-apk-installation-rehearsal). Keep the test fixture outside the deployment bundle.
 
 ## Network recovery before an upgrade
 

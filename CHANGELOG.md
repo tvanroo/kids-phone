@@ -2,6 +2,9 @@
 
 ## Unreleased · development preview
 
+* Remove abandoned single APK copies after agent restart and keep files being verified by the active installer.
+* Check available space while preparing single APKs and paired updates. Stop before claiming approval when space is low and show recovery steps for storage failures.
+
 * Show kiosk allowlist membership separately from the reported lock state. Flag missing safeguards and agent usage access in Configured apps.
 * Exercise process death between credential replacement and cleanup, followed by two lost server replies and a successful retry.
 

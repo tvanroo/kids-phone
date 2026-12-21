@@ -182,8 +182,8 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         result = await adb(port, "shell", "am", "instrument", "-w", "-e", "class",
                            "org.kidsphone.agent.PairingTest", "-e", "pairStep", op,
                            "org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner")
-        if op == "repairStop":
-            # The next process checks the committed marker, PID and both slots.
+        if op in ("repairStop", "installStop"):
+            # The next process checks the committed marker, PID and retained state.
             assert b"Process crashed" in result and b"OK (1 test)" not in result
             return
         if b"OK (1 test)" not in result:
@@ -617,6 +617,9 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
             await admin("apk_approval",device=devices["A"],package=pkg,version=1,
                 sha256=hashlib.sha256(content).hexdigest(),signer=cert.decode(),expectedRevision=revision,
                 **({} if direct else {"expectedHandoff":rid}))
+            await step(a,"installStop",apk=base64.b64encode(content).decode())
+            assert "apkApproval" in (await admin("read"))["devices"][devices["A"]]
+            assert not (await adb(a,"shell","pm","list","packages",pkg)).strip()
             await step(a,"install",apk=base64.b64encode(content).decode())
             assert "apkApproval" not in (await admin("read"))["devices"][devices["A"]]
             assert (await adb(a,"shell","pm","path",pkg)).startswith(b"package:")

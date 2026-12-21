@@ -6,6 +6,10 @@ This is experimental software. Use disposable emulators and synthetic households
 
 The local Core archive test uses a disposable configuration, synthetic authentication and no production secrets. It extracts into an empty private directory. Core temporarily writes the generated test password into its restore instruction inside the private disposable directory. Treat these files as sensitive even for an encrypted archive. Never publish a backup as a build artifact. Check the stored owner, integration entry and household together and [mark a restored household](DEPLOYMENT.md) before reconnecting any devices. A successful archive extraction alone does not establish that previous permissions are safe to use.
 
+## Temporary installation files
+
+The agent writes approved APKs to its private cache. Single-package staging has one active file per process. Cleanup skips that file and removes abandoned copies matching the agent’s numeric temporary filename pattern when the agent resumes or stages another APK. Paired updates use two separate fixed cache filenames. Cache cleanup never grants installation authority. Both paths check available space before the live approval claim. A space check cannot reserve disk blocks or guarantee that a later write will succeed.
+
 ## Repairing an unreadable phone credential
 
 The active Home Assistant owner with full rights chooses one registration. The Android agent checks the current parent session, saved policy and unreadable credential before staging a replacement under a new Keystore alias. The QR carries a registration identifier and a single-use ticket. It cannot designate a server. The phone uses the enrolled HTTPS paths with redirects disabled.
