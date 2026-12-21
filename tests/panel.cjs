@@ -1979,3 +1979,35 @@ test("silent retention needs incoming SMS access even with texting disabled",asy
     assert.doesNotMatch(recovered,/Missing SMS permissions|Unknown SMS permissions/);
   }
 });
+
+test("kiosk app observations distinguish configured lists from current lock evidence",async()=>{
+  const status={revision:8,owner:true,managed:true,parent:false,home:true,usage:true,kiosk:true,lockInterrupted:false,
+    activityGuard:true,systemGuard:true,apps:{"org.example.reader":"allowed","org.example.game":"hidden"}};
+  const phone={child:"Sample",confirmed:true,freshness:"recent",
+    requestedApps:{"org.example.reader":"allow","org.example.game":"hide"}};
+  async function view(values={},freshness="recent"){
+    const data={revision:8,rights:["profiles","manage"],profiles:{},children:{},permissions:{},
+      devices:{phone:{...phone,freshness,status:{...status,...values}}}};
+    const {root}=await render(data);
+    return [...root.querySelectorAll("details")].find(d=>d.querySelector("summary")?.textContent.includes("Configured apps")).textContent;
+  }
+  const current=await view();
+  assert.match(current,/On kiosk allowlist/);
+  assert.match(current,/Off kiosk allowlist/);
+  assert.match(current,/Phone reported a locked kiosk with matching safeguards/);
+  assert.match(await view({usage:false}),/Agent usage access is off/);
+  assert.match(await view({usage:undefined}),/Agent usage access is unknown/);
+  assert.doesNotMatch(await view({usage:false},"stale"),/Agent usage access is off/);
+  for(const changed of [{home:false},{home:undefined},{kiosk:false},{kiosk:undefined},{lockInterrupted:true},{lockInterrupted:undefined},
+      {systemGuard:false},{activityGuard:false},{managed:false},{owner:false},{parent:true},{parent:undefined}]){
+    const text=await view(changed);
+    assert.doesNotMatch(text,/Phone reported a locked kiosk with matching safeguards/);
+    assert.match(text,/Kiosk enforcement unverified/);
+  }
+  for(const freshness of ["stale","clock mismatch"]){
+    const text=await view({},freshness);
+    assert.match(text,/Kiosk enforcement unverified/);
+    assert.doesNotMatch(text,/Phone reported a locked kiosk with matching safeguards/);
+  }
+  assert.doesNotMatch(await view({revision:7}),/On kiosk allowlist|Off kiosk allowlist|Phone reported a locked kiosk/);
+});

@@ -387,6 +387,20 @@ async def exercise(root):
                     await drift.wait_for()
                     assert not await notice.is_visible()
                     assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
+                    stage="mobile kiosk allowlist evidence"
+                    observed=dict(failed,home=True,usage=True,kiosk=False,lockInterrupted=False,systemGuard=True,activityGuard=True,
+                                  apps={allowed_package:"allowed"})
+                    for locked in (False, True):
+                        await phone({"status":dict(observed,kiosk=locked)})
+                        await page.get_by_role("button",name="Refresh status").click()
+                        expected="Phone reported a locked kiosk" if locked else "Kiosk enforcement unverified"
+                        await page.get_by_text(expected,exact=False).wait_for(state="attached")
+                        summary=page.locator("summary").filter(has_text="Configured apps").first
+                        if not await summary.evaluate("e=>e.parentElement.open"):
+                            await summary.click()
+                        await page.get_by_text("Last observation · On kiosk allowlist",exact=False).first.wait_for()
+                        assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
+                    print("PASS mobile allowlist and separate kiosk lock evidence",flush=True)
                     await phone({"status":dict(failed,revision=revision-1)})
                     await page.get_by_role("button",name="Refresh status").click()
                     await page.get_by_text("Network settings unverified.",exact=False).wait_for()

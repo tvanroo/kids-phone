@@ -182,6 +182,10 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         result = await adb(port, "shell", "am", "instrument", "-w", "-e", "class",
                            "org.kidsphone.agent.PairingTest", "-e", "pairStep", op,
                            "org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner")
+        if op == "repairStop":
+            # The next process checks the committed marker, PID and both slots.
+            assert b"Process crashed" in result and b"OK (1 test)" not in result
+            return
         if b"OK (1 test)" not in result:
             import re
             locations = re.findall(rb"PairingTest.kt:[0-9]+|[a-zA-Z.]+Exception|[a-zA-Z.]+Error", result)
@@ -439,6 +443,12 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
                 with patch.object(web, "json_response", interrupt_memory_retry):
                     await step(b, "repairInterrupted", png=repair["qr"].split(",", 1)[1])
                 assert probes == 4
+                assert not (await admin("read"))["devices"][phone_b].get("status")
+                await step(b, "repairStop")
+                lost = 0
+                with patch.object(web, "json_response", interrupt_probe):
+                    await step(b, "repairRetry")
+                assert lost == 2
                 assert not (await admin("read"))["devices"][phone_b].get("status")
                 await step(b, "fallbackResumed")
                 # Lose both staged copies after a second owner approval. Only a

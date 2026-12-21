@@ -2,6 +2,9 @@
 
 ## Unreleased · development preview
 
+* Show kiosk allowlist membership separately from the reported lock state. Flag missing safeguards and agent usage access in Configured apps.
+* Exercise process death between credential replacement and cleanup, followed by two lost server replies and a successful retry.
+
 * Verify that cancelling a two-app installation before commit preserves both installed APKs during enrollment and credential repair.
 * Keep the approved recovery copy until the new phone credential is saved. Require a fresh server check after a failed write changes memory.
 

@@ -63,9 +63,10 @@ class PairingTest {
         } else check(!journal.contains("platformSession"))
     }
 
-    // Fail promotion after a real HTTPS probe. Optionally expose the failed
-    // write to this context only, leaving the underlying fixture unchanged.
-    private class InterruptedPromotion(base:android.content.Context, val changeMemory:Boolean):ContextWrapper(base) {
+    // Interrupt promotion after a real HTTPS probe. Only STOP_AFTER_WRITE
+    // commits the primary and ends the disposable instrumentation process.
+    private enum class Fault { DROP, MEMORY_ONLY, STOP_AFTER_WRITE }
+    private class InterruptedPromotion(base:android.content.Context, val fault:Fault):ContextWrapper(base) {
         private var visible:String?=null
         var interrupted=false
             private set
@@ -95,7 +96,16 @@ class PairingTest {
                             if(!promoting)return editor.commit()
                             check(!interrupted)
                             interrupted=true
-                            if(changeMemory)visible=requireNotNull(store.getString("repairFallback",null))
+                            if(fault==Fault.STOP_AFTER_WRITE) {
+                                check(editor.commit())
+                                check(store.getString("proof",null)==store.getString("repairFallback",null))
+                                val pid=android.os.Process.myPid()
+                                check(baseContext.getSharedPreferences("promotion-test",0).edit()
+                                    .putInt("stopped",pid).commit())
+                                android.os.Process.killProcess(pid)
+                                error("Expected instrumentation process to stop")
+                            }
+                            if(fault==Fault.MEMORY_ONLY)visible=requireNotNull(store.getString("repairFallback",null))
                             return false
                         }
                     }
@@ -164,7 +174,7 @@ class PairingTest {
                     mapOf(DecodeHintType.PURE_BARCODE to true)).text
             }
             when (op) {
-                "repairStage", "repairLost", "repairRestage", "repairWait", "repairInterrupted", "repairResumed", "fallbackResumed" -> {
+                "repairStage", "repairLost", "repairRestage", "repairWait", "repairInterrupted", "repairStop", "repairRetry", "repairResumed", "fallbackResumed" -> {
                     check(c!==target && !target.prefs().contains("hosts"))
                     check(prefs.getBoolean("pairFixture",false) && !c.active())
                     val id=requireNotNull(prefs.getString("id",null))
@@ -230,12 +240,22 @@ class PairingTest {
                         check(DeviceProof.open(id,proof)==healthy && prefs.getString("proof",null)==broken)
                         target.openFileOutput("fixture-confirm",0).use { it.write(code.toByteArray()) }
                     } else {
-                        val fallback=op=="fallbackResumed"
+                        val restarted=op=="repairRetry" || op=="fallbackResumed"
+                        val fallback=restarted || op=="repairStop"
                         if(fallback)check(!prefs.contains("repairProof"))
                         val slot=if(fallback)"repairFallback" else "repairProof"
                         val staged=requireNotNull(prefs.getString(slot,null))
-                        check(runCatching { DeviceProof.open(id,proof) }.isFailure)
+                        if(restarted) {
+                            val stopped=c.getSharedPreferences("promotion-test",0).getInt("stopped",-1)
+                            check(stopped>0 && stopped!=android.os.Process.myPid())
+                            check(proof==staged)
+                        } else check(runCatching { DeviceProof.open(id,proof) }.isFailure)
                         val candidate=DeviceProof.open(id,staged)
+                        if(op=="repairStop") {
+                            check(Build.MODEL.contains("sdk") || Build.FINGERPRINT.contains("generic"))
+                            InterruptedPromotion(c,Fault.STOP_AFTER_WRITE).sync()
+                            error("Expected a successful probe and interrupted promotion")
+                        }
                         val status=if(op=="repairInterrupted") {
                             // Model a lost primary with the approved candidate still in reserve.
                             val damaged=requireNotNull(prefs.getString("repairFallback",null))
@@ -249,7 +269,7 @@ class PairingTest {
                                 check(prefs.getString("repairProof",null)==damaged)
                             } finally { c.session(0) }
                             check(prefs.edit().remove("repairProof").commit())
-                            val memory=InterruptedPromotion(c,true)
+                            val memory=InterruptedPromotion(c,Fault.MEMORY_ONLY)
                             check(memory.sync().startsWith("Repair pending."))
                             check(memory.interrupted && memory.prefs().getString("proof",null)==staged)
                             check(memory.prefs().getString("repairFallback",null)==staged)
@@ -258,7 +278,7 @@ class PairingTest {
                             // memory-only primary cannot bypass the pending repair.
                             check(memory.sync().startsWith("Repair pending."))
                             check(memory.policy().toString()==prior.toString() && !memory.active())
-                            val fault=InterruptedPromotion(c,false)
+                            val fault=InterruptedPromotion(c,Fault.DROP)
                             fault.sync().also {
                                 check(fault.interrupted && !prefs.contains("repairProof"))
                                 check(prefs.getString("repairFallback",null)==staged)
@@ -267,6 +287,9 @@ class PairingTest {
                         } else c.sync()
                         if(op=="repairInterrupted") {
                             check(status.startsWith("Repair pending."))
+                        } else if(op=="repairRetry") {
+                            check(status.startsWith("Repair pending."))
+                            check(prefs.getString("proof",null)==staged && prefs.getString("repairFallback",null)==staged)
                         } else if(op=="repairWait") {
                             check(status.startsWith("Repair pending."))
                             check(prefs.getString("repairProof",null)==staged && prefs.getString("proof",null)==proof)

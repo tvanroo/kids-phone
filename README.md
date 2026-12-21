@@ -84,7 +84,7 @@ In parent mode select **Manage configured apps** in the agent. For eligible entr
 
 The agent skips suspension for system apps, non-launchable packages and protected roles such as the dialer, keyboard, management apps, configured VPN and Companion. In parent mode it releases suspensions it recorded. A pre-existing suspension stays in effect. A blocked app may still be available if Android refuses the action or the agent has not reconciled a package change yet. Verify the result before handoff.
 
-Parents with both management and profile permissions can expand **Configured apps** on a confirmed device. The phone reports observations for up to 40 configured package names in alphabetical order. After a change, sync once to receive the policy and again to send observations. Unreported or stale data needs a fresh check. Android package visibility can make an installed package appear missing. A package name does not establish publisher trust.
+Parents with both management and profile permissions can expand **Configured apps** on a confirmed device. The phone reports observations for up to 40 configured package names in alphabetical order. After a change, sync once to receive the policy and again to send observations. Check the kiosk lock and safeguards alongside the allowlist. An entry on the allowlist can still be restricted by the launcher. Unreported or stale data needs a fresh check. Android package visibility can make an installed package appear missing. A package name does not establish publisher trust.
 
 For an independently verified publisher file, follow the [local APK approval procedure](docs/local-apk.md). The phone needs a parent session and a fresh, device-specific approval before submission.
 

@@ -1061,13 +1061,30 @@ class KidsPanel extends HTMLElement {
             const labels={
               missing:"Missing",protected:"Protected from suspension",suspended:"Suspended",
               external:"Externally suspended",failed:"Change failed",parent:"Parent mode",
-              limited:"Limited to shortcuts",hidden:"Hidden",allowed:"Allowed",
+              limited:"Limited to shortcuts",hidden:"Off kiosk allowlist",allowed:"On kiosk allowlist",
               paused:"Paused",unprepared:"Prepare kiosk again",reserved:"Reserved for parents"
             };
             // Classify only current kids-mode readbacks. A paused app may be
             // following a schedule, and an Ask app may have a temporary grant.
             const check=freshPolicy && v.freshness==="recent" && v.status.parent===false;
             const managed=v.status?.owner===true && v.status?.managed===true;
+            const locked=check && managed && v.status.home===true && v.status.kiosk===true && v.status.lockInterrupted===false &&
+              v.status.activityGuard===true && v.status.systemGuard===true;
+            if(locked){
+              el(appList,"small","Phone reported a locked kiosk with matching safeguards. Check each app on the phone after syncing.");
+            }else{
+              const action=!freshPolicy || v.freshness!=="recent"?"Sync again for a current report.":
+                v.status.parent===true?"Return to kids mode and sync again.":
+                v.status.owner===false || v.status.managed===false?"A managed Device Owner kiosk is required.":
+                "Keep the phone with a parent and check the kiosk safeguards.";
+              el(appList,"p","Kiosk enforcement unverified. "+action);
+            }
+            el(appList,"small","The kiosk allowlist shows which apps Android permits in lock task mode. The launcher can still restrict access. Test shortcuts and links on the phone.");
+            if(check && managed && v.status.usage!==true && names.some(pkg=>["allow","ask"].includes(v.requestedApps[pkg]))){
+              el(appList,"p",v.status.usage===false?
+                "Agent usage access is off. Optional apps should pause. Check the phone before handoff.":
+                "Agent usage access is unknown. Check app limits on the phone and sync again.");
+            }
             const advice=(rule,state)=>{
               if(!check)return "";
               if(state==="reserved")return "Reserved for parents. Choose another app.";
