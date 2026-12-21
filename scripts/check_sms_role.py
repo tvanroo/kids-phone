@@ -100,6 +100,8 @@ def main():
         access("withdrawn")
     finally:
         role(True)
+    print("Stage contact request privacy",flush=True)
+    fixture("ContactPrivacyTest","-e","syntheticInbox","yes")
     print("Stage parent review",flush=True)
     fixture("InboxFixture","-e","demoStep","parent")
     try:
