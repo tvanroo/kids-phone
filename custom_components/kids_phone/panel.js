@@ -190,11 +190,13 @@ class KidsPanel extends HTMLElement {
       const can=r=>d.rights.includes(r);
       const enroll=["manage","devices","contacts","location"].every(can);
       const save=async(op,args)=>{
+        main.querySelector("#saved")?.remove();
         if(["child","family","profile","reset"].includes(op))args.expectedRevision=d.revision;
         await this.call(op,args);
         await this.refresh();
         if(root.querySelector("#error").textContent)return;
         const success=el(root.querySelector("main"),"p","Saved in Home Assistant. Phones report changes after sync.");
+        success.id="saved";
         success.setAttribute("role","status");
         root.querySelector("#error").after(success);
       };

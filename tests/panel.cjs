@@ -596,3 +596,22 @@ test("schedule inheritance changes only the child enable flag",async()=>{
     });
   }
 });
+
+test("a pending or rejected save cannot show a previous success",async()=>{
+  const {root,click}=await render({
+    revision:7,rights:["manage","contacts","profiles"],permissions:{},family:[],devices:{},
+    profiles:{Primary:{school:{zone:""},zones:[],weekday:60,weekend:90,onlineMinutes:15,offlineMinutes:15,apps:{},dns:"example.org"}},
+    children:{Demo:{profile:"Primary",numbers:[],overrides:{}}}
+  });
+  await click("Save child");
+  assert.match(root.textContent,/Saved in Home Assistant/);
+  let rejectSave;
+  root.host.hass={callWS:()=>new Promise((_,reject)=>{rejectSave=reject})};
+  const pending=click("Save child");
+  assert.equal(typeof rejectSave,"function");
+  assert.doesNotMatch(root.textContent,/Saved in Home Assistant/);
+  rejectSave(new Error("declined"));
+  await pending;
+  assert.match(root.querySelector("#error").textContent,/could not be confirmed/);
+  assert.doesNotMatch(root.textContent,/Saved in Home Assistant/);
+});
