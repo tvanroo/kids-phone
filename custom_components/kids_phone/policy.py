@@ -1,5 +1,6 @@
 """Household policy and device lifecycle. All persisted values are JSON primitives."""
 from copy import deepcopy
+from . import directory
 import hashlib
 import math
 import re
@@ -310,6 +311,7 @@ def reconcile_time_requests(state, now):
             or (kind == "contact" and (
                 type(req.get("number")) is not str or not NUMBER.fullmatch(req["number"])
                 or req["number"] in policy["numbers"]
+                or directory.waiting(state, device["child"], req["number"])
             ))
             or not 0 <= req["minutes"] <= 60
             or (req["state"] == "approved" and
@@ -394,7 +396,7 @@ def timed_response(state, device, body, policy, now, reply, kind):
             if kind == "schedule":
                 require(schedule_scope(policy, target))
             elif kind == "contact":
-                require(target not in policy["numbers"])
+                require(target not in policy["numbers"] and not directory.waiting(state, record["child"], target))
             elif kind == "app":
                 require(policy["apps"].get(target) == "ask")
             elif kind == "install":
@@ -547,7 +549,7 @@ class Household:
         def missing(settings):
             return zone_exists and any(not zone_exists(z) for z in settings["zones"])
 
-        right={"companion":"devices","family":"contacts","profile":"profiles","child":"manage","pair":"devices",
+        right={"directory":"contacts","companion":"devices","family":"contacts","profile":"profiles","child":"manage","pair":"devices",
                "confirm":"devices","revoke":"devices","permissions":"manage","decision":"unlock",
                "platform_approval":"updates","apk_approval":"updates","update":"updates","preview":"profiles","reset":"profiles"}.get(op)
         if op=="read":
@@ -556,7 +558,8 @@ class Household:
             response={"rights":rights,"revision":s["revision"],"children":{},"devices":{}}
             if "profiles" in rights or "manage" in rights:
                 response["profiles"]=s["profiles"]
-            if "contacts" in rights: response["family"]=s["family"]
+            if "contacts" in rights:
+                response.update(family=s["family"],directory=directory.book(s),suggestions=s.get("suggestions",{}))
             if "manage" in rights: response["permissions"]=s["permissions"]
             for name,c in s["children"].items():
                 visible={"profile":c["profile"]}
@@ -663,6 +666,8 @@ class Household:
             kind=op.split("_")[0]
             change_install(s,user,args,now,kind+"Approval")
             if args.get("cancel"): op=kind+"_cancel"
+        elif op=="directory":
+            directory.change(s,args)
         elif op=="family":
             s["family"]=numbers(args["numbers"])
         elif op=="permissions":
@@ -783,7 +788,8 @@ class Household:
             req.update(state="approved" if args["approve"] else "denied",minutes=minutes)
         else:
             raise ValueError("Unsupported operation")
-        if op in ("child","family","profile","reset"):
+        if op in ("child","family","profile","reset","directory"):
+            directory.prune(s)
             # Only add new wire fields with a revision change. A phone can reject
             # a different policy body at its already cached revision.
             for profile in s["profiles"].values():
@@ -882,6 +888,8 @@ class Household:
         if observed:=app_report(status,p):
             d["status"]["apps"]=observed
         out={"policy":p}
+        if body.get("addressBook") is True:
+            out["addressBook"]=directory.sync(s,d["child"],body)
         s["requests"]={k:v for k,v in s["requests"].items() if v["until"]>now}
         reconcile_time_requests(s,now)
         for field in INSTALL_FIELDS:

@@ -39,6 +39,8 @@ def quarantine(previous):
     state.pop("ownerGrant", None)
     for field in ("revision", "profiles", "children", "family"):
         state[field] = deepcopy(previous[field])
+    if "directory" in previous:
+        state["directory"] = deepcopy(previous["directory"])
     for profile in state["profiles"].values():
         profile.setdefault("breaks", [])
         profile.setdefault("appMinutes", {})

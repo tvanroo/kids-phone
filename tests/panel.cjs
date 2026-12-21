@@ -2130,3 +2130,18 @@ test("one HTTPS origin fills both address fields even on the external dashboard"
       assert.equal(input(field).value,"https://remote.example.org");
   }
 });
+
+test("a pending contact defaults to the requesting child and explicit groups",async()=>{
+  const {calls,click,input,root}=await render({
+    revision:9,rights:["contacts"],devices:{},family:[],children:{Demo:{profile:"Primary",numbers:[]}},
+    directory:{groups:["Friends"],entries:[]},
+    suggestions:{abc:{child:"Demo",name:"Sample",number:"+1"+"2025550188",address:"Example Street"}}
+  });
+  assert.equal(root.querySelector("#error").textContent,"");
+  await click("Review contact");
+  assert.equal(input("Postal address").value,"Example Street");
+  input("Friends").checked=true;
+  await click("Approve contact");
+  assert.deepEqual(calls[0],["directory",{action:"save",child:"Demo",request:"abc",family:false,
+    name:"Sample",number:"+1"+"2025550188",address:"Example Street",groups:["Friends"],expectedRevision:9}]);
+});

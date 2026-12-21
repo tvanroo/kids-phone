@@ -111,6 +111,7 @@ class PolicyProvider:ContentProvider(){
             val saved=c.prefs().getString("policy","{}")
             val current=JSONObject(requireNotNull(saved))
             c.prefs().getString("boundary",null)?.let { current.put("boundary",JSONObject(it)) }
+            if(c.prefs().contains("addressBook"))current.put("localDirectory",true)
             c.attachSchedule(current)
             c.attachApp(current)
             if(!getBoolean("parent")) c.attachPause(current)
@@ -176,6 +177,7 @@ private fun Context.receiveCapabilityChange(old:JSONObject, next:JSONObject):Boo
     val visiblePeriods=if(p.textingMode().read) periods else JSONObject()
     val edit=prefs().edit().putString("policy",p.toString()).putString("periods",visiblePeriods.toString())
         .putString("boundary",boundary?.toString())
+    if(response!=null)edit.putString("addressBook",response.optJSONArray("addressBook")?.toString())
     if(!p.textingMode().send)edit.remove("contactState")
     if(response!=null) stageTime(edit,p,response,started)
     commitWithPause(edit,p,response,started)
@@ -238,7 +240,10 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     val pref=prefs()
     val sessionStart=pref.getLong("start",0)
     if(request!=null && pendingRequest()!=request) return "Approval request expired"
-    val message=JSONObject()
+    val message=JSONObject().put("addressBook",true)
+    val suggestion=pref.getString("outgoingContact",null)
+    if(suggestion!=null && pref.contains("policy") && !active())
+        message.put("suggestContact",JSONObject(suggestion))
     if(restoreStart!=null)message.put("restoreCode",true)
     if(renew)message.put("renewConfirmation",true)
     if(platform!=null)message.put("platformClaim",platform)
@@ -370,6 +375,12 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             }
             if(message.optJSONObject("status")?.optBoolean("timeReward")!=true) data.remove("timeReward")
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"),data,started)
+            if(message.has("suggestContact") && data.has("addressBook")) {
+                val contacts=data.getJSONArray("addressBook")
+                val number=message.getJSONObject("suggestContact").getString("number")
+                if((0 until contacts.length()).any { contacts.getJSONObject(it).getString("number")==number })
+                    check(pref.edit().remove("outgoingContact").commit())
+            }
             updatePlatformApproval(data,started)
             updateInstall(data,started)
             updateApkApproval(data,started)

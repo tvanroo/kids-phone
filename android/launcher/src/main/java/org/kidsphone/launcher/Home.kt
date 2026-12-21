@@ -216,7 +216,10 @@ class Home:ComponentActivity(){
                                             "Messages"->hasSmsRole()
                                             else->canRead(item)
                                         }
-                                        if(item=="Messages" && !state.sameMessageAccess(snapshot()))refresh()
+                                        if(item=="Contacts" && !state.parent && state.settings.optBoolean("localDirectory")){
+                                            runCatching { startActivity(Intent().setClassName("org.kidsphone.agent","org.kidsphone.agent.Main")
+                                                .putExtra("showContacts",true)) }.onFailure { notice="Contacts unavailable" }
+                                        }else if(item=="Messages" && !state.sameMessageAccess(snapshot()))refresh()
                                         else if(granted)page=item
                                         else if(!state.parent || !snapshot().parent)notice="Ask a parent to finish setup"
                                         else if(item=="Messages")role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_SMS))

@@ -169,6 +169,8 @@ class KidsPanel extends HTMLElement {
     .task ol{padding-left:22px}
     .task li{margin:6px 0}
     .tools{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0}
+    .contactRow{padding:14px 0;border-bottom:1px solid var(--divider-color);overflow-wrap:anywhere}
+    .contactRow p{margin:4px 0}
     .tools button{margin:0}
     .jump{position:sticky;top:0;z-index:1;background:#f7f7f8;padding:8px 0;display:flex;gap:8px}
     .jump select{flex:1;min-width:0}
@@ -1603,9 +1605,116 @@ class KidsPanel extends HTMLElement {
       const requests=Array.from(main.children).slice(beforeRequests);
       const parse=v=>v.split(",").map(x=>x.trim()).filter(Boolean);
       if(can("contacts")){
-        const b=familyPanel=block("Shared family contacts");
-        const n=field(b,"International numbers separated by commas",d.family.join(", "));
-        btn(b,"Save family list",()=>save("family",{numbers:parse(n.value)}));
+        const b=familyPanel=block("Family contacts");
+        const children=Object.keys(d.children);
+        if(d.directory && children.length){
+          const {groups}=d.directory;
+          const entries=[...d.directory.entries];
+          for(const [owner,numbers] of [[null,d.family],...children.map(k=>[k,d.children[k].numbers])]){
+            for(const number of numbers){
+              if(!entries.some(c=>c.number===number && c.child===owner))
+                entries.push({existing:true,number,child:owner,name:"",address:"",memberships:{}});
+            }
+          }
+          const pending=Object.entries(d.suggestions||{});
+          const child=select(b,"Viewing contacts for",Object.fromEntries(children.map(k=>[k,k])),
+            children.includes(this.directoryChild)?this.directoryChild:pending[0]?.[1].child||children[0]);
+          const stage=el(b,"div");
+          const commit=args=>save("directory",{...args,expectedRevision:d.revision,child:child.value});
+          const editor=(c={},request)=>{
+            stage.replaceChildren();
+            el(stage,"h3",request?"Review contact":c.id?"Edit contact":"Add contact");
+            const name=field(stage,"Contact name",c.name);
+            const number=field(stage,"Phone with + and country code",c.number,"tel");
+            number.readOnly=!!request||!!c.existing;
+            const address=field(stage,"Postal address (optional)",c.address);
+            name.maxLength=64; address.maxLength=160; number.maxLength=32;
+            const scope=select(stage,"Share name, number and address with",
+              {child:child.value+" only",family:"All children"},c.child===null?"family":"child");
+            scope.disabled=!!c.existing;
+            el(stage,"h4","Groups for "+child.value);
+            const checks=groups.map(g=>{
+              const box=field(stage,g,"","checkbox");
+              box.checked=c.memberships?.[child.value]?.includes(g)||false;
+              return box;
+            });
+            const effect=el(stage,"p");
+            const preview=()=>{
+              const names=scope.value==="family"?children:[child.value];
+              effect.textContent="Approves this number for "+names.join(", ")+". Current texting settings still apply. "+
+                (c.child===null && names.length===1?"Other children lose this shared contact. ":"")+
+                "Group changes apply only to "+child.value+".";
+            };
+            scope.onchange=preview;preview();
+            const error=el(stage,"p");error.setAttribute("role","alert");
+            btn(stage,request?"Approve contact":"Save contact",()=>{
+              const value=number.value.replace(/[ ().-]/g,"");
+              if(!name.value.trim()||!/^\+[1-9][0-9]{7,14}$/.test(value)){
+                error.textContent="Enter a name and an international number starting with +.";return;
+              }
+              if(!c.existing && (value!==c.number || !c.id)){
+                const targets=scope.value==="family"?children:[child.value];
+                if(d.family.includes(value)||targets.some(k=>d.children[k].numbers.includes(value))){
+                  error.textContent="Already approved. Edit the existing contact or check the number lists.";return;
+                }
+              }
+              return commit({action:"save",id:c.id,existing:c.existing,request,name:name.value.trim(),number:value,
+                address:address.value.trim(),family:scope.value==="family",groups:groups.filter((_,i)=>checks[i].checked)});
+            });
+            btn(stage,"Cancel",show);
+            if(c.id)btn(stage,"Remove contact",()=>{
+              if(confirm("Remove this contact and its approval for "+(c.child??"all children")+"?"))
+                return commit({action:"remove",id:c.id});
+            });
+          };
+          const show=()=>{
+            this.directoryChild=child.value;
+            stage.replaceChildren();
+            const waiting=pending.filter(([,c])=>c.child===child.value);
+            if(waiting.length)el(stage,"h3","Waiting for approval");
+            for(const [request,c] of waiting){
+              const line=el(stage,"div");line.className="contactRow";
+              el(line,"strong",c.name);el(line,"p",c.number);
+              btn(line,"Review contact",()=>editor(c,request));
+              btn(line,"Decline",()=>commit({action:"decline",request}));
+            }
+            btn(stage,"Add contact",()=>editor());
+            const search=field(stage,"Find a contact","","search");
+            const results=el(stage,"div");
+            const render=()=>{
+              results.replaceChildren();
+              for(const owner of [null,child.value]){
+                el(results,"h3",owner===null?"Shared with everyone":owner+" only");
+                const matches=entries.filter(c=>c.child===owner &&
+                  [c.name,c.number,c.address].join(" ").toLowerCase().includes(search.value.toLowerCase()));
+                if(!matches.length)el(results,"small","No matching contacts");
+                for(const c of matches){
+                  const line=el(results,"div");line.className="contactRow";
+                  el(line,"strong",c.name||"Add a name");el(line,"p",[c.number,c.address].filter(Boolean).join(" · "));
+                  el(line,"small",(c.memberships[child.value]||[]).join(" · "));
+                  btn(line,"Edit contact",()=>editor(c));
+                }
+              }
+            };
+            search.oninput=render;render();
+            const settings=el(stage,"details");
+            el(settings,"summary","Groups · "+groups.length);
+            for(const group of groups){
+              const members=entries.filter(c=>c.memberships[child.value]?.includes(group));
+              el(settings,"p",group+" · "+(members.map(c=>c.name).join(", ")||"No members"));
+            }
+            const group=field(settings,"New group name");
+            group.maxLength=32;
+            btn(settings,"Create group",()=>group.value.trim()&&commit({action:"group",name:group.value.trim()}));
+          };
+          child.onchange=show;
+          show();
+        }
+        const raw=el(b,"details");
+        el(raw,"summary","Advanced · Approved family numbers");
+        el(raw,"p","Removing a number also removes its saved contact details.");
+        const n=field(raw,"International numbers separated by commas",d.family.join(", "));
+        btn(raw,"Save family list",()=>save("family",{numbers:parse(n.value)}));
       }
       el(main,"h2","Children");
       const editableProfiles=Object.keys(d.profiles||{}).filter(k=>!d.profiles[k].zoneRestricted);
@@ -2208,7 +2317,7 @@ class KidsPanel extends HTMLElement {
         const shortcuts=el(guide,"div");
         shortcuts.className="tools";
         if(addForm)secondary(shortcuts,"Add another child",()=>{newChild();goto(guide)});
-        if(familyPanel)secondary(shortcuts,"Approved numbers",()=>openSettings(familyPanel));
+        if(familyPanel)secondary(shortcuts,"Contacts"+(Object.keys(d.suggestions||{}).length?" · "+Object.keys(d.suggestions).length+" pending":""),()=>openSettings(familyPanel));
 
         if(profilesPanel)secondary(shortcuts,"Apps and profiles",()=>openSettings(profilesPanel));
       };

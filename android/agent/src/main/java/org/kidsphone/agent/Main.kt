@@ -261,6 +261,22 @@ class Main:ComponentActivity(){
             MaterialTheme {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(26.dp),
                     verticalArrangement=Arrangement.spacedBy(14.dp)){
+                    if(intent.getBooleanExtra("showContacts",false) && pref.contains("policy") && !active()){
+                        AddressBook(pref.getString("addressBook",null),pref.getString("outgoingContact",null),busy,
+                            onBack={ finish() }, onSync={ task { sync() } }, onSave={ contact ->
+                                task {
+                                    synchronized(transportLock) {
+                                        check(!active() && !pref.contains("outgoingContact"))
+                                        check(pref.edit().putString("outgoingContact",contact.toString()).commit())
+                                        sync()
+                                    }
+                                }
+                            },onCancel={task {
+                                synchronized(transportLock) { check(pref.edit().remove("outgoingContact").commit()) }
+                                "Local draft removed"
+                            }})
+                        return@Column
+                    }
                     Text("Kids Phone",style=MaterialTheme.typography.headlineLarge)
                     Text(if(owner())"Device Owner · experimental" else "Ordinary install · limited protection")
                     val paired=pref.contains("policy")
