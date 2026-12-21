@@ -37,6 +37,12 @@ The local hooks scan staged blobs and outgoing Git history. They reject several 
 
 Keep production credentials outside the repository. Never include signing material, recovery PINs, private fixtures or household configuration in builds, logs, tests or pull requests. Use separate signing infrastructure with human approval. Keep host-side secret scanning and push protection enabled. Before a stable release verify private reporting, protected branches, required checks and review of workflow changes. Do not automatically publish artifacts or execute untrusted contributions with credentials.
 
+## Temporary SMS contacts
+
+The agent accepts a manually entered international number. It does not query the inbox or suggest recipients. The number travels to Home Assistant and can remain in private storage and backups. Protect those backups. Request events contain only the kind. Viewing and deciding a contact request requires manage, profiles, unlock and contacts permissions. Home Assistant rechecks the issuer before grant delivery.
+
+The phone matches the local request ID, exact number, revision, boot and local day. Repeated sync cannot extend a running monotonic deadline. Each temporary grant uses a fresh SMS history identifier outside the range of permanent server approvals. The launcher checks permissions again before submission and drops the open conversation when periods change. The displayed inbox refreshes asynchronously. Carrier identity, delayed delivery and other apps' notifications still require device testing.
+
 ## Schedule exceptions
 
 The integration requires Manage, Profiles and Unlock together for schedule decisions. It checks the issuing account again on delivery. A confirmed phone reports support and the policy revision. The phone checks the current interval locally. The server cannot attest to the phone's clock or physical location. Request digests remain in the enrollment record until revocation to reject reused IDs.

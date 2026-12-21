@@ -140,6 +140,29 @@ class Main:ComponentActivity(){
                         }
                         Button(enabled=!busy,onClick={task{sync()}}){Text("Sync now")}
                         if(!active() && pref.contains("policy")){
+                            policy().contactRule()?.let { rule ->
+                                val state=contactState()
+                                var number by remember(state?.id) { mutableStateOf("") }
+                                if(state?.granted==true) {
+                                    val seconds=(state.deadline-SystemClock.elapsedRealtime()).coerceAtLeast(0)/1000
+                                    Text("Texting "+state.number+" · $seconds seconds left")
+                                } else if(state!=null) {
+                                    Text("Requested texting with "+state.number)
+                                    Button(enabled=!busy,onClick={task{askForContact(state.number)}}) {
+                                        Text("Check contact request")
+                                    }
+                                } else {
+                                    Text("Ask a parent to text a number for up to "+rule.optInt("minutes")+" minutes today.")
+                                    OutlinedTextField(number,{if(it.length<=16)number=it},singleLine=true,
+                                        label={Text("Number with + and country code")},
+                                        keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(
+                                            keyboardType=androidx.compose.ui.text.input.KeyboardType.Phone))
+                                    Button(enabled=!busy && internationalNumber.matches(number),onClick={
+                                        val requested=number
+                                        task{askForContact(requested)}
+                                    }){Text("Ask to text this number")}
+                                }
+                            }
                             scheduleTarget()?.let { pause ->
                                 val state=scheduleState()
                                 Text(pause.label+" · School rules and app limits still apply")

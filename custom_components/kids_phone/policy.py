@@ -185,7 +185,7 @@ APP_STATES = frozenset({
 
 BOOLEAN_REPORTS = frozenset({
     "owner", "sms", "home", "kiosk", "dns", "vpn", "usage",
-    "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "scheduleExceptions",
+    "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "scheduleExceptions", "contactRequests",
 })
 
 
@@ -212,7 +212,8 @@ def app_report(status, policy):
 
 
 SCHEDULE_RIGHTS = frozenset({"manage", "profiles", "unlock"})
-TIMED_REQUESTS = ("time", "schedule")
+SCOPED_RIGHTS = {"schedule": SCHEDULE_RIGHTS, "contact": SCHEDULE_RIGHTS | {"contacts"}}
+TIMED_REQUESTS = ("time", *SCOPED_RIGHTS)
 
 
 def schedule_scope(policy, scope):
@@ -233,12 +234,16 @@ def reconcile_time_requests(state, now):
             continue
         policy = effective(state, device["child"])
         rule = policy["requests"][kind]
-        if kind == "schedule" and (
+        if kind in SCOPED_RIGHTS and (
             req.get("revision") != policy["revision"]
-            or not schedule_scope(policy, req.get("scope"))
+            or (kind == "schedule" and not schedule_scope(policy, req.get("scope")))
+            or (kind == "contact" and (
+                type(req.get("number")) is not str or not NUMBER.fullmatch(req["number"])
+                or req["number"] in policy["numbers"]
+            ))
             or not 0 <= req["minutes"] <= 60
             or (req["state"] == "approved" and
-                not SCHEDULE_RIGHTS.issubset(state["permissions"].get(req.get("issuer"), ())))
+                not SCOPED_RIGHTS[kind].issubset(state["permissions"].get(req.get("issuer"), ())))
         ):
             del state["requests"][rid]
             continue
@@ -272,6 +277,8 @@ def timed_response(state, device, body, policy, now, reply, kind):
         fields = ("minutes", "until")
         if kind == "schedule":
             fields += ("scope", "revision")
+        elif kind == "contact":
+            fields += ("number", "revision")
         reply[kind + "Grant"] = dict(id=key, **{field:grant[field] for field in fields})
     if "request" not in body or body.get("kind") != kind:
         return
@@ -285,6 +292,12 @@ def timed_response(state, device, body, policy, now, reply, kind):
         decision.update(scope=scope, revision=policy["revision"])
         if existing and existing[0] == rid:
             require(existing[1]["scope"] == scope)
+    elif kind == "contact":
+        number = body.get("number")
+        require(type(number) is str and NUMBER.fullmatch(number))
+        decision.update(number=number, revision=policy["revision"])
+        if existing and existing[0] == rid:
+            require(existing[1]["number"] == number)
     if not rule["enabled"]:
         decision["state"] = "disabled"
     elif existing and existing[0] == rid:
@@ -298,18 +311,22 @@ def timed_response(state, device, body, policy, now, reply, kind):
     else:
         require(rid not in state["requests"])
         minutes = rule["minutes"]
-        if kind == "schedule":
+        if kind in SCOPED_RIGHTS:
             status = body.get("status", {})
-            require(status.get("scheduleExceptions") is True
+            feature = "scheduleExceptions" if kind == "schedule" else "contactRequests"
+            require(status.get(feature) is True
                     and type(status.get("revision")) is int
-                    and status["revision"] == policy["revision"]
-                    and schedule_scope(policy, scope))
+                    and status["revision"] == policy["revision"])
+            if kind == "schedule":
+                require(schedule_scope(policy, scope))
+            else:
+                require(number not in policy["numbers"])
             minutes = min(minutes, 60)
         decision.update(state="pending", created=now, minutes=minutes,
                         until=now + 60 * rule["expires"])
         state["requests"][rid] = {k: v for k, v in decision.items() if k != "id"}
-        # Keep only the digest after expiry. Schedule IDs are retired for the
-        # enrollment lifetime so retries cannot target a redefined break.
+        # Keep only the digest after expiry. Scoped IDs are retired for the
+        # enrollment lifetime so retries cannot target a new scope or number.
         seen[digest(rid)] = now + 30 * 86400 if kind == "time" else True
         record[history] = seen
     reply["decision"] = decision
@@ -429,6 +446,7 @@ class Household:
                         info["requestedApps"]=policy["apps"]
                         info["breaksConfigured"]=bool(policy.get("breaks"))
                         info["scheduleRequestsConfigured"]=policy["requests"]["schedule"]["enabled"]
+                        info["contactRequestsConfigured"]=policy["requests"]["contact"]["enabled"]
                         if status and (observed:=app_report(status,policy)):
                             info["status"]["apps"]=observed
                     if APK_RIGHTS.issubset(rights):
@@ -461,7 +479,7 @@ class Household:
                 response["requests"]={
                     k:{field:value for field,value in v.items() if field!="issuer"}
                     for k,v in snapshot["requests"].items() if v["until"]>now
-                    and (v["kind"]!="schedule" or SCHEDULE_RIGHTS.issubset(rights))
+                    and (v["kind"] not in SCOPED_RIGHTS or SCOPED_RIGHTS[v["kind"]].issubset(rights))
                 }
             return deepcopy(response)
         authorize(s,user,right)
@@ -549,7 +567,8 @@ class Household:
         elif op=="decision":
             req=s["requests"][args["id"]]
             if req["kind"]!="unlock": authorize(s,user,"manage")
-            if req["kind"]=="schedule": authorize(s,user,"profiles")
+            for needed in SCOPED_RIGHTS.get(req["kind"], ()):
+                authorize(s,user,needed)
             require(req["until"]>now and req["state"]=="pending")
             minutes=args.get("minutes",req["minutes"])
             require(type(minutes) is int and 1<=minutes<=1440 and type(args["approve"]) is bool)
@@ -565,7 +584,7 @@ class Household:
                 if args["approve"]:
                     require(minutes<=req["minutes"])
                     req.update(approvedAt=now,until=now+60*minutes)
-                    if req["kind"]=="schedule": req["issuer"]=user
+                    if req["kind"] in SCOPED_RIGHTS: req["issuer"]=user
                 else:
                     minutes=0
                     req["until"]=now+60*rule["cooldown"]

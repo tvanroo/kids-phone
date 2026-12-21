@@ -108,12 +108,26 @@ def main():
         screen("PARENT MODE",visible,private)
         adb("shell","input","keyevent","KEYCODE_BACK")
     finally:
-        fixture("InboxFixture","-e","demoStep","approve")
+        fixture("InboxFixture","-e","demoStep","temporary")
+    print("Stage temporary approval and offline expiry",flush=True)
+    access("approved")
+    temporary="Temporary"+suffix
+    adb("emu","sms","send",second,temporary)
+    open_messages()
+    screen("KIDS PHONE",visible,temporary,forbidden=(private,))
+    fixture("InboxFixture","-e","demoStep","endTemporary")
+    time.sleep(2)
+    screen("Messages",forbidden=(private,temporary))
+    access("child")
+    open_messages()
+    screen("KIDS PHONE",visible,forbidden=(private,temporary))
+    adb("shell","input","keyevent","KEYCODE_BACK")
+    fixture("InboxFixture","-e","demoStep","approve")
     print("Stage new approval",flush=True)
     access("approved")
     adb("emu","sms","send",second,later)
     open_messages()
-    screen("KIDS PHONE",visible,later,forbidden=(private,))
+    screen("KIDS PHONE",visible,later,forbidden=(private,temporary))
     print("PASS recipient checks, synthetic SMS visibility, role loss, recovery and approval boundary")
 
 

@@ -640,3 +640,76 @@ test("a recovered kiosk still warns the parent about a reported interruption",as
   status.lockInterrupted=false;
   assert.doesNotMatch((await render(data)).root.textContent,/Kiosk lock was interrupted/);
 });
+
+function contactData(){
+  const data=exceptionData();
+  data.rights.push("contacts");
+  data.family=[];
+  data.children.Demo.numbers=[];
+  data.profiles.Family.requests.contact={enabled:true,minutes:15,expires:30,cooldown:30};
+  data.requests.one={state:"pending",kind:"contact",device:"phone12345678",
+    number:"+1"+"2025550100",minutes:15,revision:8,until:1800000000};
+  return data;
+}
+
+test("only designated parents can see and decide temporary texting for the requesting phone",async()=>{
+  const data=contactData();
+  for(const missing of data.rights){
+    const limited=await render({...data,rights:data.rights.filter(right=>right!==missing)});
+    assert.ok(!limited.root.textContent.includes(data.requests.one.number));
+    assert.doesNotMatch(limited.root.textContent,/Approve temporary texting|Decline contact request/);
+  }
+  const {root,input,click,calls}=await render(data);
+  assert.match(root.textContent,/Demo requests temporary texting · 12345678/);
+  assert.ok(root.textContent.includes(data.requests.one.number));
+  assert.match(root.textContent,/Earlier messages stay hidden/);
+  assert.equal(input("Contact minutes").value,"15");
+  assert.equal(calls.length,0);
+  for(const invalid of ["","0","1.5","16"]){
+    input("Contact minutes").value=invalid;
+    await click("Approve temporary texting");
+    assert.equal(calls.length,0);
+  }
+  input("Contact minutes").value=7;
+  await click("Approve temporary texting");
+  assert.deepEqual(calls,[["decision",{id:"one",minutes:7,approve:true}]]);
+  const decline=await render(data);
+  await decline.click("Decline contact request");
+  assert.deepEqual(decline.calls,[["decision",{id:"one",approve:false}]]);
+});
+
+test("stale or malformed contact requests cannot be approved or expose numbers",async()=>{
+  const data=contactData();
+  for(const invalid of [{number:"*123#"}, {number:"+"}, {revision:7}, {minutes:61}, {minutes:0}, {state:"approved"}]){
+    const one={...data.requests.one,...invalid};
+    const {root}=await render({...data,requests:{one}});
+    assert.doesNotMatch(root.textContent,/Approve temporary texting/);
+    if(one.number.length>1)assert.ok(!root.textContent.includes(one.number));
+  }
+  data.devices.phone12345678.confirmed=false;
+  assert.ok(!(await render(data)).root.textContent.includes(data.requests.one.number));
+});
+
+test("contact settings support bounded profile defaults, inheritance and support warnings",async()=>{
+  const data=contactData();
+  const phone=data.devices.phone12345678;
+  phone.contactRequestsConfigured=true;
+  const {root,input,click,calls}=await render(data);
+  assert.match(root.textContent,/Contact requests are enabled/);
+  phone.status={contactRequests:true};
+  assert.doesNotMatch((await render(data)).root.textContent,/Contact requests are enabled/);
+  root.ownerDocument.defaultView.confirm=()=>true;
+  input("Allow contact requests").value="no";
+  input("Maximum contact minutes").value=61;
+  await click("Review changes");
+  assert.equal(calls.length,0);
+  input("Maximum contact minutes").value=20;
+  await click("Review changes");
+  assert.deepEqual(calls[0][1].settings.requests.contact,{enabled:false,minutes:20,expires:30,cooldown:30});
+  data.children.Demo.overrides.requests.contact={enabled:false,minutes:10};
+  const child=await render(data);
+  assert.equal(child.input("Contact requests").value,"no");
+  child.input("Contact requests").value="";
+  await child.click("Save child");
+  assert.deepEqual(child.calls[0][1].overrides.requests,{contact:{minutes:10},schedule:{enabled:true}});
+});

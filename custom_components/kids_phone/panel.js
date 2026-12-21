@@ -210,6 +210,8 @@ class KidsPanel extends HTMLElement {
           el(b,"p","Weekly breaks configured. This phone has not reported support. Update both Kids Phone apps and sync before relying on breaks.");
         if(v.confirmed && v.scheduleRequestsConfigured===true && v.status?.scheduleExceptions!==true)
           el(b,"p","Schedule requests are enabled but this phone has not reported support for exceptions. Update both Kids Phone apps and sync.");
+        if(v.confirmed && v.contactRequestsConfigured===true && v.status?.contactRequests!==true)
+          el(b,"p","Contact requests are enabled but this phone has not reported support for temporary texting. Update both Kids Phone apps and sync.");
         if(v.status){
           const answer=k=>v.status[k]===true?"yes":v.status[k]===false?"no":"unknown";
           const rev=v.status.revision||0;
@@ -518,6 +520,27 @@ class KidsPanel extends HTMLElement {
         return "Weekly break "+(+match[1]+1)+" · "+rule.days.map(day=>days[day-1]).join(", ")+" · "+rule.start+"–"+rule.end;
       };
       for(const [id,r] of Object.entries(d.requests||{}))if(r.state==="pending"){
+        if(r.kind==="contact"){
+          if(!["manage","profiles","unlock","contacts"].every(can))continue;
+          const phone=d.devices[r.device];
+          if(!phone?.confirmed || !d.children[phone.child])continue;
+          const b=block(phone.child+" requests temporary texting · "+r.device.slice(-8));
+          if(r.revision!==d.revision || typeof r.number!=="string" || !/^\+[1-9][0-9]{7,14}$/.test(r.number) ||
+              !Number.isInteger(r.minutes) || r.minutes<1 || r.minutes>60){
+            el(b,"p","The contact request could not be verified. Refresh and ask for a new request.");
+            continue;
+          }
+          el(b,"p","Verify this number before allowing texts in both directions.");
+          const number=el(b,"strong",r.number);
+          number.dir="ltr";
+          el(b,"small","Only this phone gets temporary access. Earlier messages stay hidden. The timer starts on approval and ends by local midnight, even offline. The phone must sync to receive approval. Permanent contact lists stay unchanged.");
+          el(b,"small","Decide by "+new Date(r.until*1000).toLocaleString());
+          const minutes=field(b,"Contact minutes",r.minutes,"number");
+          minutes.required=true;minutes.min=1;minutes.max=r.minutes;
+          btn(b,"Approve temporary texting",()=>minutes.reportValidity()&&save("decision",{id,minutes:+minutes.value,approve:true}));
+          btn(b,"Decline contact request",()=>save("decision",{id,approve:false}));
+          continue;
+        }
         if(r.kind==="schedule"){
           if(!["manage","profiles","unlock"].every(can))continue;
           const phone=d.devices[r.device];
@@ -562,7 +585,7 @@ class KidsPanel extends HTMLElement {
           const n=can("contacts")?field(b,"Additional approved numbers",c.numbers.join(", ")):null;
           const overrides=c.overrides||{};
           const fields={};
-          let apps,timeOverride,scheduleOverride,breaks;
+          let apps,timeOverride,scheduleOverride,contactOverride,breaks;
           if(can("profiles")){
             el(b,"small","Leave minutes blank to follow the selected profile. Launch limits require Android usage access.");
             for(const [key,label] of Object.entries({weekday:"Weekday minutes",weekend:"Weekend minutes",onlineMinutes:"Online parent minutes",offlineMinutes:"Offline parent minutes"})){
@@ -580,6 +603,9 @@ class KidsPanel extends HTMLElement {
             scheduleOverride=select(b,"Schedule requests",{"":"Follow profile",yes:"Allow",no:"Disable"},
               overrides.requests?.schedule?.enabled===undefined?"":overrides.requests.schedule.enabled?"yes":"no");
             el(b,"small","Lets this child ask to use optional apps during a break, before opening or after bedtime. A parent must approve each exception.");
+            contactOverride=select(b,"Contact requests",{"":"Follow profile",yes:"Allow",no:"Disable"},
+              overrides.requests?.contact?.enabled===undefined?"":overrides.requests.contact.enabled?"yes":"no");
+            el(b,"small","Lets this child ask a parent for permission to text a new number temporarily.");
             apps=appEditor(b,overrides.apps,true);
             if(Object.keys(overrides).length)btn(b,"Reset all overrides",async()=>{
               if(confirm("Keep the child’s contacts and restore all profile settings?"))
@@ -600,7 +626,7 @@ class KidsPanel extends HTMLElement {
               if(rules===undefined)delete patch.breaks;
               else patch.breaks=rules;
               const requests={...overrides.requests};
-              for(const [key,choice] of Object.entries({time:timeOverride,schedule:scheduleOverride})){
+              for(const [key,choice] of Object.entries({time:timeOverride,schedule:scheduleOverride,contact:contactOverride})){
                 const rule={...requests[key]};
                 if(choice.value==="")delete rule.enabled;
                 else rule.enabled=choice.value==="yes";
@@ -626,7 +652,7 @@ class KidsPanel extends HTMLElement {
       if(can("manage")){
         if(can("unlock") && typeof d.requestEvents==="boolean"){
           const events=block("Request notifications");
-          el(events,"small","Share new request types with Home Assistant automations. Other event listeners may see when a child asks for extra time, a schedule exception or parent access. No name, message or device ID is included.");
+          el(events,"small","Share new request types with Home Assistant automations. Other event listeners may see when a child asks for extra time, a schedule exception, temporary texting or parent access. No name, phone number, message or device ID is included.");
           const toggle=select(events,"Send request events",{off:"Off",on:"On"},d.requestEvents?"on":"off");
           btn(events,"Save event preference",()=>save("request_events",{enabled:toggle.value==="on"}));
         }
@@ -688,21 +714,25 @@ class KidsPanel extends HTMLElement {
           const schoolEnd=field(b,"School ends",p.school.end,"time");
           schoolStart.required=schoolEnd.required=true;
           const requests={};
-          for(const key of ["time","schedule"]){
+          for(const key of ["time","schedule","contact"]){
             const rule=p.requests?.[key];
             if(!rule)continue;
-            const schedule=key==="schedule";
-            el(b,"h3",schedule?"Schedule exceptions":"Extra time");
-            el(b,"small",schedule?
+            const schedule=key==="schedule",contact=key==="contact";
+            el(b,"h3",contact?"Temporary texting":schedule?"Schedule exceptions":"Extra time");
+            el(b,"small",contact?
+              "Let children ask to text a new number. A parent must approve each number for one phone. Access ends by local midnight. Earlier texts stay hidden.":
+              schedule?
               "Let children request a temporary exception to one weekly break, opening time or bedtime. The timer starts on approval and ends no later than the end of that interval. Other schedule rules, school restrictions and time budgets stay in effect.":
               "Approval starts the timer immediately and increases the shared daily allowance on one phone. Per-app limits and schedules still apply.");
-            const enabled=select(b,schedule?"Allow schedule requests":"Allow extra time requests",{yes:"Yes",no:"No"},rule.enabled?"yes":"no");
+            const enabled=select(b,contact?"Allow contact requests":schedule?"Allow schedule requests":"Allow extra time requests",{yes:"Yes",no:"No"},rule.enabled?"yes":"no");
             const limits={};
-            const labels=schedule?
+            const labels=contact?
+              {minutes:"Maximum contact minutes",expires:"Contact request expires after minutes",cooldown:"Wait after declining a contact request (minutes)"}:
+              schedule?
               {minutes:"Maximum exception minutes",expires:"Schedule request expires after minutes",cooldown:"Wait after declining a schedule request (minutes)"}:
               {minutes:"Maximum extra minutes",expires:"Request expires after minutes",cooldown:"Wait after a decline (minutes)"};
             for(const [name,label] of Object.entries(labels)){
-              const maximum=schedule && name==="minutes"?60:1440;
+              const maximum=(schedule || contact) && name==="minutes"?60:1440;
               const x=field(b,label,Math.min(rule[name],maximum),"number");
               x.min=1;x.max=maximum;x.required=true;
               limits[name]=x;

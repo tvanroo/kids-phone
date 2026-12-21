@@ -280,8 +280,32 @@ class PairingTest {
                         check(c.policy().getJSONObject("apps").getString(grant.pkg)=="hide")
                     } finally { c.session(0) }
                 }
-                "askSchedule" -> {
+                "askContact" -> {
+                    val number=fixture.getString("number")
                     check(c.sync().startsWith("Received policy"))
+                    check(c.askForContact(number)=="Contact request pending")
+                    check(c.contactState()?.granted==false && !c.smsPeriods().has(number))
+                    check(!c.active())
+                }
+                "grantContact" -> {
+                    val number=fixture.getString("number")
+                    check(c.askForContact(number)=="Contact approved")
+                    check(c.contactState()?.granted==true && !c.active())
+                    val period=c.smsPeriods().getLong(number)
+                    check(!c.policy().getJSONObject("approvalPeriods").has(number))
+                    check(c.sync().startsWith("Received policy"))
+                    check(c.smsPeriods().getLong(number)==period)
+                }
+                "noContact" -> {
+                    check(c.sync().startsWith("Received policy"))
+                    check(c.contactState()==null && !c.smsPeriods().has(fixture.getString("number")))
+                }
+                "askSchedule" -> {
+                    val revoked=fixture.getString("revoked")
+                    check(c.smsPeriods().has(revoked))
+                    check(c.sync().startsWith("Received policy"))
+                    check(c.contactState()==null && !c.smsPeriods().has(revoked))
+                    check(c.smsPeriods().length()==1)
                     check(c.scheduleTarget()?.scope in setOf("break:0","late"))
                     if(live) {
                         c.session(2)

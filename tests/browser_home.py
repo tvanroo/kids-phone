@@ -81,6 +81,8 @@ async def exercise(root):
                     stage="profile schedule"
                     await page.set_viewport_size({"width":375,"height":812})
                     profile=page.locator("section").filter(has=page.locator("summary").filter(has_text="Young Kids ·"))
+                    await profile.get_by_label("Allow contact requests").select_option("yes")
+                    await profile.get_by_label("Maximum contact minutes").fill("11")
                     await profile.get_by_label("Allow schedule requests").select_option("yes")
                     await profile.get_by_label("Maximum exception minutes").fill("14")
                     await profile.get_by_label("Schedule request expires after minutes").fill("20")
@@ -102,11 +104,14 @@ async def exercise(root):
                     expected={"days":[1,2,3,4,5],"start":"16:00","end":"16:30"}
                     saved=(await call("read"))["profiles"]["Young Kids"]
                     assert saved["breaks"]==[expected]
+                    contact_rule=saved["requests"]["contact"]
+                    assert contact_rule["enabled"] and contact_rule["minutes"]==11 and not contact_rule["permanent"]
                     assert saved["requests"]["schedule"]==dict(enabled=True,minutes=14,expires=20,cooldown=22,permanent=False)
                     child=page.locator("section").filter(has_text="Demo · Young Kids")
                     await child.get_by_text("Weekly breaks · Follow profile · 1",exact=True).click()
                     await child.get_by_label("Break schedule").select_option("replace")
                     await child.get_by_label("Break ends").fill("17:00")
+                    await child.get_by_label("Contact requests").select_option("no")
                     await child.get_by_label("Schedule requests").select_option("no")
                     await child.get_by_role("button",name="Save child").click()
                     await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
@@ -114,12 +119,15 @@ async def exercise(root):
                     assert edited["children"]["Demo"]["overrides"]["breaks"]==[dict(expected,end="17:00")]
                     assert edited["profiles"]["Young Kids"]["breaks"]==[expected]
                     assert edited["children"]["Demo"]["overrides"]["requests"]["schedule"]["enabled"] is False
+                    assert edited["children"]["Demo"]["overrides"]["requests"]["contact"]["enabled"] is False
+                    await child.get_by_label("Contact requests").select_option("")
                     await child.get_by_label("Schedule requests").select_option("")
                     await child.get_by_text("Weekly breaks · 1",exact=True).click()
                     await child.get_by_label("Break schedule").select_option("inherit")
                     await child.get_by_role("button",name="Save child").click()
                     await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
                     overrides=(await call("read"))["children"]["Demo"]["overrides"]
+                    assert "contact" not in overrides.get("requests",{})
                     assert "breaks" not in overrides and "schedule" not in overrides.get("requests",{})
                     print("PASS mobile weekly break, child replacement and inheritance",flush=True)
                     stage="mobile pairing"
@@ -225,6 +233,29 @@ async def exercise(root):
                     grant=(await phone(exception))["scheduleGrant"]
                     assert grant["id"]==exception["request"] and grant["scope"]=="break:0" and grant["minutes"]==6
                     print("PASS mobile schedule request settings, child override and scoped approval",flush=True)
+                    stage="mobile temporary texting approval"
+                    number="+1"+"2025550117"
+                    async def contact_request():
+                        status=dict(report["status"],revision=(await call("read"))["revision"],contactRequests=True)
+                        body={"request":secrets.token_hex(16),"kind":"contact","number":number,"status":status}
+                        result=await phone(body)
+                        assert "contactGrant" not in result and result["decision"]["state"]=="pending"
+                        return body
+                    contact=await contact_request()
+                    await refresh.click()
+                    await page.get_by_text("Demo requests temporary texting · "+device[-8:],exact=True).wait_for()
+                    await page.get_by_text(number,exact=True).wait_for()
+                    duration=page.get_by_label("Contact minutes",exact=True)
+                    assert await duration.input_value()=="11" and await duration.get_attribute("max")=="11"
+                    await duration.fill("5")
+                    assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
+                    await page.get_by_role("button",name="Approve temporary texting").click()
+                    await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
+                    response=await phone(contact)
+                    grant=response["contactGrant"]
+                    assert grant["id"]==contact["request"] and grant["number"]==number and grant["minutes"]==5
+                    assert number not in response["policy"]["numbers"]
+                    print("PASS mobile temporary texting approval without changing permanent numbers",flush=True)
                     stage="concurrent policy edits"
                     other=await context.new_page()
                     other.set_default_timeout(15000)
@@ -266,6 +297,8 @@ async def exercise(root):
                         assert (await phone(body))["decision"]["state"]=="pending"
                         return body
                     restricted=await schedule_request()
+                    assert "contactGrant" not in await phone(report)
+                    private_contact=await contact_request()
                     first=await ask()
                     stage="limited guardian login"
                     separate=await browser.new_context(ignore_https_errors=True,service_workers="block")
@@ -282,25 +315,30 @@ async def exercise(root):
                                  "Pair phone","Save child","Configured apps","Last paired approval consumed",
                                  "requests a schedule exception","Approve exception","Decline exception"):
                         assert not await guardian.get_by_text(text,exact=False).count()
-                    stage="limited guardian schedule denial"
+                    for text in (number,"requests temporary texting","Approve temporary texting","Decline contact request"):
+                        assert not await guardian.get_by_text(text,exact=False).count()
+                    stage="limited guardian request privacy"
                     panel=guardian.locator("kids-phone-panel")
-                    assert await panel.evaluate("""async (panel,[unlock,schedule])=>{
-                        const {requests}=await panel.call("read");
-                        return unlock in requests && !(schedule in requests);
-                    }""",[first["request"],restricted["request"]])
+                    assert await panel.evaluate("""async (panel,[unlock,schedule,contact,number])=>{
+                        const data=await panel.call("read");
+                        const {requests}=data;
+                        return unlock in requests && !(schedule in requests) && !(contact in requests) &&
+                               !JSON.stringify(data).includes(number);
+                    }""",[first["request"],restricted["request"],private_contact["request"],number])
                     # Verify the server rejects both decisions even when bypassing the hidden buttons.
-                    for approve_exception in (True,False):
-                        args={"id":restricted["request"],"approve":approve_exception}
-                        if approve_exception: args["minutes"]=1
-                        denied=await panel.evaluate("""async (panel,args)=>{
-                            try{
-                                await panel.h.callWS({type:"kids_phone/manage",op:"decision",args});
-                                return false;
-                            }catch(error){return error.code==="access_denied"}
-                        }""",args)
-                        assert denied
-                    assert (await phone(restricted))["decision"]["state"]=="pending"
-                    print("PASS unlock-only guardian cannot approve or decline schedule exceptions",flush=True)
+                    for pending in (restricted,private_contact):
+                        for approve_action in (True,False):
+                            args={"id":pending["request"],"approve":approve_action}
+                            if approve_action: args["minutes"]=1
+                            denied=await panel.evaluate("""async (panel,args)=>{
+                                try{
+                                    await panel.h.callWS({type:"kids_phone/manage",op:"decision",args});
+                                    return false;
+                                }catch(error){return error.code==="access_denied"}
+                            }""",args)
+                            assert denied
+                        assert (await phone(pending))["decision"]["state"]=="pending"
+                    print("PASS unlock-only guardian cannot read or decide schedule and contact requests",flush=True)
                     stage="limited guardian decision"
                     await guardian.get_by_label("Minutes",exact=True).fill("1")
                     await approve.click()

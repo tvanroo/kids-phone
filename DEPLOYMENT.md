@@ -71,6 +71,8 @@ Stop if the owner differs or provisioning fails. Never remove another controller
 2. Open Kids Phone in parent mode and set the Home and SMS roles. For app budgets, grant Usage access to the launcher and, in Device Owner mode, the agent. On the paired owner agent, choose **Open Alarms & reminders** if prompted and allow Kids Phone Agent. Return to the agent and sync. Check for **Alarms & reminders available** on the parent dashboard. If unavailable, test the delayed fallback before relying on timers. If unknown, update the agent and obtain a recent report. Without agent usage access optional packages should leave the kiosk allowlist. Confirm that an approved synthetic SMS is visible and an unapproved one remains private. Test recovery before selecting Prepare test kiosk on the Device Owner emulator.
 3. Confirm the launcher returns to kids mode at expiry. Disconnect the isolated server and repeat offline recovery. Verify reboot, calling access without placing real calls, and the remaining checks in [validation](docs/validation.md). A revision report alone is insufficient evidence of enforcement.
 
+If temporary contact requests are enabled, check the [temporary texting flow](README.md#temporary-texting-with-a-new-number) using synthetic numbers. Install the matching server and agent before testing. Verify the grant on the requesting phone and its absence on a sibling phone. Repeat after expiry with management offline.
+
 For optional third-party APK testing follow the [approval procedure](docs/local-apk.md) and [isolated rehearsal](docs/validation.md#local-apk-installation-rehearsal). Keep the test fixture outside the deployment bundle.
 
 ## Upgrade and rollback drill

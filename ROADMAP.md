@@ -23,7 +23,8 @@ A milestone closes only when its exit evidence is recorded for a specific build.
 1. Extend the isolated browser onboarding, two-emulator pairing and backup restoration tests to cover interrupted enrollment and key loss during upgrades.
 2. Extend the two-household and limited guardian tests to cover native permissions, account deactivation and stale devices. Ensure Android reports requested, received and applied versions independently and alerts on drift.
 3. Close active-session gaps across app switches, role loss and process death. Measure lock task continuity as an active app loses eligibility. Repeat budget expiry and offline schedule exceptions without interrupting calling.
-4. Validate application sources, filtering and network recovery using disposable applications and networks. Keep unsupported configurations visible to parents.
-5. Build, install, upgrade and restore the exact candidate in isolation. Repeat setup from the written instructions with no existing developer state.
+4. Extend child requests to optional app access and installation. Keep launch permission separate from package installation and apply existing time and school limits.
+5. Validate application sources, filtering and network recovery using disposable applications and networks. Keep unsupported configurations visible to parents.
+6. Build, install, upgrade and restore the exact candidate in isolation. Repeat setup from the written instructions with no existing developer state.
 
 A missing handset delays carrier, OEM and field checks. It does not delay dashboard work, emulator coverage, automation, packaging or recovery rehearsals.

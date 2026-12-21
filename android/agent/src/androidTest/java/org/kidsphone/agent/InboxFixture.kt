@@ -27,9 +27,41 @@ class InboxFixture {
                 c.session(1)
                 assertTrue(c.active())
             }
+            "temporary" -> {
+                c.session(0)
+                val rule=JSONObject().put("enabled",true).put("minutes",5).put("expires",30)
+                c.applyPolicy(JSONObject().put("revision",4).put("schema",1).put("numbers",JSONArray().put(first))
+                    .put("requests",JSONObject().put("contact",rule)))
+                check(runCatching { c.askForContact(second+",") }.isFailure)
+                c.askForContact(second)
+                val state=requireNotNull(c.contactState())
+                val saved=c.prefs().getString("contactState",null)!!
+                val grant=JSONObject().put("id",state.id).put("number",second).put("minutes",5)
+                    .put("revision",4).put("until",1300)
+                fun deliver(value:JSONObject) {
+                    c.updateContact(JSONObject().put("serverTime",1000).put("contactGrant",value),
+                        android.os.SystemClock.elapsedRealtime())
+                }
+                for((key,value) in listOf("id" to randomHex(16),"number" to first,"revision" to 3,
+                    "minutes" to 6,"until" to 1301)) {
+                    deliver(JSONObject(grant.toString()).put(key,value))
+                    check(!c.smsPeriods().has(second))
+                    check(c.prefs().edit().putString("contactState",saved).commit())
+                }
+                deliver(grant)
+                val deadline=requireNotNull(c.contactState()).deadline
+                deliver(grant)
+                check(requireNotNull(c.contactState()).deadline<=deadline)
+                check(c.smsPeriods().getLong(second)>=(1L shl 52))
+            }
+            "endTemporary" -> {
+                val saved=JSONObject(c.prefs().getString("contactState",null)!!)
+                check(c.prefs().edit().putString("contactState",saved.put("deadline",0).toString()).commit())
+                check(!c.smsPeriods().has(second))
+            }
             "approve" -> {
                 c.session(0)
-                c.applyPolicy(JSONObject().put("revision",4).put("schema",1)
+                c.applyPolicy(JSONObject().put("revision",5).put("schema",1)
                     .put("numbers",JSONArray().put(first).put(second)))
             }
             "expired" -> assertFalse(c.active())

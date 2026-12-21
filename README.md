@@ -94,6 +94,15 @@ In **Starter profiles**, open the child's profile and expand **Weekly breaks**. 
 
 In the child's **Weekly breaks** section, choose **Replace for this child** to edit a copy of the profile schedule. An empty replacement skips profile breaks. Choose **Follow profile** to resume inheritance. Save the child, sync the phone and refresh the dashboard. Update both apps if the dashboard warns about missing support. A received policy alone does not demonstrate enforcement. The normal opening hours, bedtime, school zone and time budgets still apply.
 
+### Temporary texting with a new number
+
+1. Install the matching integration and both Android apps. Make Kids Phone the default SMS app. In **Starter profiles**, find **Temporary texting**. Older Kids and Teens start enabled. Young Kids starts disabled. Each starts with 15 minutes of access, 30 minutes to answer and a 30-minute wait after a decline. Use **Contact requests** on a child to override the profile.
+2. In kids mode, open the management agent and enter a plus sign followed by the country code and number, using 8–15 digits with no spaces. Tap **Ask to text this number**. Only one request can be active per phone.
+3. Refresh the parent panel. Verify the child, phone suffix and full number with someone you trust. Choose the minutes and **Approve temporary texting** or **Decline contact request**. Approval allows sending and receiving ordinary SMS on that phone. It leaves both permanent lists unchanged.
+4. Tap **Check contact request** while the request is still current. The timer starts at approval. After the phone receives permission, only messages from that approval period appear. Expiry hides them again. A later approval starts fresh. Parent mode retains access to the history.
+
+The limit is 60 minutes or local midnight, whichever comes first. Restarting the phone or receiving a new policy revision ends access. An offline phone cannot learn about a remote change until it reconnects. Ordinary installation cannot prevent opening another messaging app.
+
 ### A one-time schedule exception
 
 1. In **Starter profiles**, open **Schedule exceptions**. Teens starts with requests enabled. Young Kids and Older Kids start with them disabled. All three start with a 15-minute maximum, 30-minute expiry and 30-minute wait. Enable requests and set the maximum duration (up to 60 minutes), request expiry and wait after a decline. Under each child, **Schedule requests** can follow the profile, allow or disable requests. Save and sync both apps on the test phone.

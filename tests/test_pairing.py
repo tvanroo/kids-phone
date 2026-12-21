@@ -227,14 +227,26 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         await admin("decision",id=time_id,approve=True,minutes=5)
         await step(a, "grantTime")
         assert events==[{"kind":"time"}]
+        number="+1"+"2025550102"
+        await admin("child",name="A",profile="Young Kids",overrides={
+            "requests":{"contact":{"enabled":True,"minutes":5}}})
+        await step(a,"askContact",number=number)
+        pending=(await admin("read"))["requests"]
+        contact_id,=(key for key,r in pending.items() if r["kind"]=="contact" and r["state"]=="pending")
+        assert pending[contact_id]["number"]==number
+        assert events==[{"kind":"time"},{"kind":"contact"}]
+        await admin("decision",id=contact_id,approve=True,minutes=5)
+        await step(a,"grantContact",number=number)
+        await step(b,"noContact",number=number)
         unsubscribe()
         await admin("request_events",enabled=False)
         await admin("child",name="A",profile="Young Kids",overrides={
             "weekdayStart":"00:00","weekendStart":"00:00","end":"23:59",
             "breaks":[dict(days=list(range(1,8)),start="00:00",end="23:59")],
             "apps":{"org.example.kidsfixture":"allow"},
-            "requests":{"schedule":{"enabled":True,"minutes":5}}})
-        await step(a,"askSchedule")
+            "requests":{"schedule":{"enabled":True,"minutes":5}, "contact":{"enabled":True,"minutes":5}}})
+        # A new revision cancels the temporary grant without editing the family list.
+        await step(a,"askSchedule",revoked=number)
         if live:
             await locked_foreground(b"org.kidsphone.launcher/.Home",10)
         pending=(await admin("read"))["requests"]

@@ -4,6 +4,10 @@
 
 These changes describe development builds. No family deployment or production release is implied.
 
+### Added
+
+- A child can request temporary SMS access to one number. The parent panel supports profile defaults, individual overrides and time-limited approval on the requesting phone. Earlier texts stay private.
+
 ### Fixed
 
 - A separate locked task beneath Home gives Android a restricted screen to resume if the launcher process dies. The owner agent responds to unexpected lock-task exits and reports interruptions to the parent dashboard.

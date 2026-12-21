@@ -85,7 +85,7 @@ class PolicyProvider:ContentProvider(){
             current.put("extraMinutes",c.extraMinutes())
             c.attachSchedule(current)
             putString("policy",current.toString())
-            putString("periods",c.prefs().getString("periods","{}"))
+            putString("periods",c.smsPeriods().toString())
         }
     }
     override fun query(u:Uri,p:Array<out String>?,s:String?,a:Array<out String>?,o:String?)=null
@@ -135,8 +135,8 @@ fun Context.restartPairing():String = synchronized(transportLock) {
     check(prefs().edit().remove("hosts").remove("proof").remove("id").commit())
     "Scan a fresh code. Revoke the old pending enrollment in Home Assistant."
 }
-fun Context.sync(qr:String?=null, request:String?=null, timeRequest:String?=null,schedule:String?=null):String =
-    synchronized(transportLock) { exchange(qr,request,timeRequest,schedule=schedule) }
+fun Context.sync(qr:String?=null, request:String?=null, timeRequest:String?=null,schedule:String?=null,contact:String?=null):String =
+    synchronized(transportLock) { exchange(qr,request,timeRequest,schedule=schedule,contact=contact) }
 
 @Synchronized private fun Context.consumeApproval(request:String, minutes:Int):Boolean {
     if(active() || pendingRequest()!=request || minutes !in 1..1440) return false
@@ -160,8 +160,8 @@ internal fun Context.renewConfirmation():String {
     }
 }
 
-private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:String?=null, renew:Boolean=false, platform:String?=null,schedule:String?=null):String {
-    require(listOfNotNull(qr,request,extra,claim,platform,schedule).size<=1)
+private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:String?=null, renew:Boolean=false, platform:String?=null,schedule:String?=null,contact:String?=null):String {
+    require(listOfNotNull(qr,request,extra,claim,platform,schedule,contact).size<=1)
     if(extra!=null && (extra!=timeRequest() || active())) return "Time request expired"
     val pref=prefs()
     val sessionStart=pref.getLong("start",0)
@@ -192,7 +192,12 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
         if(active() || pending?.id!=schedule || pending.granted) return "Schedule request expired"
         message.put("request",schedule).put("kind","schedule").put("scope",pending.scope)
     }
-    val report=JSONObject().put("scheduleExceptions",supportsExceptions()).put("owner",owner()).put("revision",policy().optLong("revision",0)).put("agent",packageManager.getPackageInfo(packageName,0).longVersionCode)
+    if(contact!=null) {
+        val pending=contactState()
+        if(active() || pending?.id!=contact || pending.granted) return "Contact request expired"
+        message.put("request",contact).put("kind","contact").put("number",pending.number)
+    }
+    val report=JSONObject().put("contactRequests",true).put("scheduleExceptions",supportsExceptions()).put("owner",owner()).put("revision",policy().optLong("revision",0)).put("agent",packageManager.getPackageInfo(packageName,0).longVersionCode)
     val launcher="org.kidsphone.launcher"
     val home=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
     packageManager.resolveActivity(home,android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.let {
@@ -256,10 +261,25 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             updateApkApproval(data,started)
             updateTime(data,started)
             updateSchedule(data,started)
+            updateContact(data,started)
             KioskSupervisor(this).reconcile()
             if(platform!=null)return if(data.optString("platformClaimed")==platform) "Platform claimed" else "Approval unavailable"
             if(claim!=null)return if(data.optString("apkClaimed")==claim) "Approval claimed" else "Approval unavailable"
             val d=data.optJSONObject("decision")
+            if(contact!=null) {
+                require(d!=null && d.getString("id")==contact && d.getString("kind")=="contact" &&
+                    d.getString("device")==id)
+                val state=d.getString("state")
+                if(state!="pending" && state!="approved") check(pref.edit().remove("contactState").commit())
+                return when(state) {
+                    "approved" -> if(contactState()?.granted==true) "Contact approved" else "Contact request expired"
+                    "pending" -> "Contact request pending"
+                    "denied" -> "Contact request declined"
+                    "cooldown" -> "Please wait before asking again"
+                    "busy" -> "An earlier request is still pending"
+                    else -> "Contact request expired"
+                }
+            }
             if(schedule!=null) {
                 require(d!=null && d.getString("id")==schedule && d.getString("kind")=="schedule" &&
                     d.getString("device")==id)
