@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Test abrupt Home Assistant process exits on both sides of a profile save and concurrent parent decisions on restart.
 * Clear invalid pauses before reporting the number of running pauses in a switch review.
 * Show household conflicts before approving a profile switch. Require a fresh review when rules change and block approval if affected zones are restricted.
 
