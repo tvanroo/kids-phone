@@ -20,6 +20,14 @@ async def test_registration(tmp_path):
          patch("homeassistant.components.websocket_api.async_register_command") as ws:
         assert await async_setup_entry(hass, None)
         panel.assert_awaited_once()
+        from pathlib import Path
+        from hashlib import sha256
+        script = http.register_view.call_args_list[0].args[0]
+        data = Path("custom_components/kids_phone/panel.js").read_bytes()
+        assert panel.await_args.kwargs["module_url"] == "/kids-phone-assets/panel.js?v="+sha256(data).hexdigest()[:16]
+        response = await script.get(MagicMock())
+        assert response.body == data and response.content_type == "text/javascript"
+        assert response.headers["Cache-Control"] == "no-store"
         ws.assert_called_once()
         view = http.register_view.call_args.args[0]
         req = MagicMock(content_length=2, headers={}, json=AsyncMock(return_value={}))

@@ -1,6 +1,7 @@
 """Run the packaged integration on loopback with a synthetic paired client."""
 import asyncio
 import io
+import hashlib
 import json
 from pathlib import Path
 import secrets
@@ -30,6 +31,11 @@ async def run(root):
         device = secrets.token_hex(16)
         headers = {"X-Device": device, "X-Device-Proof": secrets.token_hex(32)}
         async with aiohttp.ClientSession(headers=headers, connector=aiohttp.TCPConnector(ssl=tls)) as client:
+            script = await asyncio.to_thread((root / COMPONENT / "panel.js").read_bytes)
+            version = hashlib.sha256(script).hexdigest()[:16]
+            async with client.get(origin+"/kids-phone-assets/panel.js?v="+version) as response:
+                assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
+                assert await response.read() == script
             async def sync(**body):
                 async with client.post(origin+"/api/kids_phone/sync", json=body) as response:
                     assert response.status == 200

@@ -1,5 +1,6 @@
 """Kids Phone. Preview for isolated households."""
 import asyncio
+import hashlib
 from copy import deepcopy
 from inspect import isawaitable
 import json
@@ -12,7 +13,7 @@ async def async_setup_entry(hass, entry):
     import voluptuous as vol
     from aiohttp import web
     from homeassistant.components import panel_custom, websocket_api
-    from homeassistant.components.http import StaticPathConfig, HomeAssistantView
+    from homeassistant.components.http import HomeAssistantView
     from homeassistant.helpers.storage import Store
     from homeassistant.helpers import entity_registry
     from homeassistant.auth.permissions.const import POLICY_READ
@@ -485,11 +486,25 @@ async def async_setup_entry(hass, entry):
                 return web.Response(status=403)
             return web.json_response(reply,headers={"Cache-Control":"no-store"})
 
-    await hass.http.async_register_static_paths([StaticPathConfig(
-        "/kids-phone-assets/panel.js",str(Path(__file__).with_name("panel.js")),False)])
+    # Change the module URL on upgrades, including clients with a cached legacy asset.
+    panel_path = Path(__file__).with_name("panel.js")
+    version = hashlib.sha256(await hass.async_add_executor_job(panel_path.read_bytes)).hexdigest()[:16]
+
+    class PanelScript(HomeAssistantView):
+        url = "/kids-phone-assets/panel.js"
+        name = "kids_phone:panel_script"
+        requires_auth = False  # Same public, fixed asset as the previous static route.
+
+        async def get(self, request):
+            # Dashboard-only replacements can also happen between Core starts.
+            body = await hass.async_add_executor_job(panel_path.read_bytes)
+            return web.Response(body=body, content_type="text/javascript",
+                                headers={"Cache-Control": "no-store"})
+
+    hass.http.register_view(PanelScript())
     await panel_custom.async_register_panel(hass,"kids-phone","kids-phone-panel",
         sidebar_title="Kids Phone",sidebar_icon="mdi:cellphone-lock",
-        module_url="/kids-phone-assets/panel.js")
+        module_url=f"{PanelScript.url}?v={version}")
     websocket_api.async_register_command(hass,manage)
     hass.http.register_view(DeviceView())
     hass.data["kids_phone"]=household

@@ -57,6 +57,7 @@ class KidsPanel extends HTMLElement {
     retry.textContent="Refresh status";
     retry.onclick=()=>this.refresh();
     main.replaceChildren(main.querySelector("h1"),alert,retry);
+    this.root.querySelector("button.reload")?.remove();
   }
   watch(){
     this.checked=Date.now();
@@ -237,6 +238,7 @@ class KidsPanel extends HTMLElement {
     .tone2{background:#ffe2d6;color:#973f2d}.tone3{background:#d3f0e8;color:#205d52}
     .primaryNav:not(:empty)~button{font-weight:500}
     .guided .bookTabs button.policyLink{display:none}
+    button.reload{display:block;margin:0 auto 20px;font-size:13px}
     .directory .rowActions button.quiet{color:#943848}
     .directory .fields{margin-top:10px}
     .directory .empty{border-radius:14px;background:#f6fafc;padding:28px 14px}
@@ -275,6 +277,11 @@ class KidsPanel extends HTMLElement {
     <main><h1>Kids Phone</h1><small>Development preview · Keep the phone with a parent during testing</small><p id="error" role="alert"></p></main>`;
     const el=(parent,tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;parent.append(node);return node};
     const main=root.querySelector("main");
+    const reload=el(root,"button","Reload dashboard");
+    reload.className="quiet reload";
+    reload.onclick=()=>{
+      if(confirm("Reload Kids Phone from Home Assistant? Unsaved edits will be lost."))window.location.reload();
+    };
     const err=()=>{
       if(generation!==this.generation)return;
       const alert=root.querySelector("#error");
