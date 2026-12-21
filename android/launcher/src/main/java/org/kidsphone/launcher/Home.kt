@@ -2,6 +2,8 @@ package org.kidsphone.launcher
 
 import android.app.admin.DevicePolicyManager
 import org.kidsphone.parentOnly
+import org.kidsphone.schedulePause
+import java.time.ZonedDateTime
 import android.app.role.RoleManager
 import android.content.*
 import android.net.Uri
@@ -92,10 +94,24 @@ class Home:ComponentActivity(){
             var remaining by remember(state.parent,state.settings.optLong("revision")) {
                 mutableStateOf(emptyMap<String,Long>())
             }
+            var pause by remember(state.parent,state.settings.optLong("revision")) { mutableStateOf<String?>(null) }
             LaunchedEffect(state.parent,state.settings.optLong("revision"),page) {
                 while(page=="Home" && !state.parent) {
-                    if(hasWindowFocus()) remaining=withContext(Dispatchers.IO){
-                        runCatching { remainingTime(snapshot()) }.getOrDefault(emptyMap())
+                    if(hasWindowFocus()) {
+                        val (times,reason)=withContext(Dispatchers.IO) {
+                            val current=snapshot()
+                            val now=ZonedDateTime.now()
+                            runCatching {
+                                val message=when {
+                                    current.parent || current.settings.optJSONObject("apps")?.let { apps -> apps.keys().asSequence().none { apps.optString(it)=="allow" } }!=false -> null
+                                    schoolApplies(current,now) -> "School time"
+                                    else -> current.settings.schedulePause(now)
+                                }
+                                remainingTime(current) to message
+                            }.getOrDefault(emptyMap<String,Long>() to null)
+                        }
+                        remaining=times
+                        pause=reason
                     }
                     delay(10000)
                 }
@@ -150,6 +166,7 @@ class Home:ComponentActivity(){
                                         else permissions.launch(arrayOf("android.permission.READ_"+item.uppercase()))
                                     }){Text(item,fontSize=20.sp)}
                             }
+                            if(!state.parent) pause?.let { Text("Optional apps paused · $it") }
                             visible.forEach{pkg->
                                 val app=packageManager.getLaunchIntentForPackage(pkg)
                                 val seconds=remaining[pkg]

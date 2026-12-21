@@ -12,6 +12,10 @@ A designated administrator approves the exact file, publisher certificate, versi
 
 The ordinary paired installer only presents a child confirmation when Android identifies the session as part of the agent's pending pair. Final success requires the parent result or reconciliation against both installed versions and signers. An ordinary installation cannot prevent other installers from changing apps. Keep the phone with a parent through every system prompt.
 
+## Local school checks
+
+A configured school rule can use precise background location on a Device Owner phone. The agent consults Android's existing last-known fixes. It stores the selected zone boundary with local policy, without recording the child's fixes or sending coordinates in status reports. Home Assistant receives an agent permission flag for configured owner phones. The dashboard exposes it to users with location access only for recent reports on the current revision. Companion's own reporting and history remain separate. A school pause can lift if the fix becomes unavailable or ambiguous. Put any limits that must apply regardless of location in the regular weekly schedule.
+
 ## Reporting
 
 Use private vulnerability reporting once enabled for this project. Until a private channel is available, withhold exploit details and personal information. A public issue can ask for a private channel without identifying the affected household. Do not upload recordings, device exports, HTTP traces, screenshots, databases, real phone numbers, QR codes, credentials or message bodies.

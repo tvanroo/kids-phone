@@ -2,6 +2,10 @@ package org.kidsphone.launcher
 
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
+import org.json.JSONArray
+import org.kidsphone.budgetSeconds
+import org.kidsphone.scheduleBreaks
+import java.time.ZonedDateTime
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -22,6 +26,17 @@ class TimeLimitsTest {
         }
         check(c.hasUsageAccess())
         check(c.remainingTime(snapshot)[app]==1200L)
+        val sample=ZonedDateTime.now(java.time.ZoneOffset.UTC).minusDays(2).withHour(16).withMinute(0).withSecond(0).withNano(0)
+        val rule=JSONObject().put("days",JSONArray().put(sample.dayOfWeek.value)).put("start","16:00").put("end","16:30")
+        settings.put("breaks",JSONArray().put(rule)).put("extraMinutes",10)
+        check(c.budgetSeconds(settings,sample,false)[app]==0L)
+        check(c.budgetSeconds(settings,sample.plusMinutes(30),false)[app]==1200L)
+        check(c.budgetSeconds(settings,sample.plusDays(1),false)[app]==1200L)
+        settings.put("breaks",JSONArray().put(rule).put(rule))
+        check(runCatching { settings.scheduleBreaks() }.isFailure)
+        settings.put("breaks",JSONArray().put(rule.put("days",JSONArray().put("1"))))
+        check(runCatching { settings.scheduleBreaks() }.isFailure)
+        settings.remove("breaks")
         settings.put("end","00:00")
         check(c.remainingTime(snapshot)[app]==0L)
         check(c.remainingTime(snapshot.copy(parent=true)).isEmpty())

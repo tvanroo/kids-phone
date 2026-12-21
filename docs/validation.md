@@ -229,3 +229,22 @@ A clean local checkout of `9f94e0d` produced the same debug APKs, integration ZI
 The [replacement test](platform-updates.md#check-automatic-return-during-replacement) passed on fresh API 31 and 36 pairs. Both reported the locked launcher before host verification, cleared the active parent session and retained both protections. On API 36, early provisioning sometimes failed while Android was starting, even with no listed accounts. A separate run failed during policy sync. The successful retry used fresh emulators, waited another 65 seconds after boot completion before installation and another 10 seconds after provisioning before running the test. Treat those delays as observations. Verify readiness and discard a disposable instance if provisioning fails. Never remove accounts or administrators to force this test onto a real phone.
 
 On the ordinary API 36 sibling, recipient filtering, synthetic inbound SMS, role loss and recovery, approval history and the read-only provider checks passed after pairing. These checks do not establish real carrier delivery, Google Workspace sync or uninterrupted protection while Android replaces a running app.
+
+## Weekly pauses and school-zone fallback
+
+Use a fresh disposable Device Owner KidsPair emulator with no Android accounts, paired household or existing kiosk policy. Install both debug apps and the agent test APK. With the screen unlocked, run the following from a shell with the disposable serial selected. Avoid starting within three minutes of local midnight or a clock change.
+
+```sh
+set -e
+test "${ANDROID_SERIAL:?Select the disposable owner emulator}" = emulator-5586
+adb -s "$ANDROID_SERIAL" emu avd name | tr -d '\r' | grep -qx KidsPair
+adb -s "$ANDROID_SERIAL" shell dumpsys account | grep -q 'Accounts: 0$'
+adb -s "$ANDROID_SERIAL" shell dpm list-owners | grep -q org.kidsphone.agent
+adb -s "$ANDROID_SERIAL" shell appops set org.kidsphone.agent GET_USAGE_STATS allow
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e class org.kidsphone.agent.SchoolZoneTest -e schoolTest disposable org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e class org.kidsphone.agent.LiveBudgetTest -e budgetTest break org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Expect two separate one-test passes. The zone test uses an injected weekday clock and synthetic Android location samples. It observes a real foreground test activity leave the kiosk, checks that the launcher returns and verifies that missing, stale or uncertain observations restore eligibility. It does not test GPS acquisition. The weekly test uses the running phone clock and a real one-minute pause. It requires removal within ten seconds of the boundary, checks that extra minutes cannot open the app, and waits for eligibility to return without reapplying the policy. Discard the emulators after testing.
+
+Both tests passed on Android 12. The paired HTTPS test checks the break on both phones and reports missing agent location permission on the owner. The mobile browser test saves a profile break, changes it for one child, then restores inheritance. The launcher instrumentation checks the same schedule with usage access granted and checks that missing access withholds app time. No real school or household is involved.

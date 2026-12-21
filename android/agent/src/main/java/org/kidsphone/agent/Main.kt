@@ -1,6 +1,7 @@
 package org.kidsphone.agent
 
 import org.kidsphone.hasBudgetAccess
+import org.kidsphone.schoolAccess
 import android.app.job.*
 import android.content.*
 import android.os.*
@@ -189,6 +190,20 @@ class Main:ComponentActivity(){
                                         android.net.Uri.parse("package:"+packageName)))
                                 }.onFailure { status="Open Usage access in Android settings for the agent." }
                             }) { Text("Grant agent usage access") }
+                        }
+                        if(policy().optJSONObject("school")?.optString("zone").orEmpty().isNotEmpty()) {
+                            Text("School zone · Checks the last available location while optional apps run. No location history is saved by Kids Phone. Missing or uncertain location uses the normal schedule.")
+                            if(!pref.contains("boundary"))Text("No school boundary received. Check the zone in Home Assistant and sync.")
+                            if(!schoolAccess(background=true)){
+                                Text("For checks outside the launcher, open Permissions, choose Location, enable precise location and allow all the time. Give the launcher precise access while in use separately.")
+                                OutlinedButton(onClick={
+                                    runCatching {
+                                        check(active())
+                                        startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            android.net.Uri.parse("package:"+packageName)))
+                                    }.onFailure { status="Open the agent's app permissions in Android settings." }
+                                }){Text("Open agent location settings")}
+                            }else Text("Agent location permission granted. This does not confirm a recent location.")
                         }
                         val dns=policy().optString("dns")
                         val vpn=policy().optString("vpn")

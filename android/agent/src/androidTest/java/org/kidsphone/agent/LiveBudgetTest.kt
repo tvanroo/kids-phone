@@ -20,11 +20,11 @@ import java.time.ZonedDateTime
 class LiveBudgetTest {
     @Test fun foregroundCutoff() {
         val mode=InstrumentationRegistry.getArguments().getString("budgetTest")
-        assumeTrue(mode=="allow" || mode=="deny")
+        assumeTrue(mode=="allow" || mode=="deny" || mode=="break")
         val i=InstrumentationRegistry.getInstrumentation()
         val c=i.targetContext
         check(Build.MODEL.contains("sdk") && c.owner())
-        check(c.hasBudgetAccess()==(mode=="allow"))
+        check(c.hasBudgetAccess()==(mode!="deny"))
         val prefs=c.prefs()
         check(prefs.all.isEmpty() || prefs.getBoolean("fixture",false))
         check(!prefs.contains("hosts") && !prefs.contains("managedKiosk"))
@@ -44,6 +44,15 @@ class LiveBudgetTest {
             val used=86400L-c.budgetSeconds(policy,ZonedDateTime.now(),false).getValue(app)
             policy.put("individual",used/60+1)
         }
+        // Use actual local minutes. Leave time for the activity to reach the foreground.
+        val start=ZonedDateTime.now().plusSeconds(75).withSecond(0).withNano(0)
+        val end=start.plusMinutes(1)
+        if(mode=="break") {
+            check(end.toLocalDate()==ZonedDateTime.now().toLocalDate())
+            val rule=JSONObject().put("days",JSONArray().put(start.dayOfWeek.value))
+                .put("start",start.toLocalTime().toString()).put("end",end.toLocalTime().toString())
+            policy.put("breaks",JSONArray().put(rule))
+        }
         c.applyPolicy(policy)
         val kiosk=KioskSupervisor(c)
         try {
@@ -52,12 +61,19 @@ class LiveBudgetTest {
             c.session(0)
             SystemClock.sleep(1500)
             check(dialer in dpm.getLockTaskPackages(admin))
-            if(mode=="allow") {
+            if(mode!="deny") {
                 check(app in dpm.getLockTaskPackages(admin))
                 val activity=ComponentName(app,BudgetFixtureActivity::class.java.name)
                 c.startActivity(Intent().setComponent(activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     ActivityOptions.makeBasic().setLockTaskEnabled(true).toBundle())
-                val deadline=SystemClock.elapsedRealtime()+80000L
+                val deadline=SystemClock.elapsedRealtime()+90000L
+                if(mode=="break") {
+                    val opened=SystemClock.elapsedRealtime()+8000
+                    while(i.uiAutomation.rootInActiveWindow?.packageName?.toString()!=app &&
+                          SystemClock.elapsedRealtime()<opened) SystemClock.sleep(100)
+                    check(i.uiAutomation.rootInActiveWindow?.packageName?.toString()==app)
+                    check(ZonedDateTime.now()<start)
+                }
                 while(app in dpm.getLockTaskPackages(admin) && SystemClock.elapsedRealtime()<deadline)
                     SystemClock.sleep(500)
                 check(c.budgetSeconds(policy,ZonedDateTime.now(),false).getValue(app)==0L)
@@ -66,6 +82,17 @@ class LiveBudgetTest {
             check(dialer in dpm.getLockTaskPackages(admin))
             check("org.kidsphone.launcher" in dpm.getLockTaskPackages(admin))
             check(c.getSystemService(ActivityManager::class.java).lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED)
+            if(mode=="break") {
+                check(ZonedDateTime.now()>=start && ZonedDateTime.now()<start.plusSeconds(10))
+                check(c.budgetSeconds(policy.put("extraMinutes",15),ZonedDateTime.now(),false).getValue(app)==0L)
+                val deadline=SystemClock.elapsedRealtime()+75000L
+                SystemClock.sleep(2000)
+                check(i.uiAutomation.rootInActiveWindow?.packageName?.toString()=="org.kidsphone.launcher")
+                while(app !in dpm.getLockTaskPackages(admin) && SystemClock.elapsedRealtime()<deadline)
+                    SystemClock.sleep(500)
+                check(app in dpm.getLockTaskPackages(admin) && ZonedDateTime.now()>=end)
+                check(c.getSystemService(ActivityManager::class.java).lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED)
+            }
         } finally {
             c.session(1)
             if(prefs.getBoolean("managedKiosk",false))kiosk.configure(false)

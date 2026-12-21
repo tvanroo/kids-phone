@@ -13,15 +13,19 @@ import android.os.SystemClock
 import android.telecom.TelecomManager
 import org.json.JSONObject
 import org.kidsphone.budgetSeconds
+import org.kidsphone.schoolApplies
 import org.kidsphone.hasBudgetAccess
 import org.kidsphone.parentOnly
-import java.time.Duration
-import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.util.concurrent.Executors
 
 /** Manage only a kiosk explicitly enabled on this phone. Never silently enable new apps. */
-class KioskSupervisor(private val c: Context) {
+class KioskSupervisor internal constructor(
+    private val c: Context,
+    private val schoolCheck:(JSONObject,ZonedDateTime)->Boolean={ policy,now ->
+        c.schoolApplies(policy,now,background=true)
+    }
+) {
     private val prefs = c.prefs()
     private val dpm = c.getSystemService(DevicePolicyManager::class.java)
     private val admin = ComponentName(c, Admin::class.java)
@@ -120,13 +124,12 @@ class KioskSupervisor(private val c: Context) {
         return runCatching {
             val now=ZonedDateTime.now()
             val policy=c.policy().put("extraMinutes",c.extraMinutes())
-            val times=c.budgetSeconds(policy,now,school=false)
+            prefs.getString("boundary",null)?.let { raw ->
+                runCatching { JSONObject(raw) }.getOrNull()?.let { policy.put("boundary",it) }
+            }
+            val times=c.budgetSeconds(policy,now,school=schoolCheck(policy,now))
             val allowed=retained.filter { (times[it] ?: 0L)>0L }.toSet()
-            val end=LocalTime.parse(policy.getString("end"))
-            val key=if(now.dayOfWeek.value>=6)"weekendStart" else "weekdayStart"
-            val start=LocalTime.parse(policy.getString(key))
-            val boundary=listOf(start,end).filter { it>now.toLocalTime() }.minOrNull()
-            val untilBoundary=boundary?.let { Duration.between(now.toLocalTime(),it).toMillis() } ?: 60000L
+            val untilBoundary=org.kidsphone.nextScheduleCheckMillis(policy,now)
             val untilUsage=allowed.minOfOrNull { times.getValue(it)*1000L } ?: 60000L
             val untilBonus=if(c.extraMinutes()>0)
                 prefs.getLong("bonusDeadline",0)-SystemClock.elapsedRealtime() else 60000L

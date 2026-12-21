@@ -1,5 +1,8 @@
 package org.kidsphone.agent
 
+import org.kidsphone.scheduleBreaks
+import org.kidsphone.schoolAccess
+
 import android.app.admin.DeviceAdminReceiver
 import android.app.admin.DevicePolicyManager
 import android.app.job.*
@@ -72,6 +75,7 @@ class PolicyProvider:ContentProvider(){
 }
 
 @Synchronized fun Context.applyPolicy(p:JSONObject,boundary:JSONObject?=null){
+    p.scheduleBreaks()
     val rev=p.getLong("revision")
     require(rev>0 && p.optInt("offlineMinutes",15) in 1..1440)
     require(p.getInt("schema")==1 && rev>=policy().optLong("revision",0))
@@ -170,6 +174,14 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     android.provider.Telephony.Sms.getDefaultSmsPackage(this)?.let { report.put("sms",it==launcher) }
     runCatching { report.put("launcher",packageManager.getPackageInfo(launcher,0).longVersionCode) }
     report.put("pairedUpdates",supportsPlatformInstall())
+    // A mixed pair must not claim launcher support just because the agent is current.
+    report.put("scheduleBreaks",runCatching {
+        packageManager.getApplicationInfo(launcher,android.content.pm.PackageManager.GET_META_DATA)
+            .metaData?.getBoolean("org.kidsphone.scheduleBreaks")==true
+    }.getOrDefault(false))
+    if(owner() && policy().optJSONObject("school")?.optString("zone").orEmpty().isNotEmpty()) {
+        report.put("schoolAccess",schoolAccess(background=true))
+    }
     NetworkPolicy(this).report(report)
     KioskSupervisor(this).report(report)
     message.put("status",report)

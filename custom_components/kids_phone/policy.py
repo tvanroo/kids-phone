@@ -18,7 +18,7 @@ def preset(i):
     return {
         "weekday": [60,90,120][i], "weekend": [90,120,180][i],
         "individual": [30,60,0][i], "weekdayStart": "15:00", "weekendStart": "08:00",
-        "end": ["19:30","20:30","22:00"][i], "warnings": [5,1],
+        "end": ["19:30","20:30","22:00"][i], "warnings": [5,1], "breaks": [],
         "offlineMinutes": 15, "onlineMinutes": 15, "bonus": [15,30,30][i],
         "requests": {key: {"enabled": key in enabled, "cooldown": 30, "expires": 30,
             "permanent": False, "minutes": [15,30,30][i] if key=="time" else 15}
@@ -55,7 +55,27 @@ def merge(base, patch):
         result[k] = merge(base[k],v) if isinstance(v,dict) and k!="apps" else deepcopy(v)
     return result
 
+def validate_breaks(breaks):
+    """Each day uses half-open local clock intervals. Adjacent breaks may touch."""
+    require(type(breaks) is list and len(breaks)<=14)
+    intervals={day:[] for day in range(1,8)}
+    for rule in breaks:
+        require(type(rule) is dict and rule.keys()=={"days","start","end"})
+        days=rule["days"]
+        require(type(days) is list and 1<=len(days)<=7)
+        require(all(type(day) is int and 1<=day<=7 for day in days))
+        require(days==sorted(set(days)))
+        start,end=rule["start"],rule["end"]
+        for value in (start,end):
+            require(type(value) is str and re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]",value))
+        require(start<end)
+        for day in days:
+            require(all(end<=a or start>=b for a,b in intervals[day]))
+            intervals[day].append((start,end))
+
+
 def validate(p):
+    validate_breaks(p.get("breaks",[]))
     for k in ("weekday","weekend","individual","bonus","onlineMinutes","offlineMinutes","staleMinutes"):
         require((0 if k=="individual" else 1) <= p[k] <= 1440)
     for t in (p['weekdayStart'],p['weekendStart'],p['end'],p['school']['start'],p['school']['end']):
@@ -77,12 +97,16 @@ def validate(p):
     require(not p["school"]["zone"] or p["school"]["zone"] in p["zones"])
     return p
 
+def child_settings(profile,overrides):
+    settings=merge(profile,overrides)
+    settings["apps"]={**profile["apps"],**settings["apps"]}
+    return validate(settings)
+
+
 def effective(state,child):
     c=state["children"][child]
     profile=state["profiles"][c["profile"]]
-    settings=merge(profile,c["overrides"])
-    settings["apps"]={**profile["apps"],**settings["apps"]}
-    validate(settings)
+    settings=child_settings(profile,c["overrides"])
     allowed=sorted(set(state["family"]+c["numbers"]))
     result=dict(settings, schema=1, revision=state["revision"], numbers=allowed)
     # Old stores keep their original wire representation until the first edit.
@@ -161,7 +185,7 @@ APP_STATES = frozenset({
 
 BOOLEAN_REPORTS = frozenset({
     "owner", "sms", "home", "kiosk", "dns", "vpn", "usage",
-    "managed", "parent", "activityGuard", "systemGuard", "pairedUpdates",
+    "managed", "parent", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks",
 })
 
 
@@ -361,6 +385,7 @@ class Household:
                     policy=effective(s,d["child"])
                     if "manage" in rights and "profiles" in rights:
                         info["requestedApps"]=policy["apps"]
+                        info["breaksConfigured"]=bool(policy.get("breaks"))
                         if status and (observed:=app_report(status,policy)):
                             info["status"]["apps"]=observed
                     if APK_RIGHTS.issubset(rights):
@@ -376,6 +401,11 @@ class Household:
                     minutes=policy["staleMinutes"]
                     info["freshness"]=report_health(d.get("last"),now,minutes)
                     info["staleMinutes"]=minutes
+                    if "location" in rights and policy["school"]["zone"] and status and status.get("owner") is True:
+                        info["schoolConfigured"]=True
+                        if (type(status.get("schoolAccess")) is bool and status.get("revision")==s["revision"]
+                                and info["freshness"]=="recent"):
+                            info["status"]["schoolAccess"]=status["schoolAccess"]
                     if "location" in rights and d.get("companion"):
                         info["companion"]=d["companion"]
                 response["devices"][device]=info
@@ -412,11 +442,13 @@ class Household:
             s["devices"]={k:d for k,d in s["devices"].items() if d["confirmed"] or d.get("issuer")!=uid}
         elif op in ("profile","reset","preview"):
             name=label(args["name"])
-            base=s["profiles"][args.get("source",name)]
+            base={"breaks":[],**s["profiles"][args.get("source",name)]}
             p=preset(PRESETS.index(name)) if op=="reset" else validate(merge(base,args["settings"]))
             if p["school"]["zone"]!=s["profiles"].get(name,{}).get("school",{}).get("zone",""):
                 authorize(s,user,"location")
             affected=[n for n,c in s["children"].items() if c["profile"]==name]
+            for child in affected:
+                child_settings(p,s["children"][child]["overrides"])
             if op=="preview": return {"affected":affected,"profile":p}
             s["profiles"][name]=p
         elif op=="child":
@@ -429,7 +461,8 @@ class Household:
             if overrides!=previous.get("overrides",{}): authorize(s,user,"profiles")
             if previous and previous["profile"]!=args["profile"]: authorize(s,user,"profiles")
             old_zone=effective(s,name)["school"]["zone"] if previous else ""
-            new_zone=merge(s["profiles"][args["profile"]],overrides)["school"]["zone"]
+            profile={"breaks":[],**s["profiles"][args["profile"]]}
+            new_zone=child_settings(profile,overrides)["school"]["zone"]
             if old_zone!=new_zone: authorize(s,user,"location")
             s["children"][name]={"profile":args["profile"],"numbers":contacts,"overrides":overrides}
         elif op=="pair":
@@ -487,6 +520,10 @@ class Household:
         else:
             raise ValueError("Unsupported operation")
         if op in ("child","family","profile","reset"):
+            # Only add new wire fields with a revision change. A phone can reject
+            # a different policy body at its already cached revision.
+            for profile in s["profiles"].values():
+                profile.setdefault("breaks",[])
             refresh_approval_periods(s)
             reconcile_time_requests(s,now)
             s["revision"]+=1
@@ -537,6 +574,8 @@ class Household:
         status=body.get("status",{})
         require(type(status) is dict)
         d["status"]=reported_settings(status)
+        if type(status.get("schoolAccess")) is bool and d["status"].get("owner") is True:
+            d["status"]["schoolAccess"]=status["schoolAccess"]
         if "platformClaim" not in body and isinstance(d.get("lastPlatformClaim"),dict):
             d["lastPlatformClaim"]["reported"]=True
         p=effective(s,d["child"])

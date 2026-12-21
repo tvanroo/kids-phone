@@ -11,6 +11,7 @@ async function render(data) {
   panel.hass = {callWS:async ({op,args})=>{
     if (op==="read")return data;
     calls.push([op,JSON.parse(JSON.stringify(args))]);
+    if(op==="preview")return {affected:[]};
     return {};
   }};
   await new Promise(setImmediate);
@@ -375,4 +376,116 @@ test("update reporting distinguishes consumption, fresh matches and drift",async
   assert.match(await text(),/Verify the update source/);
   data.rights=[];
   assert.doesNotMatch(await text(),/Last paired approval consumed/);
+});
+
+function scheduleData(){
+  const profile={school:{zone:"",start:"08:00",end:"15:00"},apps:{},dns:"example.org",
+    staleMinutes:30,onlineMinutes:15,offlineMinutes:15,weekday:60,weekend:90,individual:20,
+    weekdayStart:"15:00",weekendStart:"08:00",end:"19:30"};
+  return {revision:8,rights:["manage","profiles"],permissions:{},devices:{},
+    profiles:{Family:profile},children:{}};
+}
+
+test("weekly breaks validate times, day overlap and adjacent ranges before preview",async()=>{
+  const data=scheduleData();
+  const {click,root,calls,input}=await render(data);
+  await click("Add break");
+  const group=root.querySelector("fieldset");
+  assert.equal(input("Break starts").value,"16:00");
+  assert.equal(input("Break ends").value,"17:00");
+  for(const box of group.querySelectorAll('input[type=checkbox]'))box.checked=false;
+  await click("Review changes");
+  assert.match(root.textContent,/Select at least one day/);
+  input("Tue").checked=true;
+  input("Break ends").value="15:30";
+  await click("Review changes");
+  assert.match(root.textContent,/later end/);
+  input("Break ends").value="17:00";
+  await click("Add break");
+  await click("Review changes");
+  assert.match(root.textContent,/cannot overlap/);
+  assert.equal(calls.length,0);
+  root.ownerDocument.defaultView.confirm=()=>true;
+  group.querySelectorAll('input[type=time]')[1].value="16:30";
+  root.querySelectorAll("fieldset")[1].querySelector("input[type=time]").value="16:30";
+  await click("Review changes");
+  assert.equal(calls[0][0],"preview");
+  assert.deepEqual(calls[1],["profile",{...calls[0][1],expectedRevision:8}]);
+  assert.deepEqual(calls[0][1].settings.breaks,[
+    {days:[2],start:"16:00",end:"16:30"},
+    {days:[1,2,3,4,5],start:"16:30",end:"17:00"}
+  ]);
+});
+
+test("child breaks follow the selected profile, copy for edits, clear and restore",async()=>{
+  const data=scheduleData();
+  const rule={days:[6,7],start:"11:00",end:"12:00"};
+  data.profiles.Second={...data.profiles.Family,breaks:[rule]};
+  data.children.Demo={profile:"Family",overrides:{}};
+  const {root,click,input,calls}=await render(data);
+  assert.match(root.textContent,/selected profile has no breaks/);
+  const profile=input("Profile");
+  profile.value="Second";
+  profile.onchange();
+  assert.match(root.textContent,/Sat, Sun · 11:00–12:00/);
+  const mode=input("Break schedule");
+  mode.value="replace";
+  mode.onchange();
+  assert.equal(input("Break ends").value,"12:00");
+  input("Break ends").value="12:30";
+  await click("Save child");
+  assert.deepEqual(calls[0][1].overrides.breaks,[{...rule,end:"12:30"}]);
+  assert.equal(rule.end,"12:00");
+  data.children.Demo.overrides={breaks:[rule],weekday:20};
+  const edited=await render(data);
+  await edited.click("Remove break");
+  await edited.click("Save child");
+  assert.deepEqual(edited.calls[0][1].overrides,{breaks:[],weekday:20});
+  const restore=edited.input("Break schedule");
+  restore.value="inherit";
+  restore.onchange();
+  await edited.click("Save child");
+  assert.deepEqual(edited.calls[1][1].overrides,{weekday:20});
+});
+
+test("break rows cap at fourteen and permit coincident hours on different days",async()=>{
+  const data=scheduleData();
+  data.profiles.Family.breaks=Array.from({length:14},(_,i)=>({
+    days:[1+i%7],start:i<7?"16:00":"17:00",end:i<7?"17:00":"18:00"
+  }));
+  const {root,click,calls}=await render(data);
+  await click("Add break");
+  assert.equal(root.querySelectorAll("fieldset").length,14);
+  assert.match(root.textContent,/at most 14/);
+  root.ownerDocument.defaultView.confirm=()=>false;
+  await click("Review changes");
+  assert.deepEqual(calls[0][1].settings.breaks,data.profiles.Family.breaks);
+});
+
+test("break support warning requires a configured schedule on a confirmed phone",async()=>{
+  const phone={child:"Demo",confirmed:true,breaksConfigured:true};
+  const data={revision:5,rights:["devices"],devices:{one:phone},children:{}};
+  const warning=/phone has not reported support/;
+  assert.match((await render(data)).root.textContent,warning);
+  phone.status={scheduleBreaks:true};
+  assert.doesNotMatch((await render(data)).root.textContent,warning);
+  phone.status.scheduleBreaks=false;
+  assert.match((await render(data)).root.textContent,warning);
+  phone.breaksConfigured=false;
+  assert.doesNotMatch((await render(data)).root.textContent,warning);
+  phone.breaksConfigured=true;
+  phone.confirmed=false;
+  assert.doesNotMatch((await render(data)).root.textContent,warning);
+});
+
+test("school permission is separate from location and enforcement",async()=>{
+  const phone={child:"Demo",confirmed:true,schoolConfigured:true,status:{owner:true}};
+  const data={rights:["location"],revision:1,devices:{phone},children:{}};
+  assert.match((await render(data)).root.textContent,/Agent location permission unknown/);
+  phone.status.schoolAccess=false;
+  assert.match((await render(data)).root.textContent,/Agent location permission missing/);
+  phone.status.schoolAccess=true;
+  assert.match((await render(data)).root.textContent,/does not confirm a fresh location/);
+  data.rights=["unlock"];
+  assert.doesNotMatch((await render(data)).root.textContent,/Agent location permission/);
 });

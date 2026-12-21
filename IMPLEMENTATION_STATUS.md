@@ -29,8 +29,8 @@
 | 23 | Companion | Link an existing tracker per phone and compare tracker and sensor freshness with agent reports | Verify live Companion, permissions and stale reports on hardware. Prevent child access. |
 | 24 | Foreground time | Shared Android usage-event accounting, launch checks and Device Owner allowlist timer | Repeat the one-minute emulator cutoff across screen lock, multi-window, clock changes, delayed alarms and parent time. |
 | 25 | Budgets | Shared daily minutes and individual cap on allowed apps | Verify per-app exceptions, duplicate grants, warnings and overlapping caps. |
-| 26 | Schedules | Local weekday and weekend windows | Validate bedtime transitions, temporary grants, holidays and active expiry offline. |
-| 27 | Zones | Selected school boundary synced and evaluated against a recent fix | Verify arrival, departure, permission loss, stale fixes and schedule fallback in the field. |
+| 26 | Schedules | Weekday and weekend hours plus up to 14 local weekly breaks with child inheritance or replacement. Active pause and resumption on a disposable kiosk. | Validate time changes during use, holidays, schedule exceptions and delayed alarms. |
+| 27 | Zones | Selected school boundary checked at launch and in the owner kiosk, with permission reporting and tested synthetic fallback | Verify physical arrival, departure, background fix availability, permission loss and overlapping zone rules. |
 | 28 | Child requests | Parent unlock and per-phone shared time requests with approval, expiry and denial cooldown | Add app, contact, installation and schedule requests and routing. |
 | 29 | Private DNS | Manual strict hostname, Android readback and recovery | Verify resolver behavior and drift on Wi-Fi, cellular, IPv4 and IPv6. |
 | 30 | VPN | Optional installed VPN lockdown with agent exception and an emulator outage and rollback test | Test live tunnel loss, system exemptions, Companion policy, IPv6 and reconnect. |

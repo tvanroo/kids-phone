@@ -78,6 +78,13 @@ async def exercise(root):
                     stage="extra time settings"
                     await page.locator("summary").filter(has_text="Young Kids ·").first.click()
                     await page.get_by_label("Maximum extra minutes").first.fill("12")
+                    stage="profile schedule"
+                    await page.set_viewport_size({"width":375,"height":812})
+                    profile=page.locator("section").filter(has=page.locator("summary").filter(has_text="Young Kids ·"))
+                    await profile.get_by_text("Weekly breaks · 0",exact=True).click()
+                    await profile.get_by_role("button",name="Add break").click()
+                    await profile.get_by_label("Break ends").fill("16:30")
+                    assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
                     page.once("dialog",lambda dialog: dialog.accept())
                     await page.get_by_role("button",name="Review changes").first.click()
                     for _ in range(50):
@@ -87,6 +94,24 @@ async def exercise(root):
                         await asyncio.sleep(.1)
                     else: raise AssertionError
                     await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
+                    stage="child schedule replacement"
+                    expected={"days":[1,2,3,4,5],"start":"16:00","end":"16:30"}
+                    assert (await call("read"))["profiles"]["Young Kids"]["breaks"]==[expected]
+                    child=page.locator("section").filter(has_text="Demo · Young Kids")
+                    await child.get_by_text("Weekly breaks · Follow profile · 1",exact=True).click()
+                    await child.get_by_label("Break schedule").select_option("replace")
+                    await child.get_by_label("Break ends").fill("17:00")
+                    await child.get_by_role("button",name="Save child").click()
+                    await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
+                    edited=await call("read")
+                    assert edited["children"]["Demo"]["overrides"]["breaks"]==[dict(expected,end="17:00")]
+                    assert edited["profiles"]["Young Kids"]["breaks"]==[expected]
+                    await child.get_by_text("Weekly breaks · 1",exact=True).click()
+                    await child.get_by_label("Break schedule").select_option("inherit")
+                    await child.get_by_role("button",name="Save child").click()
+                    await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
+                    assert "breaks" not in (await call("read"))["children"]["Demo"]["overrides"]
+                    print("PASS mobile weekly break, child replacement and inheritance",flush=True)
                     stage="mobile pairing"
                     await page.set_viewport_size({"width":375,"height":812})
                     # Keep the generated ticket in memory. Android independently exercises QR decoding.

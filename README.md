@@ -80,9 +80,15 @@ To update Kids Phone itself, use the [paired update procedure](docs/platform-upd
 
 Configure apps in a profile or add a child override. Choose Allow for an installed package. New rules default to Hide. In parent mode grant usage access to the launcher and, for the Device Owner test kiosk, the agent. Missing usage access pauses managed shortcuts. Phone, approved texts, clock, calendar and contacts stay outside app budgets. Schedules use the local day and reset at local midnight. Estimates can include parent usage and can be inaccurate after clock changes or missing OS events.
 
-The Device Owner test kiosk checks scheduled hours and shared and individual budgets during use. When a limit is reached it removes affected optional apps from Android lock task. The launcher checks the school zone when opening an app. Android can delay checks after process death, especially without exact alarm access. Ordinary installation checks shortcuts only.
+The Device Owner test kiosk checks scheduled hours and shared and individual budgets during use. When a limit is reached it removes affected optional apps from Android lock task. The launcher checks the school zone when opening an app. The Device Owner agent can also withdraw an active app based on a recent school location. Android can delay checks after process death, especially without exact alarm access. Ordinary installation checks shortcuts only.
 
 [Optional Home Assistant notifications](docs/automation.md) can remind parents to review pending decisions. Sharing is off by default.
+
+### Weekly breaks
+
+In **Starter profiles**, open the child's profile and expand **Weekly breaks**. Each profile starts with no extra pauses. **Add break** starts with Monday through Friday from 16:00 to 17:00. Change the days and times, then choose **Review changes**. Add up to 14 same-day intervals. Two breaks can touch but cannot overlap on the same day. For a dinner break, for example, select all seven days and set 18:00 to 18:30. Optional apps pause at 18:00 and become eligible again at 18:30 if the rest of the schedule and the remaining budget permit.
+
+In the child's **Weekly breaks** section, choose **Replace for this child** to edit a copy of the profile schedule. An empty replacement skips profile breaks. Choose **Follow profile** to resume inheritance. Save the child, sync the phone and refresh the dashboard. Update both apps if the dashboard warns about missing support. A received policy alone does not demonstrate enforcement. The normal opening hours, bedtime, school zone and time budgets still apply.
 
 ### Extra time
 
@@ -91,7 +97,11 @@ In Starter profiles, expand a profile to edit the maximum grant, request expiry 
 Approval increases the shared allowance on that phone for a fixed window starting when the parent approves. The timer runs even if the phone is offline. Grants do not stack. A repeated sync cannot refresh a received grant. The bonus ends at expiry, a local date change or reboot. A disabled rule cancels the bonus on the next successful sync. App caps, school launch rules and bedtime continue to apply. Parent access follows a separate approval process.
 
 
-To add a weekday school rule, choose a Home Assistant zone in the profile and grant precise location on the launcher in parent mode. The launcher checks recent location fixes locally at app launch. It does not create a separate location history. With no reliable fix the normal schedule applies. Home Assistant Companion remains separate. The launcher cannot stop an already running app when a boundary is crossed or time expires.
+### School zone
+
+Choose a Home Assistant zone and weekday hours in the profile. Sync, then grant the launcher precise location while in use from parent mode. For the Device Owner kiosk, open **Open agent location settings**, select **Permissions** and **Location**, enable precise location and allow access all the time. Sync again and check the permission report using an account with location access. Recheck the kiosk after leaving parent mode.
+
+The launcher and agent consult the most recent available location on the phone. They do not request continuous GPS sampling. An unavailable, stale, mock or uncertain reading leaves the normal schedule in effect, even at school. Location permission alone cannot establish that a recent reading exists. The agent rechecks eligible apps at most a minute apart when Android runs its timers on time. Android may delay background work. Ordinary installs cannot stop an app already running. Home Assistant Companion remains separate.
 
 ## Emulator validation
 

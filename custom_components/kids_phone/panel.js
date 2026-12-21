@@ -41,6 +41,10 @@ class KidsPanel extends HTMLElement {
     label{font-size:15px;font-weight:500}button{min-height:44px}
     :focus-visible{outline:3px solid var(--primary-color);outline-offset:3px}
     .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px}
+    fieldset{min-width:0;margin:12px 0;border:1px solid var(--divider-color);border-radius:10px}
+    .days{display:flex;flex-wrap:wrap;gap:4px}
+    .days label{display:flex;align-items:center;gap:4px;padding:0 8px;min-height:44px;cursor:pointer}
+    .days input{width:18px;height:18px;margin:0}
     @media(max-width:540px){main{padding:14px}section{padding:16px}button{width:100%}}
     </style>
     <main><h1>Kids Phone</h1><small>Development preview · Synthetic test households only</small><p id="error" role="alert"></p></main>`;
@@ -80,6 +84,95 @@ class KidsPanel extends HTMLElement {
       btn(area,"Add app",()=>{add(input.value.trim(),"hide");input.value=""});
       return ()=>Object.fromEntries(Array.from(rules,([pkg,choice])=>[pkg,choice.value]));
     };
+    const breakEditor=(parent,configured,profileBreaks)=>{
+      const area=el(parent,"details");
+      const title=el(area,"summary");
+      el(area,"small","Pause optional apps during selected hours each week in the phone’s local time. Breaks only narrow the daily window. Extra minutes do not lift them. Calls stay available. Ordinary installs limit launcher shortcuts only.");
+      const days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+      const mode=profileBreaks?select(area,"Break schedule",{
+        inherit:"Follow profile",replace:"Replace for this child"
+      },configured===undefined?"inherit":"replace"):null;
+      const inherited=el(area,"div"),editor=el(area,"div");
+      if(mode)el(editor,"small","This list replaces all profile breaks. Remove every break to skip profile breaks for this child.");
+      const list=el(editor,"div"),rows=new Set();
+      const error=el(editor,"p");
+      error.setAttribute("role","alert");
+      const fail=(message,field)=>{
+        area.open=true;
+        error.textContent=message;
+        field.focus();
+        return false;
+      };
+      const update=()=>{
+        const follow=mode?.value==="inherit";
+        const source=follow?profileBreaks():[];
+        editor.hidden=follow;
+        inherited.replaceChildren();
+        if(follow){
+          for(const rule of source)
+            el(inherited,"p",rule.days.map(i=>days[i-1]).join(", ")+" · "+rule.start+"–"+rule.end);
+          if(!source.length)el(inherited,"small","The selected profile has no breaks.");
+        }
+        title.textContent="Weekly breaks · "+(follow?"Follow profile · "+source.length:rows.size);
+        error.textContent="";
+        list.querySelectorAll("legend").forEach((legend,i)=>legend.textContent="Break "+(i+1));
+      };
+      const add=rule=>{
+        const group=el(list,"fieldset");
+        el(group,"legend");
+        const week=el(group,"div");
+        week.className="days";
+        const boxes=days.map((day,i)=>{
+          const box=field(week,day,"","checkbox");
+          box.checked=rule.days.includes(i+1);
+          return box;
+        });
+        const times=el(group,"div");
+        times.className="grid";
+        const start=field(times,"Break starts",rule.start,"time");
+        const end=field(times,"Break ends",rule.end,"time");
+        start.required=end.required=true;
+        const row={boxes,start,end};
+        rows.add(row);
+        btn(group,"Remove break",()=>{rows.delete(row);group.remove();update()});
+        return start;
+      };
+      btn(editor,"Add break",()=>{
+        if(rows.size>=14)return fail("Use at most 14 weekly breaks. Edit or remove an existing break.",[...rows][13].start);
+        const start=add({days:[1,2,3,4,5],start:"16:00",end:"17:00"});
+        update();
+        start.focus();
+      });
+      for(const rule of configured||[])add(rule);
+      if(mode){
+        let initialized=configured!==undefined;
+        mode.onchange=()=>{
+          if(!initialized && mode.value==="replace"){
+            for(const rule of profileBreaks())add(rule);
+            initialized=true;
+          }
+          update();
+        };
+      }
+      update();
+      const read=()=>{
+        if(mode?.value==="inherit")return undefined;
+        const result=[];
+        for(const row of rows){
+          const selected=row.boxes.flatMap((box,i)=>box.checked?[i+1]:[]);
+          const start=row.start.value,end=row.end.value;
+          if(!selected.length)return fail("Select at least one day for each break.",row.boxes[0]);
+          if(!row.start.checkValidity() || !row.end.checkValidity() || start>=end)
+            return fail("Choose a start and a later end on the same day.",row.start);
+          if(result.some(r=>r.start<end && start<r.end && selected.some(day=>r.days.includes(day))))
+            return fail("Breaks on the same day cannot overlap. Change the time or days.",row.start);
+          result.push({days:selected,start,end});
+        }
+        error.textContent="";
+        return result;
+      };
+      return {read,update};
+    };
     const block=title=>{const item=el(main,"section");el(item,"strong",title);return item};
     try{
       const d=await this.call("read");
@@ -111,9 +204,17 @@ class KidsPanel extends HTMLElement {
         const b=block(v.child+" · "+id.slice(-8));
         el(b,"p",v.confirmed?"Last report "+(v.last?new Date(v.last*1000).toLocaleString():"pending"):"Enter the latest code from the phone. If it disappeared, unlock parent mode on the phone and choose Get replacement code. The original three-minute deadline still applies.");
         if(v.confirmed)el(b,"p","Agent report · "+v.freshness+" (stale after "+v.staleMinutes+" min)");
+        if(v.confirmed && v.breaksConfigured===true && v.status?.scheduleBreaks!==true)
+          el(b,"p","Weekly breaks configured. This phone has not reported support. Update both Kids Phone apps and sync before relying on breaks.");
         if(v.status){
           const answer=k=>v.status[k]===true?"yes":v.status[k]===false?"no":"unknown";
           const rev=v.status.revision||0;
+          if(v.schoolConfigured && can("location")){
+            const access=v.status.schoolAccess;
+            el(b,"p",access===false?"School zone · Agent location permission missing. Grant precise location all the time in parent setup. The normal schedule applies without a reliable fix.":
+              access===true?"School zone · Agent location permission granted. This does not confirm a fresh location or an active restriction.":
+              "School zone · Agent location permission unknown. Update the agent and sync to check.");
+          }
           el(b,"p","Requested policy "+d.revision+" · saved on device "+(rev||"pending")+
             (rev===d.revision?" · in sync":" · check sync"));
           el(b,"small","Reported by phone · Device Owner "+answer("owner")+" · kiosk locked "+answer("kiosk")+
@@ -414,14 +515,16 @@ class KidsPanel extends HTMLElement {
           const n=can("contacts")?field(b,"Additional approved numbers",c.numbers.join(", ")):null;
           const overrides=c.overrides||{};
           const fields={};
-          let apps,timeOverride;
+          let apps,timeOverride,breaks;
           if(can("profiles")){
             el(b,"small","Leave minutes blank to follow the selected profile. Launch limits require Android usage access.");
             for(const [key,label] of Object.entries({weekday:"Weekday minutes",weekend:"Weekend minutes",onlineMinutes:"Online parent minutes",offlineMinutes:"Offline parent minutes"})){
               const x=field(b,label,overrides[key]??"","number");
               x.min=1;x.max=1440;fields[key]=x;
             }
+            breaks=breakEditor(b,overrides.breaks,()=>d.profiles[profile.value].breaks||[]);
             profile.onchange=()=>{
+              breaks.update();
               for(const [key,x] of Object.entries(fields))x.placeholder="Profile · "+d.profiles[profile.value][key];
             };
             profile.onchange();
@@ -442,6 +545,10 @@ class KidsPanel extends HTMLElement {
                 if(!x.checkValidity())throw Error();
                 if(x.value!=="")patch[key]=Number(x.value);
               }
+              const rules=breaks.read();
+              if(rules===false)return;
+              if(rules===undefined)delete patch.breaks;
+              else patch.breaks=rules;
               const requests={...overrides.requests},time={...requests.time};
               if(timeOverride.value==="")delete time.enabled;
               else time.enabled=timeOverride.value==="yes";
@@ -503,7 +610,7 @@ class KidsPanel extends HTMLElement {
             if(confirm("Restore defaults for every child using this profile?"))await save("reset",{name});
           });
           const readApps=appEditor(b,p.apps);
-          el(b,"small","Parent session lengths apply on the phone. Schedules and time limits also control optional apps in the test kiosk. School zones apply at launch. Apply DNS and VPN manually in the Device Owner agent.");
+          el(b,"small","Parent session lengths apply on the phone. Schedules and time limits also control optional apps in the test kiosk. The launcher checks school zones at launch. A prepared Device Owner kiosk also checks while apps run. Apply DNS and VPN manually in the Device Owner agent.");
           const controls=el(b,"div");controls.className="grid";
           for(const [k,title] of Object.entries({staleMinutes:"Mark reports stale after minutes",vpn:"Installed VPN package (optional)",onlineMinutes:"Online parent minutes",weekday:"Weekday minutes",weekend:"Weekend minutes",offlineMinutes:"Offline parent minutes",weekdayStart:"Weekday start",weekendStart:"Weekend start",end:"End time",individual:"Per-app minutes (0 means shared only)",dns:"Private DNS host"}))
           {
@@ -512,6 +619,7 @@ class KidsPanel extends HTMLElement {
             input.required=k!=="vpn";
             f[k]=input;
           }
+          const breaks=breakEditor(b,p.breaks);
           const zoneOptions={"":"No school restriction"};
           for(const id of d.availableZones||[])zoneOptions[id]=id;
           if(p.school.zone)zoneOptions[p.school.zone]=p.school.zone;
@@ -540,7 +648,8 @@ class KidsPanel extends HTMLElement {
             }
           }
           btn(b,"Review changes",async()=>{
-            const settings={apps:readApps()};
+            const settings={apps:readApps(),breaks:breaks.read()};
+            if(settings.breaks===false)return;
             if(rule){
               const time={enabled:enabled.value==="yes"};
               for(const [k,x] of Object.entries(limits)){

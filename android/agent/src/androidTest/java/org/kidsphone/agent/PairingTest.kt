@@ -16,6 +16,7 @@ import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
 import org.json.JSONObject
+import org.kidsphone.schedulePause
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -148,6 +149,9 @@ class PairingTest {
                     check(c.policy().getInt("weekday")==fixture.getInt("expected"))
                     check(c.policy().getJSONArray("numbers").length()==1)
                     if(fixture.getInt("expected")!=60) {
+                        val monday=java.time.ZonedDateTime.parse("2026-12-21T16:00:00Z")
+                        check(c.policy().schedulePause(monday)=="Scheduled break until 16:30")
+                        check(c.policy().schedulePause(monday.plusMinutes(30))==null)
                         val boundary=JSONObject(requireNotNull(prefs.getString("boundary",null)))
                         check(boundary.getString("id")=="zone.test" && boundary.getInt("radius")==125)
                     } else check(!prefs.contains("boundary"))

@@ -161,6 +161,7 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         await step(a, "sync", expected=60)
         hass.states.async_set("zone.test","0",{"latitude":0,"longitude":0,"radius":125})
         await admin("profile", name="Young Kids", settings={"weekday": 40, "zones":["zone.test"],
+                                                            "breaks":[dict(days=[1,3],start="16:00",end="16:30")],
                                                             "apps":{"com.android.settings":"hide",
                                                                     "org.example.uninstalled":"block"},
                                                             "school":{"zone":"zone.test"}})
@@ -197,6 +198,9 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         observations=(await admin("read"))["devices"][devices["A"]]
         assert observations["status"]["apps"]=={"com.android.settings":"limited",
                                                "org.example.uninstalled":"missing"}
+        if observations["status"]["owner"]:
+            assert observations["schoolConfigured"] and observations["status"]["schoolAccess"] is False
+        assert observations["breaksConfigured"] and observations["status"]["scheduleBreaks"] is True
         assert observations["requestedApps"]["org.example.uninstalled"]=="block"
         await step(a, "request")
         rid, = (await admin("read"))["requests"]

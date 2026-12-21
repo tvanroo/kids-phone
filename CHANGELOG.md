@@ -6,6 +6,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- Parents can schedule weekly pauses for optional apps and replace or inherit them per child. The Device Owner agent now applies the local school rule during use. Parents with location access can check the agent's permission report.
+
 - Ordinary Android 13 and newer agents now handle system confirmation for each APK in the approved pair. Home Assistant checks update support before offering approval. Android 12 and 12L require Device Owner for this workflow.
 
 - An opt-in two-emulator test observes Android lock task and the foreground launcher after a paired update during parent access.
