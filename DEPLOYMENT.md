@@ -122,10 +122,13 @@ export KIDS_PHONE_ZIP="$bundle/kids_phone-0.1.0.zip"
 .venv/bin/python tests/browser_home.py
 .venv/bin/python tests/upgrade_home.py
 .venv/bin/python tests/restore_home.py
+KIDS_PHONE_CORE_BACKUP=1 .venv/bin/python tests/restore_home.py
 .venv/bin/python tests/browser_restore.py
 ```
 
 The live install and browser checks require a byte-for-byte match between the archive and the checkout. The migration rehearsal installs the earlier component, creates a synthetic household, saves the closed household store, installs the current integration, updates a profile and restarts. It then restores the earlier integration and matching household store. The test verifies that both the integration and its policy module load from the temporary server. It does not roll back Android, production data, or revoked device permissions.
+
+The first restore test replaces only the synthetic household store. The second uses [Core configuration backup and extraction](docs/validation.md#core-configuration-restore). Before taking a recovery backup, verify that newly created users and integration settings have persisted. An early lab backup restored the household without preserving both identities. If the owner or integration entry changes during a drill, stop before reconnecting phones.
 
 ## Check kiosk protection after an upgrade
 
@@ -185,6 +188,6 @@ Keep the selected phone in hand. You need the offline parent PIN, the existing s
 1. On the dashboard find the phone by child and phone suffix. Open **Repair phone credential** and choose **Create repair QR**. Keep the QR private. You have three minutes to complete both steps.
 2. Enter parent mode on that phone. Choose **Scan repair QR**. Check that the suffix shown with the code matches the phone on the dashboard.
 3. Refresh the dashboard and reopen **Repair phone credential**. Enter the eight characters displayed on the phone under **Repair code** and choose **Confirm repair**. Never enter a code supplied by another person. If the phone did not show a code, cancel the pending repair before starting over. Three incorrect guesses end the attempt.
-4. Choose **Sync now**. If the network drops after approval, retry sync. Compare the saved revision and phone check-in with Home Assistant. Review any requests, app approvals and reward rules that need to be issued again. Return to kids mode and verify the restrictions before handing the phone back.
+4. Choose **Sync now**. If an app upgrade or network interruption occurs after approval, reopen the agent and retry sync before requesting another QR. A pending repair can still finish from a saved replacement. If saving fails, check available storage, restart the agent and retry sync. Compare the saved revision and phone check-in with Home Assistant. Review any requests, app approvals and reward rules that need to be issued again. Return to kids mode and verify the restrictions before handing the phone back.
 
 Cancellation before confirmation keeps the original credential valid. Repair cannot change server addresses, recover erased storage, fix an invalid certificate or reconnect a revoked registration. If the replacement also becomes unreadable or sync still fails, keep the test phone out of use.

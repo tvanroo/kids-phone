@@ -83,7 +83,10 @@ internal fun Context.repairCredential(raw:String):String {
         // Keep the same candidate across retries. An interrupted call might have
         // reached the server, including when the previous code has since expired.
         val previous=p.getString("repairProof",null)
-        val sealed=previous?.takeIf { runCatching { DeviceProof.open(id,it) }.isSuccess } ?: run {
+        // A rescan must not overwrite a usable reserve with a damaged primary.
+        val sealed=listOfNotNull(previous,p.getString("repairFallback",null)).firstOrNull {
+            runCatching { DeviceProof.open(id,it) }.isSuccess
+        } ?: run {
             val candidate=randomHex(32)
             val stored=DeviceProof.sealForRepair(id,candidate)
             check(DeviceProof.open(id,stored)==candidate && sameParent(start) && !readableProof(id))
@@ -115,8 +118,8 @@ internal fun Context.resumeRepair(id:String,hosts:JSONArray):Boolean {
         val proof=runCatching { DeviceProof.open(id,staged) }.getOrNull() ?: continue
         val reply=repairPost(hosts,id,proof,JSONObject().put("repairProbe",true))
         if(reply?.length()==1 && reply.opt("repairReady")==true) {
-            check(p.edit().putString("proof",staged).remove("repairProof").remove("repairFallback").commit())
-            return true
+            // Stop this sync on a failed write, even if preferences changed in memory.
+            return p.edit().putString("proof",staged).remove("repairProof").remove("repairFallback").commit()
         }
     }
     // A temporarily inaccessible original credential may have become usable again.

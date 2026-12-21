@@ -1,6 +1,7 @@
 package org.kidsphone.agent
 
 import android.content.ContextWrapper
+import android.content.SharedPreferences
 import android.graphics.BitmapFactory
 import com.google.zxing.DecodeHintType
 import android.os.Build
@@ -62,6 +63,39 @@ class PairingTest {
         } else check(!journal.contains("platformSession"))
     }
 
+    // Drop exactly the local promotion write after a successful HTTPS probe.
+    private class InterruptedPromotion(base:android.content.Context):ContextWrapper(base) {
+        var interrupted=false
+            private set
+
+        override fun getSharedPreferences(name:String, mode:Int):SharedPreferences {
+            val store=super.getSharedPreferences(name,mode)
+            if(name!="private")return store
+            return object:SharedPreferences by store {
+                override fun edit():SharedPreferences.Editor {
+                    val editor=store.edit()
+                    return object:SharedPreferences.Editor by editor {
+                        private var promoting=false
+                        override fun putString(key:String?,value:String?)=apply {
+                            if(key=="proof") {
+                                check(value!=null && value==store.getString("repairFallback",null))
+                                promoting=true
+                            }
+                            editor.putString(key,value)
+                        }
+                        override fun remove(key:String?)=apply { editor.remove(key) }
+                        override fun commit():Boolean {
+                            if(!promoting)return editor.commit()
+                            check(!interrupted)
+                            interrupted=true
+                            return false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun exchange() {
         val op = InstrumentationRegistry.getArguments().getString("pairStep")
         assumeTrue(op != null)
@@ -102,6 +136,14 @@ class PairingTest {
             HttpsURLConnection.setDefaultSSLSocketFactory(tls.socketFactory)
             val prefs = c.prefs()
             check(!prefs.contains("hosts") || prefs.getBoolean("pairFixture",false))
+            // Keep only a comparison digest in the fixture, separate from agent state.
+            fun checkpoint(key:String, save:Boolean, vararg values:String) {
+                val bytes=org.json.JSONArray(values.toList()).toString().toByteArray()
+                val hash=Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(bytes),Base64.NO_WRAP)
+                val snapshots=target.getSharedPreferences("fixture-$run-checkpoints",0)
+                if(save)check(snapshots.edit().putString(key,hash).commit())
+                else check(snapshots.getString(key,null)==hash)
+            }
             fun decodeQr():String {
                 val bytes = Base64.decode(fixture.getString("png"), Base64.DEFAULT)
                 val bitmap = BitmapFactory.decodeByteArray(bytes,0,bytes.size)
@@ -114,7 +156,7 @@ class PairingTest {
                     mapOf(DecodeHintType.PURE_BARCODE to true)).text
             }
             when (op) {
-                "repairStage", "repairWait", "repairResumed" -> {
+                "repairStage", "repairWait", "repairInterrupted", "repairResumed", "fallbackResumed" -> {
                     check(c!==target && !target.prefs().contains("hosts"))
                     check(prefs.getBoolean("pairFixture",false) && !c.active())
                     val id=requireNotNull(prefs.getString("id",null))
@@ -123,6 +165,7 @@ class PairingTest {
                     val periods=c.smsPeriods().toString()
                     val proof=requireNotNull(prefs.getString("proof",null))
                     check(prior.getLong("revision")>0)
+                    checkpoint("repair",op=="repairStage",id,hosts,prior.toString(),periods)
                     if(op=="repairStage") {
                         val raw=decodeQr()
                         check(JSONObject(raw).getString("device")==id && !prefs.contains("repairProof"))
@@ -158,11 +201,35 @@ class PairingTest {
                         check(DeviceProof.open(id,proof)==healthy && prefs.getString("proof",null)==broken)
                         target.openFileOutput("fixture-confirm",0).use { it.write(code.toByteArray()) }
                     } else {
-                        val staged=requireNotNull(prefs.getString("repairProof",null))
+                        val fallback=op=="fallbackResumed"
+                        if(fallback)check(!prefs.contains("repairProof"))
+                        val slot=if(fallback)"repairFallback" else "repairProof"
+                        val staged=requireNotNull(prefs.getString(slot,null))
                         check(runCatching { DeviceProof.open(id,proof) }.isFailure)
                         val candidate=DeviceProof.open(id,staged)
-                        val status=c.sync()
-                        if(op=="repairWait") {
+                        val status=if(op=="repairInterrupted") {
+                            // Model a lost primary with the approved candidate still in reserve.
+                            val damaged=requireNotNull(prefs.getString("repairFallback",null))
+                            check(runCatching { DeviceProof.open(id,damaged) }.isFailure)
+                            check(prefs.edit().putString("repairFallback",staged).putString("repairProof",damaged).commit())
+                            // A consumed QR cannot start a second repair or displace the approved reserve.
+                            c.session(1)
+                            try {
+                                check(c.repairCredential(decodeQr()).startsWith("Repair unavailable."))
+                                check(prefs.getString("repairFallback",null)==staged)
+                                check(prefs.getString("repairProof",null)==damaged)
+                            } finally { c.session(0) }
+                            check(prefs.edit().remove("repairProof").commit())
+                            val fault=InterruptedPromotion(c)
+                            fault.sync().also {
+                                check(fault.interrupted && !prefs.contains("repairProof"))
+                                check(prefs.getString("repairFallback",null)==staged)
+                                check(prefs.getString("proof",null)==proof)
+                            }
+                        } else c.sync()
+                        if(op=="repairInterrupted") {
+                            check(status.startsWith("Repair pending."))
+                        } else if(op=="repairWait") {
                             check(status.startsWith("Repair pending."))
                             check(prefs.getString("repairProof",null)==staged && prefs.getString("proof",null)==proof)
                         } else {
@@ -176,7 +243,7 @@ class PairingTest {
                             check(current.getJSONArray("numbers").toString()==prior.getJSONArray("numbers").toString())
                         }
                     }
-                    if(op!="repairResumed")check(c.policy().toString()==prior.toString())
+                    if(op!="repairResumed" && op!="fallbackResumed")check(c.policy().toString()==prior.toString())
                     check(!c.active() && periods==c.smsPeriods().toString())
                     check(id==prefs.getString("id",null) && hosts==prefs.getString("hosts",null))
                 }
@@ -190,7 +257,11 @@ class PairingTest {
                     c.session(1)
                     val status = try { c.sync(raw) } finally { c.session(0) }
                     when(op) {
-                        "interrupted" -> check(status.startsWith("Pairing interrupted") && prefs.contains("proof"))
+                        "interrupted" -> {
+                            check(status.startsWith("Pairing interrupted") && prefs.contains("proof"))
+                            checkpoint("enrollment",true,requireNotNull(prefs.getString("proof",null)),
+                                requireNotNull(prefs.getString("hosts",null)))
+                        }
                         "replay" -> {
                             check(status.startsWith("Pairing rejected") && prefs.contains("proof"))
                             check(runCatching { c.restartPairing() }.isFailure)
@@ -206,6 +277,8 @@ class PairingTest {
                     check(!prefs.contains("policy"))
                 }
                 "recover" -> {
+                    checkpoint("enrollment",false,requireNotNull(prefs.getString("proof",null)),
+                        requireNotNull(prefs.getString("hosts",null)))
                     check(!c.active() && !prefs.contains("policy"))
                     check(runCatching { c.renewConfirmation() }.isFailure)
                     check(c.sync().startsWith("Waiting for confirmation"))

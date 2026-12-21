@@ -1,6 +1,7 @@
 """Restore an earlier synthetic household while two phones keep their newer state."""
 import asyncio
 from io import BytesIO
+import json
 import multiprocessing
 import os
 from pathlib import Path
@@ -17,9 +18,87 @@ from households import issue_ticket
 from live_home import COMPONENT, ROOT, instance, integration
 
 
+def saved_identity(root):
+    """Read the persisted owner and entry without exposing auth records to the caller."""
+    auth = json.loads((root / ".storage" / "auth").read_bytes())["data"]
+    entries = json.loads((root / ".storage" / "core.config_entries").read_bytes())["data"]
+    owners = [u["id"] for u in auth["users"] if u["is_owner"]]
+    kids = [e["entry_id"] for e in entries["entries"] if e["domain"] == "kids_phone"]
+    return (owners[0], kids[0]) if len(owners) == len(kids) == 1 else None
+
+
+async def await_saved_identity(root, expected):
+    # New accounts and config entries use delayed writes. Never assume that a
+    # successful in-memory setup means both records are ready to be archived.
+    async with asyncio.timeout(30):
+        while True:
+            try:
+                if await asyncio.to_thread(saved_identity, root) == expected:
+                    return
+            except FileNotFoundError:
+                pass
+            await asyncio.sleep(0.2)
+
+
+async def core_backup(hass, snapshot):
+    """Use only the synthetic server's local Home Assistant Core backup agent."""
+    from homeassistant.components.backup import async_get_manager
+    from homeassistant.setup import async_setup_component
+
+    assert await async_setup_component(hass, "backup", {})
+    await hass.async_block_till_done()
+    manager = async_get_manager(hass)
+    agent, = manager.local_backup_agents
+    if snapshot:
+        await manager.async_create_backup(
+            agent_ids=[agent], include_addons=None, include_all_addons=False,
+            include_database=False, include_folders=None, include_homeassistant=True,
+            name="Synthetic household", password=None)
+        return
+
+    backups, errors = await manager.async_get_backups()
+    assert not errors
+    backup_id, = backups
+    # Let the worker exit normally. The parent runs Core's startup extraction
+    # only in a separate, newly created directory before starting the next worker.
+    requests = []
+    async def restart(call):
+        requests.append(call.service)
+    hass.services.async_register("homeassistant", "restart", restart)
+    await manager.async_restore_backup(
+        backup_id, agent_id=agent, password=None, restore_addons=None,
+        restore_database=False, restore_folders=None, restore_homeassistant=True)
+    assert requests == ["restart"]
+
+
+def extract_core_backup(source):
+    from homeassistant.backup_restore import restore_backup
+
+    instruction = source / ".HA_RESTORE"
+    request = json.loads(instruction.read_bytes())
+    archive = Path(request["path"])
+    if (not archive.is_file() or archive.is_symlink() or
+            archive.resolve().parent != source.resolve() / "backups" or
+            request["remove_after_restore"] or request["password"] is not None or
+            not request["restore_homeassistant"] or request["restore_database"]):
+        raise RuntimeError("Expected local synthetic configuration backup")
+    # Core clears the destination. Never accept an existing directory or a supplied path.
+    fresh = Path(tempfile.mkdtemp(dir=source.parent))
+    instruction.rename(fresh / instruction.name)
+    assert restore_backup(str(fresh))
+    assert json.loads((fresh / ".HA_RESTORE_RESULT").read_bytes())["success"] is True
+    return fresh
+
+
 async def exercise(root, phase, fixture):
     async with instance(root) as (hass, admin, ca, port):
         owner = next(u for u in await hass.auth.async_get_users() if u.is_owner)
+        entry, = hass.config_entries.async_entries("kids_phone")
+        if phase == "snapshot":
+            fixture["identity"] = (owner.id, entry.entry_id)
+        else:
+            assert owner.id == fixture["identity"][0], "Household owner changed"
+            assert entry.entry_id == fixture["identity"][1], "Integration entry changed"
         origin = f"https://127.0.0.1:{port}"
         trust = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         trust.load_verify_locations(cadata=ca.cert_pem.bytes().decode())
@@ -67,6 +146,9 @@ async def exercise(root, phase, fixture):
                 request = fixture["request"] = secrets.token_hex(16)
                 assert (await phone(first, kind="unlock", request=request))["decision"]["state"] == "pending"
                 await admin("decision", id=request, approve=True, minutes=1)
+                if fixture["core"]:
+                    await await_saved_identity(root, fixture["identity"])
+                    await core_backup(hass, True)
                 return
 
             if phase == "advance":
@@ -87,6 +169,8 @@ async def exercise(root, phase, fixture):
                 fixture["latestPeriods"] = latest["approvalPeriods"]
                 fixture["newer"] = latest["revision"]
                 assert fixture["newer"] >= fixture["revision"] + 3
+                if fixture["core"]:
+                    await core_backup(hass, False)
                 return
 
             for service in rules:
@@ -168,6 +252,8 @@ def rehearse(directory):
         bundle.extractall(root / COMPONENT)
     fixture = {"keys": {secrets.token_hex(16): secrets.token_hex(32) for _ in range(2)}, "rules": {}}
 
+    fixture["core"] = os.getenv("KIDS_PHONE_CORE_BACKUP") == "1"
+
     def launch(phase):
         nonlocal fixture
         # Keep synthetic phone proofs out of arguments, logs and backup files.
@@ -191,12 +277,21 @@ def rehearse(directory):
         print("PASS isolated restore", phase, flush=True)
 
     store = root / ".storage" / "kids_phone.household"
-    marker = root / "kids_phone_restore"
     launch("snapshot")
     backup = store.read_bytes()
     launch("advance")
     assert store.read_bytes() != backup
-    store.write_bytes(backup)
+    if fixture["core"]:
+        root = extract_core_backup(root)
+        assert (root / ".storage" / store.name).read_bytes() == backup
+        assert saved_identity(root) == fixture["identity"], "Missing restored owner or integration"
+        with ZipFile(BytesIO(archive)) as bundle:
+            for name in bundle.namelist():
+                assert (root / COMPONENT / name).read_bytes() == bundle.read(name)
+        print("PASS Core configuration archive restored in fresh directory", flush=True)
+    else:
+        store.write_bytes(backup)
+    marker = root / "kids_phone_restore"
     marker.touch()
     launch("hold")
     marker.rename(directory / "consumed-marker")

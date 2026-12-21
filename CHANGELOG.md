@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Rehearse a local Home Assistant Core configuration backup, clean extraction and protected household recovery in the isolated test suite.
+* Resume phone repair when only the approved reserve remains. Reuse a readable reserve on rescan and stop the current sync if saving the replacement fails.
 * Require uninterrupted foreground access to finish offline PIN setup and unlock. Clear pending entries when the screen loses focus, show the retry countdown and reject a superseded result.
 * Configure Apple Music access and foreground limits directly for profiles and children. Review inherited rules and exceptions before saving shared changes. Retired an unenforced content filter preference.
 * Verify both TCP and UDP during a simulated VPN outage on Android 12 and 16. The separate test app checks the management caller on each request.

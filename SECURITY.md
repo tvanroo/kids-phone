@@ -2,13 +2,17 @@
 
 This is experimental software. Use disposable emulators and synthetic households. Keep all test services isolated. Never expose the development endpoint to the internet or depend on this build for child safety, emergency access or data retention.
 
+## Configuration restore tests
+
+The local Core archive test uses a disposable configuration, synthetic authentication and no production secrets. It extracts into an empty private directory. Never publish a backup as a build artifact. Check the stored owner, integration entry and household together and [mark a restored household](DEPLOYMENT.md) before reconnecting any devices. A successful archive extraction alone does not establish that previous permissions are safe to use.
+
 ## Repairing an unreadable phone credential
 
 The active Home Assistant owner with full rights chooses one registration. The Android agent checks the current parent session, saved policy and unreadable credential before staging a replacement under a new Keystore alias. The QR carries a registration identifier and a single-use ticket. It cannot designate a server. The phone uses the enrolled HTTPS paths with redirects disabled.
 
 Treat the QR and confirmation code as sensitive. The server stores hashes and binds each challenge to the issuing owner, device and policy revision for three minutes. Three wrong codes cancel it. Confirm only a code read directly from the intended phone. This is a possession check. Anyone who obtains the QR could submit a different candidate and try to mislead the owner. There is no hardware attestation.
 
-Confirmation invalidates the old proof and clears that registration’s outstanding requests, installation approvals and associated reward rule. A separate authenticated probe allows retry after a dropped response. A successful probe never authorizes policy delivery during backup review. Repair preserves existing local data and cannot recall information previously delivered. Revoke a missing or compromised phone instead.
+Confirmation invalidates the old proof and clears that registration’s outstanding requests, installation approvals and associated reward rule. A separate authenticated probe allows retry after a dropped response. The agent considers both staged slots even when the primary is missing. A rescan reuses a readable candidate before creating another one. A failed local promotion write stops that sync before ordinary policy or request traffic. A write failure can leave in-memory state different from disk, so verify recovery in a new process. A successful probe never authorizes policy delivery during backup review. Repair preserves existing local data and cannot recall information previously delivered. Revoke a missing or compromised phone instead.
 
 ## Zone and Companion permissions
 

@@ -9,7 +9,7 @@
 | 03 | Ordinary install | Launcher and limited-protection message | Confirm loss of defaults is detected and reported on each supported Android version. |
 | 04 | Home Assistant | HACS repository client installation, browser sign-in, first parent, dashboard, storage, device endpoint and restart | Verify HACS UI setup, versioned updates and complete backup recovery. |
 | 05 | Enrollment | Short-lived QR, separate phone code, protected device proof, HTTPS and interrupted pairing recovery across restarts | Verify camera, phone replacement and device identity recovery. |
-| 06 | Remote connectivity | Dual loopback outage, untrusted certificate rejection, unavailable proof, local cache, route recovery and [owner-confirmed credential repair](DEPLOYMENT.md#repair-a-phone-credential) | Verify actual external routing, certificate renewal, permanent key loss and network transitions. |
+| 06 | Remote connectivity | Dual loopback outage, untrusted certificate rejection, unavailable proof, local cache, route recovery and [owner-confirmed credential repair](DEPLOYMENT.md#repair-a-phone-credential) across paired APK replacement | Verify actual external routing, certificate renewal, permanent key loss and network transitions. |
 | 07 | Households and children | Two isolated servers, independent decisions, multiple devices per child, per-phone revocation and two-emulator pairing | Verify household recovery and migration with enrolled Android clients. |
 | 08 | Editable defaults | Three starter profiles with editable fields | Validate every default, hide ineffective options and finish first run without raw JSON. |
 | 09 | Inheritance | Profile edits, app overrides and clearing overrides | Two-tab stale saves and child override reset tested. Verify legacy profile migrations and preview parity. |
@@ -38,7 +38,7 @@
 | 32 | Automations | Opt-in reminders and parent-authorized pauses for one optional app or all optional apps, plus single-use shared time rewards for a selected phone. Pauses and rewards each allow one activation per child per 24 hours. Profile switches compare effective settings and hold protected changes for a parent. | Test long offline gaps, power saving and recovery of saved automations during backup restore. |
 | 33 | Updates | [Paired update](docs/platform-updates.md) approval, signer and hash checks, one-use online claim, Android multi-package installation and version readback | Android 16 ordinary consent tested. Android 12 and 12L require Device Owner for paired submission. Verify other installers, interrupted commits and migration recovery. |
 | 34 | Compliance | Requested and cached revisions, settings, roles, freshness, recent administrative actions, app and network warnings, report change notices and paired update recovery | Verify app and network warnings against actual behavior during mobile network changes. |
-| 35 | Recovery | Offline PIN, manual network and kiosk release, revocation, isolated marked server restore, owner review and per-phone reconnection with fresh messaging periods | Verify full backup recovery, offline parent access on hardware, unenrollment, lost device proof and replacement. |
+| 35 | Recovery | Offline PIN, manual network and kiosk release, revocation, isolated marked store and Core configuration archive restores, owner review and per-phone reconnection with fresh messaging periods | Verify encrypted and Supervisor backup recovery, offline parent access on hardware, unenrollment, lost device proof and replacement. |
 
 ## Release decision
 

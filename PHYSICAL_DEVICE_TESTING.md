@@ -16,7 +16,7 @@ Edit an unsaved setting and switch away from the browser. Verify that the panel 
 
 ## Credential repair rehearsal
 
-Use a dedicated test registration with synthetic data. Start with a healthy phone and verify it refuses repair even with the correct QR. Cancel the attempt in the owner panel. If a test device experiences an unreadable credential, follow the [repair steps](DEPLOYMENT.md#repair-a-phone-credential). Do not clear storage or deliberately invalidate keys on a family phone. Verify the PIN, account, kiosk, text approval periods, sibling isolation and policy revision after reconnecting. Record only outcomes and software versions.
+Use a dedicated test registration with synthetic data. Start with a healthy phone and verify it refuses repair even with the correct QR. Cancel the attempt in the owner panel. If a test device experiences an unreadable credential, follow the [repair steps](DEPLOYMENT.md#repair-a-phone-credential). Do not clear storage or deliberately invalidate keys on a family phone. Verify the PIN, account, kiosk, text approval periods, sibling isolation and policy revision after reconnecting. If a signed app update coincides with recovery, verify both installed versions, the same phone identity and server addresses, retained restrictions and the new check-in before handoff. A failed write or repeated pending status requires investigation. Keep the device isolated until a fresh process syncs successfully. Record only outcomes and software versions.
 
 ## Select the lab equipment
 

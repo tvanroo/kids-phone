@@ -24,6 +24,18 @@ async def adb(port, *args, data=None):
 
 @pytest.mark.asyncio
 async def test_pair(tmp_path):
+    if folder := os.getenv("KIDS_PHONE_REPAIR_UPGRADE_DIR"):
+        from scripts.platform_descriptor import descriptor
+        assert os.getenv("KIDS_PHONE_REPAIR_TEST") == "1" and os.environ.get("KIDS_PHONE_ZIP")
+        assert not os.environ.get("KIDS_PHONE_PLATFORM_DIR")
+        update = Path(folder)
+        archive = Path(os.environ["KIDS_PHONE_ZIP"]).resolve()
+        version = archive.stem.removeprefix("kids_phone-")
+        before = await asyncio.to_thread(descriptor, *(
+            archive.with_name(f"kids-phone-{app}-{version}-dev.apk") for app in ("agent", "launcher")))
+        after = await asyncio.to_thread(descriptor, update/"agent.apk", update/"launcher.apk")
+        assert after == json.loads((update/"update.json").read_text())
+        assert after["version"] > before["version"] and after["signer"] == before["signer"]
     for phase in ("android","android-resume"):
         await run_phase(tmp_path,phase)
     if os.getenv("KIDS_PHONE_RESTORE_TEST")=="1":
@@ -72,12 +84,35 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         if not re.fullmatch(r"/[a-zA-Z0-9._+/=~-]+",path): raise RuntimeError("Unsafe test package path")
         return (await adb(port,"shell","sha256sum",path)).split()[0].decode()
 
+    upgrade = os.getenv("KIDS_PHONE_REPAIR_UPGRADE_DIR")
+    if upgrade:
+        update = Path(upgrade).resolve()
+        versions = json.loads((update/"update.json").read_text())
+
+    async def replace_pair(port):
+        # Disposable AVDs only. The Android installer approval path has a separate test.
+        apps = ("agent", "launcher")
+        if (await adb(port, "shell", "getprop", "ro.kernel.qemu")).strip() != b"1" or (
+            await adb(port, "emu", "avd", "name")).splitlines()[:1] != [b"KidsPair"]:
+            raise RuntimeError("Expected disposable KidsPair emulator")
+        accounts = await adb(port, "shell", "dumpsys", "account")
+        if [line.strip() for line in accounts.splitlines() if line.strip().startswith(b"Accounts:")] != [b"Accounts: 0"]:
+            raise RuntimeError("Expected account-free emulator")
+        for app in apps:
+            data = await asyncio.to_thread((update/f"{app}.apk").read_bytes)
+            assert hashlib.sha256(data).hexdigest() == versions[app+"Sha256"]
+        await adb(port, "install-multi-package", "-r", *(str(update/f"{app}.apk") for app in apps))
+        for app in apps:
+            assert await installed(port, app) == versions[app+"Sha256"]
+
     if os.environ.get("KIDS_PHONE_ZIP"):
         archive=Path(os.environ["KIDS_PHONE_ZIP"]).resolve()
         version=archive.stem.removeprefix("kids_phone-")
         for app in ("agent","launcher"):
             apk=archive.with_name(f"kids-phone-{app}-{version}-dev.apk")
             expected=hashlib.sha256(await asyncio.to_thread(apk.read_bytes)).hexdigest()
+            if upgrade and restoring:
+                expected = versions[app+"Sha256"]
             for port in (a,b):
                 actual=await installed(port,app)
                 if actual!=expected: raise RuntimeError(f"Install the packaged {app} on KidsPair {port}")
@@ -175,6 +210,8 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
             return
         pending,=(await admin("read"))["devices"].values()
         assert not pending["confirmed"] and "challenge" not in pending
+        if upgrade:
+            await replace_pair(a)
         await step(a,"recover")
         await step(b, "pair", png=await code("B"))
         devices = {dev["child"]: uid for uid,dev in (await admin("read"))["devices"].items()}
@@ -254,8 +291,18 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
             with patch.object(web, "json_response", interrupt_probe):
                 await step(b, "repairWait")
             assert lost == 2
-            await step(b, "repairResumed")
+            if upgrade:
+                await replace_pair(b)
+                await step(b, "repairInterrupted", png=repair["qr"].split(",", 1)[1])
+                await step(b, "fallbackResumed")
+            else:
+                await step(b, "repairResumed")
             await step(b, "sync", expected=20)
+        if upgrade:
+            reports = (await admin("read"))["devices"]
+            for phone in devices.values():
+                for app in ("agent", "launcher"):
+                    assert reports[phone]["status"][app] == versions["version"]
         events=[]
         async def capture(event):
             events.append(dict(event.data))

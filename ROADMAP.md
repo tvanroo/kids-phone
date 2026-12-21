@@ -20,12 +20,12 @@ A milestone closes only when its exit evidence is recorded for a specific build.
 
 ## Work that can proceed before hardware
 
-1. Repeat interrupted enrollment and owner-confirmed credential repair across application upgrades. Exercise loss of a staged replacement and interruption during local promotion.
+1. Repeat the [interrupted upgrade drill](docs/validation.md#replace-both-apks-during-enrollment-and-repair) with installer cancellation and storage pressure. Check a write that changes memory before failing and complete loss of both staged slots.
 2. Repeat dashboard suspension and report change checks on physical mobile WebViews and during network handoffs. Extend app observations to distinguish delivery from applied policy at every enforcement boundary.
 3. Extend offline PIN interruption coverage to the managed launcher, secure keyguard and interrupted app updates. Check active sessions across app switches, role loss and process death. Measure lock task continuity as an active app loses eligibility. Repeat budget expiry and offline schedule exceptions without interrupting calling.
 4. Verify Apple Music playback and available content restrictions with a test account. Verify child installation requests across store prompts and package visibility changes. Check optional app expiry under power saving. Keep launch permission separate from package installation and apply existing time and school limits.
 5. Validate application sources, filtering and network recovery using disposable applications and networks. Keep unsupported configurations visible to parents.
-6. Extend the marked household restore to full Home Assistant backup and companion recovery tests. Exercise conflicting rules across more than two children. Verify offline expiry under power saving and full device restart.
+6. Extend the [Core configuration archive rehearsal](docs/validation.md#core-configuration-restore) to encrypted backups, Supervisor and Companion recovery. Exercise conflicting rules across more than two children. Verify offline expiry under power saving and full device restart.
 7. Build, install, upgrade and restore the exact candidate in isolation. Repeat setup from the written instructions with no existing developer state.
 
 A missing handset delays carrier, OEM and field checks. It does not delay dashboard work, emulator coverage, automation, packaging or recovery rehearsals.

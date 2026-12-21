@@ -385,6 +385,28 @@ On phone B, the driver checks refusal with a healthy proof, outside a parent ses
 
 Run `tests/browser_home.py` separately to exercise the owner controls with an isolated household. The browser submits an incorrect code before the correct one and checks rejection of the old credential. Keep raw payloads and screens private. These checks use generated images and synthetic credentials. They do not exercise a physical camera or hardware key invalidation.
 
+### Replace both APKs during enrollment and repair
+
+Use fresh account-free KidsPair emulators. Install the baseline agent and launcher matching the APKs beside the archive selected by `KIDS_PHONE_ZIP`. Use an archive with the current integration source. Run the [test pair build](platform-updates.md#prepare-a-test-pair) with a higher version code and the same debug signer. Keep the baseline APKs separate. Build the current instrumentation APK with the same higher code and install it on both emulators before the test. The example assumes a baseline code of 1 and target code of 2.
+
+```sh
+set -e
+(cd android && gradle -PkidsPhoneVersionCode=2 :agent:assembleDebugAndroidTest)
+for port in 5586 5588; do
+  serial="emulator-$port"
+  adb -s "$serial" emu avd name | tr -d '\r' | grep -qx KidsPair
+  adb -s "$serial" install -r android/agent/build/outputs/apk/androidTest/debug/agent-debug-androidTest.apk
+done
+export KIDS_PHONE_REPAIR_UPGRADE_DIR="${KIDS_PHONE_PLATFORM_DIR:?prepare the target pair first}"
+unset KIDS_PHONE_PLATFORM_DIR
+KIDS_PHONE_PAIR_TEST=1 KIDS_PHONE_REPAIR_TEST=1 KIDS_PHONE_RESTORE_TEST=1 \
+  .venv/bin/python -m pytest -q tests/test_pairing.py
+```
+
+The harness compares the descriptor, signing identities and version codes. It uses ADB multi-package replacement on A after a lost enrollment reply and Home Assistant restart, then on B after owner approval and two lost probe replies. It verifies installed hashes and both phones’ version reports. Private fixture digests compare A’s sealed proof and addresses and B’s identity, addresses, saved policy and SMS approval periods across replacement.
+
+On B the fixture places the approved proof in reserve, simulates an unreadable primary, retries the consumed QR and then removes the synthetic primary. A test editor drops one promotion commit before writing. The phone must retain the reserve and cached restrictions, then recover in another process. This simulates a failed write. It does not exercise actual power loss, failing flash storage or user confirmation in the installer. Run the [parent-approved update test](platform-updates.md) separately.
+
 ## Music access and limits
 
 Run the packaged two-emulator pairing rehearsal with `KIDS_PHONE_MUSIC_TEST=1` and `KIDS_PHONE_PAIR_TEST=1`. Use disposable phones without a streaming account. The test sends a shared Allow with 15 minutes and an explicit Allow with 7 minutes for child B. It changes the profile to Block, confirms that only B retains access, clears B's override and checks that the Android rule evaluator now denies both and B inherits 15 minutes. The package name is real. No streaming client is installed or impersonated.
@@ -405,3 +427,11 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w -e pinState yes -e class org.kid
 ```
 
 Expect two one-test passes. The first puts the emulator display to sleep with both PIN fields populated, checks that the agent clears both fields and refuses submission while asleep, then wakes the display. The test separately invokes pause, resume and focus callbacks on the agent activity while the PIN calculation is outstanding. It also checks session changes clear entered digits, then unlocks in the foreground and returns to kids mode. The second uses private fixture preferences, supersedes a valid result with a session transition and simulates a failed grant write after the preferences have changed. These exercises do not measure hardware keyboard behavior, actual storage failure or first unlock with a secure keyguard.
+
+## Core configuration restore
+
+Run `KIDS_PHONE_CORE_BACKUP=1 .venv/bin/python tests/restore_home.py` in the [isolated test environment](../DEPLOYMENT.md#reproduce-the-server-tests). Use only generated data. The local Core archive is unencrypted and contains synthetic authentication records and temporary TLS material. It remains inside the disposable private directory. Never upload it or run this fixture against a household.
+
+The harness waits for the owner and Kids Phone entry to reach disk before creating the archive. It spends a parent grant and automation approvals, changes the policy and revokes a registration after the snapshot. It asks the local Core backup manager to restore and checks that Core requests a restart. A local callback records that request. The worker exits and the harness passes the restore instruction to Core’s startup extractor in a newly created directory. Core clears its destination during extraction.
+
+Expect a successful restore result, an identical household store, matching owner and entry identities and all packaged integration files. The driver adds the recovery marker **after** extraction, regenerates loopback TLS configuration and starts a new server. Confirm the hold blocks both phones and old actions, owner review restores just the selected device, and the remaining device stays held through another restart. The Core configuration archive excludes the recorder database, add-ons and extra folders. This drill does not cover Supervisor, remote backup storage, production certificates or Companion recovery.
