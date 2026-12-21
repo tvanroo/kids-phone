@@ -37,7 +37,7 @@ async def test_owner_recovery(tmp_path):
             await manage(hass, conn, dict(id=1, type="kids_phone/manage", op=op, args=args))
             if conn.send_error.called:
                 assert not conn.send_result.called
-                assert conn.send_error.call_args.args[1] == "invalid_request"
+                assert conn.send_error.call_args.args[1] == "access_denied"
                 return None
             return conn.send_result.call_args.args[1]
 

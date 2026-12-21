@@ -7,7 +7,21 @@ class KidsPanel extends HTMLElement {
     }
   }
   async call(op,args={}) {
-    return this.h.callWS({type:"kids_phone/manage",op,args});
+    try{
+      return await this.h.callWS({type:"kids_phone/manage",op,args});
+    }catch(error){
+      if(error?.code==="access_denied"){
+        const main=this.root.querySelector("main");
+        const alert=main.querySelector("#error");
+        alert.textContent="Access denied. Check your Kids Phone permissions with a parent, then refresh.";
+        alert.dataset.denied="true";
+        const retry=document.createElement("button");
+        retry.textContent="Refresh status";
+        retry.onclick=()=>this.refresh();
+        main.replaceChildren(main.querySelector("h1"),alert,retry);
+      }
+      throw error;
+    }
   }
   async refresh(){
     const root=this.root;
@@ -32,7 +46,10 @@ class KidsPanel extends HTMLElement {
     <main><h1>Kids Phone</h1><small>Development preview · Synthetic test households only</small><p id="error" role="alert"></p></main>`;
     const el=(parent,tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;parent.append(node);return node};
     const main=root.querySelector("main");
-    const err=()=>root.querySelector("#error").textContent="Changes could not be confirmed. Refresh before retrying and check your permissions and settings.";
+    const err=()=>{
+      const alert=root.querySelector("#error");
+      if(!alert.dataset.denied)alert.textContent="Changes could not be confirmed. Refresh before retrying and check your permissions and settings.";
+    };
     const btn=(parent,text,onclick)=>{const b=el(parent,"button",text);b.onclick=async()=>{b.disabled=true;try{await onclick()}catch{err()}finally{b.disabled=false}}};
     const field=(parent,title,value="",type="text")=>{const l=el(parent,"label",title+" ");const n=el(l,"input");n.type=type;n.value=value;return n};
     const select=(parent,title,items,value)=>{
@@ -83,6 +100,7 @@ class KidsPanel extends HTMLElement {
         if(["child","family","profile","reset"].includes(op))args.expectedRevision=d.revision;
         await this.call(op,args);
         await this.refresh();
+        if(root.querySelector("#error").textContent)return;
         const success=el(root.querySelector("main"),"p","Saved in Home Assistant. Phones report changes after sync.");
         success.setAttribute("role","status");
         root.querySelector("#error").after(success);

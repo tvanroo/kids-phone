@@ -169,6 +169,92 @@ async def exercise(root):
                         await refresh.click()
                         await page.get_by_text(message,exact=False).wait_for()
                     assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
+                    stage="concurrent policy edits"
+                    other=await context.new_page()
+                    other.set_default_timeout(15000)
+                    await other.goto(origin+"/kids-phone")
+                    other_minutes=other.get_by_label("Offline parent minutes").first
+                    await other_minutes.fill("9")
+                    await page.get_by_label("Offline parent minutes").first.fill("10")
+                    await page.get_by_role("button",name="Save child").click()
+                    await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
+                    await other.get_by_role("button",name="Save child").click()
+                    await other.get_by_text("Changes could not be confirmed.",exact=False).wait_for()
+                    assert await other_minutes.input_value()=="9"
+                    assert (await call("read"))["children"]["Demo"]["overrides"]["offlineMinutes"]==10
+                    await other.get_by_role("button",name="Refresh status").click()
+                    assert await other_minutes.input_value()=="10"
+                    other.once("dialog",lambda dialog: dialog.accept())
+                    await other.get_by_role("button",name="Reset all overrides").click()
+                    await other.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
+                    assert not (await call("read"))["children"]["Demo"]["overrides"]
+                    assert await other_minutes.input_value()==""
+                    await other.close()
+                    await refresh.click()
+                    print("PASS concurrent edit rejection, refresh and reset to inherited settings",flush=True)
+                    stage="delegate unlock only"
+                    helper=next(u for u in await hass.auth.async_get_users() if u.name=="Test Guest")
+                    assert not helper.is_admin
+                    guest_password=secrets.token_urlsafe(32)
+                    await provider.async_add_auth("guardian",guest_password)
+                    guest_credentials=await provider.async_get_or_create_credentials({"username":"guardian"})
+                    await hass.auth.async_link_user(helper,guest_credentials)
+                    await page.get_by_label("Home Assistant user ID").fill(helper.id)
+                    await page.get_by_role("checkbox",name="unlock",exact=True).check()
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await page.get_by_role("button",name="Apply permissions").click()
+                    await page.get_by_role("button",name=helper.id,exact=True).wait_for()
+                    assert (await call("read"))["permissions"][helper.id]==["unlock"]
+                    async def ask():
+                        body={"request":secrets.token_hex(16),"kind":"unlock","status":report["status"]}
+                        assert (await phone(body))["decision"]["state"]=="pending"
+                        return body
+                    first=await ask()
+                    stage="limited guardian login"
+                    separate=await browser.new_context(ignore_https_errors=True,service_workers="block")
+                    await separate.route("**/*",local_only)
+                    guardian=await separate.new_page()
+                    guardian.set_default_timeout(15000)
+                    await guardian.goto(origin+"/kids-phone")
+                    await guardian.locator('input[name="username"]').fill("guardian")
+                    await guardian.locator('input[type="password"]').fill(guest_password)
+                    await guardian.locator('input[type="password"]').press("Enter")
+                    approve=guardian.get_by_role("button",name="Approve",exact=True)
+                    await approve.wait_for()
+                    for text in ("Parent permissions","Shared family contacts","Update agent and launcher together",
+                                 "Pair phone","Save child","Configured apps","Last paired approval consumed"):
+                        assert not await guardian.get_by_text(text,exact=False).count()
+                    stage="limited guardian decision"
+                    await guardian.get_by_label("Minutes",exact=True).fill("1")
+                    await approve.click()
+                    await guardian.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
+                    decision=(await phone(first))["decision"]
+                    assert decision["state"]=="approved" and decision["minutes"]==1
+                    second=await ask()
+                    refresh_guest=guardian.get_by_role("button",name="Refresh status")
+                    await refresh_guest.click()
+                    await approve.wait_for()
+                    stage="withdraw access during active session"
+                    await page.get_by_role("button",name=helper.id,exact=True).click()
+                    await page.get_by_role("checkbox",name="unlock",exact=True).uncheck()
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await page.get_by_role("button",name="Apply permissions").click()
+                    await page.get_by_label("Home Assistant user ID").wait_for()
+                    for _ in range(50):
+                        if not (await call("read"))["permissions"].get(helper.id):
+                            break
+                        await asyncio.sleep(.1)
+                    else: raise AssertionError
+                    await approve.click()
+                    await guardian.get_by_text("Access denied.",exact=False).wait_for()
+                    assert not await guardian.get_by_text("Demo",exact=False).count()
+                    assert not await approve.count()
+                    assert (await phone(second))["decision"]["state"]=="pending"
+                    await refresh_guest.click()
+                    await guardian.get_by_text("Access denied.",exact=False).wait_for()
+                    assert not await guardian.get_by_text("Demo",exact=False).count()
+                    await separate.close()
+                    print("PASS restricted guardian login, approval and live permission withdrawal",flush=True)
                 except Exception as err:
                     print("Browser check failed",stage,type(err).__name__,err.__traceback__.tb_lineno,flush=True)
                     raise RuntimeError("Browser behavior failed") from None

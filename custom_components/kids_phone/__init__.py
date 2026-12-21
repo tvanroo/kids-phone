@@ -211,6 +211,8 @@ async def async_setup_entry(hass, entry):
             connection.send_result(msg["id"],data)
         except StorageError:
             connection.send_error(msg["id"],"storage_error","Could not save settings. Please retry.")
+        except PermissionError:
+            connection.send_error(msg["id"],"access_denied","Check Kids Phone permissions.")
         except errors:
             connection.send_error(msg["id"],"invalid_request","Check permissions, settings and expiration.")
 
