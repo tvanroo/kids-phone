@@ -13,7 +13,7 @@
 | 07 | Households and children | Two isolated servers, independent decisions, multiple devices per child, per-phone revocation and two-emulator pairing | Verify household recovery and migration with enrolled Android clients. |
 | 08 | Editable defaults | Three starter profiles with editable fields | Validate every default, hide ineffective options and finish first run without raw JSON. |
 | 09 | Inheritance | Profile edits, app overrides and clearing overrides | Two-tab stale saves and child override reset tested. Verify legacy profile migrations and preview parity. |
-| 10 | Delegation | Explicit grants and server-side authorization | Two isolated browser logins tested with unlock-only delegation and removal. Native account deactivation blocked unlock and extra time at sync. Verify native entity permissions and already-open sessions. |
+| 10 | Delegation | Explicit grants and server-side authorization | Two isolated browser logins tested with unlock-only delegation and removal. Native account deactivation blocked unlock and extra time at sync. Native entity checks passed with synthetic zones and trackers. Verify already-open sessions. |
 | 11 | Parent access | Online approval, local PIN, retry delay and request expiry | Verify failed attempts, changed time, unavailable server and safe PIN recovery. |
 | 12 | Timed return | Elapsed-time and boot checks with launcher relock, including Android 12 and 16 paired replacement in parent mode, exact alarm setup and access reporting | Verify continuous confinement through process death, alarm permission changes and power saving. |
 | 13 | Offline operation | Last received policy retained | Verify prolonged isolation, role changes and reconciliation without an unrestricted interval. |
@@ -26,7 +26,7 @@
 | 20 | App lifecycle | Owner suspension, parent restoration, lock task withdrawal and per-app observations | Verify alternate entry points, removal outcomes, package changes and recovery after process death. |
 | 21 | App sources | Parent-only system Play and removal settings, device-specific local APK approval and verified owner installation | Verify actual Play flow, file picker, ordinary confirmation and update recovery. |
 | 22 | Apple Music | Generic app visibility and launch controls | Test per-child behavior, playback and available content restrictions. Mark unavailable provider features explicitly. |
-| 23 | Companion | Link an existing tracker per phone and compare tracker and sensor freshness with agent reports | Verify live Companion, permissions and stale reports on hardware. Prevent child access. |
+| 23 | Companion | Link an existing tracker per phone and compare tracker and sensor freshness with agent reports | Synthetic registry entries verified tracker link protection and sensor redaction. Verify live Companion, permissions and stale reports on hardware. Prevent child access. |
 | 24 | Foreground time | Shared Android usage-event accounting, launch checks and Device Owner allowlist timer | Repeat the one-minute emulator cutoff across screen lock, multi-window, clock changes, delayed alarms and parent time. |
 | 25 | Budgets | Shared daily minutes and individual cap on allowed apps | Verify per-app exceptions, duplicate grants, warnings and overlapping caps. |
 | 26 | Schedules | Weekday and weekend hours plus up to 14 local weekly breaks with child inheritance or replacement. Active pause and resumption on a disposable kiosk. | Validate time changes during use, holidays, schedule exceptions and delayed alarms. |

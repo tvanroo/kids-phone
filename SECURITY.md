@@ -2,6 +2,14 @@
 
 This is experimental software. Use disposable emulators and synthetic households. Keep all test services isolated. Never expose the development endpoint to the internet or depend on this build for child safety, emergency access or data retention.
 
+## Zone and Companion permissions
+
+To view or assign a zone, grant both Kids Phone location permission and native Home Assistant read access to that entity. A restricted profile or child shows a notice. Hidden zone identifiers cannot be copied, cleared through a redacted form or recovered through preview. An override can restrict edits to its shared profile. An authorized parent can clear a deleted zone or select a replacement.
+
+Pairing checks zone access when the QR is issued, when the phone requests or renews confirmation and when an adult confirms. Both the issuer and the confirming adult must still have access. A confirmed phone receives the configured boundary independently of the enrolling adult. To stop future delivery, remove the assignment or revoke the phone. Offline phones can retain a previously delivered boundary.
+
+Companion links require device and location permissions plus read access to the current and replacement trackers. Sensor freshness is limited to readable entities from the same Companion device. These checks govern Kids Phone. They do not change access through other Home Assistant dashboards or services.
+
 ## Guardian access changes
 
 Home Assistant checks the approving account and Kids Phone permissions again before sending an unlock or extra-time approval. Approvals saved by older versions without a reviewer expire on reconciliation. Ask again with a fresh request. Removing rights cancels affected approvals even if restored later. An account disabled at delivery cannot authorize a new session. To withdraw access permanently, remove the guardian’s Kids Phone permissions before disabling the account.

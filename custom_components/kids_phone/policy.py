@@ -501,8 +501,20 @@ class Household:
         self.state=state
         self.tickets={}
 
-    def admin(self,user,op,args):
+    def admin(self,user,op,args,*,can_read_zone=None,zone_exists=None):
         s=self.state
+        def restricted(settings):
+            return any("location" not in s["permissions"].get(user,())
+                       or (can_read_zone and not can_read_zone(zone))
+                       for zone in settings.get("zones",()))
+
+        def check(settings, *, assigning=False):
+            if restricted(settings) or (assigning and missing(settings)):
+                raise PermissionError
+
+        def missing(settings):
+            return zone_exists and any(not zone_exists(z) for z in settings["zones"])
+
         right={"companion":"devices","family":"contacts","profile":"profiles","child":"manage","pair":"devices",
                "confirm":"devices","revoke":"devices","permissions":"manage","decision":"unlock",
                "platform_approval":"updates","apk_approval":"updates","update":"updates","preview":"profiles","reset":"profiles"}.get(op)
@@ -573,9 +585,34 @@ class Household:
                     for k,v in snapshot["requests"].items() if v["until"]>now
                     and (v["kind"] not in SCOPED_RIGHTS or SCOPED_RIGHTS[v["kind"]].issubset(rights))
                 }
-            return deepcopy(response)
+            result=deepcopy(response)
+            for profile in result.get("profiles",{}).values():
+                if restricted(profile):
+                    profile["zones"]=[]
+                    profile["school"]["zone"]=""
+                    profile["zoneRestricted"]=True
+            for name,child in result["children"].items():
+                base=s["profiles"][child["profile"]]
+                policy=effective(s,name)
+                if restricted(base) or restricted(policy):
+                    if child["profile"] in result.get("profiles",{}):
+                        result["profiles"][child["profile"]]["editRestricted"]=True
+                    child["zoneRestricted"]=True
+                    overrides=child.get("overrides",{})
+                    overrides.pop("zones",None)
+                    overrides.pop("school",None)
+                elif missing(policy):
+                    child["zoneMissing"]=True
+            for device in result["devices"].values():
+                if result["children"][device["child"]].get("zoneRestricted"):
+                    device.pop("schoolConfigured",None)
+                    (device.get("status") or {}).pop("schoolAccess",None)
+            return result
         authorize(s,user,right)
         if op in ("pair","confirm"):
+            child=args["child"] if op=="pair" else s["devices"][args["device"]]["child"]
+            check(s["profiles"][s["children"][child]["profile"]])
+            check(effective(s,child),assigning=True)
             for needed in ("contacts","location","manage"):
                 authorize(s,user,needed)
         now=int(time.time())
@@ -605,12 +642,14 @@ class Household:
         elif op in ("profile","reset","preview"):
             name=label(args["name"])
             base={"breaks":[],**s["profiles"][args.get("source",name)]}
+            check(base)
+            check(s["profiles"].get(name,{}))
             p=preset(PRESETS.index(name)) if op=="reset" else validate(merge(base,args["settings"]))
-            if p["school"]["zone"]!=s["profiles"].get(name,{}).get("school",{}).get("zone",""):
-                authorize(s,user,"location")
+            check(p,assigning=True)
             affected=[n for n,c in s["children"].items() if c["profile"]==name]
             for child in affected:
-                child_settings(p,s["children"][child]["overrides"])
+                check(effective(s,child))
+                check(child_settings(p,s["children"][child]["overrides"]),assigning=True)
             if op=="preview": return {"affected":affected,"profile":p}
             s["profiles"][name]=p
         elif op=="child":
@@ -622,10 +661,12 @@ class Household:
             if contacts!=previous.get("numbers",[]): authorize(s,user,"contacts")
             if overrides!=previous.get("overrides",{}): authorize(s,user,"profiles")
             if previous and previous["profile"]!=args["profile"]: authorize(s,user,"profiles")
-            old_zone=effective(s,name)["school"]["zone"] if previous else ""
+            if previous:
+                check(effective(s,name))
+                check(s["profiles"][previous["profile"]])
             profile={"breaks":[],**s["profiles"][args["profile"]]}
-            new_zone=child_settings(profile,overrides)["school"]["zone"]
-            if old_zone!=new_zone: authorize(s,user,"location")
+            check(profile)
+            check(child_settings(profile,overrides),assigning=True)
             s["children"][name]={"profile":args["profile"],"numbers":contacts,"overrides":overrides}
         elif op=="pair":
             require(args["child"] in s["children"])

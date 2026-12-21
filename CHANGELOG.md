@@ -6,6 +6,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Fixed
 
+- Protect school zone names, assignments, QR enrollment and Companion links with native Home Assistant entity permissions. Restricted editors see an explanation and cannot overwrite hidden location settings.
+
 - Recheck the approving guardian before delivering parent unlock and extra time. Older approvals without a known reviewer expire. Phones and dashboard request lists receive no reviewer identifier.
 
 ### Added

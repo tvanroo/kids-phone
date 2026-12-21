@@ -497,14 +497,15 @@ class KidsPanel extends HTMLElement {
             el(b,"p","Companion tracker · "+health.tracker.status+" · recent sensors "+count+" of "+health.sensors.length);
             if(health.tracker.last)el(b,"small","Tracker last reported "+new Date(health.tracker.last*1000).toLocaleString());
           }else el(b,"p","Companion tracker · unlinked");
-          if(can("devices")){
+          if(v.trackerRestricted)el(b,"small","Changing this link requires Home Assistant access to the linked tracker.");
+          if(can("devices")&&!v.trackerRestricted){
             const choices={"":"No linked tracker"};
             for(const key of d.trackers||[])choices[key]=key;
             const tracker=select(b,"Companion device",choices,v.companion||"");
             btn(b,"Save tracker link",()=>save("companion",{device:id,tracker:tracker.value}));
           }
         }
-        if(enroll&&!v.confirmed){
+        if(enroll&&!v.confirmed&&!d.children[v.child]?.zoneRestricted&&!d.children[v.child]?.zoneMissing){
           const entry=field(b,"Confirmation code","", "password");
           entry.autocomplete="one-time-code";
           entry.spellcheck=false;
@@ -677,10 +678,16 @@ class KidsPanel extends HTMLElement {
         btn(b,"Save family list",()=>save("family",{numbers:parse(n.value)}));
       }
       el(main,"h2","Children");
+      const editableProfiles=Object.keys(d.profiles||{}).filter(k=>!d.profiles[k].zoneRestricted);
+      const zoneNotice="Editing and pairing require Kids Phone location permission and Home Assistant access to the configured zones.";
       for(const [name,c] of Object.entries(d.children)){
         const b=block(name+" · "+c.profile);
+        if(c.zoneRestricted){
+          el(b,"p",zoneNotice);
+          continue;
+        }
         if(can("manage")){
-          const names=Object.fromEntries(Object.keys(d.profiles).map(k=>[k,k]));
+          const names=Object.fromEntries(editableProfiles.map(k=>[k,k]));
           const profile=select(b,"Profile",names,c.profile);
           profile.disabled=!can("profiles");
           const n=can("contacts")?field(b,"Additional approved numbers",c.numbers.join(", ")):null;
@@ -747,7 +754,8 @@ class KidsPanel extends HTMLElement {
             await save("child",args);
           });
         }
-        if(enroll){
+        if(c.zoneMissing)el(b,"p","A configured zone is missing. Restore it in Home Assistant or update the school zone before pairing.");
+        else if(enroll){
           const l=field(b,"Local HTTPS address",location.origin);
           const e=field(b,"External HTTPS address");
           btn(b,"Pair phone",async()=>{
@@ -778,8 +786,9 @@ class KidsPanel extends HTMLElement {
         });
         const b=block("Add a child");const n=field(b,"Display name");
         const p=el(b,"select");p.ariaLabel="Profile";
-        Object.keys(d.profiles).forEach(x=>el(p,"option",x));
-        btn(b,"Add child",()=>{if(d.children[n.value.trim()])throw Error();return save("child",{name:n.value.trim(),profile:p.value})});
+        editableProfiles.forEach(x=>el(p,"option",x));
+        if(!editableProfiles.length)el(b,"small",zoneNotice);
+        else btn(b,"Add child",()=>{if(d.children[n.value.trim()])throw Error();return save("child",{name:n.value.trim(),profile:p.value})});
       }
       if(can("profiles")){
         el(main,"h2","Starter profiles");
@@ -787,6 +796,10 @@ class KidsPanel extends HTMLElement {
           const holder=el(main,"section");
           const b=el(holder,"details");
           el(b,"summary",name+" · "+p.weekday+" min weekdays · "+p.weekend+" min weekends");
+          if(p.zoneRestricted||p.editRestricted){
+            el(b,"p",zoneNotice);
+            continue;
+          }
           const f={};
           btn(b,"Duplicate",async()=>{
             const copy=prompt("New profile name")?.trim();

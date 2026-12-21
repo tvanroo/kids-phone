@@ -211,3 +211,36 @@ def test_expired_and_confirmed_devices_cannot_renew(home,monkeypatch):
             monkeypatch.setattr("custom_components.kids_phone.policy.time.time",lambda: deadline)
             with pytest.raises(ValueError):
                 home.phone(device,key,{"renewConfirmation":True})
+
+
+def test_restricted_zone_sources_overrides_and_profile_cleanup(home):
+    import json
+
+    zone = "zone.example"
+    settings = dict(school=dict(zone=zone), zones=[zone])
+    home.admin("parent", "permissions", dict(user="editor", rights=["profiles", "manage"]))
+    home.admin("parent", "profile", dict(name="Teens", settings=settings))
+    home.admin("parent", "child", dict(name="Demo", profile="Young Kids", overrides=settings))
+    response = home.admin("editor", "read", {})
+    assert zone not in json.dumps(response)
+    assert response["profiles"]["Teens"]["zoneRestricted"]
+    assert response["profiles"]["Young Kids"]["editRestricted"]
+    assert response["children"]["Demo"]["zoneRestricted"]
+    for op, args in [
+        ("preview", dict(name="Copy", source="Teens", settings={})),
+        ("profile", dict(name=" Teens ", source="Older Kids", settings={})),
+        ("reset", dict(name="Teens")),
+        ("profile", dict(name="Young Kids", settings={"weekday":40})),
+        ("child", dict(name="Demo", profile="Young Kids", overrides={})),
+        ("profile", dict(name="Older Kids", settings={"zones":[zone]})),
+    ]:
+        with pytest.raises(PermissionError):
+            home.admin("editor", op, args)
+    assert home.admin("parent", "read", {})["children"]["Demo"]["overrides"] == settings
+    absent = dict(zone_exists=lambda key: False)
+    assert home.admin("parent", "read", {}, **absent)["children"]["Demo"]["zoneMissing"]
+    with pytest.raises(PermissionError):
+        home.admin("parent", "pair", dict(child="Demo", hosts=["https://example.org"]), **absent)
+    home.admin("parent", "child", dict(name="Demo", profile="Young Kids", overrides={}), **absent)
+    home.admin("parent", "reset", dict(name="Teens"), **absent)
+    assert zone not in json.dumps(home.admin("parent", "read", {}))

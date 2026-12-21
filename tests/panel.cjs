@@ -918,3 +918,18 @@ test("network settings distinguish policy drift, no VPN and stale observations",
   phone.status.owner=false;
   assert.match(await text(),/Ordinary installation cannot enforce DNS/);
 });
+
+test("restricted locations cannot be overwritten through redacted controls",async()=>{
+  const {root}=await render({
+    revision:1,rights:["manage","profiles","contacts","devices","location"],family:[],permissions:{},
+    profiles:{Primary:{weekday:30,weekend:45,zoneRestricted:true}},
+    children:{Demo:{profile:"Primary",zoneRestricted:true}},
+    devices:{pending:{child:"Demo",confirmed:false},other:{child:"Demo",confirmed:true,trackerRestricted:true}}
+  });
+  assert.equal(root.querySelector("#error").textContent,"");
+  assert.match(root.textContent,/Home Assistant access to the configured zones/);
+  assert.match(root.textContent,/access to the linked tracker/);
+  const buttons=Array.from(root.querySelectorAll("button"),button=>button.textContent);
+  for(const label of ["Confirm phone","Pair phone","Add child","Save child","Duplicate","Save tracker link"])
+    assert.ok(!buttons.includes(label),label);
+});

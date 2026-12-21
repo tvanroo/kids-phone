@@ -16,6 +16,78 @@ import segno
 from live_home import COMPONENT, ROOT, instance, integration
 
 
+async def issue_ticket(admin, origin, *, as_guest=False):
+    # Capture the real QR payload for this household in memory only.
+    payload=[]
+    make=segno.make
+    def capture(raw,**kwargs):
+        payload.append(json.loads(raw)["ticket"])
+        return make(raw,**kwargs)
+    with patch.object(segno,"make",capture):
+        await admin("pair",child="Demo",hosts=[origin],as_guest=as_guest)
+    ticket,=payload
+    return ticket
+
+
+async def zone_permissions(hass, admin, helper, origin):
+    """A full Kids Phone delegation cannot substitute for native entity access."""
+    from homeassistant.auth.permissions.const import POLICY_READ
+
+    zone="zone.synthetic_school"
+    hass.states.async_set(zone,"0",dict(latitude=0,longitude=0,radius=90))
+    assert not helper.groups and not helper.permissions.check_entity(zone,POLICY_READ)
+    rights=(await admin("read"))["rights"]
+    assert (await admin("permissions",user=helper.id,rights=rights))["ok"]
+    assert set((await admin("read",as_guest=True))["rights"])==set(rights)
+
+    profile="Young Kids"
+    settings={"school":{"zone":zone},"zones":[zone]}
+    for op in ("preview","profile"):
+        await admin(op,denied=True,name=profile,settings=settings)
+    await admin("child",denied=True,name="Demo",profile=profile,overrides=settings)
+    ticket=await issue_ticket(admin,origin,as_guest=True)
+    assert (await admin("profile",name=profile,settings=settings))["ok"]
+    owner=await admin("read")
+    assert zone in owner["availableZones"]
+    assert owner["profiles"][profile]["school"]["zone"]==zone
+    guest=await admin("read",as_guest=True)
+    assert zone not in json.dumps(guest)
+    await admin("preview",denied=True,name=profile,settings={})
+    await admin("child",denied=True,name="Other",profile=profile)
+    await admin("pair",denied=True,child="Demo",hosts=[origin])
+    assert (await admin("read"))["revision"]==owner["revision"]
+    return ticket
+
+
+async def tracker_permissions(hass,admin,device):
+    """Synthetic Companion entries in real HA registries, without a handset."""
+    from homeassistant.helpers import device_registry, entity_registry
+
+    entry,=hass.config_entries.async_entries("kids_phone")
+    phone=device_registry.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,identifiers={("mobile_app","synthetic")})
+    def register(domain):
+        entity=entity_registry.async_get(hass).async_get_or_create(
+            domain,"mobile_app","synthetic",device_id=phone.id,suggested_object_id="synthetic")
+        hass.states.async_set(entity.entity_id,"private_value",{"latitude":0,"longitude":0})
+        return entity.entity_id
+    tracker=register("device_tracker")
+    register("sensor")
+    await admin("companion",denied=True,device=device,tracker=tracker)
+    assert (await admin("companion",device=device,tracker=tracker))["ok"]
+    owner=(await admin("read"))["devices"][device]
+    assert owner["companion"]==tracker and "private_value" not in json.dumps(owner)
+    assert owner["companionHealth"]["sensors"][0]["status"]=="recent"
+    guest=await admin("read",as_guest=True)
+    assert tracker not in json.dumps(guest) and not guest["trackers"]
+    assert guest["devices"][device]["trackerRestricted"]
+    assert not guest["devices"][device]["companionHealth"]["sensors"]
+    await admin("companion",denied=True,device=device,tracker="")
+    assert (await admin("read"))["devices"][device]["companion"]==tracker
+    assert (await admin("companion",device=device,tracker=""))["ok"]
+    return True
+
+
 async def serve(pipe, minutes):
     with tempfile.TemporaryDirectory() as directory:
         root=Path(directory)
@@ -32,22 +104,17 @@ async def serve(pipe, minutes):
                 if command is None:
                     return
                 op,args=command
-                if op=="delegate":
+                if op=="zone_permissions":
+                    pipe.send(await zone_permissions(hass,admin,helper,origin))
+                elif op=="tracker_permissions":
+                    pipe.send(await tracker_permissions(hass,admin,args["device"]))
+                elif op=="delegate":
                     pipe.send(await admin("permissions",user=helper.id,rights=["manage","unlock"]))
                 elif op=="deactivate":
                     await hass.auth.async_deactivate_user(helper)
                     pipe.send(not helper.is_active)
                 elif op=="pair":
-                    # Use the actual one-time payload generated for this household, in memory only.
-                    payload=[]
-                    make=segno.make
-                    def capture(raw,**kwargs):
-                        payload.append(json.loads(raw)["ticket"])
-                        return make(raw,**kwargs)
-                    with patch.object(segno,"make",capture):
-                        await admin("pair",child="Demo",hosts=[origin])
-                    ticket,=payload
-                    pipe.send(ticket)
+                    pipe.send(await issue_ticket(admin,origin))
                 else:
                     pipe.send(await admin(op,**args))
 
@@ -101,18 +168,36 @@ def household(minutes):
 async def exercise():
     with household(25) as (left,first), household(40) as (right,second):
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as client:
-            async def enroll(admin,phone,other,device,key):
+            async def enroll(admin,phone,other,device,key,*,restricted=False):
                 ticket={"ticket":admin("pair")}
                 await other(client,device,key,ticket,403)
                 pending=await phone(client,device,key,ticket)
                 assert pending["pending"] and "policy" not in pending
-                assert admin("confirm",device=device,confirmation=pending["confirmation"])["ok"]
+                args=dict(device=device,confirmation=pending["confirmation"])
+                if restricted:
+                    # Neither a correct code nor repeated guesses confer native access.
+                    admin("confirm",denied=True,**args)
+                    for _ in range(3):
+                        admin("confirm",denied=True,device=device,confirmation="wrong",reportAttempts=True)
+                    wrong=admin("confirm",device=device,confirmation="wrong",reportAttempts=True)
+                    assert wrong=={"ok":False,"remaining":2}
+                assert admin("confirm",**args)["ok"]
+                if restricted:
+                    reply=await phone(client,device,key)
+                    assert reply["boundary"]==dict(id="zone.synthetic_school",latitude=0,longitude=0,radius=90)
+                    print("PASS native zone permissions, enrollment and authorized boundary delivery")
 
             shared_id,extra_id=secrets.token_hex(16),secrets.token_hex(16)
             a,b,extra=(secrets.token_hex(32) for _ in range(3))
             await enroll(left,first,second,shared_id,a)
             await enroll(left,first,second,extra_id,extra)
-            await enroll(right,second,first,shared_id,b)
+            # The guest could enroll before the owner assigned the zone. The QR is now stale.
+            ticket=right("zone_permissions")
+            await second(client,shared_id,b,{"ticket":ticket},403)
+            assert not right("read")["devices"]
+            await enroll(right,second,first,shared_id,b,restricted=True)
+            assert right("tracker_permissions",device=shared_id)
+            print("PASS native tracker access, sensor privacy and link protection")
             await first(client,shared_id,b,expected=403)
             await second(client,shared_id,a,expected=403)
             assert set(left("read")["devices"])=={shared_id,extra_id}

@@ -15,7 +15,7 @@ async def async_setup_entry(hass, entry):
     from homeassistant.helpers.storage import Store
     from homeassistant.helpers import entity_registry
     from homeassistant.auth.permissions.const import POLICY_READ
-    from .policy import RIGHTS, Household, initial, attach_boundary, companion_health, digest
+    from .policy import RIGHTS, Household, initial, effective, attach_boundary, companion_health, digest
 
     def mobile_entities(user):
         registry=entity_registry.async_get(hass)
@@ -60,10 +60,22 @@ async def async_setup_entry(hass, entry):
     class StorageError(Exception):
         """The transaction could not be verified."""
 
-    async def check_issuer(device):
+    async def check_issuer(device, state=None):
         issuer=await hass.auth.async_get_user(device["issuer"])
         if not issuer or not issuer.is_active or issuer.system_generated:
             raise PermissionError
+
+        if state is not None:
+            rights=state["permissions"].get(device["issuer"],())
+            if not {"contacts","location","manage","devices"}.issubset(rights):
+                raise PermissionError
+            profile=state["children"][device["child"]]["profile"]
+            for zone in state["profiles"][profile]["zones"]:
+                if not issuer.permissions.check_entity(zone.lower(),POLICY_READ):
+                    raise PermissionError
+            for zone in effective(state,device["child"])["zones"]:
+                if not issuer.permissions.check_entity(zone,POLICY_READ) or zone not in hass.states.async_entity_ids("zone"):
+                    raise PermissionError
 
     async def change(callback, *, phone=False, request_device=None, claims=None):
         async with lock:
@@ -73,7 +85,7 @@ async def async_setup_entry(hass, entry):
             if isawaitable(response):
                 response=await response
             if phone and response.get("pending"):
-                await check_issuer(candidate.state["devices"][request_device])
+                await check_issuer(candidate.state["devices"][request_device],candidate.state)
             if phone:
                 decision=response.get("decision",{})
                 if decision.get("kind")=="unlock" and decision["state"]=="approved":
@@ -156,6 +168,10 @@ async def async_setup_entry(hass, entry):
                 return {"ok":True}
             uid=connection.user.id
             op=msg["op"]
+            def admin():
+                return h.admin(uid,op,msg["args"],
+                               can_read_zone=lambda z: connection.user.permissions.check_entity(z.lower(),POLICY_READ),
+                               zone_exists=lambda z: z in hass.states.async_entity_ids("zone"))
             grants=h.state["permissions"]
             can_notify={"manage","unlock"}.issubset(grants.get(uid,()))
             if op=="request_events":
@@ -190,12 +206,19 @@ async def async_setup_entry(hass, entry):
                     h.state["events"]=events+[{"at":now,"actor":uid,"operation":"recover"}]
                     return {"ok":True}
                 if orphaned:
-                    data=h.admin(uid,"read",{}) if grants.get(uid) else {}
+                    data=admin() if grants.get(uid) else {}
                     return dict(data,recovery=True)
             if op=="recover": raise PermissionError
             if op=="confirm" and uid in grants and "devices" in grants[uid]:
-                await check_issuer(h.state["devices"][msg["args"]["device"]])
-            data=h.admin(uid,op,msg["args"])
+                await check_issuer(h.state["devices"][msg["args"]["device"]],h.state)
+            if op=="companion":
+                current=h.state["devices"][msg["args"]["device"]].get("companion")
+                if current and not connection.user.permissions.check_entity(current,POLICY_READ):
+                    raise PermissionError
+                tracker=msg["args"].get("tracker")
+                if tracker and tracker not in mobile_entities(connection.user):
+                    raise PermissionError
+            data=admin()
             if op=="apk_approval" and not msg["args"].get("cancel"):
                 grant=h.state["devices"][msg["args"]["device"]]["apkApproval"]
                 if handoff:=grant.get("handoff"):
@@ -206,8 +229,6 @@ async def async_setup_entry(hass, entry):
                 data["requestEvents"]=h.state.get("requestEvents",False)
             return data
         try:
-            if msg["op"]=="companion" and msg["args"].get("tracker"):
-                if msg["args"]["tracker"] not in mobile_entities(connection.user): raise PermissionError
             if msg["op"]=="permissions":
                 target=await hass.auth.async_get_user(msg["args"]["user"])
                 if not target or not target.is_active or target.system_generated: raise PermissionError
@@ -227,6 +248,8 @@ async def async_setup_entry(hass, entry):
                     if not tracker: continue
                     if tracker not in entities:
                         device.pop("companion")
+                        if not connection.user.permissions.check_entity(tracker,POLICY_READ):
+                            device["trackerRestricted"]=True
                         device["companionHealth"]={"tracker":{"status":"unavailable"},"sensors":[]}
                         continue
                     sensors=[k for k,group in entities.items() if group==entities[tracker] and
