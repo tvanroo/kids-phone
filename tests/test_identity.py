@@ -1,0 +1,95 @@
+import secrets
+
+import pytest
+
+from hosted.identity import dispatch, initialize, DAY
+
+
+@pytest.fixture
+def api(tmp_path):
+    db = tmp_path / "stage.sqlite"
+    initialize(db)
+    def call(op, key="", at=0, **args):
+        return dispatch(db, key, dict(op=op, **args), 1800000000+at)
+    call.db = db
+    return call
+
+
+def register(api, name="primary"):
+    return api("register",name=name,phrase=secrets.token_urlsafe(24))
+
+
+def test_recovery_replaces_sessions_and_codes(api):
+    account, key = register(api)
+    phrase = secrets.token_urlsafe(24)
+    invite = api("invite",key,name="guest",role="parent")[0]["invitation"]
+    replacement, new = api("recover",name="primary",code=account["recovery"],phrase=phrase)
+    assert replacement["recovery"] != account["recovery"]
+    assert api("read",key)[0]["signedOut"]
+    assert api("read",new)[0]["role"] == "owner"
+    with pytest.raises(ValueError):
+        api("recover",name="primary",code=account["recovery"],phrase=phrase)
+    with pytest.raises(ValueError):
+        api("join",name="guest",code=invite,phrase=phrase)
+    api("logout",new)
+    assert api("read",new)[0]["signedOut"]
+    initialize(api.db)
+    _, logged = api("login",name="PRIMARY",phrase=phrase)
+    assert api("read",logged,at=DAY//2)[0]["signedOut"]
+    for value in [phrase,key,logged,account["recovery"],replacement["recovery"],invite]:
+        assert value.encode() not in api.db.read_bytes()
+
+
+@pytest.mark.parametrize("role",["parent","viewer"])
+def test_roles_invites_revocation_and_household_boundaries(api,role):
+    a, key = register(api)
+    b, other = register(api,"another")
+    with pytest.raises(ValueError):
+        api("invite",key,name="extra",role="owner")
+    def invite():
+        return api("invite",key,name="extra",role=role)[0]["invitation"]
+    code = invite()
+    def join(code, name="extra", at=0):
+        return api("join",name=name,phrase=secrets.token_urlsafe(24),code=code,at=at)
+    with pytest.raises(ValueError):
+        join(code,"wrong")
+    api("remove",key,name="extra")
+    with pytest.raises(ValueError):
+        join(code)
+    code = invite()
+    with pytest.raises(ValueError):
+        join(code,at=DAY)
+    newcode = invite()
+    guest, session = join(newcode)
+    assert guest["role"] == role and "events" not in guest and "members" not in guest
+    assert guest["plan"]["id"] == a["plan"]["id"] != b["plan"]["id"]
+    with pytest.raises(ValueError):
+        join(newcode)
+    for op in ("invite","subscribe","cancel","stop_renewal","remove","tick"):
+        with pytest.raises(ValueError):
+            api(op,session,period=a["plan"]["id"],acceptAnnual=True,name="primary",role="owner")
+    args = dict(name="Demo",profile="Young Kids",revision=1)
+    with pytest.raises(ValueError):
+        api("child",session,period=b["plan"]["id"],**args)
+    if role == "viewer":
+        with pytest.raises(ValueError):
+            api("child",session,period=a["plan"]["id"],**args)
+    else:
+        api("child",session,period=a["plan"]["id"],**args)
+        assert "Demo" in api("read",key)[0]["children"]
+    assert not api("read",other)[0]["children"]
+    api("remove",other,name="extra")
+    assert api("read",session)[0]["role"] == role
+    api("remove",key,name="extra")
+    assert api("read",session)[0]["signedOut"]
+
+
+def test_login_throttle(api):
+    phrase = secrets.token_urlsafe(24)
+    api("register",name="primary",phrase=phrase)
+    for _ in range(5):
+        with pytest.raises(ValueError):
+            api("recover",name="primary",code=secrets.token_urlsafe(24),phrase=phrase)
+    with pytest.raises(ValueError):
+        api("login",name="primary",phrase=phrase)
+    assert api("login",name="primary",phrase=phrase,at=300)[0]["role"] == "owner"

@@ -1,0 +1,135 @@
+"""Local staging identities. Session, invitation and recovery values are shown once."""
+from contextlib import closing
+import hashlib
+import re
+import secrets
+import sqlite3
+
+from custom_components.kids_phone.policy import require
+from .service import transact, DAY
+
+
+def initialize(db):
+    with closing(sqlite3.connect(db)) as con:
+        con.executescript("""
+        CREATE TABLE IF NOT EXISTS parents (
+            name TEXT PRIMARY KEY, tenant TEXT, role TEXT, salt BLOB, verifier BLOB, recovery BLOB);
+        CREATE TABLE IF NOT EXISTS sessions (id BLOB PRIMARY KEY, name TEXT, expires INTEGER);
+        CREATE TABLE IF NOT EXISTS invites (
+            id BLOB PRIMARY KEY, tenant TEXT, name TEXT, role TEXT, expires INTEGER, UNIQUE(tenant,name));
+        CREATE TABLE IF NOT EXISTS failures (name TEXT, at INTEGER);
+        """)
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).digest()
+
+
+def derive(value, salt):
+    require(type(value) is str and 15 <= len(value) <= 256 and value.strip())
+    return hashlib.scrypt(value.encode(), salt=salt, n=2**17, r=8, p=1, maxmem=192*1024**2)
+
+
+def username(data):
+    name = data["name"].lower().strip()
+    require(re.fullmatch("[a-z0-9][a-z0-9._-]{2,39}", name))
+    return name
+
+
+def identify(con, data, now):
+    op, name = data["op"], username(data)
+    con.execute("DELETE FROM failures WHERE at<=?", (now-300,))
+    require(con.execute("SELECT count(*) FROM failures WHERE name=?", (name,)).fetchone()[0] < 5)
+    row = con.execute("SELECT * FROM parents WHERE name=?", (name,)).fetchone()
+    recovery = None
+    if op in ("register", "join"):
+        require(not row)
+        if op == "join":
+            invite = con.execute("DELETE FROM invites WHERE id=? AND name=? AND expires>? RETURNING tenant,role",
+                                 (digest(data["code"]), name, now)).fetchone()
+            require(invite)
+            tenant, role = invite
+        else:
+            tenant, role = secrets.token_hex(24), "owner"
+        salt = secrets.token_bytes(16)
+        recovery = secrets.token_urlsafe(32)
+        con.execute("INSERT INTO parents VALUES(?,?,?,?,?,?)",
+                    (name, tenant, role, salt, derive(data["phrase"],salt), digest(recovery)))
+    else:
+        valid = False
+        if op == "login":
+            check = derive(data["phrase"],row[3] if row else bytes(16))
+            valid = row and secrets.compare_digest(check,row[4])
+        elif op == "recover":
+            valid = row and secrets.compare_digest(digest(data["code"]),row[5])
+        if not valid:
+            con.execute("INSERT INTO failures VALUES(?,?)",(name,now))
+            con.commit()
+            raise ValueError("Invalid account")
+        tenant, role = row[1:3]
+        if op == "recover":
+            recovery = secrets.token_urlsafe(32)
+            salt = secrets.token_bytes(16)
+            con.execute("UPDATE parents SET salt=?,verifier=?,recovery=? WHERE name=?",
+                        (salt,derive(data["phrase"],salt),digest(recovery),name))
+            con.execute("DELETE FROM sessions WHERE name=?",(name,))
+            if role == "owner":
+                con.execute("DELETE FROM invites WHERE tenant=?",(tenant,))
+    con.execute("DELETE FROM failures WHERE name=?",(name,))
+    key = secrets.token_urlsafe(32)
+    con.execute("INSERT INTO sessions VALUES(?,?,?)",(digest(key),name,now+12*3600))
+    return name,tenant,role,key,recovery
+
+
+def dispatch(db, cookie, data, now):
+    op = data["op"]
+    with closing(sqlite3.connect(db,isolation_level=None)) as con:
+        con.execute("BEGIN IMMEDIATE")
+        con.execute("DELETE FROM sessions WHERE expires<=?",(now,))
+        con.execute("DELETE FROM invites WHERE expires<=?",(now,))
+        key = recovery = invitation = None
+        if op in ("register","join","login","recover"):
+            name,tenant,role,key,recovery = identify(con,data,now)
+            op = "trial" if op == "register" else "read"
+            data = {"op":op}
+        else:
+            who = con.execute("SELECT name,tenant,role FROM sessions JOIN parents USING(name) WHERE id=?",
+                              (digest(cookie),)).fetchone()
+            if op == "logout" or not who:
+                con.execute("DELETE FROM sessions WHERE id=?", (digest(cookie),))
+                con.commit()
+                return {"signedOut": True}, ""
+            name,tenant,role = who
+        require(op != "tick")
+        require(role == "owner" or op == "read" or role == "parent" and op in ("child","contact"))
+        if op in ("invite","remove"):
+            target = username(data)
+            require(name != target)
+            if op == "invite":
+                require(data["role"] in ("parent","viewer"))
+                require(not con.execute("SELECT 1 FROM parents WHERE name=?", (target,)).fetchone())
+                invitation = secrets.token_urlsafe(32)
+                con.execute("INSERT OR REPLACE INTO invites VALUES(?,?,?,?,?)",
+                            (digest(invitation),tenant,target,data["role"],now+DAY))
+            else:
+                con.execute("DELETE FROM invites WHERE tenant=? AND name=?",(tenant,target))
+                if con.execute("DELETE FROM parents WHERE name=? AND tenant=? AND role!='owner'",
+                               (target,tenant)).rowcount:
+                    con.execute("DELETE FROM sessions WHERE name=?",(target,))
+            data = {"op":"read"}
+        result = transact(con,tenant,data,now)
+        result.update(user=name,role=role)
+        if recovery:
+            result["recovery"] = recovery
+        if invitation:
+            result["invitation"] = invitation
+        if role == "owner":
+            result["members"] = con.execute(
+                "SELECT name,role,0 FROM parents WHERE tenant=? UNION ALL "
+                "SELECT name,role,expires FROM invites WHERE tenant=?", (tenant,tenant)).fetchall()
+        else:
+            for field in ("events","quote","price"):
+                result.pop(field)
+            result["plan"] = {"id":result["plan"]["id"]}
+        con.commit()
+        return result,key

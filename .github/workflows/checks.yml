@@ -13,7 +13,7 @@ jobs:
       - run: python3 scripts/public_check.py
       - run: node --check custom_components/kids_phone/panel.js
       - run: python3 -m pip install pytest==8.4.2
-      - run: python3 -m pytest -q tests/test_hosted.py tests/test_policy.py tests/test_directory.py tests/test_breaks.py tests/test_package_limits.py tests/test_apk_approval.py tests/test_app_reports.py tests/test_time_requests.py tests/test_approval_history.py tests/test_public_check.py
+      - run: python3 -m pytest -q tests/test_hosted.py tests/test_identity.py tests/test_policy.py tests/test_directory.py tests/test_breaks.py tests/test_package_limits.py tests/test_apk_approval.py tests/test_app_reports.py tests/test_time_requests.py tests/test_approval_history.py tests/test_public_check.py
       - name: Exercise the management panel with a simulated connection
         run: |
           npm install --prefix "$RUNNER_TEMP/panel" --no-audit --no-fund --ignore-scripts jsdom@26.1.0

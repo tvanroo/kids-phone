@@ -6,9 +6,17 @@
 <p id="error" role="alert"></p>
 <section id="welcome" hidden><small>ONE PLAN FOR THE WHOLE FAMILY</small>
 <h1>Set up your family</h1><p>Start with 30 days free. No card required. Your trial ends automatically.</p>
-<button id="start">Start free trial</button><p>$19.99 a year if you subscribe. Cancel anytime for an automatic refund of unused time.</p></section>
+<form id="access"><label>Parent username<input name="name" required autocomplete="username" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,39}"></label>
+<label>Passphrase (15 or more characters)<input name="phrase" type="password" required minlength="15" maxlength="256" autocomplete="current-password"></label>
+<button value="register">Start free trial</button><button value="login" class="quiet">Sign in</button>
+<details><summary>Join a family or recover access</summary>
+<p>Enter the invited username or your existing username above. Choose a new passphrase.</p>
+<label>Invitation or recovery code<input name="code" autocomplete="off"></label>
+<button value="join">Join family</button><button value="recover" class="quiet">Recover account</button></details></form><p>$19.99 a year if you subscribe. Cancel anytime for an automatic refund of unused time.</p></section>
 <section id="dashboard" hidden>
-<nav><button data-tab="family">Family</button><button data-tab="contacts">Contacts</button><button data-tab="billing">Subscription</button></nav>
+<div id="account"></div><button class="quiet" id="logout">Sign out</button>
+<article id="notice" hidden><p id="instructions"></p><code id="once"></code><br><button id="hide">Done</button></article>
+<nav><button data-tab="family">Family</button><button data-tab="contacts">Contacts</button><button data-tab="parents">Parents</button><button data-tab="billing">Subscription</button></nav>
 <section id="family"><h1>Your family</h1><p id="status"></p><div id="people"></div>
 <form id="child"><h2>Add a child</h2><label>First name<input name="name" required maxlength="64"></label>
 <label>Starting profile<select name="profile" id="profiles"></select></label><button>Add child</button></form>
@@ -18,6 +26,10 @@
 <label>International number<input name="number" type="tel" placeholder="+1 202 555 0100" required></label>
 <label>Postal address (optional)<input name="address" maxlength="160"></label>
 <label>Share with<select id="scope"></select></label><button>Save contact</button></form></section>
+<section id="parents" hidden><h1>Parent access</h1><div id="members"></div>
+<form id="invite"><label>Invited username<input name="name" required maxlength="40" minlength="3"></label>
+<label>Access<select name="role"><option value="viewer">View family and contacts</option><option value="parent">Manage children and contacts</option></select></label>
+<button>Create invitation</button></form></section>
 <section id="billing" hidden><h1>Subscription</h1><article><h2>Family · $19.99 per year</h2>
 <p id="term"></p><p id="value"></p><button id="subscribe">Simulate annual subscription</button>
 <button class="quiet" id="stop">Turn off renewal</button><button class="quiet" id="cancel">Cancel subscription</button></article>

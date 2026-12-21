@@ -18,21 +18,47 @@ function render(s) {
   const p = s.plan;
   el("welcome").hidden = !!p;
   el("dashboard").hidden = !p;
-  if (!p) return;
+  if (!p) {
+    if (el("account").textContent) location.reload();
+    return;
+  }
+  const owner = s.role==="owner";
+  el("account").textContent=s.user+" · "+s.role;
+  for(const id of ["parents","billing"]) document.querySelector('[data-tab="'+id+'"]').hidden=!owner;
+  el("notice").hidden=!(s.recovery || s.invitation);
+  el("once").textContent=s.recovery || s.invitation || "";
+  el("instructions").textContent=s.invitation?"Share this one-use code privately with the invited parent. It expires in 24 hours.":
+    "Save your one-use recovery code now. We cannot show it again.";
+  delete s.recovery;
+  delete s.invitation;
+  el("members").replaceChildren();
+  for (const [name,role,expires] of s.members || []) {
+    const row=document.createElement("article");
+    row.textContent=name+" · "+role+(expires?" · invitation pending ":" ");
+    if(role!=="owner"){
+      const remove=document.createElement("button");
+      remove.textContent=expires?"Revoke invitation":"Remove access";
+      remove.onclick=()=>confirmAction("Remove "+name+"?","This ends access immediately.","Remove",()=>send("remove",{name}));
+      row.append(remove);
+    }
+    el("members").append(row);
+  }
   const trial = p.kind === "trial";
   const end = date(p.end);
-  const summary = !s.available ? "Cloud access ended. You can still export your data." :
+  const summary = !owner ? (s.available?"Family access active":"Cloud access ended") : !s.available ? "Cloud access ended. You can still export your data." :
     trial ? "Free trial ends " + end + ". No automatic charge." :
     (p.renew ? "Renews for " + money(s.price) + " on " : "Renewal off. Access ends ") + end + ".";
   el("status").textContent = el("term").textContent = summary;
+  if(owner){
   el("subscribe").hidden = !trial;
   el("stop").hidden = !s.available || !p.renew;
   el("cancel").hidden = !s.available || trial;
   el("value").textContent = p.cancelled !== null ? "Simulated refund issued · " + money(p.returned) :
     trial ? "No card on file." : s.available ? "Refund if you cancel now · " + money(s.quote) : "";
+  }
   const kids = Object.keys(s.children);
-  el("child").hidden = !s.available;
-  el("contact").hidden = !s.available || !kids.length;
+  el("child").hidden = !s.available || s.role==="viewer";
+  el("contact").hidden = !s.available || s.role==="viewer" || !kids.length;
   el("empty").hidden = !!kids.length || !s.available;
   el("profiles").replaceChildren(...s.profiles.map(name => new Option(name,name)));
   el("scope").replaceChildren(new Option("Whole family",""), ...kids.map(k=>new Option(k+" only",k)));
@@ -45,7 +71,7 @@ function render(s) {
   }
   cards("people",kids.map(k=>k+" · "+s.children[k].profile+" · No phone paired"));
   cards("book",s.contacts.map(c=>[c.name,c.number,c.address,c.child || "Whole family"].filter(Boolean).join(" · ")));
-  cards("history",s.events.slice().reverse().map(([event,cents,when])=>
+  cards("history",(s.events||[]).slice().reverse().map(([event,cents,when])=>
     date(when)+" · "+event+(cents ? " · "+money(cents) : "")));
 }
 async function send(op, fields={}) {
@@ -60,7 +86,8 @@ async function send(op, fields={}) {
     render(state);
     return true;
   } catch {
-    el("error").textContent = op==="contact" ? "Check the number, including country code, and look for an existing contact." :
+    el("error").textContent = ["register","join","login","recover"].includes(op) ?
+      "Check your username, passphrase and any code. After five failed attempts, wait five minutes." : op==="contact" ? "Check the number, including country code, and look for an existing contact." :
       "Couldn’t confirm this change. Refresh to check the latest status before trying again.";
     return false;
   } finally {busy = false;}
@@ -73,7 +100,16 @@ function confirmAction(title,detail,label,action) {
   el("confirm").showModal();
 }
 el("no").onclick=()=>el("confirm").close();
-el("start").onclick=()=>send("trial");
+el("access").onsubmit=async e=>{
+  e.preventDefault();
+  if(await send(e.submitter.value,Object.fromEntries(new FormData(el("access"))))) el("access").reset();
+};
+el("invite").onsubmit=async e=>{
+  e.preventDefault();
+  if(await send("invite",Object.fromEntries(new FormData(el("invite"))))) el("invite").reset();
+};
+el("hide").onclick=()=>{el("notice").hidden=true; el("once").textContent="";};
+el("logout").onclick=()=>send("logout");
 el("child").onsubmit=async e=>{
   e.preventDefault();
   if(await send("child",Object.fromEntries(new FormData(el("child"))))) el("child").reset();

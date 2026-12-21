@@ -1,10 +1,11 @@
 """Run python -m hosted.preview. Local synthetic demo only."""
-import hashlib
+import sqlite3
+from contextlib import closing
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
-import secrets
+from .identity import dispatch, initialize
 import tempfile
 import time
 from threading import Event, Thread
@@ -24,8 +25,8 @@ class Preview(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; "
                          "base-uri 'none'; form-action 'none'; object-src 'none'")
-        if cookie:
-            self.send_header("Set-Cookie", f"kp_demo={cookie}; Path=/; HttpOnly; SameSite=Strict")
+        if cookie is not None:
+            self.send_header("Set-Cookie", f"kp_parent={cookie}; Path=/; HttpOnly; SameSite=Strict")
         self.end_headers()
         self.wfile.write(content)
 
@@ -34,16 +35,14 @@ class Preview(BaseHTTPRequestHandler):
 
     def session(self):
         cookies = SimpleCookie(self.headers.get("Cookie", ""))
-        item = cookies.get("kp_demo")
-        return item.value if item and item.value in self.server.sessions else None
+        item = cookies.get("kp_parent")
+        return item.value if item else ""
 
     def do_GET(self):
         if not self.valid():
             return self.send_error(403)
         if self.path == "/":
-            key = self.session() or secrets.token_urlsafe(32)
-            self.server.sessions.add(key)
-            return self.send((ROOT / "index.html").read_bytes(), "text/html", key)
+            return self.send((ROOT / "index.html").read_bytes(), "text/html")
         if self.path in ("/app.js", "/style.css"):
             return self.send((ROOT / self.path[1:]).read_bytes(),
                              "text/javascript" if self.path.endswith(".js") else "text/css")
@@ -51,7 +50,7 @@ class Preview(BaseHTTPRequestHandler):
 
     def do_POST(self):
         key = self.session()
-        if not (self.valid() and key and self.path == "/api" and
+        if not (self.valid() and self.path == "/api" and
                 self.headers.get("Origin") == self.server.origin and
                 self.headers.get_content_type() == "application/json"):
             return self.send_error(403)
@@ -62,16 +61,17 @@ class Preview(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if data["op"] == "tick":
                 raise ValueError
-            result = request(self.server.db, hashlib.sha256(key.encode()).hexdigest(), data, self.server.clock())
+            result, cookie = dispatch(self.server.db, key, data, self.server.clock())
         except (KeyError, ValueError, TypeError, AttributeError):
             return self.send_error(400)
-        self.send(json.dumps(result).encode(), "application/json")
+        self.send(json.dumps(result).encode(), "application/json", cookie)
 
 
 def schedule(server):
     """Run one reminder and renewal pass over local simulated households."""
-    for key in server.sessions.copy():
-        tenant = hashlib.sha256(key.encode()).hexdigest()
+    with closing(sqlite3.connect(server.db)) as con:
+        tenants = con.execute("SELECT DISTINCT tenant FROM parents").fetchall()
+    for (tenant,) in tenants:
         now = server.clock()
         plan = request(server.db, tenant, {"op":"read"}, now)["plan"]
         if plan and plan["renew"] and plan["end"] - now <= 14 * 86400:
@@ -86,7 +86,7 @@ def serve(db, port=0):
     server = ThreadingHTTPServer(("127.0.0.1", port), Preview)
     server.db = db
     server.clock = lambda: int(time.time())
-    server.sessions = set()
+    initialize(db)
     server.origin = f"http://127.0.0.1:{server.server_port}"
     return server
 

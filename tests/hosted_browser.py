@@ -1,5 +1,6 @@
 """Isolated browser acceptance. Run from the repository root with PYTHONPATH=."""
 import os
+import secrets
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -24,7 +25,14 @@ def run(browser, server, width):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
     page.goto(origin)
+    def credentials():
+        page.get_by_label("Parent username").fill("demo"+str(width))
+        page.get_by_label("Passphrase (15").fill(phrase)
+    phrase=secrets.token_urlsafe(24)
+    credentials()
     click("Start free trial")
+    expect(page.locator("#once")).not_to_be_empty()
+    click("Done")
     page.get_by_label("First name").fill("Demo")
     click("Add child")
     expect(page.locator("#people")).to_contain_text("Young Kids")
@@ -42,12 +50,16 @@ def run(browser, server, width):
         server.clock = lambda: start + 351 * 86400
         schedule(server)
         page.reload()
+        credentials()
+        click("Sign in")
         click("Subscription")
         expect(page.locator("#history")).to_contain_text("14d reminder")
     elif width == 1280:
         server.clock = lambda: start + 365 * 86400
         schedule(server)
         page.reload()
+        credentials()
+        click("Sign in")
         click("Subscription")
         expect(page.locator("#history article")).to_have_count(3)
     click("Turn off renewal")
