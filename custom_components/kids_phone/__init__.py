@@ -20,6 +20,8 @@ async def async_setup_entry(hass, entry):
     from . import pauses, rewards, switches, restore, repair
     from .policy import RIGHTS, Household, initial, effective, attach_boundary, companion_health, digest
 
+    from .policy import app_report, report_health, reported_settings
+
     def mobile_entities(user):
         registry=entity_registry.async_get(hass)
         return {item.entity_id:item.device_id for item in registry.entities.values()
@@ -31,7 +33,7 @@ async def async_setup_entry(hass, entry):
     # A comparison value only. Never accept this as proof of access.
     session_salt=secrets.token_hex(32)
     def access_stamp(user,rights,state):
-        scope=[session_salt,user.id,sorted(rights)]
+        scope=[session_salt,user.id,user.is_owner is True,sorted(rights)]
         if "location" in rights:
             zones=set(hass.states.async_entity_ids("zone"))
             for profile in state["profiles"].values():
@@ -41,6 +43,25 @@ async def async_setup_entry(hass, entry):
             scope.append(sorted(z for z in zones if user.permissions.check_entity(z.lower(),POLICY_READ)))
             scope.append(sorted(mobile_entities(user).items()))
         return digest(json.dumps(scope,separators=(",",":")))
+
+    def report_stamp(user, rights, state, snapshot=None):
+        # Bind only the agent observations this user can read. Never include
+        # Companion data, requests, grant IDs or enrollment credentials.
+        now = int(time.time())
+        scope = [session_salt, user.id, state["revision"]]
+        for device, record in sorted(state["devices"].items()):
+            if not record["confirmed"]:
+                continue
+            policy = effective(state, record["child"])
+            last = record.get("last")
+            health = (snapshot[device]["freshness"] if snapshot is not None
+                      else report_health(last, now, policy["staleMinutes"]))
+            raw = record.get("status") or {}
+            status = reported_settings(raw)
+            if "manage" in rights and "profiles" in rights:
+                status["apps"] = app_report(raw, policy)
+            scope.append([device, last, health, status, record.get("rollbackDetected") is True])
+        return digest(json.dumps(scope, sort_keys=True, separators=(",",":")))
 
     if "kids_phone" in hass.data:
         return False
@@ -236,9 +257,13 @@ async def async_setup_entry(hass, entry):
                                zone_exists=lambda z: z in hass.states.async_entity_ids("zone"))
             grants=h.state["permissions"]
             if op=="access":
-                if msg["args"] or not grants.get(uid):
+                args=msg["args"]
+                if not grants.get(uid) or (args and (set(args)!={"reports"} or args["reports"] is not True)):
                     raise PermissionError
-                return {"accessStamp":access_stamp(current,grants[uid],h.state)}
+                result={"accessStamp":access_stamp(current,grants[uid],h.state)}
+                if args:
+                    result["reportStamp"]=report_stamp(current,grants[uid],h.state)
+                return result
             can_notify={"manage","unlock"}.issubset(grants.get(uid,()))
             if op in ("switch_preview","switch_arm","switch_cancel","switch_approve"):
                 return await switches.manage(h,current,op,msg["args"],hass)
@@ -321,6 +346,7 @@ async def async_setup_entry(hass, entry):
             if op=="read":
                 if current.is_owner is True and set(RIGHTS).issubset(grants.get(uid,())) and h.state.get("restorePending"):
                     data["restorePhones"]=restore.waiting(h.state)
+                data["reportStamp"]=report_stamp(current,data["rights"],h.state,data["devices"])
                 repair.project(h.state,data,current,hass)
                 await switches.project(h.state,data,current,hass)
                 await rewards.project(h.state,data,hass.auth)

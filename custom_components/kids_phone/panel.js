@@ -13,7 +13,8 @@ class KidsPanel extends HTMLElement {
   connectedCallback(){
     if(this.root&&!this.root.querySelector("main"))this.refresh();
     this.resume=()=>{
-      if(document.hidden || !this.stamp)return;
+      if(document.hidden)return this.hideDashboard();
+      if(!this.stamp)return;
       if(Date.now()-this.checked>10000)this.lock();
       else this.checkAccess();
     };
@@ -22,6 +23,9 @@ class KidsPanel extends HTMLElement {
     this.offline=()=>this.lock();
     window.addEventListener("offline",this.offline);
     window.addEventListener("pagehide",this.offline);
+  }
+  hideDashboard(){
+    this.lock("Dashboard hidden. Refresh to verify access again.");
   }
   disconnectedCallback(){
     this.invalidate();
@@ -36,6 +40,7 @@ class KidsPanel extends HTMLElement {
     clearTimeout(this.timer);
     clearTimeout(this.deadline);
     this.stamp=null;
+    this.reportStamp=null;
     this.checking=false;
   }
   lock(message="Access could not be verified. Reconnect to Home Assistant and refresh."){
@@ -61,13 +66,16 @@ class KidsPanel extends HTMLElement {
     clearTimeout(this.timer);
     this.deadline=setTimeout(()=>{if(generation===this.generation)this.lock()},5000);
     try{
-      const result=await this.call("access");
+      const result=await this.call("access",this.reportStamp?{reports:true}:{});
       if(generation!==this.generation)return;
       clearTimeout(this.deadline);
       this.checking=false;
       if(result?.accessStamp!==this.stamp){
         this.lock("Access changed. Refresh to load the current permissions.");
         return;
+      }
+      if(this.reportStamp && result.reportStamp!==this.reportStamp){
+        for(const notice of this.root.querySelectorAll(".report-change"))notice.hidden=false;
       }
       this.watch();
     }catch{
@@ -317,6 +325,7 @@ class KidsPanel extends HTMLElement {
     };
     const block=title=>{const item=el(main,"section");el(item,"strong",title);return item};
     try{
+      if(document.hidden)return this.hideDashboard();
       if(this.h.connected===false)return this.lock();
       this.deadline=setTimeout(()=>{if(generation===this.generation)this.lock()},10000);
       let d;
@@ -326,9 +335,11 @@ class KidsPanel extends HTMLElement {
       }
       if(generation!==this.generation)return;
       clearTimeout(this.deadline);
+      if(document.hidden)return this.hideDashboard();
       if(this.h.connected===false)return this.lock();
       if(d.accessStamp){
         this.stamp=d.accessStamp;
+        this.reportStamp=d.reportStamp;
         this.watch();
       }
       if(d.restoreHold){
@@ -628,6 +639,14 @@ class KidsPanel extends HTMLElement {
             await apply("",0);
         });
       };
+      const reportNotice=parent=>{
+        if(!this.reportStamp)return;
+        const notice=el(parent,"p","Phone reports or policy changed. Save any edits, then refresh status before relying on these results.");
+        notice.className="report-change";
+        notice.hidden=true;
+      };
+      reportNotice(main);
+      main.querySelector(".report-change")?.setAttribute("role","status");
       btn(main,"Refresh status",()=>this.refresh());
       if(Object.keys(d.restorePhones||{}).length){
         el(main,"h2","Phones awaiting restore");
@@ -796,6 +815,7 @@ class KidsPanel extends HTMLElement {
           continue;
         }
         repairEditor(b,id,v);
+        if(v.confirmed)reportNotice(b);
         if(v.confirmed)el(b,"p","Agent report · "+v.freshness+" (stale after "+v.staleMinutes+" min)");
         if(v.confirmed && switchRule(d.children[v.child])?.state==="applied" && ["reported","pending"].includes(v.switchStatus))
           el(b,"p",v.switchStatus==="reported"?"Profile switch · Phone reported the saved revision. Verify restrictions on the phone.":
@@ -906,11 +926,49 @@ class KidsPanel extends HTMLElement {
               limited:"Limited to shortcuts",hidden:"Hidden",allowed:"Allowed",
               paused:"Paused",unprepared:"Prepare kiosk again",reserved:"Reserved for parents"
             };
+            // Classify only current kids-mode readbacks. A paused app may be
+            // following a schedule, and an Ask app may have a temporary grant.
+            const check=freshPolicy && v.freshness==="recent" && v.status.parent===false;
+            const managed=v.status?.owner===true && v.status?.managed===true;
+            const advice=(rule,state)=>{
+              if(!check)return "";
+              if(state==="reserved")return "Reserved for parents. Choose another app.";
+              if(state==="failed")return "The agent could not verify this rule. Check the app on the phone and sync again.";
+              if(state==="missing" && ["allow","ask"].includes(rule))
+                return "Check installation and app visibility in parent mode.";
+              if(state==="limited" && rule==="block")
+                return "Only the shortcut is restricted. Blocking requires a prepared Device Owner kiosk.";
+              if(state==="external")return "Another administrator suspended this app. Check that policy before changing access.";
+              if(!managed)return "";
+              if(state==="protected")return "The agent cannot suspend this app. Review its system or essential role before relying on Block.";
+              if(state==="unprepared")return "Prepare the kiosk again in parent mode and sync.";
+              if(state==="suspended" && rule!=="block")
+                return "The agent still reports a block. Check suspension on the phone and sync.";
+              if(rule==="block" && ["allowed","hidden","paused"].includes(state))
+                return "The requested block was not reported. Check suspension on the phone.";
+              if(["hide","install"].includes(rule) && state==="allowed")
+                return "The phone still lists this app as allowed. Check kiosk preparation.";
+              if(["allow","ask"].includes(rule) && state==="hidden")
+                return "The phone still reports this app as hidden. Check kiosk preparation.";
+              return "";
+            };
+            let issues=0,unknown=0;
             for(const pkg of names){
               const row=el(appList,"p");
               el(row,"strong",pkg);
               el(row,"small","Requested · "+v.requestedApps[pkg]+" · Last observation · "+(labels[observed[pkg]]||"Unreported"));
+              const hint=advice(v.requestedApps[pkg],observed[pkg]);
+              if(hint){
+                issues++;
+                el(row,"span",hint);
+              }else if(!observed[pkg])unknown++;
             }
+            if(issues){
+              const warning=el(b,"p","App controls need attention · "+issues+". Open Configured apps for details before returning this phone.");
+              warning.setAttribute("role","status");
+              appList.before(warning);
+            }
+            if(check && unknown)appList.before(el(b,"small","Apps without a report · "+unknown+". Check these on the phone."));
           }
         }
         const versionCode=n=>Number.isSafeInteger(n)&&n>0&&n<=2100000000;

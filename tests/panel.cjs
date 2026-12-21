@@ -4,7 +4,7 @@ const {JSDOM} = require("jsdom");
 const {test} = require("node:test");
 
 async function render(data,switchPreview) {
-  const {window} = new JSDOM("<body></body>", {runScripts:"outside-only"});
+  const {window} = new JSDOM("<body></body>", {runScripts:"outside-only",pretendToBeVisual:true});
   window.eval(fs.readFileSync("custom_components/kids_phone/panel.js","utf8"));
   const panel = window.document.createElement("kids-phone-panel");
   const calls = [];
@@ -936,7 +936,7 @@ test("restricted locations cannot be overwritten through redacted controls",asyn
 });
 
 async function sessionPanel(t) {
-  const {window}=new JSDOM("<body></body>",{runScripts:"outside-only"});
+  const {window}=new JSDOM("<body></body>",{runScripts:"outside-only",pretendToBeVisual:true});
   t.after(()=>window.close());
   const timers=new Map();
   let seq=0;
@@ -1665,4 +1665,94 @@ test("expired repair stops submission and success prompts for sync",async()=>{
   await click("Confirm repair");
   assert.match(root.textContent,/Phone credential replaced. Sync twice/);
   assert.doesNotMatch(root.textContent,/Confirm repair/);
+});
+
+test("hidden dashboard clears before suspension, refuses background reads and ignores late responses",async t=>{
+  for(const pending of ["read","access"]){
+    const {panel,visible,tick,timers,data,window}=await sessionPanel(t);
+    let finish,reads=0,hidden=false;
+    const doc=window.document;
+    Object.defineProperty(doc,"hidden",{get:()=>hidden});
+    panel.h.callWS=()=>new Promise(resolve=>{reads++;finish=resolve});
+    const request=pending==="read"?panel.refresh():tick();
+    hidden=true;
+    doc.dispatchEvent(new window.Event("visibilitychange"));
+    assert.ok(!visible());
+    assert.equal(timers.size,0);
+    assert.match(panel.shadowRoot.textContent,/Dashboard hidden/);
+    finish(data);
+    await request;
+    await panel.refresh();
+    assert.equal(reads,1);
+    hidden=false;
+    doc.dispatchEvent(new window.Event("visibilitychange"));
+    assert.ok(!visible());
+    assert.equal(reads,1);
+    panel.h.callWS=async()=>({...data,children:{}});
+    await panel.shadowRoot.querySelector("button").onclick();
+    assert.ok(!visible());
+    assert.equal(timers.size,1);
+  }
+});
+
+test("phone cards flag app control problems without treating pauses or temporary access as failures",async()=>{
+  const requestedApps={},apps={};
+  const rows=[
+    ["block","protected"],["block","failed"],["ask","unprepared"],["allow","missing"],
+    ["allow","external"],["allow","suspended"],["install","allowed"],["allow","reserved"],
+    ["block","hidden"],["allow","hidden"],["allow","paused"],["ask","allowed"],
+    ["install","missing"],["hide","hidden"],["block","suspended"],["ask","paused"],
+    ["allow","allowed"],["block","missing"],["hide",null]
+  ];
+  rows.forEach(([mode,value],i)=>{
+    requestedApps["org.example.app"+i]=mode;
+    if(value)apps["org.example.app"+i]=value;
+  });
+  const status={revision:5,owner:true,managed:true,parent:false,apps};
+  const phone={confirmed:true,child:"Demo",requestedApps,status,freshness:"recent"};
+  const data={revision:5,rights:["profiles","manage"],devices:{phone},profiles:{},children:{},permissions:{}};
+  const {root}=await render(data);
+  const warning=root.querySelector('[role="status"]');
+  assert.match(warning.textContent,/App controls need attention · 10\./);
+  assert.equal(warning.closest("details"),null);
+  assert.match(root.textContent,/Apps without a report · 1\./);
+  assert.match(root.textContent,/cannot suspend this app/);
+  assert.match(root.textContent,/Another administrator/);
+  assert.match(root.textContent,/Prepare the kiosk again in parent mode/);
+  for(const override of [{freshness:"stale"},{freshness:"clock mismatch"},{status:{...status,revision:4}},
+      {status:{...status,parent:true}},{status:{...status,parent:undefined}}]){
+    const view=await render({...data,devices:{phone:{...phone,...override}}});
+    assert.doesNotMatch(view.root.textContent,/App controls need attention|Apps without a report|Another administrator/);
+  }
+  for(const right of data.rights){
+    const view=await render({...data,rights:[right]});
+    assert.doesNotMatch(view.root.textContent,/App controls need attention|org.example.app|Apps without a report/);
+  }
+  phone.status={...status,owner:false,managed:false,apps:{"org.example.app0":"limited"}};
+  assert.match((await render(data)).root.textContent,/Only the shortcut is restricted/);
+});
+
+test("a report change marks the snapshot without discarding unsaved edits",async t=>{
+  const {panel,tick,data,visible}=await sessionPanel(t);
+  data.reportStamp="snapshot";
+  data.devices={phone:{child:"Sample",confirmed:true,freshness:"recent",staleMinutes:30}};
+  let current="snapshot";
+  panel.h.callWS=async({op,args})=>{
+    if(op==="read")return {...data,reportStamp:current};
+    assert.equal(args.reports,true);
+    return {accessStamp:data.accessStamp,reportStamp:current};
+  };
+  await panel.refresh();
+  const notices=()=>Array.from(panel.shadowRoot.querySelectorAll(".report-change"));
+  const original=panel.shadowRoot.querySelector("section");
+  await tick();
+  assert.equal(notices().length,2);
+  assert.ok(notices().every(n=>n.hidden));
+  current="next";
+  await tick();
+  assert.ok(visible());
+  assert.ok(notices().every(n=>!n.hidden));
+  assert.equal(panel.shadowRoot.querySelector("section"),original);
+  await panel.refresh();
+  assert.ok(notices().every(n=>n.hidden));
 });

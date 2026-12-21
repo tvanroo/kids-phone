@@ -91,6 +91,10 @@ async def exercise(root):
                     await profile.get_by_role("button",name="Add daily limit",exact=True).click()
                     limit="Daily minutes · "+package
                     await profile.get_by_label(limit).fill("19")
+                    allowed_package="org.example.reader"
+                    await profile.get_by_label("Android package name").fill(allowed_package)
+                    await profile.get_by_role("button",name="Add app",exact=True).click()
+                    await profile.get_by_label(allowed_package).select_option("allow")
                     install_package="org.example.book"
                     await profile.get_by_label("Android package name").fill(install_package)
                     await profile.get_by_role("button",name="Add app",exact=True).click()
@@ -124,6 +128,7 @@ async def exercise(root):
                     assert saved["breaks"]==[expected]
                     assert saved["appMinutes"]=={package:19}
                     assert saved["apps"][package]=="ask"
+                    assert saved["apps"][allowed_package]=="allow"
                     assert saved["apps"][install_package]=="install"
                     install_rule=saved["requests"]["install"]
                     assert install_rule["enabled"] and install_rule["minutes"]==12 and not install_rule["permanent"]
@@ -285,6 +290,25 @@ async def exercise(root):
                     await phone({"status":fresh})
                     await page.get_by_role("button",name="Refresh status").click()
                     await page.get_by_text("No managed VPN requested · Always-on VPN configured no",exact=False).wait_for()
+                    stage="mobile app drift"
+                    failed=dict(fresh,managed=True,parent=False,apps={allowed_package:"failed"})
+                    await phone({"status":failed})
+                    notice=page.get_by_text("Phone reports or policy changed.",exact=False).first
+                    await notice.wait_for()
+                    await page.get_by_role("button",name="Refresh status").click()
+                    drift=page.get_by_text("App controls need attention",exact=False)
+                    await drift.wait_for()
+                    assert not await notice.is_visible()
+                    assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
+                    await phone({"status":dict(failed,revision=revision-1)})
+                    await page.get_by_role("button",name="Refresh status").click()
+                    await page.get_by_text("Network settings unverified.",exact=False).wait_for()
+                    assert not await drift.count()
+                    assert not await page.get_by_text("Last observation · Change failed",exact=False).count()
+                    await phone({"status":fresh})
+                    await page.get_by_role("button",name="Refresh status").click()
+                    await page.get_by_text("No managed VPN requested · Always-on VPN configured no",exact=False).wait_for()
+                    print("PASS mobile app control warning and old revision suppression",flush=True)
                     stage="mobile reward"
                     await child.get_by_text("Automation reward · Off",exact=True).click()
                     await child.get_by_label("Reward minutes").fill("6")
@@ -585,6 +609,34 @@ async def exercise(root):
                     await refresh_guest.click()
                     await guardian.get_by_text("Access denied.",exact=False).wait_for()
                     assert not await guardian.get_by_text("Demo",exact=False).count()
+                    stage="suspend guardian dashboard"
+                    await call("permissions",user=helper.id,rights=["unlock"])
+                    await refresh_guest.click()
+                    await approve.wait_for()
+                    # Simulate only the headless browser visibility transition.
+                    # Guardian authorization and dashboard reads use the running server.
+                    async def visibility(hidden):
+                        await guardian.evaluate("""hidden=>{
+                            Object.defineProperty(document,"visibilityState",{configurable:true,value:hidden?"hidden":"visible"});
+                            Object.defineProperty(document,"hidden",{configurable:true,value:hidden});
+                            document.dispatchEvent(new Event("visibilitychange"));
+                        }""",hidden)
+                    await visibility(True)
+                    hidden_notice=guardian.get_by_text("Dashboard hidden. Refresh to verify access again.",exact=True)
+                    await hidden_notice.wait_for()
+                    assert not await guardian.get_by_text("Demo",exact=False).count()
+                    assert not await approve.count()
+                    await call("permissions",user=helper.id,rights=[])
+                    stage="resume guardian dashboard after withdrawal"
+                    await visibility(False)
+                    await hidden_notice.wait_for()
+                    assert not await guardian.get_by_text("Demo",exact=False).count()
+                    assert not await approve.count()
+                    await guardian.get_by_role("button",name="Refresh status").click()
+                    await guardian.get_by_text("Access denied.",exact=False).wait_for()
+                    assert not await guardian.get_by_text("Demo",exact=False).count()
+                    assert not await approve.count()
+                    print("PASS simulated dashboard suspension and permission withdrawal on live guardian session",flush=True)
                     stage="native zone withdrawal on the open dashboard"
                     from homeassistant.auth.const import GROUP_ID_READ_ONLY
                     zone="zone.test_school"

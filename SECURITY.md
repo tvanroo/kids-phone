@@ -20,11 +20,11 @@ Companion links require device and location permissions plus read access to the 
 
 ## Open dashboard sessions
 
-Every management command checks the current Home Assistant account. An open dashboard checks its access again five seconds after each successful check, with a five-second response deadline. This check returns only a comparison value for the signed-in user's permissions and visible location entities. It never authorizes a command. It does not include sensor readings or coordinates. Ordinary dashboard reads time out after ten seconds.
+Every management command checks the current Home Assistant account. An open dashboard checks its access again five seconds after each successful check, with a five-second response deadline. The access comparison covers ownership, the signed-in user's permissions and visible location entities. The dashboard can also request a separate comparison of the current policy revision and agent reports. It covers confirmed registrations, check-in times, report freshness, rollback flags and reported settings. App observations contribute only for users with both management and profile permissions. Neither value authorizes a command. It does not include sensor readings or coordinates. Ordinary dashboard reads time out after ten seconds.
 
-The panel clears its contents after lost or changed access, an offline event, a failed check or a timeout. Adding or removing visible location entities can also trigger a refresh prompt. Unsaved edits are discarded. Select **Refresh status** to reload with the current permissions. A late response cannot restore a previous view after disconnection or account change.
+The panel clears household details as soon as the browser reports the page hidden. It also clears its contents after lost or changed access, an offline event, a failed check or a timeout. Adding or removing visible location entities can also trigger a refresh prompt. Unsaved edits are discarded. Select **Refresh status** to reload with the current permissions. A late response cannot restore a previous view after disconnection or account change.
 
-Browser suspension, background timer throttling and blocking dialogs can delay checks. A stale view is cleared on return to a visible tab when the last successful check is more than ten seconds old. Server checks cannot recall previously delivered information, screenshots or cached copies. Lock the parent device before leaving it unattended.
+Browser suspension, background timer throttling and blocking dialogs can delay checks. If the browser missed the hidden event, a visible tab also clears an access check older than ten seconds on return. Report changes alone display a refresh notice and preserve edits. Treat all displayed observations as snapshots. Server checks cannot recall previously delivered information, screenshots or cached copies. Lock the parent device before leaving it unattended.
 
 ## Automation authority
 

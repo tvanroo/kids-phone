@@ -2,6 +2,10 @@
 
 **No physical phone has been accepted at this baseline.** This guide is for an adult testing a dedicated spare after the emulator and recovery gates pass. Obtain explicit permission before any real-device changes. A phone used for family communications must stay out of the pilot.
 
+## Parent dashboard privacy
+
+Edit an unsaved setting and switch away from the browser. Verify that the panel clears, including on return to a Home Assistant WebView. Withdraw access from a second parent session and verify the first account cannot reload the child. Repeat while changing networks and after a long screen lock. Check whether the system file picker hides the dashboard during an update approval. Use a desktop browser for the test if the mobile picker discards the approval form. Record the platform and result without screenshots of household data.
+
 ## Credential repair rehearsal
 
 Use a dedicated test registration with synthetic data. Start with a healthy phone and verify it refuses repair even with the correct QR. Cancel the attempt in the owner panel. If a test device experiences an unreadable credential, follow the [repair steps](DEPLOYMENT.md#repair-a-phone-credential). Do not clear storage or deliberately invalidate keys on a family phone. Verify the PIN, account, kiosk, text approval periods, sibling isolation and policy revision after reconnecting. Record only outcomes and software versions.

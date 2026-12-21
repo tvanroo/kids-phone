@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Clear household details when the dashboard goes into the background. Warn about changed reports without interrupting edits and identify app rules that need a parent to check the phone.
 * Added owner-approved repair for an unreadable phone credential. The agent retains the phone’s identity, saved policy and server addresses while waiting for approval.
 
 These changes describe development builds. No family deployment or production release is implied.

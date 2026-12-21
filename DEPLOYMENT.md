@@ -141,6 +141,12 @@ If a phone is still awaiting confirmation and the code is gone, unlock parent mo
 
 If the window expired, the QR never reached the server, or the issuer lost access, revoke any abandoned pending entry, choose **Restart pairing** while unlocked and generate a fresh QR. Only use restart on a phone with no saved policy. The phone retains pending setup after a rejected request because the other endpoint may have accepted enrollment. Check both addresses before starting over. Never paste a QR, confirmation code or recovery PIN into a support ticket.
 
+## Review phone reports
+
+Choose **Refresh status** before handing a phone back. Compare the requested policy with the saved revision and inspect the time of the last report. If a report changes or becomes stale while you edit, a notice appears. Save any changes you want to keep before refreshing. Switching away from the dashboard can clear unsaved edits and one-time QR codes. Refresh on return and cancel any abandoned repair.
+
+For each phone showing **App controls need attention**, open **Configured apps**. Check the requested rule, Android observation and suggested action. For example, a protected app can remain unsuspended even when Block is requested. A paused app may be following its schedule. An unreported package needs a direct check on the phone. The agent reports at most 40 configured packages in alphabetical order. Confirm behavior in kids mode after syncing again.
+
 ## When an enrolled phone cannot sync
 
 Check both configured HTTPS addresses and their trusted certificates. Keep certificate verification enabled. Unlock Android after a restart, enter parent mode and choose **Sync now**. If the agent reports that its credential is unavailable, keep the device with a parent. The last saved restrictions remain local and new policies cannot reach the device until authentication succeeds.

@@ -237,3 +237,37 @@ async def test_approved_candidate_survives_backup_before_first_sync(family):
     await f.phone({"repairProbe":True}, f.old, expected=403)
     assert await f.phone({"repairProbe":True}) == {"repairReady":True}
     assert await f.phone({}) == {"restoreHold":True}
+
+
+async def test_owner_change_invalidates_panel_even_with_identical_grants(family):
+    f = family
+    before = (await f.manage())["accessStamp"]
+    assert (await f.manage("access"))["accessStamp"] == before
+    f.users["owner"].is_owner = False
+    assert (await f.manage("access"))["accessStamp"] != before
+    assert "credentialRepair" not in (await f.manage())["devices"][f.device]
+
+
+async def test_refresh_notice_tracks_only_visible_phone_reports(family):
+    f = family
+    f.home.state["permissions"]["admin"] = ["unlock"]
+    f.home.state["profiles"]["Young Kids"]["staleMinutes"] = 5
+    status = dict(revision=f.rev, owner=True, apps={"org.example.reader":"hidden"})
+    await f.phone({"status":status},f.old)
+    async def stamp(actor):
+        result = await f.manage("access",actor=actor,reports=True)
+        assert set(result) == {"accessStamp","reportStamp"}
+        return result["reportStamp"]
+    owner = (await f.manage())["reportStamp"]
+    guest = (await f.manage(actor="admin"))["reportStamp"]
+    assert await stamp("owner") == owner and await stamp("admin") == guest
+    await f.manage("access",reports=1,denied=True)
+    await f.manage("access",reports=True,unexpected=True,denied=True)
+    # Same reported second and revision, only the owner can see the new app result.
+    await f.phone({"status":dict(status,apps={"org.example.reader":"failed"})},f.old)
+    assert await stamp("owner") != owner and await stamp("admin") == guest
+    f.clock[0] += 301
+    assert await stamp("admin") != guest
+    assert (await f.manage(actor="admin"))["devices"][f.device]["freshness"] == "stale"
+    f.home.state["permissions"]["admin"] = []
+    await f.manage("access",actor="admin",reports=True,denied=True)

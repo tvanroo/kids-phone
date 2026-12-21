@@ -21,7 +21,7 @@ A milestone closes only when its exit evidence is recorded for a specific build.
 ## Work that can proceed before hardware
 
 1. Repeat interrupted enrollment and owner-confirmed credential repair across application upgrades. Exercise loss of a staged replacement and interruption during local promotion.
-2. Extend the two-household and limited guardian tests to cover suspended mobile dashboard sessions, network handoffs and stale devices. Ensure Android reports requested, received and applied versions independently and alerts on drift.
+2. Repeat dashboard suspension and report change checks on physical mobile WebViews and during network handoffs. Extend app observations to distinguish delivery from applied policy at every enforcement boundary.
 3. Close active-session gaps across app switches, role loss and process death. Measure lock task continuity as an active app loses eligibility. Repeat budget expiry and offline schedule exceptions without interrupting calling.
 4. Verify child installation requests across store prompts and package visibility changes. Check optional app expiry under power saving. Keep launch permission separate from package installation and apply existing time and school limits.
 5. Validate application sources, filtering and network recovery using disposable applications and networks. Keep unsupported configurations visible to parents.
