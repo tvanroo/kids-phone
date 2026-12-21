@@ -94,6 +94,16 @@ The Device Owner test kiosk checks scheduled hours and shared and individual bud
 
 [Optional Home Assistant notifications](docs/automation.md) can remind parents to review pending decisions. Sharing is off by default.
 
+### Daily limits for individual apps
+
+1. Under **Starter profiles**, open **Daily app limits**, enter the package name and choose **Add daily limit**. Each new entry starts at 15 minutes. Set a whole number from 0 through 1440 and choose **Review changes**.
+2. In the child's **Daily app limit overrides**, change that package to give one child a different limit. Choose **Save child**. Clear the field to inherit again. Other packages keep their own settings.
+3. Update both Android apps, sync and check the device report. Older versions can ignore these limits even when the saved policy revision matches. Test the actual cutoff on a disposable device before relying on it.
+
+Each starter profile uses its default per-app limit until you add a package. A package limit replaces that default. Zero uses shared time only. For example, with a shared hour, a 30-minute default and a 10-minute limit for a game, the game can use up to 10 minutes. If only 3 shared minutes remain, it gets at most 3. Extra shared time never raises the game's 10-minute cap. The same limits apply to temporary app approvals.
+
+Limits never grant launch permission. A limit for a hidden or uninstalled app stays saved until you remove it. Up to 200 distinct package limits can apply to one child after inheritance. The ordinary launcher checks when opening shortcuts. Only the Device Owner test kiosk attempts to interrupt an open app.
+
 ### If the launcher closes unexpectedly
 
 Update both packages together. The Device Owner test kiosk puts a restricted activity underneath Home. If Android closes Home, this activity tries to reopen it. Repeated crashes leave buttons for Home, the phone and parent access. Parent release requires a valid session. After an unexpected exit from Android lock task, the agent tries to relock and reports the interruption on sync. Keep the phone with a parent, review the settings, release the test kiosk and prepare it again before retesting. A clean report cannot prove uninterrupted confinement.

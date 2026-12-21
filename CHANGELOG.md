@@ -14,6 +14,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- Set separate daily foreground limits per package, with independent child overrides and warnings for phones that have not reported support.
+
 - Parents can offer selected missing packages for installation requests. The child can check the decision on the phone. A parent handles the store or approves the exact APK separately. Installation keeps child access disabled.
 
 - Parents can mark individual apps Ask a parent. A time-limited grant keeps schedule and usage controls in effect and applies to one phone.

@@ -20,12 +20,28 @@ fun JSONObject.permitsApp(pkg:String):Boolean = when(optJSONObject("apps")?.optS
     else -> false
 }
 
+private val packageId=Regex("""[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+""")
+
+/** Missing overrides inherit the default. Explicit zero keeps the shared limit only. */
+fun JSONObject.appMinutes():Map<String,Int> {
+    if(!has("appMinutes")) return emptyMap()
+    val overrides=getJSONObject("appMinutes")
+    require(overrides.length()<=200)
+    return overrides.keys().asSequence().associateWith { pkg ->
+        require(pkg.length<=255 && !pkg.startsWith("org.kidsphone.") && packageId.matches(pkg))
+        val minutes=overrides.get(pkg)
+        require(minutes is Int && minutes in 0..1440)
+        minutes
+    }
+}
+
 fun Context.budgetSeconds(p:JSONObject, now:ZonedDateTime, school:Boolean):Map<String,Long> {
     val rules=p.optJSONObject("apps") ?: return emptyMap()
     val apps=rules.keys().asSequence().filter { rules.optString(it) in setOf("allow","ask") }.toSet()
     if(apps.isEmpty() || !hasBudgetAccess())return emptyMap()
     if(school || p.schedulePause(now)!=null)return apps.associateWith { 0L }
     val day=if(now.dayOfWeek.value>=6)"weekend" else "weekday"
+    val overrides=p.appMinutes()
     val budget=Budget(p.getInt(day),p.getInt("individual"),LocalTime.parse(p.getString(day+"Start")),
         LocalTime.parse(p.getString("end")))
     val start=now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()
@@ -52,5 +68,8 @@ fun Context.budgetSeconds(p:JSONObject, now:ZonedDateTime, school:Boolean):Map<S
     val times=foregroundMillis(start,end,apps,events)
     val shared=times.values.sum()/1000
     // Expired ask-only apps still consume their share of today's budget.
-    return apps.filter { p.permitsApp(it) }.associateWith{budget.remaining(now.toLocalTime(),shared,times.getOrDefault(it,0L)/1000,bonus=p.optInt("extraMinutes",0),school=school,exception=p.optString("localException"))}
+    return apps.filter { p.permitsApp(it) }.associateWith { pkg ->
+        budget.forPackage(pkg,overrides).remaining(now.toLocalTime(),shared,times.getOrDefault(pkg,0L)/1000,
+            bonus=p.optInt("extraMinutes",0),school=school,exception=p.optString("localException"))
+    }
 }

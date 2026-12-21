@@ -83,6 +83,19 @@ Both emulators were reinstalled from the same versioned debug bundle after an in
 
 A separate run of the packaged launcher with the emulator SMS role retained both synthetic texts. The child saw one, the parent saw both, and after approval the child saw the new text without the previously hidden one. The offline PIN test rejected an immediate retry after a failed check. It accepted the correct PIN after the full elapsed-time delay.
 
+## Package-specific budget rehearsal
+
+Use a fresh, disposable Device Owner emulator with both debug apps, both instrumentation APKs and the optional fixture built with `-PwithInstallFixture :fixture:assembleDebug`. Keep the screen awake. The test uses the next full minute of recorded fixture usage, a shared day of 1440 minutes and no default per-app cap. It verifies the fixture reached the foreground and the launcher returned after expiry, with the dialer still eligible. The same test checks that 15 extra shared minutes cannot reopen the app. Run before pairing because the test refuses enrolled devices.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell appops set org.kidsphone.agent GET_USAGE_STATS allow
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e class org.kidsphone.agent.LiveBudgetTest -e budgetTest package org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+for mode in deny allow; do
+  adb -s "$ANDROID_SERIAL" shell appops set org.kidsphone.launcher GET_USAGE_STATS "$mode"
+  adb -s "$ANDROID_SERIAL" shell am instrument -w -e class org.kidsphone.launcher.TimeLimitsTest -e usage "$mode" org.kidsphone.launcher.test/androidx.test.runner.AndroidJUnitRunner
+done
+```
+
 ## Foreground timer and extra-time requests
 
 On an API 36 disposable Device Owner emulator running the Android changes from `731d64f`, the synthetic optional activity was in the foreground with a one-minute individual cap. The instrumentation test observed the remaining time reach zero, removal from lock task packages, continued lock task, and retention of the dialer and launcher. A separate denial run checked optional app removal without usage access. Approval history and parent expiry from Settings passed again.
@@ -342,3 +355,8 @@ adb -s emulator-5590 shell am instrument -w -e appUi yes -e class org.kidsphone.
 Expect one passing test per command. The second test checks Settings and a missing package are excluded, taps the request button, verifies the pending state and supplies a synthetic one-minute response locally. It then opens Home and taps the time-limited shortcut. The fixture must reach the foreground without a parent session. Discard the emulator after testing. This tests neither ordinary-mode confinement nor third-party content restrictions.
 
 The Android 12 ordinary request and shortcut test passed twice. The Android 12 and 16 mixed-mode HTTPS runs both passed the schedule and app grants, offline removal, locked Home checks and refusal to promote an Ask app to permanent access. The Android 16 run used clean local build `254efff`. The matching public HACS integration installed in isolation, retained the child after restart and passed separate upgrade, restore and household isolation exercises. These are point-in-time emulator observations. Continuous confinement between observations still needs verification.
+
+
+### Management connection timing
+
+On the Android 16 emulator during the dashboard access update, an agent loopback probe timed out reading the response during simulated VPN failure. A repeat passed all connection counts without changing the two-second read timeout. The cause remains unverified. Repeat under device load and with real network transitions before relying on management availability.

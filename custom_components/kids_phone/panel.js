@@ -157,6 +157,75 @@ class KidsPanel extends HTMLElement {
       btn(area,"Add app",()=>{add(input.value.trim(),"hide");input.value=""});
       return ()=>Object.fromEntries(Array.from(rules,([pkg,choice])=>[pkg,choice.value]));
     };
+    const limitEditor=(parent,configured={},getProfile,childDefault)=>{
+      const area=el(parent,"details");
+      el(area,"summary",getProfile?"Daily app limit overrides":"Daily app limits");
+      el(area,"small","Set a daily foreground limit for one optional Android app. Calling stays available. Ordinary installs check only when opening a shortcut. This replaces the default per-app minutes. The shared daily budget and schedule still apply. Extra time cannot raise this limit.");
+      el(area,"small","Use 0 for shared time only. Limits do not grant access. They apply when an app is allowed or temporarily approved.");
+      if(getProfile)el(area,"small","Leave minutes blank to follow the selected profile. Each package inherits independently.");
+      const list=el(area,"div"),rows=new Map();
+      const name=field(area,"Package for daily limit");
+      name.placeholder="org.example.reader";
+      const error=el(area,"p");
+      error.setAttribute("role","alert");
+      const fail=(message,input)=>{
+        area.open=true;
+        error.textContent=message;
+        input.focus();
+        return false;
+      };
+      const add=(pkg,value)=>{
+        const row=el(list,"div");
+        const input=field(row,"Daily minutes · "+pkg,value,"number");
+        input.min=0;input.max=1440;input.step=1;
+        input.required=!getProfile;
+        const hint=el(row,"small");
+        rows.set(pkg,{row,input,hint});
+        btn(row,getProfile?"Inherit limit":"Remove limit",()=>{
+          input.value="";
+          error.textContent="";
+          if(!Object.hasOwn(getProfile?.().appMinutes||{},pkg)){
+            row.remove();
+            rows.delete(pkg);
+          }
+        });
+        return input;
+      };
+      const update=()=>{
+        if(!getProfile)return;
+        const profile=getProfile(),base=profile.appMinutes||{};
+        for(const pkg of Object.keys(base))if(!rows.has(pkg))add(pkg,"");
+        for(const [pkg,{input,hint}] of rows){
+          const minutes=base[pkg]??childDefault??profile.individual;
+          input.placeholder=minutes===0?"Shared only":String(minutes??"");
+          hint.textContent="Profile · "+(minutes===0?"shared only":(minutes??"default")+" minutes");
+        }
+      };
+      for(const [pkg,value] of Object.entries(configured))add(pkg,value);
+      btn(area,"Add daily limit",()=>{
+        const pkg=name.value.trim();
+        if(!validPackage(pkg))return fail("Enter a valid Android app package.",name);
+        if(rows.has(pkg))return fail("Use the existing daily minutes field for this package.",rows.get(pkg).input);
+        error.textContent="";
+        name.value="";
+        const input=add(pkg,15);
+        update();
+        input.focus();
+        input.select();
+      });
+      const read=()=>{
+        error.textContent="";
+        const values={};
+        for(const [pkg,{input}] of rows){
+          if(!input.checkValidity())return fail("Enter whole minutes from 0 to 1440.",input);
+          if(input.value!=="")values[pkg]=Number(input.value);
+        }
+        const packages=new Set([...Object.keys(getProfile?.().appMinutes||{}),...Object.keys(values)]);
+        if(packages.size>200)return fail("Use at most 200 daily limits including inherited packages.",name);
+        return values;
+      };
+      return {read,update};
+    };
     const breakEditor=(parent,configured,profileBreaks)=>{
       const area=el(parent,"details");
       const title=el(area,"summary");
@@ -298,6 +367,8 @@ class KidsPanel extends HTMLElement {
         const b=block(v.child+" · "+id.slice(-8));
         el(b,"p",v.confirmed?"Last report "+(v.last?new Date(v.last*1000).toLocaleString():"pending"):"Enter the latest code from the phone. If it disappeared, unlock parent mode on the phone and choose Get replacement code. The original three-minute deadline still applies.");
         if(v.confirmed)el(b,"p","Agent report · "+v.freshness+" (stale after "+v.staleMinutes+" min)");
+        if(v.confirmed && v.appMinutesConfigured===true && v.status?.appMinutes!==true)
+          el(b,"p","Daily app limits configured. Update both Kids Phone apps and sync. This phone has not reported support for package-specific limits. Older versions may still allow the app under the default limit.");
         if(v.confirmed && v.breaksConfigured===true && v.status?.scheduleBreaks!==true)
           el(b,"p","Weekly breaks configured. This phone has not reported support. Update both Kids Phone apps and sync before relying on breaks.");
         if(v.confirmed && v.scheduleRequestsConfigured===true && v.status?.scheduleExceptions!==true)
@@ -318,7 +389,7 @@ class KidsPanel extends HTMLElement {
               "School zone · Agent location permission unknown. Update the agent and sync to check.");
           }
           el(b,"p","Requested policy "+d.revision+" · saved on device "+(rev||"pending")+
-            (rev===d.revision?" · in sync":" · check sync"));
+            (rev===d.revision?" · saved revision matches":" · check sync"));
           el(b,"small","Reported by phone · Device Owner "+answer("owner")+" · kiosk locked "+answer("kiosk")+
             " · default launcher "+answer("home")+" · default SMS "+answer("sms"));
           const mode=v.status.parent===true?"Parent mode":
@@ -776,7 +847,7 @@ class KidsPanel extends HTMLElement {
           const n=can("contacts")?field(b,"Additional approved numbers",c.numbers.join(", ")):null;
           const overrides=c.overrides||{};
           const fields={};
-          let apps,timeOverride,scheduleOverride,contactOverride,appOverride,installOverride,breaks;
+          let apps,limits,timeOverride,scheduleOverride,contactOverride,appOverride,installOverride,breaks;
           if(can("profiles")){
             el(b,"small","Leave minutes blank to follow the selected profile. Launch limits require Android usage access.");
             for(const [key,label] of Object.entries({weekday:"Weekday minutes",weekend:"Weekend minutes",onlineMinutes:"Online parent minutes",offlineMinutes:"Offline parent minutes"})){
@@ -784,7 +855,9 @@ class KidsPanel extends HTMLElement {
               x.min=1;x.max=1440;fields[key]=x;
             }
             breaks=breakEditor(b,overrides.breaks,()=>d.profiles[profile.value].breaks||[]);
+            limits=limitEditor(b,overrides.appMinutes,()=>d.profiles[profile.value],overrides.individual);
             profile.onchange=()=>{
+              limits.update();
               breaks.update();
               for(const [key,x] of Object.entries(fields))x.placeholder="Profile · "+d.profiles[profile.value][key];
             };
@@ -830,6 +903,9 @@ class KidsPanel extends HTMLElement {
                 if(Object.keys(rule).length)requests[key]=rule;else delete requests[key];
               }
               if(Object.keys(requests).length)patch.requests=requests;else delete patch.requests;
+              const minutes=limits.read();
+              if(minutes===false)return;
+              if(Object.keys(minutes).length)patch.appMinutes=minutes;else delete patch.appMinutes;
               const map=apps();
               if(Object.keys(map).length)patch.apps=map;
               args.overrides=patch;
@@ -901,6 +977,7 @@ class KidsPanel extends HTMLElement {
             input.required=k!=="vpn";
             f[k]=input;
           }
+          const dailyLimits=limitEditor(b,p.appMinutes);
           const breaks=breakEditor(b,p.breaks);
           const zoneOptions={"":"No school restriction"};
           for(const id of d.availableZones||[])zoneOptions[id]=id;
@@ -952,6 +1029,8 @@ class KidsPanel extends HTMLElement {
           }
           btn(b,"Review changes",async()=>{
             const settings={apps:readApps(),breaks:breaks.read()};
+            settings.appMinutes=dailyLimits.read();
+            if(settings.appMinutes===false)return;
             if(settings.breaks===false)return;
             for(const [key,{enabled,limits}] of Object.entries(requests)){
               const request={enabled:enabled.value==="yes"};

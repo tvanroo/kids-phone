@@ -152,6 +152,8 @@ class PairingTest {
                     check(c.policy().getInt("weekday")==fixture.getInt("expected"))
                     check(c.policy().getJSONArray("numbers").length()==1)
                     if(fixture.getInt("expected")!=60) {
+                        val cap=if(fixture.getInt("expected")==20) 7 else 17
+                        check(c.policy().getJSONObject("appMinutes").getInt("org.example.reader")==cap)
                         val monday=java.time.ZonedDateTime.parse("2026-12-21T16:00:00Z")
                         check(c.policy().schedulePause(monday)=="Scheduled break until 16:30")
                         check(c.policy().schedulePause(monday.plusMinutes(30))==null)

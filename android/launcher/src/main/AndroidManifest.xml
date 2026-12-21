@@ -25,6 +25,7 @@
         <meta-data android:name="org.kidsphone.appRequests" android:value="true"/>
         <meta-data android:name="org.kidsphone.scheduleExceptions" android:value="true"/>
         <meta-data android:name="org.kidsphone.scheduleBreaks" android:value="true"/>
+        <meta-data android:name="org.kidsphone.appMinutes" android:value="true"/>
         <activity android:name=".KioskBase" android:directBootAware="true" android:process=":kiosk" android:taskAffinity="org.kidsphone.launcher.kiosk"
             android:permission="org.kidsphone.POLICY" android:exported="true" android:excludeFromRecents="true"
             android:lockTaskMode="if_whitelisted" android:launchMode="singleTask"/>

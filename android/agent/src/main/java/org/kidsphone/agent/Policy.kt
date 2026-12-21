@@ -1,6 +1,7 @@
 package org.kidsphone.agent
 
 import org.kidsphone.scheduleBreaks
+import org.kidsphone.appMinutes
 import org.kidsphone.schoolAccess
 
 import android.app.admin.DeviceAdminReceiver
@@ -99,6 +100,7 @@ class PolicyProvider:ContentProvider(){
 @Synchronized fun Context.applyPolicy(p:JSONObject,boundary:JSONObject?=null){
     require(!p.has("localException") && !p.has("localApp") && !p.has("localAppDeadline"))
     p.scheduleBreaks()
+    p.appMinutes()
     val rev=p.getLong("revision")
     require(rev>0 && p.optInt("offlineMinutes",15) in 1..1440)
     require(p.getInt("schema")==1 && rev>=policy().optLong("revision",0))
@@ -214,10 +216,11 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     runCatching { report.put("launcher",packageManager.getPackageInfo(launcher,0).longVersionCode) }
     report.put("pairedUpdates",supportsPlatformInstall())
     // A mixed pair must not claim launcher support just because the agent is current.
-    report.put("scheduleBreaks",runCatching {
-        packageManager.getApplicationInfo(launcher,android.content.pm.PackageManager.GET_META_DATA)
-            .metaData?.getBoolean("org.kidsphone.scheduleBreaks")==true
-    }.getOrDefault(false))
+    val features=runCatching {
+        packageManager.getApplicationInfo(launcher,android.content.pm.PackageManager.GET_META_DATA).metaData
+    }.getOrNull()
+    report.put("scheduleBreaks",features?.getBoolean("org.kidsphone.scheduleBreaks")==true)
+    report.put("appMinutes",features?.getBoolean("org.kidsphone.appMinutes")==true)
     if(owner() && policy().optJSONObject("school")?.optString("zone").orEmpty().isNotEmpty()) {
         report.put("schoolAccess",schoolAccess(background=true))
     }

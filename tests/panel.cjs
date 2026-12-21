@@ -1045,3 +1045,72 @@ test("a stalled manual read has a deadline and a working retry",async t=>{
   assert.ok(visible());
   assert.equal(timers.size,1);
 });
+
+test("daily app limits require whole minutes and never grant app access",async()=>{
+  const data=scheduleData();
+  const {click,root,calls,input}=await render(data);
+  const name=input("Package for daily limit");
+  name.value="org.kidsphone.agent";
+  await click("Add daily limit");
+  assert.match(root.textContent,/valid Android app package/);
+  const pkg="org.example.reader";
+  name.value=pkg;
+  await click("Add daily limit");
+  const minutes=input("Daily minutes · "+pkg);
+  assert.equal(minutes.value,"15");
+  name.value=pkg;
+  await click("Add daily limit");
+  assert.match(root.textContent,/existing daily minutes/);
+  name.value="";
+  for(const invalid of ["","3.5","-1","1441"]){
+    minutes.value=invalid;
+    await click("Review changes");
+    assert.match(root.textContent,/whole minutes/);
+    assert.equal(calls.length,0);
+  }
+  root.ownerDocument.defaultView.confirm=()=>false;
+  minutes.value="0";
+  await click("Review changes");
+  assert.deepEqual(calls[0][1].settings.appMinutes,{[pkg]:0});
+  assert.deepEqual(calls[0][1].settings.apps,{});
+  await click("Remove limit");
+  await click("Review changes");
+  assert.deepEqual(calls[1][1].settings.appMinutes,{});
+});
+
+test("daily child limits inherit per key and follow profile selection without copying defaults",async()=>{
+  const data=scheduleData();
+  const pkg="org.example.reader",other="org.example.music";
+  data.profiles.Family.appMinutes={[pkg]:20,[other]:5};
+  data.profiles.Second={...data.profiles.Family,appMinutes:{[pkg]:0}};
+  data.children.Demo={profile:"Family",overrides:{weekday:30,appMinutes:{[other]:3}}};
+  const {input,calls,click}=await render(data);
+  const minutes=input("Daily minutes · "+pkg);
+  assert.equal(minutes.value,"");
+  assert.equal(minutes.placeholder,"20");
+  const select=input("Profile");
+  select.value="Second";
+  select.onchange();
+  assert.equal(minutes.placeholder,"Shared only");
+  minutes.value="1440";
+  const override=input("Daily minutes · "+other);
+  assert.equal(override.value,"3");
+  await click("Inherit limit");
+  assert.equal(override.value,"");
+  await click("Save child");
+  assert.deepEqual(calls[0][1].overrides,{weekday:30,appMinutes:{[pkg]:1440}});
+  assert.equal(calls[0][1].profile,"Second");
+});
+
+test("daily app capability warning depends on a configured confirmed phone",async()=>{
+  const phone={child:"Demo",confirmed:true,appMinutesConfigured:true};
+  const data={revision:1,rights:["devices"],devices:{a:phone},children:{}};
+  const warning=/support for package-specific limits/;
+  assert.match((await render(data)).root.textContent,warning);
+  phone.status={appMinutes:true};
+  assert.doesNotMatch((await render(data)).root.textContent,warning);
+  phone.status.appMinutes=false;
+  assert.match((await render(data)).root.textContent,warning);
+  phone.confirmed=false;
+  assert.doesNotMatch((await render(data)).root.textContent,warning);
+});

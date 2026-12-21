@@ -25,7 +25,7 @@ def preset(i):
             "permanent": False, "minutes": minutes.get(key,15)}
             for key in REQUESTS},
         "media": {key:False for key in ("pictures","video","files","groups","links","delete")},
-        "apps": {}, "dns": "family.cloudflare-dns.com", "vpn": "",
+        "apps": {}, "appMinutes": {}, "dns": "family.cloudflare-dns.com", "vpn": "",
         "school": {"zone": "", "start":"08:00","end":"15:00"},
         "zones": [], "explicitFilter": True, "staleMinutes": 30
     }
@@ -53,7 +53,7 @@ def merge(base, patch):
     result = deepcopy(base)
     for k,v in patch.items():
         require(type(v) is type(base[k]))
-        result[k] = merge(base[k],v) if isinstance(v,dict) and k!="apps" else deepcopy(v)
+        result[k] = merge(base[k],v) if isinstance(v,dict) and k not in ("apps","appMinutes") else deepcopy(v)
     return result
 
 def validate_breaks(breaks):
@@ -82,6 +82,10 @@ def valid_app_package(pkg):
 
 def validate(p):
     validate_breaks(p.get("breaks",[]))
+    limits=p.get("appMinutes",{})
+    require(type(limits) is dict and len(limits)<=200)
+    for package,minutes in limits.items():
+        require(valid_app_package(package) and type(minutes) is int and 0<=minutes<=1440)
     for k in ("weekday","weekend","individual","bonus","onlineMinutes","offlineMinutes","staleMinutes"):
         require((0 if k=="individual" else 1) <= p[k] <= 1440)
     for t in (p['weekdayStart'],p['weekendStart'],p['end'],p['school']['start'],p['school']['end']):
@@ -106,6 +110,8 @@ def validate(p):
 def child_settings(profile,overrides):
     settings=merge(profile,overrides)
     settings["apps"]={**profile["apps"],**settings["apps"]}
+    if "appMinutes" in profile:
+        settings["appMinutes"]={**profile["appMinutes"],**settings["appMinutes"]}
     return validate(settings)
 
 
@@ -191,7 +197,7 @@ APP_STATES = frozenset({
 
 BOOLEAN_REPORTS = frozenset({
     "owner", "sms", "home", "kiosk", "dns", "vpn", "networkJournal", "vpnConfigured", "usage",
-    "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "scheduleExceptions", "contactRequests", "appRequests", "installRequests",
+    "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "appMinutes", "scheduleExceptions", "contactRequests", "appRequests", "installRequests",
 })
 
 
@@ -540,6 +546,8 @@ class Household:
                     info["status"]=reported_settings(status)
                 if d["confirmed"]:
                     policy=effective(s,d["child"])
+                    if "profiles" in rights:
+                        info["appMinutesConfigured"]=bool(policy.get("appMinutes"))
                     if "manage" in rights and "profiles" in rights:
                         info["requestedApps"]=policy["apps"]
                         info["vpnRequested"]=bool(policy["vpn"])
@@ -641,7 +649,7 @@ class Household:
             s["devices"]={k:d for k,d in s["devices"].items() if d["confirmed"] or d.get("issuer")!=uid}
         elif op in ("profile","reset","preview"):
             name=label(args["name"])
-            base={"breaks":[],**s["profiles"][args.get("source",name)]}
+            base={"breaks":[],"appMinutes":{},**s["profiles"][args.get("source",name)]}
             check(base)
             check(s["profiles"].get(name,{}))
             p=preset(PRESETS.index(name)) if op=="reset" else validate(merge(base,args["settings"]))
@@ -664,7 +672,7 @@ class Household:
             if previous:
                 check(effective(s,name))
                 check(s["profiles"][previous["profile"]])
-            profile={"breaks":[],**s["profiles"][args["profile"]]}
+            profile={"breaks":[],"appMinutes":{},**s["profiles"][args["profile"]]}
             check(profile)
             check(child_settings(profile,overrides),assigning=True)
             s["children"][name]={"profile":args["profile"],"numbers":contacts,"overrides":overrides}
@@ -733,6 +741,7 @@ class Household:
             # a different policy body at its already cached revision.
             for profile in s["profiles"].values():
                 profile.setdefault("breaks",[])
+                profile.setdefault("appMinutes",{})
             refresh_approval_periods(s)
             s["revision"]+=1
             reconcile_time_requests(s,now)

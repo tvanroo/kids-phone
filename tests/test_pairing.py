@@ -126,7 +126,7 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         if not resume:
             await admin("family", numbers=["+1"+"2025550100"])
             await admin("child", name="A", profile="Young Kids")
-            await admin("child", name="B", profile="Young Kids", overrides={"weekday": 20})
+            await admin("child", name="B", profile="Young Kids", overrides={"weekday": 20, "appMinutes":{"org.example.reader":7}})
             first = await code("A")
             # Fail the HTTP response only after the real integration committed the phone.
             # The second endpoint then sees a consumed ticket. Resume in a new process.
@@ -174,6 +174,7 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         await step(a, "sync", expected=60)
         hass.states.async_set("zone.test","0",{"latitude":0,"longitude":0,"radius":125})
         await admin("profile", name="Young Kids", settings={"weekday": 40, "zones":["zone.test"],
+                                                            "appMinutes":{"org.example.reader":17},
                                                             "breaks":[dict(days=[1,3],start="16:00",end="16:30")],
                                                             "apps":{"com.android.settings":"hide",
                                                                     "org.example.uninstalled":"block"},
@@ -213,6 +214,7 @@ async def exercise(hass,admin,ca,server_port,run,resume):
                                                "org.example.uninstalled":"missing"}
         if observations["status"]["owner"]:
             assert observations["schoolConfigured"] and observations["status"]["schoolAccess"] is False
+        assert observations["appMinutesConfigured"] and observations["status"]["appMinutes"] is True
         assert observations["breaksConfigured"] and observations["status"]["scheduleBreaks"] is True
         assert observations["requestedApps"]["org.example.uninstalled"]=="block"
         await step(a, "request")

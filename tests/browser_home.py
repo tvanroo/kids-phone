@@ -86,6 +86,11 @@ async def exercise(root):
                     await profile.get_by_label("Android package name").fill(package)
                     await profile.get_by_role("button",name="Add app",exact=True).click()
                     await profile.get_by_label(package).select_option("ask")
+                    await profile.get_by_text("Daily app limits",exact=True).click()
+                    await profile.get_by_label("Package for daily limit").fill(package)
+                    await profile.get_by_role("button",name="Add daily limit",exact=True).click()
+                    limit="Daily minutes · "+package
+                    await profile.get_by_label(limit).fill("19")
                     install_package="org.example.book"
                     await profile.get_by_label("Android package name").fill(install_package)
                     await profile.get_by_role("button",name="Add app",exact=True).click()
@@ -117,6 +122,7 @@ async def exercise(root):
                     expected={"days":[1,2,3,4,5],"start":"16:00","end":"16:30"}
                     saved=(await call("read"))["profiles"]["Young Kids"]
                     assert saved["breaks"]==[expected]
+                    assert saved["appMinutes"]=={package:19}
                     assert saved["apps"][package]=="ask"
                     assert saved["apps"][install_package]=="install"
                     install_rule=saved["requests"]["install"]
@@ -128,6 +134,8 @@ async def exercise(root):
                     assert saved["requests"]["schedule"]==dict(enabled=True,minutes=14,expires=20,cooldown=22,permanent=False)
                     child=page.locator("section").filter(has_text="Demo · Young Kids")
                     await child.get_by_text("Weekly breaks · Follow profile · 1",exact=True).click()
+                    await child.get_by_text("Daily app limit overrides",exact=True).click()
+                    await child.get_by_label(limit).fill("7")
                     await child.get_by_label("Break schedule").select_option("replace")
                     await child.get_by_label("Break ends").fill("17:00")
                     await child.get_by_label("Installation requests").select_option("no")
@@ -139,6 +147,10 @@ async def exercise(root):
                     edited=await call("read")
                     assert edited["children"]["Demo"]["overrides"]["breaks"]==[dict(expected,end="17:00")]
                     assert edited["profiles"]["Young Kids"]["breaks"]==[expected]
+                    assert edited["profiles"]["Young Kids"]["appMinutes"]=={package:19}
+                    assert edited["children"]["Demo"]["overrides"]["appMinutes"]=={package:7}
+                    await child.get_by_text("Daily app limit overrides",exact=True).click()
+                    await child.get_by_label(limit).fill("")
                     assert edited["children"]["Demo"]["overrides"]["requests"]["schedule"]["enabled"] is False
                     assert edited["children"]["Demo"]["overrides"]["requests"]["install"]["enabled"] is False
                     assert edited["children"]["Demo"]["overrides"]["requests"]["app"]["enabled"] is False
@@ -156,6 +168,8 @@ async def exercise(root):
                     assert "app" not in overrides.get("requests",{})
                     assert "contact" not in overrides.get("requests",{})
                     assert "breaks" not in overrides and "schedule" not in overrides.get("requests",{})
+                    assert not overrides.get("appMinutes")
+                    print("PASS mobile package cap, child override and restored inheritance",flush=True)
                     print("PASS mobile weekly break, child replacement and inheritance",flush=True)
                     stage="mobile pairing"
                     await page.set_viewport_size({"width":375,"height":812})

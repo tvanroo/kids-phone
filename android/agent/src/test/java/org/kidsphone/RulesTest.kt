@@ -23,6 +23,23 @@ class RulesTest {
         assertFalse(parentActive(100,101,1,-1,-1))
     }
 
+    @Test fun packageLimitsRespectSharedTimeAndExceptions() {
+        val now=LocalTime.NOON
+        val defaults=Budget(60,30,LocalTime.of(8,0),LocalTime.of(18,0))
+        val limits=mapOf("org.example.music" to 5, "org.example.reader" to 0)
+        val music=defaults.forPackage("org.example.music",limits)
+        val reader=defaults.forPackage("org.example.reader",limits)
+        assertEquals(1L,music.remaining(now,299,299,bonus=15))
+        assertEquals(0L,music.remaining(now,300,300,bonus=15))
+        assertEquals(0L,music.remaining(LocalTime.of(19,0),300,300,exception="late"))
+        assertEquals(0L,reader.remaining(now,3600,2250))
+        assertEquals(600L,reader.remaining(now,3600,2250,bonus=10))
+        assertEquals(0L,reader.remaining(now,0,0,school=true))
+        assertEquals(1800L,defaults.forPackage("org.example.other",limits).remaining(now,0,0))
+        assertEquals(10L,defaults.copy(individual=0).forPackage("org.example.music",limits)
+            .remaining(now,3590,10))
+    }
+
     @Test fun budgetBoundaries() {
         val start=LocalTime.of(8,0)
         val end=LocalTime.of(18,0)

@@ -4,6 +4,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.json.JSONArray
 import org.kidsphone.budgetSeconds
+import org.kidsphone.appMinutes
 import org.kidsphone.permitsApp
 import org.kidsphone.scheduleBreaks
 import java.time.ZonedDateTime
@@ -11,6 +12,23 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class TimeLimitsTest {
+    @Test fun validateAppMinutes() {
+        fun invalid(raw:Any) {
+            check(runCatching { JSONObject().put("appMinutes",raw).appMinutes() }.isFailure)
+        }
+        check(JSONObject().appMinutes().isEmpty())
+        val app="org.example.reader"
+        for(value in listOf(-1,1441,"15",true,1.5,JSONObject.NULL)) invalid(JSONObject().put(app,value))
+        invalid(JSONObject.NULL)
+        invalid(JSONArray())
+        for(pkg in listOf("org.kidsphone.agent","single","org.1bad","org.tést","org."+ "a".repeat(252)))
+            invalid(JSONObject().put(pkg,15))
+        val full=JSONObject()
+        repeat(200) { full.put("org.example.app$it",if(it==0) 0 else 1440) }
+        check(JSONObject().put("appMinutes",full).appMinutes().size==200)
+        invalid(full.put(app,1))
+    }
+
     @Test fun usagePermissionAndSchedule() {
         val mode=InstrumentationRegistry.getArguments().getString("usage")
         assumeTrue(mode!=null)
@@ -45,6 +63,11 @@ class TimeLimitsTest {
         val rule=JSONObject().put("days",JSONArray().put(sample.dayOfWeek.value)).put("start","16:00").put("end","16:30")
         check(c.budgetSeconds(temporary,sample,false)[app]==1200L)
         check(c.budgetSeconds(temporary,sample,true)[app]==0L)
+        temporary.put("appMinutes",JSONObject().put(app,3)).put("extraMinutes",10)
+        check(c.budgetSeconds(temporary,sample,false)[app]==180L)
+        temporary.getJSONObject("appMinutes").put(app,0)
+        val daily=if(sample.dayOfWeek.value>=6) 90L else 60L
+        check(c.budgetSeconds(temporary,sample,false)[app]==(daily+10)*60)
         temporary.put("breaks",JSONArray().put(rule))
         check(c.budgetSeconds(temporary,sample,false)[app]==0L)
         temporary.remove("localApp")
