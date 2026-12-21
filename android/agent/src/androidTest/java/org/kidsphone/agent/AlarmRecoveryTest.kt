@@ -1,0 +1,94 @@
+package org.kidsphone.agent
+
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.os.Build
+import android.os.SystemClock
+import androidx.test.platform.app.InstrumentationRegistry
+import java.time.ZonedDateTime
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.kidsphone.hasBudgetAccess
+
+/** Paired with scripts/check_alarm_recovery.py on a disposable, unpaired owner AVD. */
+class AlarmRecoveryTest {
+    @Test fun timer() {
+        val phase=InstrumentationRegistry.getArguments().getString("timerPhase")
+        assumeTrue(phase!=null)
+        val c=InstrumentationRegistry.getInstrumentation().targetContext
+        val p=c.prefs()
+        check(Build.MODEL.contains("sdk") && c.owner() && !p.contains("hosts"))
+        check(p.all.isEmpty() || p.getBoolean("timerFixture",false))
+        val kiosk=KioskSupervisor(c)
+        val dpm=c.getSystemService(DevicePolicyManager::class.java)
+        val admin=ComponentName(c,Admin::class.java)
+        val app="org.example.kidsfixture"
+        val report=JSONObject()
+        kiosk.report(report)
+        check(!c.active() && c.alarmSettings()==null)
+        when(phase) {
+            "denied","arm","parent" -> {
+                val exact=phase!="denied"
+                check(report.getBoolean("exactAlarms")==exact)
+                check(c.hasBudgetAccess() && dpm.getLockTaskPackages(admin).isEmpty())
+                check(p.edit().putBoolean("timerFixture",true).commit())
+                c.session(2)
+                val settings=requireNotNull(c.alarmSettings())
+                check(settings.component!=null && settings.data?.schemeSpecificPart==c.packageName)
+                if(!exact) {
+                    c.session(0)
+                    return
+                }
+                val start=SystemClock.elapsedRealtime()
+                val now=ZonedDateTime.now()
+                val end=now.plusSeconds(50)
+                check(now.toLocalDate()==end.toLocalDate() && now.offset==end.offset)
+                val policy=JSONObject().put("schema",1).put("numbers",JSONArray()).put("revision",c.policy().optLong("revision")+1)
+                    .put("apps",JSONObject().put(app,"allow"))
+                    .put("weekdayStart","00:00").put("weekendStart","00:00")
+                    .put("end",end.toLocalTime().toString())
+                    .put("weekday",1440).put("weekend",1440).put("individual",0)
+                c.applyPolicy(policy)
+                kiosk.configure(true)
+                val deadline=if(phase=="parent") {
+                    c.session(1)
+                    check(c.active())
+                    p.getLong("start",0)+60000L
+                } else {
+                    c.session(0)
+                    start+50000L
+                }
+                check(dpm.isLockTaskPermitted(app))
+                c.openFileOutput("timer-deadline",0).use { it.write(deadline.toString().toByteArray()) }
+            }
+            "release" -> {
+                check(p.getBoolean("timerFixture",false))
+                c.session(1)
+                kiosk.configure(false)
+                c.session(0)
+            }
+            "verify","recovered" -> {
+                check(p.getBoolean("managedKiosk",false))
+                check(!report.getBoolean("lockInterrupted"))
+                if(phase=="verify") check(!dpm.isLockTaskPermitted(app))
+                check(report.getBoolean("exactAlarms") && report.getBoolean("kiosk"))
+                check(dpm.isLockTaskPermitted("org.kidsphone.launcher"))
+                check(dpm.isLockTaskPermitted(c.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage!!))
+                c.session(1)
+                val am=c.getSystemService(android.app.ActivityManager::class.java)
+                val until=SystemClock.elapsedRealtime()+6000
+                while(am.lockTaskModeState!=android.app.ActivityManager.LOCK_TASK_MODE_NONE &&
+                    SystemClock.elapsedRealtime()<until) Thread.sleep(100)
+                check(c.active() && am.lockTaskModeState==android.app.ActivityManager.LOCK_TASK_MODE_NONE)
+                kiosk.recoverExit()
+                check(!p.getBoolean("lockTaskLost",false))
+                kiosk.configure(false)
+                check(!p.contains("lockTaskLost"))
+                c.session(0)
+            }
+            else -> error("Unexpected timer phase")
+        }
+    }
+}

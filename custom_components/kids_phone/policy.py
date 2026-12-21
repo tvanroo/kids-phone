@@ -185,7 +185,7 @@ APP_STATES = frozenset({
 
 BOOLEAN_REPORTS = frozenset({
     "owner", "sms", "home", "kiosk", "dns", "vpn", "usage",
-    "managed", "parent", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "scheduleExceptions",
+    "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "scheduleExceptions",
 })
 
 

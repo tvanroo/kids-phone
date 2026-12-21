@@ -44,3 +44,7 @@ The integration requires Manage, Profiles and Unlock together for schedule decis
 The agent accepts a grant only for its own pending request, scope and revision. It limits elapsed time to the current local interval and never extends it on repeated delivery. A successful sync without the active grant withdraws it. Offline devices cannot learn about permission changes until they reconnect. Enforcement while another app runs depends on Device Owner, usage access and Android timer delivery. Treat this as a preview until tested on the intended device.
 
 On an Android 16 emulator, termination of the agent during a grant delayed withdrawal beyond the approved time. The agent rebuilds timers at process startup. When the process stays down, an inexact alarm can still arrive late. Do not rely on second-accurate cutoff or continuous confinement on the strength of these preview checks.
+
+## Launcher process failure
+
+An earlier Android 16 test exposed a previous Settings task after the locked Home process died. A device-admin exit callback alone still left a visible gap. The paired preview now uses a separate, signature-protected locked activity underneath Home. Its release path checks the current parent session, even when Android recreates it from an old intent. The agent records unexpected lock-task exits until kiosk release. A process-kill test samples foreground tasks and lock state. Passing samples cannot exclude shorter gaps or cover whole-package termination. Treat any recurrence as a stop condition for handoff.

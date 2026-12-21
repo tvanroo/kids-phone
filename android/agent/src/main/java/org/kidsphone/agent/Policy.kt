@@ -16,7 +16,19 @@ import javax.net.ssl.HttpsURLConnection
 import org.json.*
 import org.kidsphone.*
 
-class Admin:DeviceAdminReceiver()
+class Admin:DeviceAdminReceiver() {
+    override fun onLockTaskModeExiting(context:Context, intent:Intent) {
+        val pending=goAsync()
+        val app=context.applicationContext
+        KioskReceiver.worker.execute {
+            try {
+                // A dead launcher task can uncover an older parent activity.
+                // Re-read management and session state after queued changes.
+                KioskSupervisor(app).recoverExit()
+            } finally { pending.finish() }
+        }
+    }
+}
 
 fun Context.prefs() = getSharedPreferences("private",Context.MODE_PRIVATE)
 fun Context.owner() = getSystemService(DevicePolicyManager::class.java).isDeviceOwnerApp(packageName)

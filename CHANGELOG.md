@@ -6,9 +6,13 @@ These changes describe development builds. No family deployment or production re
 
 ### Fixed
 
+- A separate locked task beneath Home gives Android a restricted screen to resume if the launcher process dies. The owner agent responds to unexpected lock-task exits and reports interruptions to the parent dashboard.
+
 - The agent rejects first delivery of extra screen time if the local request expired, crossed midnight or belonged to a previous boot. A failed agent policy read leaves Home running with restricted defaults.
 
 ### Added
+
+- Device Owner setup links parents to Android's Alarms & reminders control. The dashboard distinguishes reported access, denial and missing or stale reports.
 
 - Children can ask to use optional apps during a single break, before opening or after bedtime. A parent can approve up to an hour for one phone. School rules and time budgets remain active.
 

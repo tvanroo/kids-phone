@@ -615,3 +615,28 @@ test("a pending or rejected save cannot show a previous success",async()=>{
   assert.match(root.querySelector("#error").textContent,/could not be confirmed/);
   assert.doesNotMatch(root.textContent,/Saved in Home Assistant/);
 });
+
+test("alarm capability distinguishes unavailable, stale and ordinary devices",async()=>{
+  const phone={child:"Demo",confirmed:true,freshness:"recent",status:{owner:true,exactAlarms:false}};
+  const data={revision:1,rights:["devices"],devices:{one:phone},children:{}};
+  const message=async()=> (await render(data)).root.textContent;
+  assert.match(await message(),/Alarms & reminders unavailable/);
+  phone.status.exactAlarms=true;
+  assert.match(await message(),/Alarms & reminders available/);
+  phone.freshness="stale";
+  assert.match(await message(),/Alarms & reminders status unknown/);
+  phone.freshness="recent";
+  delete phone.status.exactAlarms;
+  assert.match(await message(),/Alarms & reminders status unknown/);
+  phone.status.owner=false;
+  assert.doesNotMatch(await message(),/Alarms & reminders/);
+});
+
+test("a recovered kiosk still warns the parent about a reported interruption",async()=>{
+  const status={owner:true,kiosk:true,managed:true,parent:false,lockInterrupted:true,revision:1};
+  const phone={child:"Demo",confirmed:true,freshness:"recent",status};
+  const data={revision:1,rights:["devices"],devices:{one:phone},children:{}};
+  assert.match((await render(data)).root.textContent,/Kiosk lock was interrupted/);
+  status.lockInterrupted=false;
+  assert.doesNotMatch((await render(data)).root.textContent,/Kiosk lock was interrupted/);
+});

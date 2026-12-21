@@ -270,3 +270,29 @@ On the Android 12 rerun at `0ce46f9`, the paired HTTPS exercise passed. The imme
 On Android 16, a failed UiAutomation connection terminated the instrumented agent during the offline fixture. The fixture was still foreground about 24 seconds after the requested alarm deadline. A later check showed locked Home. The host now observes Android activity state independently, and policy provider startup reschedules local checks for an existing managed kiosk. This narrows the delay when Android restarts the process. If the agent stays down, delivery still depends on the system alarm. Repeat with process death, screen lock and battery restrictions before relying on time limits.
 
 Two fresh local checkouts of `81681aa` produced identical debug APKs, integration archive and checksum manifest on the same workstation. Incremental APK bytes differed. The clean bundle passed the two-phone Android 16 exercise, including hash checks, interrupted enrollment, profile isolation, temporary access while disconnected, locked Home after withdrawal and revocation. The ordinary emulator passed both usage modes, local grant binding and synthetic SMS role tests. A preceding run failed the first policy sync after enrollment. The cause was not isolated. The passing run did not reproduce the original UiAutomation failure and cannot establish a maximum delay after a crash.
+
+## Timer recovery after process death
+
+Use a fresh, disposable, unlocked KidsPair emulator on port 5586 with no accounts. Follow the Device Owner setup in [deployment](../DEPLOYMENT.md). Install the agent, launcher, agent debug instrumentation and disposable fixture from the same checkout. Do not enroll a household. Keep the display awake and avoid midnight and clock transitions. The test changes real Android settings on this emulator. Discard the read-only emulator after the run.
+
+```sh
+(cd android && gradle -PwithInstallFixture :fixture:assembleDebug :agent:assembleDebugAndroidTest)
+adb -s emulator-5586 install -r android/fixture/build/outputs/apk/debug/fixture-debug.apk
+adb -s emulator-5586 install -r android/agent/build/outputs/apk/androidTest/debug/agent-debug-androidTest.apk
+adb -s emulator-5586 shell appops set org.kidsphone.agent GET_USAGE_STATS allow
+adb -s emulator-5586 shell appops set org.kidsphone.agent SCHEDULE_EXACT_ALARM deny
+adb -s emulator-5586 shell am instrument -w \
+  -e class org.kidsphone.agent.AlarmRecoveryTest -e timerPhase denied \
+  org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+adb -s emulator-5586 shell appops set org.kidsphone.agent SCHEDULE_EXACT_ALARM allow
+python3 scripts/check_alarm_recovery.py --reboot
+python3 scripts/check_alarm_recovery.py --exit-test
+python3 scripts/check_alarm_recovery.py --both
+python3 scripts/check_alarm_recovery.py --both --parent
+```
+
+Use a fresh emulator per scenario if a test is interrupted. The reboot case actually restarts the disposable emulator and checks for the locked fallback task and local cutoff. The exit case opens Settings before entering kids mode and terminates Home, then fails if it samples Settings or an unlocked state before Home recovers. The Android 12 test image disallowed the debug process signal. Use the reboot case there and keep process-death coverage separate. Never disable platform protections to run the test.
+
+The denied phase expects one passing test. It checks the native setting target, the child access gate and the agent report. The process-death checks require exact access and observe the scheduled alarm before terminating debug processes under their own Android identities. The two-process case targets the main launcher and agent. The separate restricted fallback activity can remain alive. They sample the foreground app, lock state and process list, require locked Home within six seconds of the original deadline and check dialer eligibility. The parent case starts a real one-minute parent session and opens Android Settings. The child case uses a synthetic local closing time 50 seconds ahead. Omitting `--both` leaves the launcher running, which can restart the agent through a policy read. This exercise covers process death with the screen on. Force-stop, alarm permission revocation, Doze and OEM battery policies need separate checks.
+
+Android 16 observed locked Home 1,120 ms after terminating its main launcher process with Settings behind the kiosk. No sampled frame showed Settings or a lock exit. With the main launcher and agent absent at pre-deadline samples, locked Home appeared 1,932 ms after the optional-app deadline and 607 ms after parent expiry. These are individual observations. Both cases verified dialer eligibility and a deliberate parent exit. The Android 16 reboot check passed, and the equivalent Android 12 manual reboot showed the fallback task at index zero, local withdrawal, dialer eligibility and authorized release. Neither image had a personal account or carrier service. Android 12 process termination was not verified.

@@ -1,0 +1,195 @@
+"""Observe a scheduled lock-task cutoff after agent process death on a fresh KidsPair emulator."""
+import argparse
+import re
+import subprocess
+import time
+
+AGENT = "org.kidsphone.agent"
+HOME = "org.kidsphone.launcher/.Home"
+APP = "org.example.kidsfixture/android.app.Activity"
+
+
+def require(condition, reason):
+    if not condition:
+        raise RuntimeError(reason)
+
+
+def adb(*args):
+    result = subprocess.run(["adb", "-s", "emulator-5586", *args], capture_output=True, timeout=60)
+    require(result.returncode == 0, "Disposable emulator operation failed")
+    return result.stdout.decode(errors="replace").strip()
+
+
+def phase(name):
+    output = adb("shell", "am", "instrument", "-w", "-e", "class", AGENT + ".AlarmRecoveryTest",
+                 "-e", "timerPhase", name, AGENT + ".test/androidx.test.runner.AndroidJUnitRunner")
+    require("OK (1 test)" in output, "Timer fixture failed at " + name)
+
+
+def elapsed():
+    return int(float(adb("shell", "cat", "/proc/uptime").split()[0]) * 1000)
+
+
+def foreground(component, seconds, starting=False, parent=False):
+    mode = "mLockTaskModeState=" + ("NONE" if parent else "LOCKED")
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        tasks = adb("shell", "dumpsys", "activity", "activities")
+        if starting and mode not in tasks:
+            time.sleep(.2)
+            continue
+        require(mode in tasks, "Unexpected lock task state during observation")
+        if any("ResumedActivity" in line and component in line for line in tasks.splitlines()):
+            return
+        time.sleep(.2)
+    raise RuntimeError("Expected foreground task was not observed")
+
+
+def terminate_debug_process(package, deadline):
+    for _ in range(30):
+        rows = adb("shell", "ps", "-A", "-o", "PID,NAME").splitlines()
+        if any(row.split()[-1:] == [package] for row in rows):
+            break
+        time.sleep(.1)
+    pid = adb("shell", "pidof", package)
+    require(re.fullmatch("[1-9][0-9]*", pid), "Expected a single agent process")
+    require(adb("shell", "run-as", package, "cat", "/proc/" + pid + "/cmdline").split("\0")[0] == package,
+            "Unexpected process name")
+    require(deadline - elapsed() > 10000, "Not enough time to observe agent exit")
+    # Same-UID signal on a disposable debug install. A force-stop would cancel alarms.
+    adb("shell", "run-as", package, "kill", "-s", "KILL", pid)
+    return pid
+
+
+def reboot_check():
+    before = adb("shell", "cat", "/proc/sys/kernel/random/boot_id")
+    require(bool(before), "Expected original boot identifier")
+    adb("reboot")
+    for _ in range(100):
+        time.sleep(2)
+        try:
+            if adb("shell", "getprop", "sys.boot_completed") == "1" and (
+                    adb("shell", "cat", "/proc/sys/kernel/random/boot_id") != before):
+                break
+        except RuntimeError:
+            continue
+    else:
+        raise RuntimeError("Emulator restart was not confirmed")
+    require(adb("emu", "avd", "name").splitlines()[0] == "KidsPair", "Unexpected emulator")
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+    foreground(HOME, 25, starting=True)
+    tasks = adb("shell", "dumpsys", "activity", "activities")
+    require(re.search(r"#0 Task[^\n]*org[.]kidsphone[.]launcher[.]kiosk", tasks),
+            "Missing locked fallback task after reboot")
+    for _ in range(90):
+        tasks = adb("shell", "dumpsys", "activity", "activities")
+        require("mLockTaskModeState=LOCKED" in tasks, "Lock lost after start")
+        if "org.example.kidsfixture" not in tasks.partition("mLockTaskPackages")[2]:
+            break
+        time.sleep(1)
+    phase("verify")
+    print("PASS reboot, locked fallback, local cutoff, dialer and parent release")
+
+
+def main(both, parent, exit_test, reboot):
+    require(adb("emu", "avd", "name").splitlines()[0] == "KidsPair", "Use a disposable KidsPair AVD")
+    require(adb("shell", "getprop", "ro.kernel.qemu") == "1", "Expected emulator")
+    require([s.strip() for s in adb("shell", "dumpsys", "account").splitlines()
+             if s.strip().startswith("Accounts:")] == ["Accounts: 0"], "Expected empty emulator")
+    require(AGENT + "/.Admin" in adb("shell", "dpm", "list-owners"), "Expected test owner")
+    if exit_test:
+        adb("shell", "am", "start", "-W", "-a", "android.settings.SETTINGS")
+        foreground("com.android.settings/", 6, parent=True)
+    phase("parent" if parent else "arm")
+    deadline = int(adb("shell", "run-as", AGENT, "cat", "files/timer-deadline"))
+    if parent:
+        adb("shell", "am", "start", "-n", HOME)
+    foreground(HOME, 10, starting=True, parent=parent)
+    if reboot:
+        reboot_check()
+        return
+    action = "END_SESSION" if parent else "CHECK_BUDGET"
+    # Wait for the launcher's normal policy read to start the non-instrumented agent.
+    for _ in range(40):
+        alarms = adb("shell", "dumpsys", "alarm")
+        if re.search(r"tag=.*org[.]kidsphone[.]agent[.]" + action + r"\s+type=.*window=0\b", alarms):
+            break
+        time.sleep(.25)
+    else:
+        raise RuntimeError("No backup timer registered")
+    if exit_test:
+        start = elapsed()
+        pid = terminate_debug_process("org.kidsphone.launcher", deadline)
+        gap = False
+        settings = False
+        while elapsed() - start < 6000:
+            tasks = adb("shell", "dumpsys", "activity", "activities")
+            locked = "mLockTaskModeState=LOCKED" in tasks
+            gap |= not locked
+            resumed = [line for line in tasks.splitlines() if "ResumedActivity" in line]
+            settings |= any("com.android.settings/" in line for line in resumed)
+            if locked and any(HOME in line for line in resumed):
+                rows = adb("shell", "ps", "-A", "-o", "PID,NAME").splitlines()
+                if any(row.split()[-1:] == ["org.kidsphone.launcher"] and row.split()[0] != pid for row in rows):
+                    break
+        else:
+            raise RuntimeError("Launcher death did not recover within six seconds")
+        print("Recovery ms", elapsed()-start, "lock gap sampled", gap, "Settings sampled", settings)
+        require(not gap and not settings, "Lock gap or Settings observed after Home died")
+        phase("recovered")
+        print("PASS locked fallback returned to Home without a sampled gap")
+        return
+    if parent:
+        adb("shell", "am", "start", "-a", "android.settings.SETTINGS")
+    else:
+        adb("shell", "am", "start", "-n", APP)
+    target = "com.android.settings/" if parent else APP
+    foreground(target, 8, parent=parent)
+    # Home can lose its provider connection as it exits. Record the agent
+    # before terminating Home so we can also recognize an intervening exit.
+    pid = adb("shell", "pidof", AGENT)
+    require(re.fullmatch("[1-9][0-9]*", pid), "Expected a single agent process")
+    if both:
+        terminate_debug_process("org.kidsphone.launcher", deadline)
+        time.sleep(1)
+        foreground(target, 2, parent=parent)
+    if AGENT in adb("shell", "ps", "-A", "-o", "NAME").splitlines():
+        pid = terminate_debug_process(AGENT, deadline)
+    time.sleep(1)
+    processes = adb("shell", "ps", "-A", "-o", "PID,NAME").splitlines()
+    require(not any(row.split() == [pid, AGENT] for row in processes), "Original agent still running")
+    early = any(row.split()[-1:] == [AGENT] for row in processes)
+    print("Replacement agent observed after one second:", early, flush=True)
+    foreground(target, 2, parent=parent)
+    print("PASS agent exited with expected foreground task and lock state", flush=True)
+    if both:
+        require(not early, "Agent already running after exit")
+        while elapsed() < deadline - 2000:
+            processes = adb("shell", "ps", "-A", "-o", "NAME").splitlines()
+            require(AGENT not in processes and "org.kidsphone.launcher" not in processes,
+                    "One of the processes restarted before the alarm window")
+            foreground(target, 2, parent=parent)
+            time.sleep(.5)
+        print("PASS agent and main launcher absent at pre-deadline samples", flush=True)
+    foreground(HOME, max(1, (deadline - elapsed()) / 1000 + 6), starting=parent)
+    delta = elapsed() - deadline
+    require(-100 <= delta <= 6000, "Unexpected cutoff time")
+    require(adb("shell", "pidof", AGENT) != pid, "Expected a new agent process")
+    print("Locked Home observed within", delta, "ms of the deadline", flush=True)
+    phase("verify")
+    print("PASS cutoff, dialer retention and fixture release")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--both", action="store_true", help="Also terminate the background test launcher")
+    parser.add_argument("--parent", action="store_true", help="Check return from Android Settings at parent expiry")
+    parser.add_argument("--exit-test", action="store_true", help="Terminate the child Home process above the locked fallback")
+    parser.add_argument("--reboot", action="store_true", help="Restart the disposable owner emulator")
+    args = parser.parse_args()
+    if args.reboot and (args.exit_test or args.parent or args.both):
+        parser.error("Use --reboot alone")
+    if args.exit_test and (args.parent or args.both):
+        parser.error("Use --exit-test alone")
+    main(args.both, args.parent, args.exit_test, args.reboot)

@@ -191,6 +191,18 @@ class Main:ComponentActivity(){
                         }
                     }
                     if(owner() && active() && pref.contains("policy")){
+                        val exact=KioskSupervisor(this@Main).exactAccess()
+                        Text(if(exact) "Alarms & reminders · available" else
+                            "Android may delay time limits and automatic return if the agent stops. Allow Alarms & reminders for Kids Phone Agent before handoff.")
+                        if(!exact) OutlinedButton(enabled=!busy,onClick={
+                            runCatching {
+                                val target=requireNotNull(alarmSettings())
+                                check(active())
+                                startActivity(target)
+                            }.onFailure {
+                                status="In Android Settings, open Special app access, then Alarms & reminders and choose Kids Phone Agent."
+                            }
+                        }) { Text("Open Alarms & reminders") }
                         if(!hasBudgetAccess()){
                             Text("Optional apps need usage access for both Kids Phone apps. This lets the agent check time limits while an app is open.")
                             OutlinedButton(onClick={

@@ -44,6 +44,13 @@ private fun Context.systemTarget(intent:Intent, required:String?=null):Intent? {
     return intent.setClassName(handler.packageName,handler.name)
 }
 
+internal fun Context.alarmSettings():Intent? {
+    if(!active() || !owner()) return null
+    val uri=Uri.fromParts("package",packageName,null)
+    return systemTarget(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,uri))
+        ?.takeIf { active() }
+}
+
 internal fun Context.parentAppIntent(pkg:String, action:ParentAction):Intent? {
     val mode = configuredApps()[pkg] ?: return null
     val installed = installedApp(pkg)

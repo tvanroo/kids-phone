@@ -80,9 +80,13 @@ To update Kids Phone itself, use the [paired update procedure](docs/platform-upd
 
 Configure apps in a profile or add a child override. Choose Allow for an installed package. New rules default to Hide. In parent mode grant usage access to the launcher and, for the Device Owner test kiosk, the agent. Missing usage access pauses managed shortcuts. Phone, approved texts, clock, calendar and contacts stay outside app budgets. Schedules use the local day and reset at local midnight. Estimates can include parent usage and can be inaccurate after clock changes or missing OS events.
 
-The Device Owner test kiosk checks scheduled hours and shared and individual budgets during use. When a limit is reached it removes affected optional apps from Android lock task. The launcher checks the school zone when opening an app. The Device Owner agent can also withdraw an active app based on a recent school location. Android can delay checks after process death, especially without exact alarm access. Ordinary installation checks shortcuts only.
+The Device Owner test kiosk checks scheduled hours and shared and individual budgets during use. When a limit is reached it removes affected optional apps from Android lock task. The launcher checks the school zone when opening an app. The Device Owner agent can also withdraw an active app based on a recent school location. In the paired agent's parent mode, choose **Open Alarms & reminders** if available. Allow the agent to schedule alarms, return and sync. Check the device report in Home Assistant. Android can delay checks after process death, especially without [exact alarm access](https://developer.android.com/develop/background-work/services/alarms). Permission alone cannot prove timely delivery. Ordinary installation checks shortcuts only.
 
 [Optional Home Assistant notifications](docs/automation.md) can remind parents to review pending decisions. Sharing is off by default.
+
+### If the launcher closes unexpectedly
+
+Update both packages together. The Device Owner test kiosk puts a restricted activity underneath Home. If Android closes Home, this activity tries to reopen it. Repeated crashes leave buttons for Home, the phone and parent access. Parent release requires a valid session. After an unexpected exit from Android lock task, the agent tries to relock and reports the interruption on sync. Keep the phone with a parent, review the settings, release the test kiosk and prepare it again before retesting. A clean report cannot prove uninterrupted confinement.
 
 ### Weekly breaks
 

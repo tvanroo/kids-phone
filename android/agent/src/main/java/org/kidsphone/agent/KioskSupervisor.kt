@@ -30,6 +30,7 @@ class KioskSupervisor internal constructor(
     private val dpm = c.getSystemService(DevicePolicyManager::class.java)
     private val admin = ComponentName(c, Admin::class.java)
     private val home = ComponentName(LAUNCHER, "$LAUNCHER.Home")
+    private val baseTask = ComponentName(LAUNCHER, "$LAUNCHER.KioskBase")
     private val alarms = c.getSystemService(AlarmManager::class.java)
 
     private companion object {
@@ -39,6 +40,7 @@ class KioskSupervisor internal constructor(
         const val EXACT = "exactReturn"
         const val BLOCK_FAILED = "appBlockFailure"
         const val GUARD_FAILED = "guardFailure"
+        const val LOST = "lockTaskLost"
         const val FAILED = "kioskFailure"
         val monitor = Any()
         val timer = Handler(Looper.getMainLooper())
@@ -67,6 +69,8 @@ class KioskSupervisor internal constructor(
         callback = null
         alarms.cancel(pending())
     }
+
+    internal fun exactAccess()=runCatching { alarms.canScheduleExactAlarms() }.getOrDefault(false)
 
     private fun schedule() {
         val deadline = prefs.getLong("start",0) + prefs.getInt("minutes",0)*60000L
@@ -150,7 +154,7 @@ class KioskSupervisor internal constructor(
             dpm.clearPackagePersistentPreferredActivities(admin,LAUNCHER)
             dpm.setLockTaskPackages(admin,emptyArray())
             check(dpm.getLockTaskPackages(admin).isEmpty())
-            check(prefs.edit().remove(ENABLED).remove(APPROVED).remove(EXACT).remove(BLOCK_FAILED).remove(GUARD_FAILED).remove(FAILED).commit())
+            check(prefs.edit().remove(ENABLED).remove(APPROVED).remove(EXACT).remove(LOST).remove(BLOCK_FAILED).remove(GUARD_FAILED).remove(FAILED).commit())
             cancel()
             cancelBudget()
             return@synchronized "Test restrictions released. Check the default home app."
@@ -177,6 +181,12 @@ class KioskSupervisor internal constructor(
         "Test allowlist applied"
     }
 
+    internal fun recoverExit() = synchronized(monitor) {
+        if(!prefs.getBoolean(ENABLED,false) || c.active() || !c.owner()) return@synchronized
+        prefs.edit().putBoolean(LOST,true).apply()
+        reconcile()
+    }
+
     /** Re-read session state for every delivery, including late alarms from an older session. */
     fun reconcile(forceHome:Boolean=false) = synchronized(monitor) {
         runCatching { c.expireInstall() }
@@ -187,7 +197,9 @@ class KioskSupervisor internal constructor(
             if(parent)schedule() else cancel()
             // A non-allowlisted screen already on the agent's parent task can otherwise
             // resurface when the allowlisted root is reopened, even with the activity guard.
-            val clearParentTask=!parent && (forceHome || !prefs.contains("guardBaseline"))
+            val am=c.getSystemService(ActivityManager::class.java)
+            val clearParentTask=!parent && (forceHome || !prefs.contains("guardBaseline") ||
+                am.lockTaskModeState!=ActivityManager.LOCK_TASK_MODE_LOCKED)
             val cleared=!clearParentTask || runCatching {
                 val root=ComponentName(c,Main::class.java)
                 for(task in c.getSystemService(ActivityManager::class.java).appTasks){
@@ -217,11 +229,15 @@ class KioskSupervisor internal constructor(
             prefs.edit().putBoolean(BLOCK_FAILED,!complete).apply()
             // Android removes withdrawn lock-task packages. Never foreground Home over a call
             // merely because an unrelated optional app exhausted its budget.
-            val locked=c.getSystemService(ActivityManager::class.java).lockTaskModeState ==
-                ActivityManager.LOCK_TASK_MODE_LOCKED
-            if (!c.active() && (forceHome || (!locked && (actual-desired).isNotEmpty()))) {
-                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                    .setComponent(home).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val locked=am.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED
+            val hasBase=runCatching { c.packageManager.getActivityInfo(baseTask,0).enabled }.getOrDefault(false)
+            if(c.active() && locked && hasBase) {
+                c.startActivity(Intent("$LAUNCHER.RELEASE").setComponent(baseTask)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            } else if (!c.active() && (forceHome || !locked)) {
+                val route=if(hasBase && !locked) Intent().setComponent(baseTask)
+                    else Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setComponent(home)
+                val intent=route.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 val options = ActivityOptions.makeBasic().apply { setLockTaskEnabled(true) }
                 c.startActivity(intent,options.toBundle())
             }
@@ -234,6 +250,7 @@ class KioskSupervisor internal constructor(
         prefs.getBoolean(FAILED,false) -> "Kiosk update failed. Check launcher, owner and dialer."
         prefs.getBoolean(GUARD_FAILED,false) -> "Kiosk protections incomplete. Optional apps are paused. Verify the Android restrictions before handoff."
         prefs.getBoolean(BLOCK_FAILED,false) -> "Some app blocks could not be applied or restored. Check app status after sync."
+        prefs.getBoolean(LOST,false) -> "Kiosk lock was interrupted. Keep the phone with a parent and review the restrictions."
         c.active() && !prefs.getBoolean(EXACT,false) -> "Android may delay automatic return. End the session before handoff."
         !prefs.getStringSet(APPROVED,emptySet()).isNullOrEmpty() && !c.hasBudgetAccess() ->
             "Optional apps pause in kids mode until usage access is enabled for the agent."
@@ -245,10 +262,12 @@ class KioskSupervisor internal constructor(
             AppBlocks(c).report(status,prefs.getBoolean(ENABLED,false) && c.owner(),
                 prefs.getStringSet(APPROVED,emptySet()).orEmpty())
         }
+        if(c.owner()) status.put("exactAlarms",exactAccess())
         status.put("parent",c.active())
         status.put("managed",prefs.getBoolean(ENABLED,false) && c.owner())
         if (!prefs.getBoolean(ENABLED,false)) return@synchronized
         runCatching {
+            status.put("lockInterrupted",prefs.getBoolean(LOST,false))
             val guards=KioskGuards(c)
             status.put("activityGuard",guards.activityGuard())
             status.put("systemGuard",guards.systemGuard())

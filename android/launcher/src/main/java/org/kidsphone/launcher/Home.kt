@@ -54,9 +54,20 @@ class Home:ComponentActivity(){
         val locked=getSystemService(android.app.ActivityManager::class.java).lockTaskModeState ==
             android.app.ActivityManager.LOCK_TASK_MODE_LOCKED
         if(allowed && !state.parent && !locked && hasWindowFocus()){
-            runCatching{startLockTask()}
-        }else if(locked && state.parent){
-            runCatching{stopLockTask()}
+            // Boot and direct HOME launches may arrive before the owner agent.
+            // Make the isolated fallback task the root of the locked stack.
+            runCatching {
+                startActivity(Intent(this,KioskBase::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    android.app.ActivityOptions.makeBasic().setLockTaskEnabled(true).toBundle())
+            }.onFailure { runCatching { startLockTask() } }
+        }else if(locked && state.parent && hasWindowFocus()){
+            runCatching {
+                val base=ComponentName(this,KioskBase::class.java)
+                val tasks=getSystemService(android.app.ActivityManager::class.java).appTasks
+                if(tasks.any { it.taskInfo?.baseActivity==base })
+                    startActivity(Intent(KioskBase.RELEASE).setComponent(base).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                else stopLockTask()
+            }
         }
     }
     override fun onResume(){super.onResume();refresh()}

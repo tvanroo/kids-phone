@@ -231,6 +231,8 @@ class KidsPanel extends HTMLElement {
             v.status.kiosk===false?"Kids mode · kiosk unlocked":"Kids mode · lock state unknown";
           el(b,"p","Last reported mode · "+mode);
           el(b,"small","Managed kiosk configured "+answer("managed")+" · parent mode "+answer("parent"));
+          if(v.status.lockInterrupted===true)
+            el(b,"p","Kiosk lock was interrupted during kids mode. Keep this phone with a parent. Check the launcher and restrictions, then release and prepare the test kiosk again before retesting.");
           if(v.freshness!=="recent")
             el(b,"small","No recent report. Sync the phone to check kiosk safeguards.");
           else if(rev!==d.revision)
@@ -246,6 +248,14 @@ class KidsPanel extends HTMLElement {
             if(v.status.kiosk!==true || v.status.activityGuard!==true || v.status.systemGuard!==true)
               el(b,"small","Kiosk safeguards need attention. Check the agent on this phone.");
           }else el(b,"small","Kiosk safeguard status unknown. Check the agent version and sync.");
+          if(v.status.owner===true){
+            const access=v.freshness==="recent"?v.status.exactAlarms:undefined;
+            el(b,"small",access===true?
+              "Alarms & reminders available. This does not confirm on-time enforcement.":
+              access===false?
+              "Alarms & reminders unavailable. Android may delay time limits and automatic return. In parent mode, open Alarms & reminders for Kids Phone Agent, then sync.":
+              "Alarms & reminders status unknown. Update the agent and sync to check timer access.");
+          }
           if(v.status.owner===true)el(b,"small","Agent usage access "+answer("usage")+" · Android settings matched · DNS "+answer("dns")+" · VPN lockdown "+answer("vpn"));
           el(b,"small","A saved policy or settings match alone cannot verify enforcement.");
         }
