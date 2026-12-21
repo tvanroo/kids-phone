@@ -18,3 +18,13 @@ grant_reward:
       required: true
       selector:
         text:
+activate_profile:
+  name: Trigger an authorized profile switch
+  description: Use a single saved transition. Protected changes wait for a parent in Kids Phone.
+  fields:
+    rule:
+      name: Rule ID
+      description: Copy the current ID from Profile automation in Kids Phone.
+      required: true
+      selector:
+        text:

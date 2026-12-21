@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const {JSDOM} = require("jsdom");
 const {test} = require("node:test");
 
-async function render(data) {
+async function render(data,switchPreview) {
   const {window} = new JSDOM("<body></body>", {runScripts:"outside-only"});
   window.eval(fs.readFileSync("custom_components/kids_phone/panel.js","utf8"));
   const panel = window.document.createElement("kids-phone-panel");
@@ -12,6 +12,7 @@ async function render(data) {
     if (op==="read")return data;
     calls.push([op,JSON.parse(JSON.stringify(args))]);
     if(op==="preview")return {affected:[]};
+    if(op==="switch_preview")return switchPreview;
     return {};
   }};
   await new Promise(setImmediate);
@@ -1292,4 +1293,99 @@ test("reward reports and controls require explicit rights, current policy and ph
   phone.status={timeReward:true,revision:data.revision};
   child.rewardRule.maxMinutes=0;
   assert.doesNotMatch((await render(data)).root.textContent,/Arm reward/);
+});
+
+function switchData(state="off"){
+  const data=rewardData();
+  data.family=[];
+  data.rights.push("updates","contacts","location");
+  data.children.Demo.numbers=[];
+  data.children.Demo.switchRule={id:state==="off"?"":"a".repeat(32),state,target:state==="off"?"":"School",
+    changes:[{field:"dns",before:"example.org",after:"<iframe></iframe>"},
+      {field:"requests",before:{time:{minutes:15}},after:{time:{minutes:30}}}],
+    revision:8,reviewId:state==="pending"?"b".repeat(32):"",expires:Math.floor(Date.now()/1000)+600,
+    automatic:false,targets:["School","Holiday"]};
+  return data;
+}
+
+test("profile switch needs an effective preview, unchanged selection and parental confirmation",async()=>{
+  const data=switchData();
+  const {calls,click,input,root}=await render(data,data.children.Demo.switchRule);
+  const target=input("Target profile");
+  assert.deepEqual(Array.from(target.options,x=>x.value),["School","Holiday"]);
+  assert.doesNotMatch(root.textContent,/Arm switch/);
+  await click("Preview switch");
+  assert.match(root.textContent,/Private DNS host · "example.org" → "<iframe><\/iframe>"/);
+  assert.equal(root.querySelector("iframe"),null);
+  assert.match(root.textContent,/Requests · time · minutes · 15 → 30/);
+  assert.match(root.textContent,/A parent must approve/);
+  target.value="Holiday";
+  target.onchange();
+  assert.doesNotMatch(root.textContent,/Arm switch/);
+  await click("Preview switch");
+  root.ownerDocument.defaultView.confirm=()=>false;
+  await click("Arm switch");
+  assert.equal(calls.length,2);
+  root.ownerDocument.defaultView.confirm=()=>true;
+  await click("Arm switch");
+  assert.deepEqual(calls,[["switch_preview",{child:"Demo",target:"School",expectedRevision:8}],
+    ["switch_preview",{child:"Demo",target:"Holiday",expectedRevision:8}],
+    ["switch_arm",{child:"Demo",target:"Holiday",expectedRevision:8,expectedId:"",expectedAutomatic:false}]]);
+});
+
+test("profile switch decisions bind the rule, pending review and policy revision",async()=>{
+  for(const state of ["armed","pending"]){
+    const data=switchData(state);
+    const rule=data.children.Demo.switchRule;
+    for(const approve of state==="armed"?[false]:[false,true]){
+      const {calls,root,click}=await render(data);
+      assert.doesNotMatch(root.textContent,/Preview switch/);
+      if(state==="armed"){
+        assert.equal(root.querySelector("code").textContent,'action: kids_phone.activate_profile\ndata:\n  rule: "'+rule.id+'"');
+        assert.doesNotMatch(root.textContent,/Approve switch/);
+      }else{
+        assert.equal(root.querySelector("code"),null);
+        assert.match(root.textContent,/Pending approval/);
+        assert.match(root.textContent,/Requests · time · minutes · 15 → 30/);
+      }
+      const label=approve?"Approve switch":"Cancel switch";
+      root.ownerDocument.defaultView.confirm=()=>false;
+      await click(label);
+      assert.equal(calls.length,0);
+      let prompt;
+      root.ownerDocument.defaultView.confirm=text=>{prompt=text;return true};
+      await click(label);
+      if(approve)assert.match(prompt,/pending package updates across the household/);
+      assert.deepEqual(calls,[[approve?"switch_approve":"switch_cancel",
+        {child:"Demo",expectedId:rule.id,reviewId:rule.reviewId,expectedRevision:8}]]);
+    }
+  }
+});
+
+test("profile automation controls and phone reports require full access and a visible child",async()=>{
+  const data=switchData("applied");
+  const phone=data.devices.first;
+  phone.switchStatus="reported";
+  for(const permission of data.rights){
+    const {root}=await render({...data,rights:data.rights.filter(x=>x!==permission)});
+    assert.equal(root.querySelector("#error").textContent,"");
+    assert.doesNotMatch(root.textContent,/Profile automation|Profile switch ·/);
+  }
+  data.children.Demo.zoneRestricted=true;
+  assert.doesNotMatch((await render(data)).root.textContent,/Profile automation|Profile switch ·/);
+  data.children.Demo.zoneRestricted=false;
+  assert.match((await render(data)).root.textContent,/Phone reported the saved revision/);
+  phone.switchStatus="pending";
+  assert.match((await render(data)).root.textContent,/Waiting for the phone to report the new revision/);
+  for(const state of ["applied","expired","stale"]){
+    data.children.Demo.switchRule.state=state;
+    const {root,click,calls}=await render(data,{changes:[],automatic:true});
+    assert.doesNotMatch(root.textContent,/activate_profile|Cancel switch|Approve switch/);
+    await click("Preview switch");
+    assert.match(root.textContent,/Can switch automatically/);
+    root.ownerDocument.defaultView.confirm=()=>true;
+    await click("Arm switch");
+    assert.equal(calls[1][1].expectedId,data.children.Demo.switchRule.id);
+    assert.equal(calls[1][1].expectedAutomatic,true);
+  }
 });

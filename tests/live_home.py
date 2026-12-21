@@ -51,6 +51,10 @@ async def instance(root,claim=True,with_reminder=False,installer=None):
             assert reward["initial_state"] is False
             reward["actions"][0]["data"]["rule"]=(root/".reward-test").read_text()
             examples.append(reward)
+            switch=yaml.safe_load(guide.split("```yaml",4)[4].split("```",1)[0])
+            assert switch["initial_state"] is False
+            switch["actions"][0]["data"]["rule"]=(root/".switch-test").read_text()
+            examples.append(switch)
         with (root/"configuration.yaml").open("a") as config:
             config.write(yaml.safe_dump({"automation":examples}))
     tls=ssl.create_default_context()
@@ -192,6 +196,10 @@ async def run(root,second=False,android=False):
             rule=(await call("read"))["children"]["Test"]["pauseRule"]
             assert rule["id"] and not rule["until"]
             await asyncio.to_thread((root/".pause-test").write_text,rule["id"])
+            await call("switch_arm",child="Test",target="Teens",expectedRevision=revision,
+                       expectedId="",expectedAutomatic=False)
+            switch=(await call("read"))["children"]["Test"]["switchRule"]
+            await asyncio.to_thread((root/".switch-test").write_text,switch["id"])
         else:
             entity="automation.kids_phone_bedtime_pause"
             assert hass.states.get(entity).state=="off"
@@ -209,6 +217,20 @@ async def run(root,second=False,android=False):
             state=await call("read")
             assert state["children"]["Test"]["rewardRule"]["until"]>0
             assert sum(e["operation"]=="reward_start" for e in state["events"])==1
+            entity="automation.kids_phone_low_battery_profile"
+            assert hass.states.get(entity).state=="off"
+            sensor="sensor.example_battery_level"
+            hass.states.async_set(sensor,"75")
+            await hass.services.async_call("automation","turn_on",{"entity_id":entity},blocking=True)
+            await hass.async_block_till_done()
+            for level in ("14","50","12"):
+                hass.states.async_set(sensor,level)
+                await hass.async_block_till_done()
+            state=await call("read")
+            switch=state["children"]["Test"]["switchRule"]
+            assert switch["state"]=="pending" and switch["target"]=="Teens"
+            assert sum(e["operation"]=="switch_trigger" for e in state["events"])==1
+            print("PASS low battery crossings request one protected switch after restart",flush=True)
             print("PASS documented single-use reward after restart",flush=True)
             print("PASS documented bedtime automation and duplicate suppression after restart",flush=True)
         if not android: assert (await call("read"))["children"]["Test"]["profile"]=="Young Kids"

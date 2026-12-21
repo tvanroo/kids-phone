@@ -378,6 +378,92 @@ class KidsPanel extends HTMLElement {
         clearing:"Waiting for the phone to report that the reward has cleared.",
         idle:"No active reward."
       };
+      const canSwitch=["manage","profiles","devices","unlock","contacts","updates","location"].every(can);
+      const switchRule=child=>canSwitch && !child?.zoneRestricted && child?.switchRule;
+      const switchEditor=(parent,name,child)=>{
+        const rule=switchRule(child);
+        if(!rule)return;
+        const labels={off:"Off",armed:"Armed",pending:"Pending approval",applied:"Applied",expired:"Expired",stale:"Review required"};
+        if(!Object.hasOwn(labels,rule.state))return;
+        const area=el(parent,"details");
+        el(area,"summary","Profile automation · "+labels[rule.state]);
+        const warning="Switching keeps child overrides and lasts until changed. A new policy revision invalidates other automation rules, temporary app, contact and schedule approvals, and pending package updates across the household.";
+        const compare=(box,target,preview)=>{
+          el(box,"strong",child.profile+" → "+target);
+          el(box,"small","Effective settings after saved overrides");
+          const value=x=>x===undefined?"Unset":JSON.stringify(x);
+          const diff=(field,before,after)=>{
+            if(value(before)===value(after))return;
+            if([before,after].every(x=>x && typeof x==="object" && !Array.isArray(x))){
+              for(const key of new Set([...Object.keys(before),...Object.keys(after)]))
+                diff(field+" · "+key,Object.hasOwn(before,key)?before[key]:undefined,Object.hasOwn(after,key)?after[key]:undefined);
+              return;
+            }
+            el(box,"p",field+" · "+value(before)+" → "+value(after));
+          };
+          const names={weekday:"Weekday minutes",weekend:"Weekend minutes",weekdayStart:"Weekday start",
+            weekendStart:"Weekend start",end:"End time",individual:"Per-app minutes (0 means shared only)",
+            onlineMinutes:"Online parent minutes",offlineMinutes:"Offline parent minutes",apps:"App access",
+            appMinutes:"Daily app minutes",staleMinutes:"Report age limit in minutes",vpn:"VPN package",
+            dns:"Private DNS host",requests:"Requests",explicitFilter:"Explicit content filter",school:"School",
+            breaks:"Weekly breaks",zones:"Zones",media:"Message media",bonus:"Bonus minutes",warnings:"Time warnings"};
+          for(const {field,before,after} of preview.changes)
+            diff(Object.hasOwn(names,field)?names[field]:field,before,after);
+          if(!preview.changes.length)el(box,"p","The current effective settings match. Future edits to the target profile will apply.");
+          if(rule.state!=="pending")el(box,"p",preview.automatic?
+            "Can switch automatically. Active rules or approvals may still require review when triggered.":
+            "A parent must approve the whole switch after the automation runs.");
+          el(box,"small",warning);
+        };
+        const expected={child:name,expectedRevision:d.revision,expectedId:rule.id};
+        if(rule.state==="armed" || rule.state==="pending"){
+          const armed=rule.state==="armed";
+          el(area,"p",(armed?"Trigger":"Review")+" by "+new Date(rule.expires*1000).toLocaleString());
+          compare(area,rule.target,rule);
+          if(armed){
+            el(area,"small","Copy this action into one trusted automation. Anyone who can trigger an unattended action with this ID can use it. Refresh status after triggering.");
+            const code=el(area,"code","action: kids_phone.activate_profile\ndata:\n  rule: \""+rule.id+"\"");
+            code.style.whiteSpace="pre-wrap";
+            code.style.display="block";
+          }else{
+            el(area,"p","The current profile stays in place until a parent approves. Approval applies the new profile to all of this child’s phones on sync.");
+            btn(area,"Approve switch",async()=>{
+              if(confirm("Switch "+name+" to "+rule.target+" now? "+warning))
+                await save("switch_approve",{...expected,reviewId:rule.reviewId});
+            });
+          }
+          btn(area,"Cancel switch",async()=>{
+            if(confirm("Cancel the switch to "+rule.target+" for "+name+"?"))
+              await save("switch_cancel",{...expected,reviewId:rule.reviewId});
+          });
+          return;
+        }
+        if(rule.state==="applied")el(area,"p","Saved "+rule.target+" in Home Assistant at policy "+rule.revision+". Check each phone’s report after sync.");
+        if(["expired","stale"].includes(rule.state))el(area,"p","This action is no longer available. Review a new switch and replace the action in Home Assistant.");
+        if(!rule.targets.length){
+          el(area,"p","No other compatible profiles available. Check saved overrides and zone permissions.");
+          return;
+        }
+        el(area,"small","Arm one switch for 24 hours. Only unchanged settings, shorter daily hours or lower shared limits can switch automatically. Other changes wait up to 15 minutes for approval. Save edits before previewing.");
+        const target=select(area,"Target profile",Object.fromEntries(rule.targets.map(x=>[x,x])),rule.targets[0]);
+        const box=document.createElement("div");
+        box.setAttribute("aria-live","polite");
+        target.onchange=()=>box.replaceChildren();
+        btn(area,"Preview switch",async()=>{
+          box.replaceChildren();
+          const selected=target.value;
+          if(!rule.targets.includes(selected))return;
+          const preview=await call("switch_preview",{child:name,target:selected,expectedRevision:d.revision});
+          if(target.value!==selected)return;
+          compare(box,selected,preview);
+          btn(box,"Arm switch",async()=>{
+            if(target.value===selected && confirm("Authorize one switch for "+name+" to "+selected+" within 24 hours? "+
+              (preview.automatic?"This can run without another confirmation. ":"A parent must review after triggering. ")+warning))
+              await save("switch_arm",{...expected,target:selected,expectedAutomatic:preview.automatic});
+          });
+        });
+        area.append(box);
+      };
       const rewardEditor=(parent,name,child)=>{
         const rule=child.rewardRule;
         if(!canReward || !rule || child.zoneRestricted)return;
@@ -489,6 +575,9 @@ class KidsPanel extends HTMLElement {
         const b=block(v.child+" · "+id.slice(-8));
         el(b,"p",v.confirmed?"Last report "+(v.last?new Date(v.last*1000).toLocaleString():"pending"):"Enter the latest code from the phone. If it disappeared, unlock parent mode on the phone and choose Get replacement code. The original three-minute deadline still applies.");
         if(v.confirmed)el(b,"p","Agent report · "+v.freshness+" (stale after "+v.staleMinutes+" min)");
+        if(v.confirmed && switchRule(d.children[v.child])?.state==="applied" && ["reported","pending"].includes(v.switchStatus))
+          el(b,"p",v.switchStatus==="reported"?"Profile switch · Phone reported the saved revision. Verify restrictions on the phone.":
+            "Profile switch · Waiting for the phone to report the new revision.");
         if(canReward && v.confirmed && d.children[v.child]?.rewardRule && !d.children[v.child].zoneRestricted && Object.hasOwn(rewardReports,v.rewardStatus))
           el(b,"p","Automation reward · "+rewardReports[v.rewardStatus]);
         if(canPause && v.confirmed && Object.hasOwn(pauseReports,v.pauseStatus))
@@ -1041,6 +1130,7 @@ class KidsPanel extends HTMLElement {
         }
         pauseEditor(b,name,c);
         rewardEditor(b,name,c);
+        switchEditor(b,name,c);
         if(c.zoneMissing)el(b,"p","A configured zone is missing. Restore it in Home Assistant or update the school zone before pairing.");
         else if(enroll){
           const l=field(b,"Local HTTPS address",location.origin);

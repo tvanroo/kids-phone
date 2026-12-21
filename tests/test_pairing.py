@@ -432,6 +432,26 @@ async def exercise(hass,admin,ca,server_port,run,resume):
                 assert records[devices["A"]]["status"][app]==descriptor["version"]
                 assert records[devices["B"]]["status"][app]<descriptor["version"]
             assert all("platformApproval" not in d for d in records.values())
+        # Keep the sibling's override, app cap, zone and message approvals through the switch.
+        await admin("profile",name="Holiday",source="Young Kids",settings={"weekend":135})
+        revision=(await admin("read"))["revision"]
+        await admin("switch_arm",child="B",target="Holiday",expectedId="",expectedRevision=revision,
+                    expectedAutomatic=False)
+        rule=(await admin("read"))["children"]["B"]["switchRule"]["id"]
+        for _ in range(2):
+            await hass.services.async_call("kids_phone","activate_profile",{"rule":rule},blocking=True)
+        snapshot=await admin("read")
+        review=snapshot["children"]["B"]["switchRule"]
+        assert review["state"]=="pending" and snapshot["revision"]==revision
+        await step(b,"profileSwitch",weekend=90)
+        await admin("switch_approve",child="B",expectedId=rule,expectedRevision=revision,
+                    reviewId=review["reviewId"])
+        assert (await admin("read"))["devices"][devices["B"]]["switchStatus"]=="pending"
+        await step(b,"profileSwitch",weekend=135)
+        await step(b,"sync",expected=20)
+        snapshot=await admin("read")
+        assert snapshot["devices"][devices["B"]]["switchStatus"]=="reported"
+        assert snapshot["children"]["A"]["profile"]=="Young Kids"
         await admin("revoke", device=devices["A"])
         await step(a, "revoked")
         await step(b, "sync", expected=20)

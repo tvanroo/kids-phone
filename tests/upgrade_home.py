@@ -15,7 +15,7 @@ BASELINE = "a1b41ee989c16b0ea0535f3be1b7d553eaf7d243"
 
 def install_baseline(root):
     for relative in FILES:
-        if relative in ("services.yaml","rewards.py", "pauses.py"):
+        if relative in ("services.yaml","switches.py", "rewards.py", "pauses.py"):
             continue
         path=COMPONENT/relative
         content=subprocess.check_output(["git","--no-replace-objects","show",f"{BASELINE}:{path.as_posix()}"],cwd=ROOT)

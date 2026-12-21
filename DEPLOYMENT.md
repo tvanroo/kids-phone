@@ -2,7 +2,7 @@
 
 Use a disposable emulator with no SIM or personal account and a separate, disposable Home Assistant instance. Never expose this build publicly or depend on it for a child's safety. Production deployment, enrollment of a real device and distribution of a production release require separate approval.
 
-After pairing and syncing both current apps, test the [optional automation examples](docs/automation.md) in the disposable instance. Keep the examples disabled during upgrades and rollback. Cancel outstanding rewards, disable pause rules and sync each phone before changing versions.
+After pairing and syncing both current apps, test the [optional automation examples](docs/automation.md) in the disposable instance. Keep the examples disabled during upgrades and rollback. Cancel outstanding profile switches and rewards, disable pause rules and sync each phone before changing versions.
 
 ## Build a matched local bundle
 

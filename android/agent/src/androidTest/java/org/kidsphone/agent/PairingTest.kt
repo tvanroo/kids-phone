@@ -161,6 +161,14 @@ class PairingTest {
                         check(boundary.getString("id")=="zone.test" && boundary.getInt("radius")==125)
                     } else check(!prefs.contains("boundary"))
                 }
+                "profileSwitch" -> {
+                    val periods=c.smsPeriods().toString()
+                    check(c.sync().startsWith("Received policy"))
+                    val policy=c.policy()
+                    check(policy.getInt("weekday")==20 && policy.getInt("weekend")==fixture.getInt("weekend"))
+                    check(policy.getJSONObject("appMinutes").getInt("org.example.reader")==7)
+                    check(periods==c.smsPeriods().toString() && !c.active())
+                }
                 "reward" -> {
                     check(c.sync().startsWith("Received policy"))
                     val minutes=fixture.getInt("minutes")

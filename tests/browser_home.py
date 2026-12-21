@@ -566,6 +566,57 @@ async def exercise(root):
                     print("PASS account deactivation clears the active dashboard",flush=True)
                     await separate.close()
                     print("PASS restricted guardian login, approval and automatic lock after permission withdrawal",flush=True)
+                    stage="mobile profile switch preview"
+                    overrides={"weekday":23,"offlineMinutes":7}
+                    contacts=["+1"+"2025550119"]
+                    await call("child",name="Demo",profile="Young Kids",numbers=contacts,overrides=overrides)
+                    before=await call("read")
+                    prior=(await phone({"status":dict(fresh,revision=before["revision"])}))["policy"]
+                    assert prior["school"]["zone"]==zone and prior["weekday"]==23
+                    # Native zone changes can lock the previous dashboard until it reloads.
+                    await page.reload()
+                    await child.get_by_text("Profile automation · Off",exact=True).click()
+                    await child.get_by_label("Target profile").select_option("Teens")
+                    await child.get_by_role("button",name="Preview switch",exact=True).click()
+                    arm=child.get_by_role("button",name="Arm switch",exact=True)
+                    await arm.wait_for()
+                    assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await arm.click()
+                    await child.get_by_text("Profile automation · Armed",exact=True).click()
+                    rule=(await call("read"))["children"]["Demo"]["switchRule"]
+                    assert rule["state"]=="armed" and rule["target"]=="Teens" and not rule["automatic"]
+                    assert any(rule["id"] in text for text in await child.locator("code").all_text_contents())
+                    stage="mobile profile switch awaiting approval"
+                    await hass.services.async_call("kids_phone","activate_profile",{"rule":rule["id"]},blocking=True)
+                    pending=await call("read")
+                    assert pending["revision"]==before["revision"]
+                    assert pending["children"]["Demo"]["profile"]=="Young Kids"
+                    assert pending["children"]["Demo"]["switchRule"]["state"]=="pending"
+                    assert (await phone({"status":dict(fresh,revision=before["revision"])}))["policy"]==prior
+                    await refresh.click()
+                    await child.get_by_text("Profile automation · Pending approval",exact=True).click()
+                    assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
+                    stage="mobile profile switch approval and delivery"
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await child.get_by_role("button",name="Approve switch",exact=True).click()
+                    await page.get_by_text("Demo · Teens",exact=True).wait_for()
+                    await page.get_by_text("Profile automation · Applied",exact=True).wait_for()
+                    applied=await call("read")
+                    changed=applied["children"]["Demo"]
+                    assert changed["profile"]=="Teens" and changed["switchRule"]["state"]=="applied"
+                    assert changed["overrides"]==overrides and changed["numbers"]==contacts
+                    assert applied["revision"]==before["revision"]+1
+                    assert applied["devices"][device]["switchStatus"]=="pending"
+                    delivered=(await phone({"status":dict(fresh,revision=before["revision"])}))["policy"]
+                    assert delivered["revision"]==applied["revision"] and delivered["school"]["zone"]==""
+                    assert delivered["weekend"]==applied["profiles"]["Teens"]["weekend"]!=prior["weekend"]
+                    assert delivered["weekday"]==23 and delivered["offlineMinutes"]==7
+                    assert delivered["numbers"]==prior["numbers"] and contacts[0] in delivered["numbers"]
+                    assert delivered["approvalPeriods"]==prior["approvalPeriods"]
+                    await phone({"status":dict(fresh,revision=delivered["revision"])})
+                    assert (await call("read"))["devices"][device]["switchStatus"]=="reported"
+                    print("PASS mobile protected profile switch, retained overrides and contacts, delivery and receipt",flush=True)
                 except Exception as err:
                     print("Browser check failed",stage,type(err).__name__,err.__traceback__.tb_lineno,flush=True)
                     raise RuntimeError("Browser behavior failed") from None

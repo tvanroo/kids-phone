@@ -80,3 +80,31 @@ mode: single
 Run within 24 hours of arming. Each approval works once. A pending or active extra-time request or denial cooldown for this child blocks activation. Activation starts a 24-hour wait for another reward for that child, even if cancelled. Every new approval needs a fresh ID in the automation. A policy revision requires a new approval too.
 
 The shared budget increases during the reward window. The clock starts at activation even when the phone is offline. School, bedtime, pauses and individual app limits still apply. Sync twice and choose **Refresh status** to check the phone's report. An offline phone may miss the reward or retain it after cancellation until the local deadline. Reboot or a new local day ends a received reward early. Use **Cancel reward** and sync to withdraw it early. Confirm actual access on the handset.
+
+## Switch profiles on low battery
+
+This optional action assigns a **persistent** profile to one child. All of that child's phones receive the new setting on sync. Returning to the old profile is a separate change. Start with a disposable household and a profile copy with shorter daily hours. Keep the original available for recovery.
+
+1. Sign in as a parent with all seven Kids Phone permissions and native read access to the relevant Home Assistant zones. Save any pending edits. Under the child, open **Profile automation**, select **Target profile** and choose **Preview switch**.
+2. Review the effective settings, including the child's saved overrides. Only unchanged settings, lower shared daily minutes, later starts or an earlier end can qualify for automatic activation. Other effects, including a different DNS host, require a second approval after triggering. A conflicting household request, automation or installation approval can also require review.
+3. Choose **Arm switch**. Copy the action into a trusted Home Assistant automation. Replace the example action including its ID, and select the actual battery level sensor from Companion. Anyone who can run the unattended action using its ID can trigger this one switch. Protect access to traces, editing and triggering.
+
+```yaml
+alias: Kids Phone low battery profile
+initial_state: false
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.example_battery_level
+    below: 15
+actions:
+  - action: kids_phone.activate_profile
+    data:
+      rule: "replace_with_rule_id_from_panel"
+mode: single
+```
+
+4. The example starts disabled. Use **Run actions** to test, or enable it before the sensor crosses below 15 percent. Trigger within 24 hours. Repeated triggers cannot extend a review or apply the change twice.
+5. Choose **Refresh status**. If **Pending approval** appears, review every change and choose **Approve switch** or **Cancel switch** within 15 minutes. No part of a pending change applies before approval. A switch saves a new household revision, retiring automation rules, temporary scoped grants and outstanding package approvals across the household. A parent can cancel an armed rule before it runs.
+6. Sync each phone twice and refresh the dashboard. A matching report confirms the cached revision. Check the actual restrictions separately, especially DNS, VPN and kiosk settings requiring on-device preparation. Offline phones retain their previous settings until sync. To undo a saved switch, select the previous profile in the child editor and save, then sync again.
+
+Rearm with a new ID after use, expiration or a policy revision. Review zone availability and permissions if a profile is missing. If a target conflicts with the child's overrides, correct those settings before arming.

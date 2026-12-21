@@ -17,7 +17,7 @@ async def async_setup_entry(hass, entry):
     from homeassistant.helpers import entity_registry
     from homeassistant.auth.permissions.const import POLICY_READ
     from homeassistant.exceptions import HomeAssistantError
-    from . import pauses, rewards
+    from . import pauses, rewards, switches
     from .policy import RIGHTS, Household, initial, effective, attach_boundary, companion_health, digest
 
     def mobile_entities(user):
@@ -171,6 +171,16 @@ async def async_setup_entry(hass, entry):
                 hass.bus.async_fire("kids_phone_request_pending",{"kind":notify})
             return response
 
+    async def activate_profile(call):
+        try:
+            if not await change(lambda h: switches.activate(h,call.data["rule"],call.context.user_id,hass)):
+                raise PermissionError
+        except (StorageError,*errors) as exc:
+            raise HomeAssistantError("Check the profile switch, permissions and household storage.") from exc
+
+    hass.services.async_register("kids_phone","activate_profile",activate_profile,
+        schema=vol.Schema({vol.Required("rule"):vol.All(str,vol.Match(r"^[0-9a-f]{32}$"))}))
+
     async def grant_reward(call):
         try:
             if not await change(lambda h: rewards.activate(h.state,call.data["rule"],call.context.user_id,hass.auth)):
@@ -218,6 +228,8 @@ async def async_setup_entry(hass, entry):
                     raise PermissionError
                 return {"accessStamp":access_stamp(current,grants[uid],h.state)}
             can_notify={"manage","unlock"}.issubset(grants.get(uid,()))
+            if op in ("switch_preview","switch_arm","switch_cancel","switch_approve"):
+                return await switches.manage(h,current,op,msg["args"],hass)
             if op in ("reward_arm","reward_cancel"):
                 return await rewards.configure(h.state,current,op,msg["args"],hass.auth)
             if op in ("pause_rule","pause_stop"):
@@ -280,6 +292,9 @@ async def async_setup_entry(hass, entry):
                         raise PermissionError
             if op=="permissions":
                 target=msg["args"]["user"]
+                if h.state.get("switchRules") and not set(RIGHTS).issubset(grants.get(target,())):
+                    h.state["switchRules"]={name:rule for name,rule in h.state["switchRules"].items()
+                                            if rule["issuer"]!=target}
                 if h.state.get("rewardRules"):
                     issuer=await hass.auth.async_get_user(target)
                     h.state["rewardRules"]={name:rule for name,rule in h.state["rewardRules"].items()
@@ -288,6 +303,7 @@ async def async_setup_entry(hass, entry):
                     h.state["pauseRules"]={name:rule for name,rule in h.state.get("pauseRules",{}).items()
                                           if rule["issuer"]!=target}
             if op=="read":
+                await switches.project(h.state,data,current,hass)
                 await rewards.project(h.state,data,hass.auth)
                 await pauses.project(h.state,data,hass.auth)
             if op=="read" and can_notify:
