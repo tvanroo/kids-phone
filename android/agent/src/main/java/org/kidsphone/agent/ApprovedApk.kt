@@ -126,7 +126,7 @@ internal fun Context.installApproved(input:InputStream,grant:ApprovedApk,session
     val installer=packageManager.packageInstaller
     expireInstall()
     val journal=installPrefs()
-    check(!journal.contains("installSession"))
+    check(!journal.contains("installSession") && !journal.contains("platformSession"))
     check(owner() || packageManager.canRequestPackageInstalls())
     check(grant==apkApproval() && prefs().getLong("start",-1)==sessionStart)
     stageApproved(input,grant,sessionStart) { file->
@@ -145,7 +145,7 @@ internal fun Context.installApproved(input:InputStream,grant:ApprovedApk,session
                 val result=PendingIntent.getBroadcast(this,id,callback,PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                 synchronized(transportLock) {
                     // Offline policy remains usable. Installing requires a fresh server decision.
-                    check(!journal.contains("installSession") && apkApproval()==grant)
+                    check(!journal.contains("installSession") && !journal.contains("platformSession") && apkApproval()==grant)
                     check(prefs().getLong("start",-1)==sessionStart && claimApk(grant))
                     check(grant==apkApproval() && prefs().getLong("start",-1)==sessionStart)
                     checkArchive(file,grant)

@@ -129,6 +129,44 @@ class PairingTest {
                     }
                     check(dpm.getLockTaskPackages(admin).isEmpty())
                 }
+                "platformInterrupted", "platformInstall" -> {
+                    check(c.owner() && !c.active())
+                    c.session(3)
+                    var submitted=false
+                    try {
+                        check(c.sync().startsWith("Received policy"))
+                        val grant=requireNotNull(c.platformApproval())
+                        val start=prefs.getLong("start",-1)
+                        val agent=target.getFileStreamPath("platform-agent.apk")
+                        val launcher=target.getFileStreamPath("platform-launcher.apk")
+                        fun submit(broken:Boolean) {
+                            agent.inputStream().use { a ->
+                                launcher.inputStream().use { l ->
+                                    c.installPlatform(a,if(broken) byteArrayOf(0).inputStream() else l,grant,start)
+                                }
+                            }
+                        }
+                        check(runCatching { submit(true) }.isFailure)
+                        check(!c.installPrefs().contains("platformSession") && c.platformApproval()==grant)
+                        if(op=="platformInterrupted") {
+                            check(runCatching { submit(false) }.isFailure)
+                            check(!c.installPrefs().contains("platformSession"))
+                            check(c.sync().startsWith("Received policy") && c.platformApproval()==null)
+                        } else {
+                            submit(false)
+                            submitted=true
+                        }
+                    } finally { if(!submitted) c.session(0) }
+                }
+                "platformVerified" -> {
+                    c.reconcilePlatform()
+                    check(!c.installPrefs().contains("platformSession"))
+                    check(c.installPrefs().getString("platformState",null)==
+                        "Both platform versions and signing certificates verified.")
+                    check(c.platformApproval()==null)
+                    c.session(0)
+                    check(c.sync().startsWith("Received policy"))
+                }
                 "install" -> {
                     check(c.owner() && !c.active())
                     c.session(3)

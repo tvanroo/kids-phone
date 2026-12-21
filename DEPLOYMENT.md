@@ -75,6 +75,8 @@ For optional third-party APK testing follow the [approval procedure](docs/local-
 
 ## Upgrade and rollback drill
 
+Use the [paired update procedure](docs/platform-updates.md) for compatible builds. Retain a matched snapshot set before testing.
+
 Take an isolated server backup and a matching emulator snapshot before an upgrade. Include data and software versions for both sides. Keep every backup out of Git. Build the candidate from another clean checkout with the same signing identity and verify the complete bundle. Reject mismatched signers, components or unsupported data migrations. Test any server and app compatibility window in isolation.
 
 For rehearsal, stop the test server, preserve its existing component directory outside custom_components, and extract the new ZIP into a fresh directory. Restart and inspect integration loading before installing the two verified APKs with adb install -r on the disposable emulator. Confirm policy revision, parent recovery, roles and message visibility before resuming tests.

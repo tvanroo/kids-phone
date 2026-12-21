@@ -251,6 +251,21 @@ def time_response(state, device, rid, policy, now, reply):
 
 APK_RIGHTS = frozenset({"manage","profiles","updates","devices"})
 APK_FIELDS = ("package","version","sha256","signer")
+PLATFORM_FIELDS = ("version","agentSha256","launcherSha256","signer")
+INSTALL_FIELDS = {"apkApproval": APK_FIELDS, "platformApproval": PLATFORM_FIELDS}
+
+
+def eligible_platform(device, candidate):
+    version = candidate.get("version")
+    report = device.get("status") or {}
+    return (
+        type(version) is int and 0 < version <= 2_100_000_000
+        and all(type(report.get(k)) is int and 0 < report[k] < version
+                for k in ("agent","launcher"))
+        and all(type(candidate.get(k)) is str and re.fullmatch("[a-f0-9]{64}",candidate[k])
+                for k in ("agentSha256","launcherSha256","signer"))
+        and candidate["agentSha256"] != candidate["launcherSha256"]
+    )
 
 
 def eligible_apk(p, candidate):
@@ -269,9 +284,9 @@ def eligible_apk(p, candidate):
     )
 
 
-def current_apk(state, device, policy, now):
+def current_install(state, device, policy, now, field):
     """Recheck an approval on each delivery and expose only validated wire fields."""
-    grant = device.get("apkApproval")
+    grant = device.get(field)
     if grant is None:
         return None
     if (not device["confirmed"] or type(grant) is not dict
@@ -280,13 +295,13 @@ def current_apk(state, device, policy, now):
             or type(grant.get("revision")) is not int or grant["revision"] != policy["revision"]
             or type(grant.get("until")) is not int or not now < grant["until"] <= now + 900
             or type(grant.get("id")) is not str or not re.fullmatch("[a-f0-9]{32}",grant["id"])
-            or not eligible_apk(policy,grant)):
-        device.pop("apkApproval",None)
+            or not (eligible_platform(device,grant) if field=="platformApproval" else eligible_apk(policy,grant))):
+        device.pop(field,None)
         return None
-    return {key:grant[key] for key in (*APK_FIELDS,"id","revision","until")}
+    return {key:grant[key] for key in (*INSTALL_FIELDS[field],"id","revision","until")}
 
 
-def change_apk(state, user, args, now):
+def change_install(state, user, args, now, field):
     if not APK_RIGHTS.issubset(state["permissions"].get(user, ())):
         raise PermissionError
     required = {"device","expectedRevision"}
@@ -296,16 +311,17 @@ def change_apk(state, user, args, now):
     require(device["confirmed"])
     if "cancel" in args:
         require(set(args) == required | {"cancel","id"} and args["cancel"] is True)
-        approval = current_apk(state, device, effective(state,device["child"]), now)
+        approval = current_install(state, device, effective(state,device["child"]), now, field)
         require(approval is not None and args["id"] == approval["id"])
-        del device["apkApproval"]
+        del device[field]
         return
-    require(set(args) == required.union(APK_FIELDS))
+    require(set(args) == required.union(INSTALL_FIELDS[field]))
     policy = effective(state,device["child"])
-    require(eligible_apk(policy,args))
-    require(current_apk(state,device,policy,now) is None)
-    device["apkApproval"] = {
-        **{key:args[key] for key in APK_FIELDS},
+    require(eligible_platform(device,args) if field=="platformApproval" else eligible_apk(policy,args))
+    for pending in INSTALL_FIELDS:
+        require(current_install(state,device,policy,now,pending) is None)
+    device[field] = {
+        **{key:args[key] for key in INSTALL_FIELDS[field]},
         "issuer":user, "id":secrets.token_hex(16), "until":now+900, "revision":state["revision"]
     }
 
@@ -319,7 +335,7 @@ class Household:
         s=self.state
         right={"companion":"devices","family":"contacts","profile":"profiles","child":"manage","pair":"devices",
                "confirm":"devices","revoke":"devices","permissions":"manage","decision":"unlock",
-               "apk_approval":"updates","update":"updates","preview":"profiles","reset":"profiles"}.get(op)
+               "platform_approval":"updates","apk_approval":"updates","update":"updates","preview":"profiles","reset":"profiles"}.get(op)
         if op=="read":
             rights=s["permissions"].get(user,[])
             if not rights: raise PermissionError
@@ -346,8 +362,10 @@ class Household:
                         info["requestedApps"]=policy["apps"]
                         if status and (observed:=app_report(status,policy)):
                             info["status"]["apps"]=observed
-                    if APK_RIGHTS.issubset(rights) and (grant:=current_apk(s,d,policy,now)):
-                        info["apkApproval"]=grant
+                    if APK_RIGHTS.issubset(rights):
+                        for field in INSTALL_FIELDS:
+                            if grant:=current_install(s,d,policy,now,field):
+                                info[field]=grant
                     minutes=policy["staleMinutes"]
                     info["freshness"]=report_health(d.get("last"),now,minutes)
                     info["staleMinutes"]=minutes
@@ -366,9 +384,10 @@ class Household:
         now=int(time.time())
         if "expectedRevision" in args:
             require(args["expectedRevision"]==s["revision"])
-        if op=="apk_approval":
-            change_apk(s,user,args,now)
-            if args.get("cancel"): op="apk_cancel"
+        if op in ("apk_approval","platform_approval"):
+            kind=op.split("_")[0]
+            change_install(s,user,args,now,kind+"Approval")
+            if args.get("cancel"): op=kind+"_cancel"
         elif op=="family":
             s["family"]=numbers(args["numbers"])
         elif op=="permissions":
@@ -379,8 +398,9 @@ class Household:
             s["permissions"][uid]=list(args["rights"])
             if not APK_RIGHTS.issubset(s["permissions"][uid]):
                 for device in s["devices"].values():
-                    if device.get("apkApproval",{}).get("issuer")==uid:
-                        device.pop("apkApproval",None)
+                    for field in INSTALL_FIELDS:
+                        if device.get(field,{}).get("issuer")==uid:
+                            device.pop(field,None)
             self.tickets={k:v for k,v in self.tickets.items() if v[2]!=uid}
             s["devices"]={k:d for k,d in s["devices"].items() if d["confirmed"] or d.get("issuer")!=uid}
         elif op in ("profile","reset","preview"):
@@ -464,7 +484,8 @@ class Household:
             reconcile_time_requests(s,now)
             s["revision"]+=1
             for device in s["devices"].values():
-                device.pop("apkApproval",None)
+                for field in INSTALL_FIELDS:
+                    device.pop(field,None)
         s["events"]=[e for e in s["events"] if e["at"]>now-2592000][-499:]
         s["events"].append({"at":now,"actor":user,"operation":op})
         return {"ok":True}
@@ -474,6 +495,16 @@ class Household:
         now=int(time.time())
         require(re.fullmatch("[a-f0-9]{32}",device) and re.fullmatch("[a-f0-9]{64}",key))
         require(isinstance(body,dict))
+        if "platformClaim" in body or "apkClaim" in body:
+            kind="platformClaim" if "platformClaim" in body else "apkClaim"
+            require(set(body)<={kind,"status"})
+            require(type(body[kind]) is str and re.fullmatch("[a-f0-9]{32}", body[kind]))
+            if kind=="platformClaim":
+                status=body.get("status")
+                require(type(status) is dict and type(status.get("revision")) is int
+                        and status["revision"]==s["revision"]
+                        and all(type(status.get(k)) is int and 0<status[k]<=2_100_000_000
+                                for k in ("agent","launcher")))
         if "renewConfirmation" in body:
             require(body["renewConfirmation"] is True and set(body)<= {"renewConfirmation","status"})
         if "ticket" in body:
@@ -503,8 +534,9 @@ class Household:
         if observed:=app_report(status,p):
             d["status"]["apps"]=observed
         out={"policy":p}
-        if grant:=current_apk(s,d,p,now):
-            out["apkApproval"]=grant
+        for field in INSTALL_FIELDS:
+            if grant:=current_install(s,d,p,now,field):
+                out[field]=grant
         s["requests"]={k:v for k,v in s["requests"].items() if v["until"]>now}
         reconcile_time_requests(s,now)
         asking_time="request" in body and body.get("kind")=="time"

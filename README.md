@@ -74,6 +74,8 @@ Parents with both management and profile permissions can expand **Configured app
 
 For an independently verified publisher file, follow the [local APK approval procedure](docs/local-apk.md). The phone needs a parent session and a fresh, device-specific approval before submission.
 
+To update Kids Phone itself, use the [paired update procedure](docs/platform-updates.md).
+
 ## App launch restrictions
 
 Configure apps in a profile or add a child override. Choose Allow for an installed package. New rules default to Hide. In parent mode grant usage access to the launcher and, for the Device Owner test kiosk, the agent. Missing usage access pauses managed shortcuts. Phone, approved texts, clock, calendar and contacts stay outside app budgets. Schedules use the local day and reset at local midnight. Estimates can include parent usage and can be inaccurate after clock changes or missing OS events.

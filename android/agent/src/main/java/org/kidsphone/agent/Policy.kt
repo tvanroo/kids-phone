@@ -43,6 +43,7 @@ fun Context.pendingRequest():String? = prefs().run {
     check(prefs().edit().putLong("start",SystemClock.elapsedRealtime()).putInt("boot",boot())
         .putInt("minutes",minutes).remove("request").remove("requestStart").remove("requestBoot").commit())
     KioskSupervisor(this).reconcile(forceHome = minutes == 0)
+    if(minutes==0 && installPrefs().contains("platformSession")) runCatching { reconcilePlatform() }
 }
 fun Context.policy()=JSONObject(prefs().getString("policy","{}")!!)
 fun randomHex(bytes:Int)=ByteArray(bytes).also { SecureRandom().nextBytes(it) }.joinToString(""){"%02x".format(it)}
@@ -117,6 +118,9 @@ fun Context.sync(qr:String?=null, request:String?=null, timeRequest:String?=null
     return true
 }
 
+internal fun Context.claimPlatform(id:String):Boolean =
+    exchange(null,null,null,platform=id)=="Platform claimed"
+
 internal fun Context.claimApk(grant:ApprovedApk):Boolean =
     exchange(null,null,null,grant.id)=="Approval claimed"
 
@@ -130,14 +134,15 @@ internal fun Context.renewConfirmation():String {
     }
 }
 
-private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:String?=null, renew:Boolean=false):String {
-    require(listOfNotNull(qr,request,extra).size<=1)
+private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:String?=null, renew:Boolean=false, platform:String?=null):String {
+    require(listOfNotNull(qr,request,extra,claim,platform).size<=1)
     if(extra!=null && (extra!=timeRequest() || active())) return "Time request expired"
     val pref=prefs()
     val sessionStart=pref.getLong("start",0)
     if(request!=null && pendingRequest()!=request) return "Approval request expired"
     val message=JSONObject()
     if(renew)message.put("renewConfirmation",true)
+    if(platform!=null)message.put("platformClaim",platform)
     if(claim!=null)message.put("apkClaim",claim)
     if(qr!=null) {
         require(active() && !pref.contains("hosts"))
@@ -156,7 +161,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     val id=pref.getString("id","")!!
     if(request!=null) message.put("request",request).put("kind","unlock")
     if(extra!=null) message.put("request",extra).put("kind","time")
-    val report=JSONObject().put("owner",owner()).put("revision",policy().optLong("revision",0)).put("agent",1)
+    val report=JSONObject().put("owner",owner()).put("revision",policy().optLong("revision",0)).put("agent",packageManager.getPackageInfo(packageName,0).longVersionCode)
     val launcher="org.kidsphone.launcher"
     val home=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
     packageManager.resolveActivity(home,android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.let {
@@ -207,9 +212,11 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
                 return "Waiting for confirmation. Unlock parent mode for a replacement code."
             }
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"))
+            updatePlatformApproval(data,started)
             updateApkApproval(data,started)
             updateTime(data,started)
             KioskSupervisor(this).reconcile()
+            if(platform!=null)return if(data.optString("platformClaimed")==platform) "Platform claimed" else "Approval unavailable"
             if(claim!=null)return if(data.optString("apkClaimed")==claim) "Approval claimed" else "Approval unavailable"
             val d=data.optJSONObject("decision")
             if(extra!=null){

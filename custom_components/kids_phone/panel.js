@@ -151,7 +151,82 @@ class KidsPanel extends HTMLElement {
             }
           }
         }
-        if(v.confirmed && ["manage","profiles","updates","devices"].every(can)){
+        const versionCode=n=>Number.isSafeInteger(n)&&n>0&&n<=2100000000;
+        const agent=v.status?.agent,launcher=v.status?.launcher;
+        const observed="Agent "+(versionCode(agent)?agent:"unknown")+" · Launcher "+(versionCode(launcher)?launcher:"unknown");
+        if(v.confirmed)el(b,"small","Last reported version codes · "+observed);
+        const canInstall=v.confirmed && ["manage","profiles","updates","devices"].every(can);
+        if(canInstall && (v.platformApproval || v.apkApproval))
+          el(b,"small","Only one installation approval per phone can be active. Cancel it or wait for expiry before approving another.");
+        if(canInstall && !v.apkApproval){
+          const pair=el(b,"details");
+          const pending=v.platformApproval;
+          const phone=v.child+" · "+id.slice(-8);
+          const request={device:id,expectedRevision:d.revision};
+          const describe=item=>["Target version code "+item.version,"Agent SHA-256 · "+item.agentSha256,
+            "Launcher SHA-256 · "+item.launcherSha256,"Signing certificate SHA-256 · "+item.signer];
+          el(pair,"summary",pending?"Kids Phone update · review or cancel":"Update agent and launcher together");
+          el(pair,"p","Phone · "+phone+" · "+observed);
+          el(pair,"small","Approval lasts 15 minutes. The parent must sync this phone, unlock a parent session and select both APKs on the phone. After installation, sync again and check both reported version codes.");
+          if(pending){
+            for(const line of describe(pending))el(pair,"p",line);
+            el(pair,"p","Approval expires "+new Date(pending.until*1000).toLocaleString()+". Refresh after expiry or cancel before approving a different pair.");
+            el(pair,"small","Cancel before submission. Cancellation cannot stop an installation already submitted to Android.");
+            btn(pair,"Cancel paired update",async()=>{
+              if(confirm("Cancel the paired update to version "+pending.version+" for "+phone+"?"))
+                await save("platform_approval",{...request,cancel:true,id:pending.id});
+            });
+          }else if(!versionCode(agent)||!versionCode(launcher)){
+            el(pair,"p","Sync the phone to report both installed version codes before approving an update.");
+          }else{
+            el(pair,"small","Choose the local JSON update descriptor from a trusted build. The file stays in this browser. Approval sends the version and three SHA-256 values for this phone. Never select a key or credentials file.");
+            const file=field(pair,"Paired update descriptor (JSON)","","file");
+            file.accept=".json,application/json";
+            const error=el(pair,"p");
+            error.setAttribute("role","alert");
+            const review=el(pair,"div");
+            review.setAttribute("aria-live","polite");
+            let selection=0;
+            file.onchange=async()=>{
+              const generation=++selection;
+              review.replaceChildren();
+              error.textContent="";
+              const selected=file.files?.[0];
+              if(!selected)return;
+              try{
+                if(selected.size>4096)throw Error();
+                const raw=await selected.text();
+                if(generation!==selection)return;
+                const item=JSON.parse(raw);
+                const digests=["agentSha256","launcherSha256","signer"];
+                // Only four flat scalar fields are valid. Reject duplicate keys and rounded numeric literals.
+                if(!item||Object.keys(item).length!==4||raw.split(":").length!==5||
+                    !versionCode(item.version)||!/"version"\s*:\s*[1-9][0-9]*\s*[,}]/.test(raw)||
+                    !digests.every(k=>typeof item[k]==="string"&&/^[a-f0-9]{64}$/.test(item[k]))||
+                    item.agentSha256===item.launcherSha256)throw Error();
+                if(item.version<=Math.max(agent,launcher)){
+                  error.textContent="Choose a version newer than both installed apps.";
+                  return;
+                }
+                const lines=describe(item);
+                for(const line of lines)el(review,"p",line);
+                el(review,"small","Independently verify both file hashes and the signing certificate against your trusted release records before approving.");
+                btn(review,"Approve paired update",async()=>{
+                  if(generation!==selection||!root.contains(review))return;
+                  const message=["Approve both APKs for "+phone+"?",observed,...lines,
+                    "Confirm that you verified both files and their signer."];
+                  if(!confirm(message.join("\n")))return;
+                  file.disabled=true;
+                  try{await save("platform_approval",{...request,...item})}
+                  finally{file.disabled=false}
+                });
+              }catch{
+                if(generation===selection)error.textContent="Invalid update descriptor. Choose JSON up to 4 KiB with a version from 1 to 2100000000, distinct agentSha256 and launcherSha256 values, and signer. Each digest must have 64 lowercase hexadecimal characters.";
+              }
+            };
+          }
+        }
+        if(canInstall && !v.platformApproval){
           const child=d.children[v.child];
           const vpn=child?.overrides?.vpn??d.profiles?.[child?.profile]?.vpn;
           const reserved=new Set(["com.android.vending","com.android.settings","com.google.android.gm",

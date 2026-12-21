@@ -28,6 +28,7 @@
     <application android:label="Kids Phone Agent" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <provider android:name=".PolicyProvider" android:authorities="org.kidsphone.policy"
             android:permission="org.kidsphone.POLICY" android:exported="true"/>
+        <receiver android:name=".PlatformResult" android:exported="false"/>
         <receiver android:name=".InstallResult" android:exported="false"/>
         <receiver android:name=".Admin" android:permission="android.permission.BIND_DEVICE_ADMIN" android:exported="true">
             <meta-data android:name="android.app.device_admin" android:resource="@xml/admin"/>

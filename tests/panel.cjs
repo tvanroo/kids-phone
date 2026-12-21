@@ -243,3 +243,106 @@ test("reserved app reports retain the requested choice and explain limits",async
   assert.match(root.textContent,/Requested · allow · Last observation · Reserved for parents/);
   assert.match(root.textContent,/Google Play, other app stores, browsers, Settings, Gmail and Home Assistant Companion/);
 });
+
+function platformData(){
+  const data=approvalData();
+  data.devices.phone.status={agent:10,launcher:12};
+  data.devices.phone.freshness="recent";
+  return data;
+}
+
+const pairDescriptor={version:13,agentSha256:"a".repeat(64),launcherSha256:"b".repeat(64),signer:"c".repeat(64)};
+async function importPair(file,raw,size=raw.length){
+  Object.defineProperty(file,"files",{configurable:true,value:[{size,text:async()=>raw}]});
+  await file.onchange();
+}
+
+test("paired update needs confirmation, complete permissions and both version reports",async()=>{
+  const data=platformData();
+  for(const role of data.rights){
+    const {root}=await render({...data,rights:data.rights.filter(x=>x!==role)});
+    assert.doesNotMatch(root.textContent,/Update agent and launcher together/);
+  }
+  const phone=data.devices.phone;
+  phone.confirmed=false;
+  assert.doesNotMatch((await render(data)).root.textContent,/Paired update descriptor/);
+  phone.confirmed=true;
+  phone.status.launcher=false;
+  const {root}=await render(data);
+  assert.match(root.textContent,/Agent 10 · Launcher unknown/);
+  assert.match(root.textContent,/Sync the phone to report both installed/);
+  assert.doesNotMatch(root.textContent,/Paired update descriptor/);
+});
+
+test("reviewing a local descriptor sends only the approved pair and phone",async()=>{
+  const {root,input,calls,click}=await render(platformData());
+  const file=input("Paired update descriptor");
+  assert.equal(file.type,"file");
+  assert.match(root.textContent,/Agent 10 · Launcher 12/);
+  await importPair(file,JSON.stringify(pairDescriptor));
+  assert.match(root.textContent,/Target version code 13/);
+  assert.match(root.textContent,/select both APKs on the phone/);
+  assert.equal(calls.length,0);
+  let review="";
+  root.ownerDocument.defaultView.confirm=msg=>{review=msg;return false};
+  await click("Approve paired update");
+  assert.equal(calls.length,0);
+  assert.match(review,/Demo · phone/);
+  for(const value of Object.values(pairDescriptor))assert.ok(review.includes(String(value)));
+  root.ownerDocument.defaultView.confirm=()=>true;
+  await click("Approve paired update");
+  assert.deepEqual(calls,[["platform_approval",{device:"phone",expectedRevision:12,...pairDescriptor}]]);
+});
+
+test("invalid, stale or oversized descriptors replace any previous review",async()=>{
+  const {root,input,calls}=await render(platformData());
+  const file=input("Paired update descriptor");
+  const valid=JSON.stringify(pairDescriptor);
+  const modified=patch=>JSON.stringify({...pairDescriptor,...patch});
+  for(const raw of ["not JSON","null",modified({version:12}),modified({version:11}),
+    modified({version:"13"}),modified({version:1.5}),modified({version:2**53}),modified({version:2100000001}),
+    modified({unexpected:true}),modified({signer:"a".repeat(63)}),modified({agentSha256:"Z".repeat(64)}),
+    modified({launcherSha256:pairDescriptor.agentSha256}),valid.replace("{",'{"version":14,')]){
+    await importPair(file,valid);
+    assert.match(root.textContent,/Approve paired update/);
+    await importPair(file,raw);
+    assert.doesNotMatch(root.textContent,/Approve paired update/);
+    assert.match(root.textContent,/Invalid update descriptor|newer than both/);
+  }
+  await importPair(file,valid,4097);
+  assert.doesNotMatch(root.textContent,/Approve paired update/);
+  assert.equal(calls.length,0);
+});
+
+test("pending paired approval can only be cancelled by its exact identifier",async()=>{
+  const data=platformData();
+  const id="e".repeat(32);
+  data.devices.phone.platformApproval={...pairDescriptor,id,revision:12,until:1800000000};
+  const {root,click,calls}=await render(data);
+  assert.doesNotMatch(root.textContent,/Paired update descriptor|Approve paired update/);
+  assert.match(root.textContent,/Approval expires/);
+  assert.match(root.textContent,/Target version code 13/);
+  root.ownerDocument.defaultView.confirm=()=>false;
+  await click("Cancel paired update");
+  assert.equal(calls.length,0);
+  root.ownerDocument.defaultView.confirm=()=>true;
+  await click("Cancel paired update");
+  assert.deepEqual(calls,[["platform_approval",{device:"phone",expectedRevision:12,cancel:true,id}]]);
+});
+
+test("one installation approval per phone and maximum version code",async()=>{
+  const data=platformData();
+  const {input,root}=await render(data);
+  await importPair(input("Paired update descriptor"),JSON.stringify({...pairDescriptor,version:2100000000}));
+  assert.match(root.textContent,/Target version code 2100000000/);
+  data.devices.phone.platformApproval={...pairDescriptor,id:"a".repeat(32),until:1800000000};
+  const pair=await render(data);
+  assert.match(pair.root.textContent,/Only one installation approval/);
+  assert.doesNotMatch(pair.root.textContent,/Approve a local APK/);
+  delete data.devices.phone.platformApproval;
+  data.devices.phone.apkApproval={package:"org.example.book",version:42,sha256:"a".repeat(64),
+    signer:"b".repeat(64),id:"b".repeat(32),until:1800000000};
+  const single=await render(data);
+  assert.match(single.root.textContent,/Cancel APK approval/);
+  assert.doesNotMatch(single.root.textContent,/Paired update descriptor/);
+});

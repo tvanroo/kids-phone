@@ -270,7 +270,10 @@ class KioskReceiver : BroadcastReceiver() {
             try {
                 val home=intent.action in setOf(Intent.ACTION_BOOT_COMPLETED,Intent.ACTION_MY_PACKAGE_REPLACED,
                     "org.kidsphone.agent.END_SESSION")
-                KioskSupervisor(context.applicationContext).reconcile(forceHome=home)
+                if(intent.action==Intent.ACTION_MY_PACKAGE_REPLACED && context.active()) {
+                    context.session(0)
+                } else KioskSupervisor(context.applicationContext).reconcile(forceHome=home)
+                if(home)runCatching { context.reconcilePlatform() }
             } finally {
                 pending.finish()
             }

@@ -4,6 +4,8 @@ This is experimental software. Use disposable emulators and synthetic households
 
 ## App installation trust
 
+The [paired update workflow](docs/platform-updates.md) requires a common installed signer and a version code higher than both installed packages. Protect the build system separately. The descriptor is unsigned metadata and phone version reports are self-reported. A compromised signing identity or management agent is outside these checks.
+
 The self-hosted management agent requests Android package visibility to distinguish existing packages, including non-launchable packages, from new installations during publisher checks. This grants broad visibility. The agent looks up individual package names and reports up to 40 configured app states per phone. It does not upload a full installed-app inventory. The install permission allows the agent to submit files to Android. Review both permissions before deployment or distribution.
 
 A designated administrator approves the exact file, publisher certificate, version and target phone. Any adult holding a valid local parent session can then submit that approved file. Keep physical control of an unlocked device and any Android confirmation screen. Approval is consumed on the server before Android commits, even if the response is lost. Android remains responsible for final package signature verification. A matching signer does not guarantee safe behavior. Do not trust an APK solely because it is hosted on a familiar site.

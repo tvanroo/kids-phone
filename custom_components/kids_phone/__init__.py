@@ -65,7 +65,7 @@ async def async_setup_entry(hass, entry):
         if not issuer or not issuer.is_active or issuer.system_generated:
             raise PermissionError
 
-    async def change(callback, *, phone=False, request_device=None, claim=None):
+    async def change(callback, *, phone=False, request_device=None, claims=None):
         async with lock:
             candidate=Household(deepcopy(household.state))
             candidate.tickets=household.tickets.copy()
@@ -74,21 +74,27 @@ async def async_setup_entry(hass, entry):
                 response=await response
             if phone and response.get("pending"):
                 await check_issuer(candidate.state["devices"][request_device])
-            if phone and "apkApproval" in response:
-                # A directory disable must take effect even if the household rights remain.
-                issuer=candidate.state["devices"][request_device]["apkApproval"]["issuer"]
-                user=await hass.auth.async_get_user(issuer)
-                if not user or not user.is_active or user.system_generated:
-                    response.pop("apkApproval")
-                    candidate.state["devices"][request_device].pop("apkApproval")
-                elif claim == response["apkApproval"]["id"]:
-                    # Persist consumption under the household lock before returning authority.
-                    # An interrupted response requires another explicit approval.
-                    candidate.state["devices"][request_device].pop("apkApproval")
-                    response["apkClaimed"]=claim
+            if phone:
+                for kind in ("apk","platform"):
+                    field=kind+"Approval"
+                    if field not in response:
+                        continue
+                    # Recheck the human issuer under the transaction lock on every delivery.
+                    device=candidate.state["devices"][request_device]
+                    issuer=device[field]["issuer"]
+                    user=await hass.auth.async_get_user(issuer)
                     now=int(time.time())
-                    events=[e for e in candidate.state["events"] if e["at"]>now-2592000][-499:]
-                    candidate.state["events"]=events+[{"at":now,"actor":issuer,"operation":"apk_claim"}]
+                    if (not user or not user.is_active or user.system_generated
+                            or response[field]["until"]<=now):
+                        response.pop(field)
+                        device.pop(field)
+                    elif claims.get(kind+"Claim")==response[field]["id"]:
+                        # Consume before returning authority. An interrupted response
+                        # requires a fresh approval, even after an agent restart.
+                        device.pop(field)
+                        response[kind+"Claimed"]=response[field]["id"]
+                        events=[e for e in candidate.state["events"] if e["at"]>now-2592000][-499:]
+                        candidate.state["events"]=events+[{"at":now,"actor":issuer,"operation":kind+"_claim"}]
             notify=pending_event(household.state,candidate.state,response) if phone else None
             if candidate.state!=household.state:
                 try:
@@ -214,7 +220,7 @@ async def async_setup_entry(hass, entry):
                 body=await request.json()
                 reply=await change(lambda h:h.phone(request.headers["X-Device"],
                                   request.headers["X-Device-Proof"],body),phone=True,request_device=request.headers.get("X-Device"),
-                                  claim=body.get("apkClaim"))
+                                  claims=body)
                 attach_boundary(reply,hass.states.get)
             except StorageError:
                 return web.Response(status=503)

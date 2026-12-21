@@ -67,6 +67,7 @@ class Main:ComponentActivity(){
     override fun onResume() {
         super.onResume()
         foreground=true
+        io.execute { runCatching { reconcilePlatform() } }
         KioskSupervisor(this).reconcile()
     }
 
@@ -154,6 +155,20 @@ class Main:ComponentActivity(){
                     }
                     if(active() && pref.contains("policy")) {
                         ParentApps(this@Main,busy)
+                        PlatformUpdate(this@Main,busy,version) { grant,start,agent,launcher->
+                            task {
+                                runCatching {
+                                    check(active() && platformApproval()==grant && pref.getLong("start",-1)==start)
+                                    require(agent.scheme=="content" && launcher.scheme=="content" && agent!=launcher)
+                                    requireNotNull(contentResolver.openInputStream(agent)).use { a->
+                                        requireNotNull(contentResolver.openInputStream(launcher)).use { l->
+                                            installPlatform(a,l,grant,start)
+                                        }
+                                    }
+                                    "Update submitted. Check both versions after sync."
+                                }.getOrDefault("Update not confirmed. Check both files, parent access, approval and connection.")
+                            }
+                        }
                         ApprovedInstall(this@Main,busy,version) { grant,start,uri->
                             task {
                                 runCatching {

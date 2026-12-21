@@ -36,7 +36,7 @@
 | 30 | VPN | Optional installed VPN lockdown with agent exception and an emulator outage and rollback test | Test live tunnel loss, system exemptions, Companion policy, IPv6 and reconnect. |
 | 31 | Device safeguards | Lock task, persistent Home, reserved handlers, activity launch guard, reversible Android user restrictions and dashboard readback | Verify user profiles, settings, external intents, accessibility, app stores and notification isolation. |
 | 32 | Automations | Opt-in request reminders after verified storage with no approval capability | Add bounded policy actions and test automation limits. |
-| 33 | Updates | Separate Android builds | Approve exact release, verify signers, stage paired updates and recover interrupted upgrades. |
+| 33 | Updates | [Paired update](docs/platform-updates.md) approval, signer and hash checks, one-use online claim, Android multi-package installation and version readback | Exercise ordinary consent, installation interruption and data migration recovery with release builds. |
 | 34 | Compliance | Requested and cached revisions, settings, roles, freshness and recent administrative actions in the dashboard | Add enforcement drift checks and actionable recovery guidance. |
 | 35 | Recovery | Offline PIN, manual network and kiosk release, server revocation | Demonstrate offline recovery, full unenrollment, replacement, supported repair and server rollback. |
 

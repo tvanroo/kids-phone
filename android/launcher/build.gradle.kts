@@ -10,7 +10,9 @@ android {
         minSdk = 31
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 1
+        versionCode = providers.gradleProperty("kidsPhoneVersionCode").orElse("1").get().toInt().also {
+            require(it in 1..2100000000)
+        }
         versionName = "0.1.0-dev"
     }
     buildFeatures { compose = true }

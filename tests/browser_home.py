@@ -126,12 +126,33 @@ async def exercise(root):
                     await field.fill(code.upper())
                     await submit.click()
                     await page.get_by_text("Phone confirmed.",exact=False).wait_for()
-                    assert "policy" in await phone({})
+                    stage="mobile platform approval"
+                    report={"status":{"agent":1,"launcher":1}}
+                    assert "policy" in await phone(report)
+                    await page.get_by_role("button",name="Refresh status").click()
+                    await page.get_by_text("Update agent and launcher together",exact=True).click()
+                    selection=page.get_by_label("Paired update descriptor (JSON)")
+                    item={"version":2,"agentSha256":"a"*64,"launcherSha256":"b"*64,"signer":"c"*64}
+                    await selection.set_input_files({"name":"pair.json","mimeType":"application/json",
+                                                     "buffer":json.dumps(item).encode()})
+                    confirm=page.get_by_role("button",name="Approve paired update")
+                    await confirm.wait_for()
+                    assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await confirm.click()
+                    await page.get_by_text("Kids Phone update · review or cancel",exact=True).click()
+                    grant=(await phone(report))["platformApproval"]
+                    assert all(grant[k]==v for k,v in item.items())
+                    stage="mobile platform cancellation"
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await page.get_by_role("button",name="Cancel paired update").click()
+                    await page.get_by_text("Update agent and launcher together",exact=True).wait_for()
+                    assert "platformApproval" not in await phone(report)
                     assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
                 except Exception as err:
                     print("Browser check failed",stage,type(err).__name__,err.__traceback__.tb_lineno,flush=True)
                     raise RuntimeError("Browser behavior failed") from None
-                print("PASS browser login, claim, edit, pairing, rejected code, retry and mobile width",flush=True)
+                print("PASS browser login, claim, edit, pairing, rejected code, retry, mobile update approval, cancellation and width",flush=True)
             finally:
                 await browser.close()
 

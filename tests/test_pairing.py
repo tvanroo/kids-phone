@@ -50,6 +50,14 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         assert (await adb(port, "emu", "avd", "name")).splitlines()[0] == b"KidsPair"
         assert (await adb(port, "shell", "getprop", "sys.boot_completed")).strip() == b"1"
 
+    async def installed(port,app):
+        path=(await adb(port,"shell","pm","path",f"org.kidsphone.{app}")).decode().strip().removeprefix("package:")
+        if not path.startswith("/data/app/") or not path.endswith("/base.apk"):
+            raise RuntimeError("Unexpected test package path")
+        import re
+        if not re.fullmatch(r"/[a-zA-Z0-9._+/=~-]+",path): raise RuntimeError("Unsafe test package path")
+        return (await adb(port,"shell","sha256sum",path)).split()[0].decode()
+
     if os.environ.get("KIDS_PHONE_ZIP"):
         archive=Path(os.environ["KIDS_PHONE_ZIP"]).resolve()
         version=archive.stem.removeprefix("kids_phone-")
@@ -57,12 +65,7 @@ async def exercise(hass,admin,ca,server_port,run,resume):
             apk=archive.with_name(f"kids-phone-{app}-{version}-dev.apk")
             expected=hashlib.sha256(await asyncio.to_thread(apk.read_bytes)).hexdigest()
             for port in (a,b):
-                path=(await adb(port,"shell","pm","path",f"org.kidsphone.{app}")).decode().strip().removeprefix("package:")
-                if not path.startswith("/data/app/") or not path.endswith("/base.apk"):
-                    raise RuntimeError("Unexpected test package path")
-                import re
-                if not re.fullmatch(r"/[a-zA-Z0-9._+/=~-]+",path): raise RuntimeError("Unsafe test package path")
-                actual=(await adb(port,"shell","sha256sum",path)).split()[0].decode()
+                actual=await installed(port,app)
                 if actual!=expected: raise RuntimeError(f"Install the packaged {app} on KidsPair {port}")
 
     target=f"tcp:{server_port}"
@@ -85,6 +88,10 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         if b"OK (1 test)" not in result:
             import re
             locations = re.findall(rb"PairingTest.kt:[0-9]+|[a-zA-Z.]+Exception|[a-zA-Z.]+Error", result)
+            # Android can terminate instrumentation when replacing its own target.
+            # The caller still requires both exact installed hashes and a fresh process.
+            if op=="platformInstall" and not locations and b"Process crashed" in result:
+                return
             if b"Process crashed" in result: locations.append(b"Process crashed")
             if b"INSTRUMENTATION_FAILED" in result: locations.append(b"INSTRUMENTATION_FAILED")
             raise RuntimeError(f"Pair step {op} failed {locations[:2]}")
@@ -229,6 +236,53 @@ async def exercise(hass,admin,ca,server_port,run,resume):
             assert status["parent"] is False
             assert device["requestedApps"]["com.android.settings"]=="allow"
             assert status["apps"]["com.android.settings"]=="reserved"
+        if folder:=os.getenv("KIDS_PHONE_PLATFORM_DIR"):
+            from aiohttp import web
+            from unittest.mock import patch
+            assert os.environ.get("KIDS_PHONE_ZIP")
+            descriptor=json.loads((Path(folder)/"update.json").read_text())
+            apps=("agent","launcher")
+            async def pair(port):
+                return {app:await installed(port,app) for app in apps}
+            before=await pair(a)
+            assert before==await pair(b)
+            expected={app:descriptor[app+"Sha256"] for app in apps}
+            for app in apps:
+                content=await asyncio.to_thread((Path(folder)/(app+".apk")).read_bytes)
+                assert hashlib.sha256(content).hexdigest()==expected[app]!=before[app]
+                await adb(a,"exec-in",f"run-as org.kidsphone.agent sh -c 'umask 077; cat > files/platform-{app}.apk'",data=content)
+            async def approve():
+                await admin("platform_approval",device=devices["A"],
+                            expectedRevision=(await admin("read"))["revision"],**descriptor)
+            await approve()
+            original=web.json_response
+            dropped=False
+            def interrupt_claim(data=None,**kwargs):
+                nonlocal dropped
+                if isinstance(data,dict) and "platformClaimed" in data:
+                    dropped=True
+                    return web.Response(status=503)
+                return original(data,**kwargs)
+            with patch.object(web,"json_response",interrupt_claim):
+                await step(a,"platformInterrupted")
+            assert dropped and await pair(a)==before
+            assert "platformApproval" not in (await admin("read"))["devices"][devices["A"]]
+            await approve()
+            await step(a,"platformInstall")
+            for _ in range(90):
+                await asyncio.sleep(0.5)
+                try:
+                    if await pair(a)==expected:
+                        break
+                except RuntimeError:
+                    continue
+            assert await pair(a)==expected and await pair(b)==before
+            await step(a,"platformVerified")
+            records=(await admin("read"))["devices"]
+            for app in apps:
+                assert records[devices["A"]]["status"][app]==descriptor["version"]
+                assert records[devices["B"]]["status"][app]<descriptor["version"]
+            assert all("platformApproval" not in d for d in records.values())
         await admin("revoke", device=devices["A"])
         await step(a, "revoked")
         await step(b, "sync", expected=20)
