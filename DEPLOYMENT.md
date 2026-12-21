@@ -133,6 +133,16 @@ On the upgraded Device Owner emulator, Android continued using the old admin pol
 
 To back out, authenticate locally, release the test kiosk and verify the original restrictions and Home behavior before changing packages. Do not uninstall an active administrator or clear its data to recover. The saved restriction baseline is needed for restoration.
 
+## Unlock offline
+
+1. During initial setup, enter the same unique 8–16 digit recovery PIN twice and choose **Save PIN**. Keep the PIN private. Saving it does not open parent mode.
+2. Keep the phone unlocked and the agent in front. Enter the PIN and choose **Unlock offline**. If another window interrupts the check, return to the agent and enter the PIN again. A countdown means the phone is delaying the next attempt. Wait for it to finish.
+3. Verify **Parent mode** before changing settings. The last saved offline duration applies, including a child override. The default is 15 minutes. Choose **Return to kids mode** and verify the launcher is locked again on a managed phone.
+
+A wrong or interrupted verification can start a delay. It starts at two seconds and doubles up to 1,024 seconds. Restarting the phone ends parent access and restarts the charged delay from boot. Elapsed time during startup counts. A successful local unlock resets the failure counter.
+
+If the PIN is lost and the phone can reach Home Assistant, use **Request parent access** and have an authorized parent approve it. That temporary session does not reveal or reset the PIN. Recheck the local recovery path before enabling restrictions. The preview has no remote PIN replacement or universal code. If both methods are unavailable, keep the device with an adult and restore connectivity or access to the designated parent account. Do not erase agent storage. Manufacturer recovery may require erasing the device.
+
 ## Interrupted pairing
 
 If the phone closes or loses its connection during setup, reopen the agent and choose **Sync now**. Check the selected child and pending phone in Home Assistant. If the parent already confirmed the device, sync retrieves the policy.

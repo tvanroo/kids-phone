@@ -2,6 +2,10 @@
 
 **No physical phone has been accepted at this baseline.** This guide is for an adult testing a dedicated spare after the emulator and recovery gates pass. Obtain explicit permission before any real-device changes. A phone used for family communications must stay out of the pilot.
 
+## Offline parent access
+
+Keep a second authorized parent available during the test. Verify the local PIN works before activating the kiosk. Disconnect both management routes. Enter part of the PIN, switch apps and return. Confirm the field is empty. Submit a correct PIN and immediately interrupt it with a screen lock. If verification had not finished, returning must require a new entry. Try one incorrect PIN, confirm a countdown and verify a correct entry after the delay. Confirm the child's configured offline duration and explicit return to kids mode. Reboot during a parent session and check the first visible screen both before and after device unlock. Do not change a real phone's clock or intentionally lock out a family device.
+
 ## Music access and background playback
 
 On a dedicated spare with an authorized test account, follow the [music setup](DEPLOYMENT.md#configure-music-and-other-optional-apps). Verify installed package identity and any publisher-provided parental controls. Check a clean selection, search, lyrics, video and download surfaces in parent supervision. Check whether controls persist after an app update, a relaunch and a change of account. Test pause, lock screen playback controls, casting, account links and notification entry points. Switch from Allow to Block while audio plays, confirm the agent observation and independently record actual audio and launch behavior. Repeat at a foreground cap and in ordinary mode. Report outcomes without account details, media history or screenshots.

@@ -54,11 +54,32 @@ fun Context.pendingRequest():String? = prefs().run {
     return id
 }
 
-@Synchronized fun Context.session(minutes:Int) {
+// Serialize the final local grant with online approvals and explicit session exits.
+@Synchronized internal fun Context.openOfflineSession(expectedStart:Long) {
+    check(!active() && prefs().getLong("start",-1)==expectedStart)
+    val minutes=policy().optInt("offlineMinutes",15)
+    check(minutes in 1..1440)
+    saveSession(minutes,offline=true)
+}
+
+@Synchronized fun Context.session(minutes:Int) = saveSession(minutes,offline=false)
+
+private fun Context.saveSession(minutes:Int,offline:Boolean) {
     require(minutes in 0..1440)
-    check(prefs().edit().putLong("start",SystemClock.elapsedRealtime()).putInt("boot",boot())
-        .putInt("minutes",minutes).remove("request").remove("requestStart").remove("requestBoot").commit())
-    KioskSupervisor(this).reconcile(forceHome = minutes == 0)
+    val currentBoot=boot()
+    check(minutes==0 || currentBoot>=0)
+    val edit=prefs().edit().putLong("start",SystemClock.elapsedRealtime()).putInt("boot",currentBoot)
+        .putInt("minutes",minutes).remove("request").remove("requestStart").remove("requestBoot")
+    if(offline)edit.remove("fails").remove("retry").remove("retryBoot").remove("retryElapsed")
+    try {
+        check(edit.commit())
+        KioskSupervisor(this).reconcile(forceHome = minutes == 0)
+    } catch(failure:Exception) {
+        // SharedPreferences can update memory before reporting a storage failure.
+        runCatching { prefs().edit().putInt("minutes",0).commit() }
+        runCatching { KioskSupervisor(this).reconcile(forceHome=true) }
+        throw failure
+    }
     if(minutes==0 && installPrefs().contains("platformSession")) runCatching { reconcilePlatform() }
 }
 fun Context.policy()=JSONObject(prefs().getString("policy","{}")!!)

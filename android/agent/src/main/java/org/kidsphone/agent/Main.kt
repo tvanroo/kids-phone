@@ -16,47 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.journeyapps.barcodescanner.*
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
-import java.security.MessageDigest
 import java.util.concurrent.Executors
-
-private fun derive(pin:String,salt:String):String {
-    val spec=PBEKeySpec(pin.toCharArray(),salt.toByteArray(),600000,256)
-    return try { android.util.Base64.encodeToString(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        .generateSecret(spec).encoded,android.util.Base64.NO_WRAP) } finally {spec.clearPassword()}
-}
-
-@Synchronized fun Context.verifyPin(pin:String,confirm:String):String {
-    val p=prefs()
-    require(pin.matches(Regex("[0-9]{8,16}")))
-    if(!p.contains("verifier")){
-        require(!p.contains("hosts") && pin==confirm)
-        val salt=randomHex(16)
-        check(p.edit().putString("salt",salt).putString("verifier",derive(pin,salt)).commit())
-        return "Recovery PIN saved. Unlock to pair before handoff."
-    }
-    val failures=p.getInt("fails",0).coerceIn(0,10)
-    val now=SystemClock.elapsedRealtime()
-    val currentBoot=boot()
-    if(failures>0) {
-        val retryAt=if(p.getInt("retryBoot",-2)==currentBoot) p.getLong("retryElapsed",0)
-            else 1000L shl failures
-        if(now<retryAt) return "Try again later"
-    }
-    val count=minOf(10,failures+1)
-    check(p.edit().putInt("fails",count).putInt("retryBoot",currentBoot)
-        .putLong("retryElapsed",now+(1000L shl count)).remove("retry").commit())
-    val hash=derive(pin,p.getString("salt","")!!)
-    if(!MessageDigest.isEqual(hash.toByteArray(),p.getString("verifier","")!!.toByteArray())) {
-        // Keep the pre-check charge for process interruption and start the full delay at failure.
-        check(p.edit().putLong("retryElapsed",SystemClock.elapsedRealtime()+(1000L shl count)).commit())
-        return "Access denied"
-    }
-    check(p.edit().remove("fails").remove("retry").remove("retryBoot").remove("retryElapsed").commit())
-    session(policy().optInt("offlineMinutes",15))
-    return "Parent session active"
-}
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 
 class Main:ComponentActivity(){
     private val io=Executors.newSingleThreadExecutor()
@@ -64,12 +26,17 @@ class Main:ComponentActivity(){
     private var confirmationStart=-1L
     private fun confirmationVisible()=foreground && active() && confirmationStart==prefs().getLong("start",0)
     private val sessionListener=SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
-        if((key=="start" || key=="minutes" || key=="boot") && status.startsWith("Confirm ") && !confirmationVisible())
-            status="Unlock for a replacement code"
+        if(key=="start" || key=="minutes" || key=="boot") {
+            invalidatePin()
+            if(status.startsWith("Confirm ") && !confirmationVisible())status="Unlock for a replacement code"
+        }
     }
     private var foreground=false
     private var visibilityEpoch=0L
-    private var busy by mutableStateOf(false)
+    internal var busy by mutableStateOf(false)
+        private set
+    internal var pin by mutableStateOf("")
+    internal var confirm by mutableStateOf("")
     private var version by mutableIntStateOf(0)
     override fun onResume() {
         super.onResume()
@@ -78,8 +45,19 @@ class Main:ComponentActivity(){
         KioskSupervisor(this).reconcile()
     }
 
+    private var pinEpoch=0L
+    private fun invalidatePin(){
+        pinEpoch++
+        pin=""
+        confirm=""
+    }
+    override fun onWindowFocusChanged(hasFocus:Boolean){
+        if(!hasFocus)invalidatePin()
+        super.onWindowFocusChanged(hasFocus)
+    }
     override fun onPause() {
         foreground=false
+        invalidatePin()
         visibilityEpoch++
         if(status.startsWith("Confirm "))status="Sync or unlock for a replacement code"
         super.onPause()
@@ -148,8 +126,36 @@ class Main:ComponentActivity(){
         }
     }
 
+    private fun pinScreenReady()=foreground && !isFinishing && !isDestroyed && hasWindowFocus() &&
+        getSystemService(PowerManager::class.java).isInteractive &&
+        !getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked
+
+    internal fun submitPin(){
+        if(busy || !pinScreenReady() || active())return
+        val entered=pin
+        val repeated=confirm
+        pin=""
+        confirm=""
+        val epoch=pinEpoch
+        busy=true
+        status="Checking PIN…"
+        io.execute {
+            val result=runCatching { preparePin(entered,repeated) }.getOrNull()
+            runOnUiThread {
+                status=when {
+                    epoch!=pinEpoch || !pinScreenReady() -> "PIN check interrupted. Enter it again."
+                    result==null -> "Could not check the PIN. Keep the phone with a parent."
+                    else -> runCatching { result.finish() }.getOrDefault("PIN check expired. Try again.")
+                }
+                busy=false
+                version++
+            }
+        }
+    }
+
     private fun task(work:()->String){
         if(busy)return
+        invalidatePin()
         busy=true
         val epoch=visibilityEpoch
         val start=prefs().getLong("start",0)
@@ -190,8 +196,6 @@ class Main:ComponentActivity(){
                     }
                 }
             }
-            var pin by remember { mutableStateOf("") }
-            var confirm by remember { mutableStateOf("") }
             val setup=!pref.contains("verifier")
             LaunchedEffect(Unit){
                 while(true){
@@ -218,12 +222,22 @@ class Main:ComponentActivity(){
                     if(!status.startsWith("Confirm ") || confirmationVisible())Text(status)
                     KioskSupervisor(this@Main).warning()?.let { Text(it) }
                     if(!active()){
-                        OutlinedTextField(pin,{pin=it},label={Text(if(setup)"Set recovery PIN (8–16 digits)" else "Recovery PIN")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
-                        if(setup) OutlinedTextField(confirm,{confirm=it},label={Text("Confirm PIN")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
-                        Button(enabled=!busy,onClick={
-                            val a=pin;val c=confirm;pin="";confirm=""
-                            task {verifyPin(a,c)}
-                        }){Text(if(setup)"Save PIN" else "Unlock offline")}
+                        val retry=pinRetrySeconds()
+                        val keyboard=KeyboardOptions(keyboardType=KeyboardType.NumberPassword)
+                        val ready=!busy && retry==0L
+                        if(retry>0 && !busy)Text("Try again in $retry seconds")
+                        OutlinedTextField(pin,{pin=it.filter { ch->ch in '0'..'9' }},
+                            enabled=ready,label={Text(if(setup)"Set recovery PIN (8–16 digits)" else "Recovery PIN")},
+                            visualTransformation=PasswordVisualTransformation(),keyboardOptions=keyboard,singleLine=true)
+                        if(setup) OutlinedTextField(confirm,{confirm=it.filter { ch->ch in '0'..'9' }},
+                            enabled=ready,label={Text("Confirm PIN")},visualTransformation=PasswordVisualTransformation(),
+                            keyboardOptions=keyboard,singleLine=true)
+                        val valid=pin.length in 8..16 && (!setup || confirm==pin)
+                        if(pin.length>16)Text("Use 8 to 16 digits.")
+                        else if(setup && confirm.isNotEmpty() && pin!=confirm)Text("The two PINs must match.")
+                        Button(enabled=ready && valid,onClick={submitPin()}){
+                            Text(if(setup)"Save PIN" else "Unlock offline")
+                        }
                     } else Button(onClick={ session(0);version++;status="Session ended" }) { Text("Return to kids mode") }
                     if(!setup && active() && !pref.contains("hosts")){
                         Button(enabled=!busy,onClick={scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))}){Text("Scan Home Assistant QR")}

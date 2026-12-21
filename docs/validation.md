@@ -390,3 +390,18 @@ Run `tests/browser_home.py` separately to exercise the owner controls with an is
 Run the packaged two-emulator pairing rehearsal with `KIDS_PHONE_MUSIC_TEST=1` and `KIDS_PHONE_PAIR_TEST=1`. Use disposable phones without a streaming account. The test sends a shared Allow with 15 minutes and an explicit Allow with 7 minutes for child B. It changes the profile to Block, confirms that only B retains access, clears B's override and checks that the Android rule evaluator now denies both and B inherits 15 minutes. The package name is real. No streaming client is installed or impersonated.
 
 The browser test edits a hidden profile rule, child access and daily limits at mobile width, clears the overrides and checks the inherited phone payload. An unlock-only guardian cannot see the music controls or the configured package. The upgrade rehearsal starts with a historical component, preserves Hide through an upgrade, retires the old filter field on edit and restores the matching legacy store on rollback.
+
+## Offline PIN restart and interruption
+
+Install both debug apps and matching instrumentation packages on an otherwise fresh, unpaired, account-free KidsPair emulator. Before any PIN setup run `python3 scripts/check_pin_restart.py --port 5586` or use port 5588. This test **reboots the selected emulator**. Add `--clock` only on a disposable Device Owner emulator. It moves the emulator's clock one hour forward and one hour backward and restores the elapsed-adjusted time and original automatic time setting. Discard the disposable emulator if interrupted.
+
+The driver uses two isolated preference stores. One opens a seven-minute local session with a different online duration. The second seeds nine prior failures and makes a real wrong entry for the tenth. A new instrumentation process verifies the session and maximum retry delay. After a verified reboot the session is inactive and the retry delay remains. No test PIN is passed through ADB or stored as text.
+
+On the same fresh target, run the following once, using the verified emulator serial.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e pinUi yes -e class org.kidsphone.agent.PinUiTest org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e pinState yes -e class org.kidsphone.agent.PinStateTest org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Expect two one-test passes. The first uses the real agent activity and invokes pause, resume and focus callbacks while the PIN calculation is outstanding. It also checks session changes clear entered digits, then unlocks in the foreground and returns to kids mode. The second uses private fixture preferences, supersedes a valid result with a session transition and simulates a failed grant write after the preferences have changed. These exercises do not measure hardware keyboard behavior, actual storage failure or first unlock with a secure keyguard.
