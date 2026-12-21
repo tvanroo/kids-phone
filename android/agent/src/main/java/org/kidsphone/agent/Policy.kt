@@ -169,6 +169,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     }
     android.provider.Telephony.Sms.getDefaultSmsPackage(this)?.let { report.put("sms",it==launcher) }
     runCatching { report.put("launcher",packageManager.getPackageInfo(launcher,0).longVersionCode) }
+    report.put("pairedUpdates",supportsPlatformInstall())
     NetworkPolicy(this).report(report)
     KioskSupervisor(this).report(report)
     message.put("status",report)

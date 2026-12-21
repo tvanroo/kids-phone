@@ -12,6 +12,10 @@ internal fun PlatformUpdate(activity:Main,busy:Boolean,tick:Int,
     val grant=remember(tick){activity.platformApproval()}
     val journal=activity.installPrefs()
     journal.getString("platformState",null)?.let { Text("Kids Phone update · $it") }
+    if(!activity.supportsPlatformInstall()) {
+        Text("Paired updates require Device Owner on Android 12 and 12L. Keep both apps on the same verified build.")
+        return
+    }
     if(grant==null || journal.contains("platformSession"))return
     val start=activity.prefs().getLong("start",-1)
     var agent by remember(grant,start){mutableStateOf<Uri?>(null)}

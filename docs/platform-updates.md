@@ -2,6 +2,18 @@
 
 Use only disposable devices with synthetic data. The installed agent and the Home Assistant integration must already support paired updates. Earlier previews need a manual upgrade of both apps following the [deployment guide](../DEPLOYMENT.md). Keep a matching offline backup of Home Assistant and the emulator before changing anything.
 
+## Check compatibility
+
+Use this workflow only when the agent reports paired update support. Earlier agents that report only version codes must first be replaced using a compatible manually verified pair. The support flag describes a platform capability. Check the phone for the separate Android install permission.
+
+| Phone | In-app paired update |
+| --- | --- |
+| Device Owner, Android 12 or later | Supported by the agent. Tested on Android 12 and 16 emulators. |
+| Ordinary, Android 12 or 12L | Disabled. Keep a matching pair installed. Use an offline lab snapshot and a parent-supervised replacement of both apps for maintenance. Check both versions before returning the device. |
+| Ordinary, Android 13 or later | Requires permission to request installs and system confirmation. Tested on Android 16. Other versions and vendor installers still need verification. |
+
+On the ordinary Android 12 emulator, Android reported no child sessions for verification even though the parent listed two children. The [Android 12 implementation](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-12.0.0_r1/services/core/java/com/android/server/pm/PackageInstallerSession.java#L2300-L2345) and [12L implementation](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-12.1.0_r1/services/core/java/com/android/server/pm/PackageInstallerSession.java#L2300-L2345) omit children awaiting consent from that verification list. The [Android 13 implementation](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-13.0.0_r1/services/core/java/com/android/server/pm/PackageInstallerSession.java#L2113-L2118) routes requests through the parent receiver. The agent checks child membership before presenting those prompts and accepts completion only for the pair. It does not fall back to separate automatic installs.
+
 ## Prepare a test pair
 
 Build both APKs in the same checkout with the same signing identity as the installed pair. The following example uses the Gradle installation described in the deployment guide. Start at the repository root with Android SDK build tools available and use a new private output directory outside source control.
@@ -23,7 +35,7 @@ The tool checks both signatures and package names and requires matching version 
 
 1. Sync the phone and check its identity and both reported version codes in Home Assistant. Sign in as a designated parent with manage, profiles, updates and devices permissions.
 2. Open **Update agent and launcher together** on that phone. Select **update.json** and review the two file hashes, certificate and target code. It must exceed both installed codes. Confirm **Approve paired update**. The dashboard reads the file locally. It does not transfer the APKs.
-3. Within 15 minutes, open parent access on the phone and sync. Choose the agent and launcher files from local storage. Select **Verify and update both apps**. Stay with the phone through any Android prompts. Ordinary installs require Android installation consent and have weaker controls.
+3. Within 15 minutes, open parent access on the phone and sync. Choose the agent and launcher files from local storage. Select **Verify and update both apps**. Stay with the phone through any Android prompts. For ordinary installations, review each Android prompt for Kids Phone or Kids Phone Agent. Cancel if any label or publisher is unexpected. A cancellation requires new approval. Turn off permission to install unknown apps for the agent after maintenance.
 4. Both processes can restart. Reopen the agent and sync. Check both installed versions on the phone and both fresh dashboard reports. Reboot the emulator and repeat the [kiosk checks](../DEPLOYMENT.md). A consumed approval alone tells you nothing about installation success.
 
 For 30 days, parents with all four installation permissions can see the last consumed target and time. This record contains no file hashes or credentials. A missing or stale report leaves the result unconfirmed. If both apps still report an older code, look for a pending prompt or failure. If both report a newer code, verify where the update came from. A matching report cannot attest the installed files. Mixed version codes require investigation even without a previous approval.
@@ -49,7 +61,7 @@ Follow the [two-emulator setup](validation.md) with fresh KidsPair instances. In
 KIDS_PHONE_GUARD_TEST=1 KIDS_PHONE_PAIR_TEST=1 .venv/bin/python -m pytest -q tests/test_pairing.py
 ```
 
-The test supplies the files directly to the installer. It checks a damaged second file, a lost response after consumption, fresh approval, both installed hashes on both phones, renewed sync, version reporting and revocation. It does not exercise the Android file picker, ordinary-mode confirmation, power loss or recovery from incompatible data migrations. Discard the disposable instances after the run.
+The test supplies the files directly to the installer. It checks a damaged second file, a lost response after consumption, fresh approval, both installed hashes on both phones, renewed sync, version reporting and revocation. It does not exercise the Android file picker, power loss or recovery from incompatible data migrations. Discard the disposable instances after the run.
 
 ### Check automatic return during replacement
 
@@ -60,3 +72,13 @@ KIDS_PHONE_GUARD_TEST=0 KIDS_PHONE_UPDATE_RELOCK=1 KIDS_PHONE_PAIR_TEST=1 .venv/
 ```
 
 The agent prepares the managed kiosk in an active three-minute parent session. After both package hashes change, the host checks for Android lock task mode and the resumed Kids Phone Home activity before starting another instrumentation step. The test then checks that the session was explicitly closed and both safeguards are present. It releases the managed kiosk for teardown. Discard both emulators even if a check fails. This checks the resulting state and cannot exclude a brief unprotected interval during process replacement.
+
+### Test ordinary installation consent
+
+Use two fresh, English-language, disposable API 36 KidsPair emulators with no owner, accounts or household data. Install the same baseline apps and test APKs on both. Leave the screen unlocked. In Android settings on port 5586 allow **Kids Phone Agent** to install unknown apps for this rehearsal. Keep the ZIP and platform directory environment variables set.
+
+```sh
+KIDS_PHONE_GUARD_TEST=0 KIDS_PHONE_UPDATE_RELOCK=0 KIDS_PHONE_UPDATE_CONSENT=1 KIDS_PHONE_PAIR_TEST=1 .venv/bin/python -m pytest -q tests/test_pairing.py
+```
+
+This test clicks Android's own Cancel and Update buttons for the synthetic APKs on the first emulator. It verifies both installed hashes remain unchanged after cancellation, requests a new approval and checks both hashes and Home Assistant reports after confirmation. The second emulator stays on the baseline. Discard both instances even on failure.

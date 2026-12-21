@@ -6,6 +6,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- Ordinary Android 13 and newer agents now handle system confirmation for each APK in the approved pair. Home Assistant checks update support before offering approval. Android 12 and 12L require Device Owner for this workflow.
+
 - An opt-in two-emulator test observes Android lock task and the foreground launcher after a paired update during parent access.
 
 - The dashboard clears household details when Home Assistant denies access. Browser tests cover two simultaneous editors and withdrawal of unlock-only access while a request is open.

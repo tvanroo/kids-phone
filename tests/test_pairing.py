@@ -47,7 +47,9 @@ async def run_phase(tmp_path,phase):
 async def exercise(hass,admin,ca,server_port,run,resume):
     a, b = 5586, 5588
     relock=os.getenv("KIDS_PHONE_UPDATE_RELOCK")=="1"
-    if relock:
+    consent=os.getenv("KIDS_PHONE_UPDATE_CONSENT")=="1"
+    assert not (consent and relock)
+    if consent or relock:
         assert os.environ.get("KIDS_PHONE_PLATFORM_DIR") and os.environ.get("KIDS_PHONE_ZIP")
         assert os.getenv("KIDS_PHONE_GUARD_TEST")!="1"
     for port in (a, b):
@@ -84,7 +86,7 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         forwarded.remove((port,endpoint))
 
     async def step(port, op, *, trust=ca, **values):
-        payload = json.dumps(dict(run=run, relock=relock and port==a, ca=trust.cert_pem.bytes().decode(), **values)).encode()
+        payload = json.dumps(dict(run=run, relock=relock and port==a, consent=consent and port==a, ca=trust.cert_pem.bytes().decode(), **values)).encode()
         await adb(port, "exec-in", "run-as org.kidsphone.agent sh -c 'umask 077; mkdir -p files && cat > files/pair-test'", data=payload)
         result = await adb(port, "shell", "am", "instrument", "-w", "-e", "class",
                            "org.kidsphone.agent.PairingTest", "-e", "pairStep", op,
@@ -250,6 +252,12 @@ async def exercise(hass,admin,ca,server_port,run,resume):
                 return {app:await installed(port,app) for app in apps}
             before=await pair(a)
             assert before==await pair(b)
+            reports=(await admin("read"))["devices"]
+            assert reports[devices["A"]]["status"]["pairedUpdates"] is True
+            sibling=reports[devices["B"]]["status"]
+            assert sibling["owner"] is False
+            api=int(await adb(b,"shell","getprop","ro.build.version.sdk"))
+            assert sibling["pairedUpdates"] is (api>=33)
             expected={app:descriptor[app+"Sha256"] for app in apps}
             for app in apps:
                 content=await asyncio.to_thread((Path(folder)/(app+".apk")).read_bytes)
@@ -273,6 +281,11 @@ async def exercise(hass,admin,ca,server_port,run,resume):
             claim=(await admin("read"))["devices"][devices["A"]]["lastPlatformClaim"]
             assert claim["reported"] and claim["version"]==descriptor["version"]
             assert "platformApproval" not in (await admin("read"))["devices"][devices["A"]]
+            if consent:
+                await approve()
+                await step(a,"platformCancel")
+                assert await pair(a)==before and await pair(b)==before
+                assert "platformApproval" not in (await admin("read"))["devices"][devices["A"]]
             await approve()
             await step(a,"platformInstall")
             for _ in range(90):

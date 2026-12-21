@@ -21,6 +21,43 @@ import org.junit.Test
 
 /** Only run through the local TLS harness with a fresh disposable emulator. */
 class PairingTest {
+    /** English disposable AVD only. Never interact with a third-party window. */
+    private fun consentPrompts(cancel:Boolean, c:android.content.Context) {
+        val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
+        val until=android.os.SystemClock.elapsedRealtime()+40000
+        val seen=mutableSetOf<String>()
+        val journal=c.installPrefs()
+        while(journal.contains("platformSession") && android.os.SystemClock.elapsedRealtime()<until) {
+            Thread.sleep(250)
+            val window=automation.rootInActiveWindow ?: continue
+            val pkg=window.packageName?.toString() ?: continue
+            if(pkg !in setOf("com.google.android.packageinstaller","com.android.packageinstaller")) continue
+            check(c.packageManager.getApplicationInfo(pkg,0).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM!=0)
+            val nodes=window.findAccessibilityNodeInfosByText("Kids Phone")
+            val label=nodes.map { it.text?.toString() }.singleOrNull { it=="Kids Phone Agent" || it=="Kids Phone" }
+                ?: continue
+            if(label in seen) continue
+            val action=if(cancel) "Cancel" else "Update"
+            val button=window.findAccessibilityNodeInfosByText(action).singleOrNull {
+                it.packageName==pkg && it.isClickable && it.isEnabled &&
+                    it.text?.toString()?.equals(action,true)==true
+            } ?: continue
+            check(c.active() && journal.contains("platformSession"))
+            if(button.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
+                seen.add(label)
+                if(cancel) break
+            }
+        }
+        check(seen.isNotEmpty())
+        if(cancel) {
+            while(journal.contains("platformSession") && android.os.SystemClock.elapsedRealtime()<until)
+                Thread.sleep(200)
+            check(!journal.contains("platformSession"))
+            check(journal.getString("platformState",null)=="Android did not complete the platform update.")
+            c.session(0)
+        } else check(!journal.contains("platformSession"))
+    }
+
     @Test fun exchange() {
         val op = InstrumentationRegistry.getArguments().getString("pairStep")
         assumeTrue(op != null)
@@ -31,9 +68,10 @@ class PairingTest {
         val run = fixture.getString("run")
         check(run.matches(Regex("[a-f0-9]{16}")))
         val relock=fixture.optBoolean("relock")
-        val c = if(relock) {
+        val consent=fixture.optBoolean("consent")
+        val c = if(relock || consent) {
             // The real package replacement receiver must see the same parent session.
-            check(target.owner())
+            check(target.owner()==relock && relock!=consent)
             val real=target.prefs()
             if(op=="interrupted") {
                 check(real.all.isEmpty())
@@ -140,8 +178,9 @@ class PairingTest {
                     }
                     check(dpm.getLockTaskPackages(admin).isEmpty())
                 }
-                "platformInterrupted", "platformInstall" -> {
-                    check(c.owner() && !c.active())
+                "platformInterrupted", "platformInstall", "platformCancel" -> {
+                    check(op!="platformCancel" || consent)
+                    check(c.owner()!=consent && !c.active())
                     c.session(3)
                     var submitted=false
                     try {
@@ -168,8 +207,16 @@ class PairingTest {
                                 KioskSupervisor(c).configure(true)
                                 check(c.active() && prefs.getBoolean("managedKiosk",false))
                             }
+                            if(consent) {
+                                val i=InstrumentationRegistry.getInstrumentation()
+                                val intent=android.content.Intent(target,Main::class.java)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                i.startActivitySync(intent)
+                                i.waitForIdleSync()
+                            }
                             submit(false)
                             submitted=true
+                            if(consent) consentPrompts(op=="platformCancel",c)
                         }
                     } finally { if(!submitted) c.session(0) }
                 }

@@ -17,7 +17,7 @@ def paired():
                                    overrides={"apps": {"org.example.reader": "hide"}}))
     device, key = token_hex(16), token_hex(32)
     h.state["devices"][device] = dict(child="Demo", confirmed=True, keyHash=digest(key))
-    status = dict(revision=h.state["revision"], agent=2, launcher=3)
+    status = dict(revision=h.state["revision"], agent=2, launcher=3, pairedUpdates=True)
     h.phone(device, key, {"status":status})
     args = dict(device=device, expectedRevision=status["revision"], version=4,
                 agentSha256=token_hex(32), launcherSha256=token_hex(32), signer=token_hex(32))
@@ -60,6 +60,10 @@ def test_pair_only_newer_valid_versions(paired):
         for value in values:
             with pytest.raises(ValueError):
                 h.admin("parent","platform_approval",dict(args,**{field:value}))
+    for capability in (None,False,1,"true"):
+        h.phone(device,key,dict(status=dict(status,pairedUpdates=capability)))
+        with pytest.raises(ValueError):
+            h.admin("parent","platform_approval",args)
     for field in ("agent","launcher"):
         for version in (True, 0, -1, "2", 4, 5, None):
             h.phone(device,key,dict(status={**status,field:version}))
@@ -191,3 +195,14 @@ def test_last_claim_is_bounded_and_cannot_be_written_by_phone(paired, monkeypatc
     assert read()["lastPlatformClaim"] == dict(version=4,at=now,reported=False)
     now += 30*86400
     assert "lastPlatformClaim" not in read()
+
+
+
+def test_support_loss_withdraws_pending_pair(paired):
+    h, device, key, args, status = paired
+    h.admin("parent","platform_approval",args)
+    previous=h.state["devices"][device]["platformApproval"]["id"]
+    for value in (False,True):
+        response=h.phone(device,key,dict(status=dict(status,pairedUpdates=value),platformClaim=previous))
+        assert "platformApproval" not in response
+        assert "platformApproval" not in h.state["devices"][device]

@@ -161,7 +161,7 @@ APP_STATES = frozenset({
 
 BOOLEAN_REPORTS = frozenset({
     "owner", "sms", "home", "kiosk", "dns", "vpn", "usage",
-    "managed", "parent", "activityGuard", "systemGuard",
+    "managed", "parent", "activityGuard", "systemGuard", "pairedUpdates",
 })
 
 
@@ -259,7 +259,8 @@ def eligible_platform(device, candidate):
     version = candidate.get("version")
     report = device.get("status") or {}
     return (
-        type(version) is int and 0 < version <= 2_100_000_000
+        report.get("pairedUpdates") is True
+        and type(version) is int and 0 < version <= 2_100_000_000
         and all(type(report.get(k)) is int and 0 < report[k] < version
                 for k in ("agent","launcher"))
         and all(type(candidate.get(k)) is str and re.fullmatch("[a-f0-9]{64}",candidate[k])

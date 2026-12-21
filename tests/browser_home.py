@@ -127,7 +127,7 @@ async def exercise(root):
                     await submit.click()
                     await page.get_by_text("Phone confirmed.",exact=False).wait_for()
                     stage="mobile platform approval"
-                    report={"status":{"agent":1,"launcher":1}}
+                    report={"status":{"agent":1,"launcher":1,"pairedUpdates":True}}
                     assert "policy" in await phone(report)
                     await page.get_by_role("button",name="Refresh status").click()
                     await page.get_by_text("Update agent and launcher together",exact=True).click()

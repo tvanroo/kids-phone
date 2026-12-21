@@ -10,6 +10,8 @@ The self-hosted management agent requests Android package visibility to distingu
 
 A designated administrator approves the exact file, publisher certificate, version and target phone. Any adult holding a valid local parent session can then submit that approved file. Keep physical control of an unlocked device and any Android confirmation screen. Approval is consumed on the server before Android commits, even if the response is lost. Android remains responsible for final package signature verification. A matching signer does not guarantee safe behavior. Do not trust an APK solely because it is hosted on a familiar site.
 
+The ordinary paired installer only presents a child confirmation when Android identifies the session as part of the agent's pending pair. Final success requires the parent result or reconciliation against both installed versions and signers. An ordinary installation cannot prevent other installers from changing apps. Keep the phone with a parent through every system prompt.
+
 ## Reporting
 
 Use private vulnerability reporting once enabled for this project. Until a private channel is available, withhold exploit details and personal information. A public issue can ask for a private channel without identifying the affected household. Do not upload recordings, device exports, HTTP traces, screenshots, databases, real phone numbers, QR codes, credentials or message bodies.

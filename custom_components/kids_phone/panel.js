@@ -211,8 +211,10 @@ class KidsPanel extends HTMLElement {
               if(confirm("Cancel the paired update to version "+pending.version+" for "+phone+"?"))
                 await save("platform_approval",{...request,cancel:true,id:pending.id});
             });
-          }else if(!versionCode(agent)||!versionCode(launcher)){
-            el(pair,"p","Sync the phone to report both installed version codes before approving an update.");
+          }else if(v.status?.pairedUpdates===false){
+            el(pair,"p","This phone cannot submit paired updates. Android 12 and 12L require Device Owner for this workflow. Keep both apps on the same verified build.");
+          }else if(v.status?.pairedUpdates!==true || !versionCode(agent)||!versionCode(launcher)){
+            el(pair,"p","Sync the phone to report both installed version codes and paired update support. Older agents may need a manual upgrade.");
           }else{
             el(pair,"small","Choose the local JSON update descriptor from a trusted build. The file stays in this browser. Approval sends the version and three SHA-256 values for this phone. Never select a key or credentials file.");
             const file=field(pair,"Paired update descriptor (JSON)","","file");

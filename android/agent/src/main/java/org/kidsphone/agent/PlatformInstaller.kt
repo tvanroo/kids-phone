@@ -124,6 +124,8 @@ internal fun Context.reconcilePlatform() = synchronized(journalLock) {
     p.finishPlatform(id, "Update not verified. Check both installed versions before retrying.")
 }
 
+internal fun Context.supportsPlatformInstall() = owner() || android.os.Build.VERSION.SDK_INT >= 33
+
 internal fun Context.installPlatform(
     agent: InputStream, launcher: InputStream, grant: PlatformGrant, sessionStart: Long
 ) {
@@ -136,7 +138,7 @@ internal fun Context.installPlatform(
     var id = -1
     var committed = false
     try {
-        check(packageName == AGENT && (owner() || packageManager.canRequestPackageInstalls()))
+        check(packageName == AGENT && supportsPlatformInstall() && (owner() || packageManager.canRequestPackageInstalls()))
         check(!journal.contains(SESSION) && !journal.contains("installSession"))
         fun fresh() {
             check(platformApproval() == grant && prefs().getLong("start",-1) == sessionStart)
@@ -218,14 +220,27 @@ internal class PlatformResult : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent): Unit = synchronized(journalLock) {
         val p = context.installPrefs()
         val id = p.getInt(SESSION,-1)
-        if (id < 0 || intent.dataString != "kidsphone:platform/$id" ||
-            intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1) != id) return@synchronized
-        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+        if (id < 0 || intent.dataString != "kidsphone:platform/$id") return@synchronized
+        val callbackId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1)
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        // Android requests consent per child through the parent's status receiver.
+        // Only the parent session can signal completion of the pair.
+        if (callbackId != id) {
+            if (status != PackageInstaller.STATUS_PENDING_USER_ACTION || callbackId < 0) return@synchronized
+            val installer = context.packageManager.packageInstaller
+            val parent = installer.getSessionInfo(id) ?: return@synchronized
+            val child = installer.getSessionInfo(callbackId) ?: return@synchronized
+            if (!parent.isMultiPackage || !parent.isCommitted || parent.installerPackageName != AGENT ||
+                callbackId !in parent.childSessionIds || child.parentSessionId != id ||
+                child.installerPackageName != AGENT) return@synchronized
+        }
+        when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val shown = runCatching {
                     check(context.platformWindow(p))
                     @Suppress("DEPRECATION")
                     val prompt = requireNotNull(intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))
+                    check(prompt.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1)==callbackId)
                     context.startActivity(prompt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }.isSuccess
                 if (!shown) {

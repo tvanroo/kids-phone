@@ -246,7 +246,7 @@ test("reserved app reports retain the requested choice and explain limits",async
 
 function platformData(){
   const data=approvalData();
-  data.devices.phone.status={agent:10,launcher:12};
+  data.devices.phone.status={agent:10,launcher:12,pairedUpdates:true};
   data.devices.phone.freshness="recent";
   return data;
 }
@@ -267,6 +267,13 @@ test("paired update needs confirmation, complete permissions and both version re
   phone.confirmed=false;
   assert.doesNotMatch((await render(data)).root.textContent,/Paired update descriptor/);
   phone.confirmed=true;
+  phone.status.pairedUpdates=false;
+  const unsupported=await render(data);
+  assert.match(unsupported.root.textContent,/cannot submit paired updates/);
+  assert.doesNotMatch(unsupported.root.textContent,/Paired update descriptor/);
+  delete phone.status.pairedUpdates;
+  assert.doesNotMatch((await render(data)).root.textContent,/Paired update descriptor/);
+  phone.status.pairedUpdates=true;
   phone.status.launcher=false;
   const {root}=await render(data);
   assert.match(root.textContent,/Agent 10 · Launcher unknown/);
