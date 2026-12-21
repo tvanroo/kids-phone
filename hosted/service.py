@@ -1,0 +1,122 @@
+"""Loopback staging service. All receipts and notifications are simulated."""
+from calendar import isleap
+from datetime import datetime, timezone
+import json
+import secrets
+import sqlite3
+from contextlib import closing
+
+from custom_components.kids_phone.policy import Household, initial, require, PRESETS
+
+DAY = 86400
+ANNUAL = 1999
+
+
+def anniversary(start):
+    date = datetime.fromtimestamp(start, timezone.utc)
+    day = 28 if (date.month, date.day) == (2, 29) and not isleap(date.year + 1) else date.day
+    return int(date.replace(year=date.year + 1, day=day).timestamp())
+
+
+def refund(start, end, now, renewal=False, paid=ANNUAL, credited=0):
+    """Integer UTC seconds. Round unused time up to a cent, then deduct prior credits."""
+    require(all(type(n) is int for n in (start, end, now, paid, credited)))
+    require(start < end and start <= now and 0 <= credited <= paid)
+    if now >= end:
+        return 0
+    duration = end - start
+    unused = (paid * (end - now) + duration - 1) // duration
+    full = now - start < (72 if renewal else 24) * 3600
+    return max(0, (paid if full else unused) - credited)
+
+
+def period(kind, now):
+    return dict(kind=kind, start=now, end=now + 30 * DAY if kind == "trial" else anniversary(now),
+                renew=kind != "trial", id=secrets.token_hex(16), cancelled=None, returned=0)
+
+
+def active(plan, now):
+    return plan["cancelled"] is None and plan["start"] <= now < plan["end"]
+
+
+def quote(plan, now):
+    if not active(plan, now) or plan["kind"] == "trial":
+        return 0
+    return refund(plan["start"], plan["end"], now, plan["kind"] == "renewal")
+
+
+def request(db, tenant, data, now):
+    """Tenant comes from the server session. Serialize commands and journal events together."""
+    with closing(sqlite3.connect(db, isolation_level=None)) as con:
+        con.execute("BEGIN IMMEDIATE")
+        con.execute("CREATE TABLE IF NOT EXISTS homes (tenant TEXT PRIMARY KEY, state TEXT)")
+        con.execute("CREATE TABLE IF NOT EXISTS journal (tenant TEXT, period TEXT, event TEXT, cents INTEGER, "
+                    "at INTEGER, PRIMARY KEY(tenant,period,event))")
+        row = con.execute("SELECT state FROM homes WHERE tenant=?", (tenant,)).fetchone()
+        state = json.loads(row[0]) if row else dict(home=initial("owner"), plan=None)
+        plan, home = state["plan"], state["home"]
+        op = data["op"]
+
+        def record(event, cents=0):
+            con.execute("INSERT OR IGNORE INTO journal VALUES(?,?,?,?,?)",
+                        (tenant, plan["id"], event, cents, now))
+
+        if op == "trial":
+            require(plan is None)
+            plan = period("trial", now)
+            record("trial")
+        elif op == "read":
+            pass
+        else:
+            require(plan and data["period"] == plan["id"])
+            if op == "subscribe":
+                require(plan["kind"] == "trial" and data["acceptAnnual"] is True)
+                plan = period("purchase", now)
+                record("charge", ANNUAL)
+            elif op == "tick":
+                # Only the test scheduler can call this. Never bill on reads or trial expiry.
+                if plan["renew"] and plan["cancelled"] is None:
+                    left = plan["end"] - now
+                    if left <= 0:
+                        require(now < anniversary(plan["end"]))
+                        plan = period("renewal", plan["end"])
+                        record("charge", ANNUAL)
+                    elif left <= 2 * DAY:
+                        record("48h reminder")
+                    elif left <= 14 * DAY:
+                        record("14d reminder")
+            elif op == "cancel":
+                if plan["cancelled"] is None:
+                    require(active(plan, now))
+                    amount = quote(plan, now)
+                    require(data["quote"] == amount)
+                    plan.update(cancelled=now, returned=amount, renew=False)
+                    record("cancel")
+                    if amount:
+                        record("refund", amount)
+            else:
+                require(active(plan, now))
+                if op == "stop_renewal":
+                    require(plan["kind"] != "trial")
+                    plan["renew"] = False
+                    record("renewal off")
+                else:
+                    require(data["revision"] == home["revision"])
+                    engine = Household(home)
+                    if op == "child":
+                        require(data["name"].strip() not in home["children"])
+                        engine.admin("owner", "child", dict(name=data["name"], profile=data["profile"]))
+                    elif op == "contact":
+                        require(type(data["family"]) is bool)
+                        engine.admin("owner", "directory", dict(action="save", child=data["child"],
+                            family=data["family"], name=data["name"], number=data["number"],
+                            address=data.get("address",""), expectedRevision=home["revision"]))
+                    else:
+                        raise ValueError("Unknown command")
+        state["plan"] = plan
+        con.execute("INSERT OR REPLACE INTO homes VALUES(?,?)", (tenant, json.dumps(state)))
+        events = con.execute("SELECT event,cents,at FROM journal WHERE tenant=? ORDER BY rowid", (tenant,)).fetchall()
+        con.commit()
+        return dict(plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
+                    price=ANNUAL, profiles=PRESETS, events=events, revision=home["revision"],
+                    children=home["children"], contacts=home.get("directory", {}).get("entries", []))

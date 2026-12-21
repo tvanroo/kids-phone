@@ -8,10 +8,11 @@ This plan describes the target system. See the [implementation status](../README
 
 ## Architecture and ownership
 
-Use one public repository with coordinated releases. Names below are working names. Each household runs its own Home Assistant instance. The project needs no shared service for family data.
+Use one public repository with coordinated releases. Names below are working names. Follow the [hosted console and annual billing plan](hosted.md) in parallel with the Android phases. The hosted console is the default. Home Assistant is optional for subscribers and remains an independent, free self-hosted option. Existing HA-specific steps below describe the self-hosted path. Both paths share household policy logic.
 
 | Repository and location | Proposed technology | Owns |
 | --- | --- | --- |
+| `hosted` | Python, browser console and isolated staging storage | Hosted parent workflows, shared policy adapter, annual subscription and refund simulation |
 | `android/agent` | Kotlin, Android device policy APIs, Room, Android Keystore | Enrollment, network policy, parent sessions, pairing, local rule evaluation and installation status |
 | `android/launcher` | Kotlin, Jetpack Compose, Android SMS and read-only calendar and contacts providers | Home screen, messages, private notifications, clock, calendar and contacts |
 | `android/contracts` | Versioned schemas and synthetic examples | Policy, device reports, parent requests, update manifests and compatibility tests |
@@ -25,7 +26,7 @@ Package the compiled dashboard with the integration. Follow the [HACS repository
 
 | Step | Data and responsibility | If the step fails |
 | --- | --- | --- |
-| 1. Parent edits a profile | Home Assistant checks the actor, children affected and protected changes. Show a preview before saving. | Reject unauthorized edits without changing any child. |
+| 1. Parent edits a profile | The authoritative household service checks the actor, children affected and protected changes. Show a preview before saving. | Reject unauthorized edits without changing any child. |
 | 2. Integration resolves settings | Combine versioned defaults, the family profile and explicit child overrides. Attach a revision, device ID and minimum supported schema. | Keep the previous revision. Show invalid settings to the parent. |
 | 3. Agent receives policy | Fetch through a device-specific authenticated HTTPS endpoint. Use a live channel when available and reconcile on reconnect. Validate ownership, revision, compatibility and completeness before replacing the cached policy. | Retain the last valid policy indefinitely. Never treat a rejected revision as applied. |
 | 4. Phone applies controls | The agent applies supported OS restrictions. A private, signature-protected Android interface shares only necessary rules and session state with the launcher. | Report each unsupported or failed control. Keep sensitive screens locked if state is uncertain. |

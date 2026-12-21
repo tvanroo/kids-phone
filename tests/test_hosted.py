@@ -1,0 +1,106 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+
+import pytest
+
+from hosted.service import ANNUAL, DAY, anniversary, refund, request
+
+START = int(datetime(2024, 2, 29, tzinfo=timezone.utc).timestamp())
+
+
+def test_calendar_periods_and_credits():
+    assert anniversary(START) == START + 365 * DAY
+    assert anniversary(START - DAY) == START - DAY + 366 * DAY
+    for days in (365, 366):
+        end = START + days * DAY
+        assert refund(START, end, START + DAY - 1) == ANNUAL
+        assert refund(START, end, START + DAY) < ANNUAL
+        assert refund(START, end, START + 3 * DAY - 1, True) == ANNUAL
+        assert refund(START, end, START + 3 * DAY, True) < ANNUAL
+        assert refund(START, end, (START + end)//2) == 1000
+        assert refund(START, end, (START + end)//2, credited=75) == 925
+        assert refund(START, end, end-1) == 1
+        assert refund(START, end, end-1, credited=5) == 0
+        assert refund(START, end, end) == 0
+        assert refund(START, end, end+1) == 0
+        with pytest.raises(ValueError):
+            refund(START, end, START-1)
+
+
+@pytest.fixture
+def api(tmp_path):
+    def call(op, at=START, key="one", **args):
+        return request(tmp_path / "stage.sqlite",key,dict(op=op,**args),at)
+    return call
+
+
+def paid(api):
+    trial = api("trial")
+    purchase = api("subscribe",period=trial["plan"]["id"],acceptAnnual=True)
+    return purchase["plan"]["id"]
+
+
+def test_trial_never_charges_or_accepts_client_pricing(api):
+    trial = api("trial")
+    key = trial["plan"]["id"]
+    with pytest.raises(ValueError):
+        api("subscribe",period=key,acceptAnnual=False)
+    end = START + 30 * DAY
+    expired = api("tick",end,period=key)
+    assert not expired["available"] and len(expired["events"]) == 1
+    with pytest.raises(ValueError):
+        api("child", end, period=key, revision=1,name="Demo",profile="Young Kids")
+    p = api("subscribe",end,period=key,acceptAnnual=True,price=1,monthly=True)
+    assert p["price"] == 1999 and p["plan"]["end"] == anniversary(end)
+    assert p["events"][-1] == ("charge",1999,end)
+    with pytest.raises(ValueError):
+        api("subscribe",end,period=key,acceptAnnual=True)
+
+
+def test_reminders_and_renewal(api):
+    key = paid(api)
+    end = anniversary(START)
+    for days in (14,14,2,2):
+        api("tick",end-days*DAY,period=key)
+    renewed = api("tick",end,period=key)
+    assert [v[0] for v in renewed["events"]] == ["trial","charge","14d reminder","48h reminder","charge"]
+    with pytest.raises(ValueError):
+        api("cancel",end,period=key,quote=1999)
+    result = api("cancel",end+2*DAY,period=renewed["plan"]["id"],quote=1999)
+    assert result["plan"]["returned"] == 1999
+
+
+def test_stop_renewal_does_not_cancel(api):
+    key = paid(api)
+    assert api("stop_renewal",period=key)["available"]
+    expired = api("tick",anniversary(START),period=key)
+    assert not expired["available"]
+    assert [v[0] for v in expired["events"]] == ["trial","charge","renewal off"]
+
+
+def test_cancel_is_atomic_scoped_and_preserves_policy(api):
+    key = paid(api)
+    paid(lambda op, **kw: api(op,key="two",**kw))
+    with pytest.raises(ValueError):
+        api("cancel",key="two",period=key,quote=1999)
+    child = api("child",period=key,revision=1,name="Demo",profile="Young Kids")
+    home = api("contact",period=key,revision=child["revision"],name="Example",child="Demo",
+               family=True,number="+1"+"2025550100")
+    assert home["contacts"][0]["child"] is None
+    assert not api("read",key="two")["children"]
+    last = anniversary(START)-1
+    with pytest.raises(ValueError):
+        api("cancel",last,period=key,quote=1999)
+    assert api("read",last)["available"]
+    with ThreadPoolExecutor(6) as pool:
+        results = list(pool.map(lambda _: api("cancel",last,period=key,quote=1),range(12)))
+    for response in results:
+        assert not response["available"]
+        assert response["events"][-2:] == [("cancel",0,last),("refund",1,last)]
+        assert len(response["events"]) == 4
+        for field in ("children","contacts","revision"):
+            assert response[field] == home[field]
+    with pytest.raises(ValueError):
+        api("child",last,period=key,revision=home["revision"],name="Second",profile="Teens")
+    assert not api("tick",last+1,period=key)["available"]
+    assert api("read",key="two")["available"]

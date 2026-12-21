@@ -1,6 +1,6 @@
 # Kids Phone
 
-A Home Assistant integration and two Android apps for a family-managed phone. The goal is a simple home screen with calling, approved texts, a clock, read-only contacts and calendar, and apps chosen by a parent.
+A family-managed Android phone with a [hosted console preview](docs/hosted.md) and a free self-hosted Home Assistant integration. The goal is a simple home screen with calling, approved texts, a clock, read-only contacts and calendar, and apps chosen by a parent.
 
 **Development preview. Use synthetic data and a disposable emulator only.** This build cannot guarantee a safe kiosk. Do not replace an existing phone management system, transfer a SIM, enroll a child's phone or expose the test API publicly.
 

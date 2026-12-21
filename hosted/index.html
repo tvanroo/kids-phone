@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kids Phone · Family console</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body><header><strong>Kids Phone</strong> by Mac Relay <span>Staging · simulated payments</span></header>
+<main>
+<p id="error" role="alert"></p>
+<section id="welcome" hidden><small>ONE PLAN FOR THE WHOLE FAMILY</small>
+<h1>Set up your family</h1><p>Start with 30 days free. No card required. Your trial ends automatically.</p>
+<button id="start">Start free trial</button><p>$19.99 a year if you subscribe. Cancel anytime for an automatic refund of unused time.</p></section>
+<section id="dashboard" hidden>
+<nav><button data-tab="family">Family</button><button data-tab="contacts">Contacts</button><button data-tab="billing">Subscription</button></nav>
+<section id="family"><h1>Your family</h1><p id="status"></p><div id="people"></div>
+<form id="child"><h2>Add a child</h2><label>First name<input name="name" required maxlength="64"></label>
+<label>Starting profile<select name="profile" id="profiles"></select></label><button>Add child</button></form>
+<details><summary>Integrations</summary><p>Home Assistant is optional. Linking is unavailable in this preview.</p></details></section>
+<section id="contacts" hidden><h1>Contacts</h1><div id="book"></div><p id="empty">Add a child first.</p>
+<form id="contact"><h2>Add an approved contact</h2><label>Name<input required name="name" maxlength="64"></label>
+<label>International number<input name="number" type="tel" placeholder="+1 202 555 0100" required></label>
+<label>Postal address (optional)<input name="address" maxlength="160"></label>
+<label>Share with<select id="scope"></select></label><button>Save contact</button></form></section>
+<section id="billing" hidden><h1>Subscription</h1><article><h2>Family · $19.99 per year</h2>
+<p id="term"></p><p id="value"></p><button id="subscribe">Simulate annual subscription</button>
+<button class="quiet" id="stop">Turn off renewal</button><button class="quiet" id="cancel">Cancel subscription</button></article>
+<button id="export" class="quiet">Download family data</button>
+<h2>Simulated activity</h2><div id="history"></div></section>
+</section>
+<dialog id="confirm"><h2 id="title"></h2><p id="detail"></p><button id="yes"></button><button class="quiet" id="no">Go back</button></dialog>
+<footer>Use fictional data only. This local preview cannot enroll phones, send messages or move money. Data expires when the server stops.</footer></main></body></html>

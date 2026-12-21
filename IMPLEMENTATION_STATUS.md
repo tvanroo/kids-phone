@@ -2,6 +2,8 @@
 
 **Development preview.** This checklist covers the development preview, including packaged integration and kiosk recovery tests. The numbered rows match the product requirements. Each open row includes the next acceptance condition. A working subfeature does not close a whole requirement. Update this record alongside [test evidence](TEST_MATRIX.md) when behavior changes.
 
+**Hosted console** · [H1 local preview](docs/hosted.md) includes the standalone family and contact workflows and simulated billing lifecycle. Real authentication, phone connectivity, HA linking, payment processing and migration remain open.
+
 | ID | Requirement | Available at baseline | Remaining acceptance |
 | --- | --- | --- | --- |
 | 01 | Device Owner | Agent, admin receiver and manual kiosk controls on API 31 and 36 emulators | Verify supported provisioning, unattended reconciliation and safe removal. |

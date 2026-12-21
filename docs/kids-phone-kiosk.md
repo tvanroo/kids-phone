@@ -1,6 +1,6 @@
 # Kids’ phone kiosk
 
-Build a custom Android launcher and messaging experience for young children. Manage one or more phones through Home Assistant, with a separate Android management agent enforcing kiosk restrictions independently of legacy MDM.
+Build a custom Android launcher and messaging experience for young children. Manage one or more phones through the [hosted console](hosted.md) or self-hosted Home Assistant, with a separate Android management agent enforcing kiosk restrictions independently of legacy MDM.
 
 The [phased engineering plan](kids-phone-engineering.md) covers the repository, component responsibilities, dependencies, acceptance tests and release decisions. The first proof is a parent-controlled phone that can return safely to kids mode offline. Ordinary installation provides a limited experience. Full enforcement depends on a supported Device Owner enrollment path and physical validation.
 
@@ -22,11 +22,11 @@ The [phased engineering plan](kids-phone-engineering.md) covers the repository, 
 - Target modern Android phones across manufacturers. Develop on Android emulators first, then validate on a dedicated spare phone. Use standard Android controls and treat Samsung features as optional enhancements.
 - Support both Device Owner enrollment and ordinary installation. Only devices with verified system restrictions qualify for unattended kids mode.
 - Build a Home Assistant integration for central administration and parent authentication.
-- Pair the management agent by scanning a short-lived QR code generated in Home Assistant for the selected child and profile. An authorized parent confirms the pairing.
+- Pair the management agent by scanning a short-lived QR code generated in the active management console for the selected child and profile. An authorized parent confirms the pairing.
 - Automatically prefer the local Home Assistant address at home and use the external HTTPS address away from home or when the local connection fails.
 - Let parents enforce a DNS provider across Wi-Fi and cellular and optionally enable a managed filtering VPN per profile. Block unauthorized VPNs and DNS changes. Test for other ways to bypass filtering.
 - If the managed VPN disconnects, block ordinary app internet access until it recovers. Permit only essential management and Home Assistant Companion reporting where possible. Keep DNS restrictions active.
-- Only explicitly designated Home Assistant users may administer phones. Grant profile editing, child overrides, device management, temporary unlocking and location access separately.
+- Only the household owner and explicitly designated parents may administer phones. Grant profile editing, child overrides, device management, temporary unlocking and location access separately.
 - Let Home Assistant automations manage profiles, app access, time allowances and restrictions. Require authenticated parent approval for sensitive administrative actions.
 - Assign each child a reusable profile. Profile edits apply automatically except where a parent has overridden a setting for that child. Clearing an override restores the current profile value.
 - Ship complete, editable defaults for every configurable setting. Parents can start with a working profile without designing rules, schedules or automations from scratch.

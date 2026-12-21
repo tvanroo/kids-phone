@@ -2,6 +2,10 @@
 
 The first delivery target is an installable, reproducible **test release candidate**. Until the physical and production gates pass, keep the system on disposable devices and isolated servers. See the [product specification](docs/kids-phone-kiosk.md), [engineering phases](docs/kids-phone-engineering.md), [implementation checklist](IMPLEMENTATION_STATUS.md) and [test matrix](TEST_MATRIX.md).
 
+## Hosted console and optional Home Assistant
+
+Follow the [hosted implementation plan](docs/hosted.md) alongside the Android milestones. Default to the standalone parent console with one $19.99 annual household plan and instant prorated cancellation. Preserve the free self-hosted path and make HA linking optional for hosted households. The current local preview simulates billing.
+
 ## Deferred feature · Screen time
 
 Keep the main setup focused on who can use the phone, who can text and which apps are available. Daily and per-app limits, foreground usage reports, extra-time requests and rewards are paused. Both current Android apps ignore saved quotas and require no Usage access. Opening hours, bedtime, weekly breaks, school zones, manual pauses, temporary approvals and parent session expiry still apply.
