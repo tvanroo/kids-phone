@@ -530,3 +530,28 @@ Android 12 with AOSP Contacts and Android 16 with Google Contacts passed on fres
 Run the [ordinary SMS role rehearsal](#android-12-compatibility-and-sms-role-changes) with the matching agent and launcher test APKs. The test enters only synthetic bodies, keeps the recipient empty and never presses Send. It also checks the same authorization function used before outbox creation and again before carrier submission. A changed parent start or deadline must reject the old draft and return no inbox rows.
 
 During parent review, a replacement session must return to Home even if the approved numbers and policy revision stay the same. Reopen Messages and confirm the retained private text is present and the draft is gone. Leave another unsent draft open through a full one-minute parent timeout. The child must see Home, then only approved messages on reopening. An explicit SMS link while editing must also discard the draft. Inspect the actual launcher before running more launcher instrumentation, which restarts the process. This verifies the resulting screens. It does not measure frame-by-frame timing or keyboard retention.
+
+### Managed SMS timeout
+
+Use a fresh English KidsPair emulator without accounts, paired data or personal messages. Follow the [parent editor test setup](#parent-editor-and-timed-return) through Device Owner provisioning, with a fresh agent and both matching preview apps. The following commands change the default SMS handler and inject one local synthetic message. Use the emulator only. Leave the launcher process running throughout.
+
+```sh
+set -e
+test "$(adb -s "$ANDROID_SERIAL" emu avd name | tr -d '\r' | head -1)" = KidsPair
+test "$(adb -s "$ANDROID_SERIAL" shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+test "$(adb -s "$ANDROID_SERIAL" shell dumpsys account | grep 'Accounts:' | xargs)" = 'Accounts: 0'
+adb -s "$ANDROID_SERIAL" shell dpm list-owners | grep -F 'org.kidsphone.agent/.Admin,DeviceOwner'
+test "$(adb -s "$ANDROID_SERIAL" shell content query --uri content://sms --projection type | tr -d '\r')" = 'No result found.'
+adb -s "$ANDROID_SERIAL" shell appops set org.kidsphone.agent SCHEDULE_EXACT_ALARM allow
+adb -s "$ANDROID_SERIAL" shell cmd role add-role-holder android.app.role.SMS org.kidsphone.launcher
+sleep 3
+adb -s "$ANDROID_SERIAL" emu sms send 2025550101 ParentInboxFixture
+sleep 4
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e managedPin yes -e smsParent yes \
+  -e class org.kidsphone.agent.ManagedPinTest \
+  org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+adb -s "$ANDROID_SERIAL" shell dumpsys activity activities | grep 'mLockTaskModeState=LOCKED'
+test "$(adb -s "$ANDROID_SERIAL" shell content query --uri content://sms --projection type | tr -d '\r')" = 'Row: 0 type=1'
+```
+
+Expect one passing test and LOCKED. The agent test unlocks with a generated offline PIN and verifies that the retained message is visible to the parent. It fills both draft fields without pressing Send. On timeout it verifies locked Home, reopens Messages and checks for the private body, recipient and draft through another inbox refresh. The approval list is empty. This checks the launcher's visible content, not the keyboard, carrier, other readers or external displays.
