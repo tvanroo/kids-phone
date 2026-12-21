@@ -1,4 +1,6 @@
 class KidsPanel extends HTMLElement {
+  // Retain compatibility with saved policies while screen time is on the roadmap.
+  get screenTime(){return false}
   generation=0;
   set hass(h) {
     const changed=this.h && (this.h.user?.id!==h.user?.id || this.h.connection!==h.connection);
@@ -98,6 +100,8 @@ class KidsPanel extends HTMLElement {
     }
   }
   async refresh(){
+    const screenTime=this.screenTime;
+    const deferred=key=>!screenTime && ["weekday","weekend","individual","appMinutes","bonus","warnings","time"].includes(key);
     this.invalidate();
     const generation=this.generation;
     const call=(op,args)=>{
@@ -212,7 +216,7 @@ class KidsPanel extends HTMLElement {
       const music=select(area,"Apple Music access",{"":inherit?"Follow profile":"No rule",...appModes},configured[musicPackage]||"");
       const effectiveMusic=el(area,"small");
       el(area,"small",musicNotice+" Check playback and content restrictions inside Apple Music on each phone before allowing access. Choose Block if you cannot verify the settings.");
-      el(area,"small","Use the daily app limits below to cap foreground time. Music may keep playing in the background.");
+      if(screenTime)el(area,"small","Use the daily app limits below to cap foreground time. Music may keep playing in the background.");
       const list=el(area,"div");
       const rules=new Map();
       const inherited=()=>getProfile?.()?.apps||{};
@@ -360,7 +364,7 @@ class KidsPanel extends HTMLElement {
     const breakEditor=(parent,configured,profileBreaks)=>{
       const area=el(parent,"details");
       const title=el(area,"summary");
-      el(area,"small","Pause optional apps during selected hours each week in the phone’s local time. Breaks only narrow the daily window. Extra minutes do not lift them. Calls stay available. Ordinary installs limit launcher shortcuts only.");
+      el(area,"small","Pause optional apps during selected hours each week in the phone’s local time. Breaks only narrow the daily window. Calls stay available. Ordinary installs limit launcher shortcuts only.");
       const days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
       const mode=profileBreaks?select(area,"Break schedule",{
         inherit:"Follow profile",replace:"Replace for this child"
@@ -480,6 +484,7 @@ class KidsPanel extends HTMLElement {
           zones:"Zones",school:"School",texting:"Kids mode texting",media:"Message media",breaks:"Weekly breaks",warnings:"Time warnings"};
         const settings=(box,policy)=>{
           for(const [key,value] of Object.entries(policy)){
+            if(deferred(key))continue;
             if(key==="explicitFilter"){
               el(box,"p",musicNotice+" The old filter preference has no effect.");
               continue;
@@ -626,7 +631,7 @@ class KidsPanel extends HTMLElement {
         clearing:"Waiting for the phone to report that the pause has cleared.",
         idle:"No pause requested."
       };
-      const canReward=canPause && can("unlock");
+      const canReward=screenTime && canPause && can("unlock");
       const rewardReports={
         unsupported:"Update both Android apps and sync to check reward support.",
         pending:"Waiting for the phone to report this reward.",
@@ -660,7 +665,7 @@ class KidsPanel extends HTMLElement {
             if(value(before)===value(after))return;
             if([before,after].every(x=>x && typeof x==="object" && !Array.isArray(x))){
               for(const key of new Set([...Object.keys(before),...Object.keys(after)]))
-                diff(field+" · "+key,Object.hasOwn(before,key)?before[key]:undefined,Object.hasOwn(after,key)?after[key]:undefined);
+                if(!deferred(key))diff(field+" · "+key,Object.hasOwn(before,key)?before[key]:undefined,Object.hasOwn(after,key)?after[key]:undefined);
               return;
             }
             el(box,"p",field+" · "+value(before)+" → "+value(after));
@@ -672,7 +677,7 @@ class KidsPanel extends HTMLElement {
             dns:"Private DNS host",requests:"Requests",school:"School",
             breaks:"Weekly breaks",zones:"Zones",texting:"Kids mode texting",media:"Message media",bonus:"Bonus minutes",warnings:"Time warnings"};
           for(const {field,before,after} of preview.changes)
-            diff(Object.hasOwn(names,field)?names[field]:field,before,after);
+            if(!deferred(field))diff(Object.hasOwn(names,field)?names[field]:field,before,after);
           if(!preview.changes.length)el(box,"p","The current effective settings match. Future edits to the target profile will apply.");
           if(rule.state!=="pending")el(box,"p",preview.automatic?
             "Can switch automatically. Active rules or approvals may still require review when triggered.":
@@ -716,7 +721,7 @@ class KidsPanel extends HTMLElement {
           el(area,"p","No other compatible profiles available. Check saved overrides and zone permissions.");
           return;
         }
-        el(area,"small","Arm one switch for 24 hours. Only unchanged settings, shorter daily hours or lower shared limits can switch automatically. Other changes wait up to 15 minutes for approval. Save edits before previewing.");
+        el(area,"small","Arm one switch for 24 hours. Review the proposed changes to see whether this switch can run automatically. Other changes wait up to 15 minutes for approval. Save edits before previewing.");
         const target=select(area,"Target profile",Object.fromEntries(rule.targets.map(x=>[x,x])),rule.targets[0]);
         const box=document.createElement("div");
         box.setAttribute("aria-live","polite");
@@ -1031,7 +1036,7 @@ class KidsPanel extends HTMLElement {
           el(b,"p","Automation reward · "+rewardReports[v.rewardStatus]);
         if(canPause && v.confirmed && Object.hasOwn(pauseReports,v.pauseStatus))
           el(b,"p","Automation pause · "+pauseReports[v.pauseStatus]);
-        if(v.confirmed && v.appMinutesConfigured===true && v.status?.appMinutes!==true)
+        if(screenTime && v.confirmed && v.appMinutesConfigured===true && v.status?.appMinutes!==true)
           el(b,"p","Daily app limits configured. Update both Kids Phone apps and sync. This phone has not reported support for package-specific limits. Older versions may still allow the app under the default limit.");
         if(v.confirmed && v.breaksConfigured===true && v.status?.scheduleBreaks!==true)
           el(b,"p","Weekly breaks configured. This phone has not reported support. Update both Kids Phone apps and sync before relying on breaks.");
@@ -1127,11 +1132,11 @@ class KidsPanel extends HTMLElement {
             el(b,"small",access===true?
               "Alarms & reminders available. This does not confirm on-time enforcement.":
               access===false?
-              "Alarms & reminders unavailable. Android may delay time limits and automatic return. In parent mode, open Alarms & reminders for Kids Phone Agent, then sync.":
+              "Alarms & reminders unavailable. Android may delay automatic return. In parent mode, open Alarms & reminders for Kids Phone Agent, then sync.":
               "Alarms & reminders status unknown. Update the agent and sync to check timer access.");
           }
           if(v.status.owner===true){
-            el(b,"small","Agent usage access "+answer("usage"));
+            if(screenTime)el(b,"small","Agent usage access "+answer("usage"));
             if(v.freshness!=="recent" || rev!==d.revision){
               el(b,"small","Network settings unverified. Sync this phone with the current policy.");
             }else if(can("manage") && can("profiles")){
@@ -1190,7 +1195,7 @@ class KidsPanel extends HTMLElement {
               el(appList,"p","Kiosk enforcement unverified. "+action);
             }
             el(appList,"small","The kiosk allowlist shows which apps Android permits in lock task mode. The launcher can still restrict access. Test shortcuts and links on the phone.");
-            if(check && managed && v.status.usage!==true && names.some(pkg=>["allow","ask"].includes(v.requestedApps[pkg]))){
+            if(screenTime && check && managed && v.status.usage!==true && names.some(pkg=>["allow","ask"].includes(v.requestedApps[pkg]))){
               el(appList,"p",v.status.usage===false?
                 "Agent usage access is off. Optional apps should pause. Check the phone before handoff.":
                 "Agent usage access is unknown. Check app limits on the phone and sync again.");
@@ -1535,7 +1540,7 @@ class KidsPanel extends HTMLElement {
             continue;
           }
           el(b,"strong",r.package);
-          el(b,"small","Verify this Android package before approving. Access applies only to this phone. The timer starts on approval and ends by local midnight. The phone must sync to receive approval. Schedules, school restrictions and time limits still apply. This does not install an app or grant permanent access.");
+          el(b,"small","Verify this Android package before approving. Access applies only to this phone. The timer starts on approval and ends by local midnight. The phone must sync to receive approval. Schedules and school restrictions still apply. This does not install an app or grant permanent access.");
           el(b,"small","Decide by "+new Date(r.until*1000).toLocaleString());
           const minutes=field(b,"App minutes",r.minutes,"number");
           minutes.required=true;minutes.min=1;minutes.max=r.minutes;
@@ -1577,7 +1582,7 @@ class KidsPanel extends HTMLElement {
             continue;
           }
           el(b,"p",label+" · phone local time");
-          el(b,"small","Approval applies only to the current interval on this phone. Daily and per-app limits, school restrictions and all other breaks still apply. The timer starts on approval and stops no later than the end of the interval. The phone must sync to receive the exception. A policy change cancels it on sync. Offline, it expires locally.");
+          el(b,"small","Approval applies only to the current interval on this phone. School restrictions and all other breaks still apply. The timer starts on approval and stops no later than the end of the interval. The phone must sync to receive the exception. A policy change cancels it on sync. Offline, it expires locally.");
           el(b,"small","Decide by "+new Date(r.until*1000).toLocaleString());
           const minutes=field(b,"Exception minutes",r.minutes,"number");
           minutes.required=true;minutes.min=1;minutes.max=r.minutes;
@@ -1586,6 +1591,7 @@ class KidsPanel extends HTMLElement {
           continue;
         }
         const time=r.kind==="time";
+        if(time && !screenTime)continue;
         if(!can("unlock") || (time && !can("manage")) || (!time && r.kind!=="unlock"))continue;
         const b=block(d.devices[r.device].child+(time?" requests extra time":" requests parent access"));
         el(b,"small",(time?"Shared daily allowance only. School, bedtime and app limits still apply. ":"Allows temporary access outside kids mode. ")+"Decide by "+new Date(r.until*1000).toLocaleTimeString());
@@ -1620,13 +1626,14 @@ class KidsPanel extends HTMLElement {
           const fields={};
           let apps,limits,texting,timeOverride,scheduleOverride,contactOverride,appOverride,installOverride,breaks;
           if(can("profiles")){
-            el(b,"small","Leave minutes blank to follow the selected profile. Launch limits require Android usage access.");
+            el(b,"small","Leave parent access durations blank to use the profile defaults.");
             for(const [key,label] of Object.entries({weekday:"Weekday minutes",weekend:"Weekend minutes",onlineMinutes:"Online parent minutes",offlineMinutes:"Offline parent minutes"})){
+              if(deferred(key))continue;
               const x=field(b,label,overrides[key]??"","number");
               x.min=1;x.max=1440;fields[key]=x;
             }
             breaks=breakEditor(b,overrides.breaks,()=>d.profiles[profile.value].breaks||[]);
-            limits=limitEditor(b,overrides.appMinutes,()=>d.profiles[profile.value],overrides.individual);
+            if(screenTime)limits=limitEditor(b,overrides.appMinutes,()=>d.profiles[profile.value],overrides.individual);
             texting=textingEditor(b,overrides.texting,()=>d.profiles[profile.value]);
             if(!editTexting && overrides.texting===undefined){
               for(const option of profile.options)
@@ -1639,12 +1646,12 @@ class KidsPanel extends HTMLElement {
             profile.onchange=()=>{
               updateTexting();
               apps?.update();
-              limits.update();
+              limits?.update();
               breaks.update();
               for(const [key,x] of Object.entries(fields))x.placeholder="Profile · "+d.profiles[profile.value][key];
             };
             profile.onchange();
-            timeOverride=select(b,"Extra time requests",{"":"Follow profile",yes:"Allow",no:"Disable"},
+            if(screenTime)timeOverride=select(b,"Extra time requests",{"":"Follow profile",yes:"Allow",no:"Disable"},
               overrides.requests?.time?.enabled===undefined?"":overrides.requests.time.enabled?"yes":"no");
             scheduleOverride=select(b,"Schedule requests",{"":"Follow profile",yes:"Allow",no:"Disable"},
               overrides.requests?.schedule?.enabled===undefined?"":overrides.requests.schedule.enabled?"yes":"no");
@@ -1686,13 +1693,14 @@ class KidsPanel extends HTMLElement {
               else patch.breaks=rules;
               const requests={...overrides.requests};
               for(const [key,choice] of Object.entries({time:timeOverride,schedule:scheduleOverride,contact:contactOverride,app:appOverride,install:installOverride})){
+                if(!choice)continue;
                 const rule={...requests[key]};
                 if(choice.value==="")delete rule.enabled;
                 else rule.enabled=choice.value==="yes";
                 if(Object.keys(rule).length)requests[key]=rule;else delete requests[key];
               }
               if(Object.keys(requests).length)patch.requests=requests;else delete patch.requests;
-              const minutes=limits.read();
+              const minutes=limits?.read()??overrides.appMinutes??{};
               if(minutes===false)return;
               if(Object.keys(minutes).length)patch.appMinutes=minutes;else delete patch.appMinutes;
               const map=apps.read();
@@ -1796,7 +1804,7 @@ class KidsPanel extends HTMLElement {
       if(can("manage")){
         if(can("unlock") && typeof d.requestEvents==="boolean"){
           const events=block("Request notifications");
-          el(events,"small","Share new request types with Home Assistant automations. Other event listeners may see when a child asks for extra time, a schedule exception, temporary texting, temporary app access, installation or parent access. No name, phone number, message or device ID is included.");
+          el(events,"small","Share new request types with Home Assistant automations. Other event listeners may see when a child asks for a schedule exception, temporary texting, temporary app access, installation or parent access. No name, phone number, message or device ID is included.");
           const toggle=select(events,"Send request events",{off:"Off",on:"On"},d.requestEvents?"on":"off");
           btn(events,"Save event preference",()=>save("request_events",{enabled:toggle.value==="on"}));
         }
@@ -1825,7 +1833,7 @@ class KidsPanel extends HTMLElement {
         const example=el(b,"small");
         p.onchange=()=>{
           const profile=d.profiles[p.value];
-          example.textContent=profile?.weekday!=null?profile.weekday+" min on weekdays · "+profile.weekend+" min on weekends":"";
+          example.textContent="You can change apps and texting permissions later.";
         };
         p.onchange();
         if(assignable.length<editableProfiles.length)
@@ -1870,7 +1878,7 @@ class KidsPanel extends HTMLElement {
         for(const [name,p] of Object.entries(d.profiles)){
           const holder=el(main,"section");
           const b=el(holder,"details");
-          el(b,"summary",name+" · "+p.weekday+" min weekdays · "+p.weekend+" min weekends");
+          el(b,"summary",name+" · Apps and settings");
           if(p.zoneRestricted||p.editRestricted){
             el(b,"p",zoneNotice);
             continue;
@@ -1884,16 +1892,17 @@ class KidsPanel extends HTMLElement {
             if(confirm("Restore defaults for every child using this profile?"))await save("reset",{name});
           });
           const readApps=appEditor(b,p.apps);
-          el(b,"small","Parent session lengths apply on the phone. Schedules and time limits also control optional apps in the test kiosk. The launcher checks school zones at launch. A prepared Device Owner kiosk also checks while apps run. Apply DNS and VPN manually in the Device Owner agent.");
+          el(b,"small","Parent session lengths apply on the phone. Schedules also control optional apps in the test kiosk. The launcher checks school zones at launch. A prepared Device Owner kiosk also checks while apps run. Apply DNS and VPN manually in the Device Owner agent.");
           const controls=el(b,"div");controls.className="grid";
           for(const [k,title] of Object.entries({staleMinutes:"Mark reports stale after minutes",vpn:"Installed VPN package (optional)",onlineMinutes:"Online parent minutes",weekday:"Weekday minutes",weekend:"Weekend minutes",offlineMinutes:"Offline parent minutes",weekdayStart:"Weekday start",weekendStart:"Weekend start",end:"End time",individual:"Per-app minutes (0 means shared only)",dns:"Private DNS host"}))
           {
+            if(deferred(k))continue;
             const input=field(controls,title,p[k],typeof p[k]==="number"?"number":(k.endsWith("Start")||k==="end")?"time":"text");
             if(input.type==="number"){input.min=k==="individual"?0:1;input.max=1440}
             input.required=k!=="vpn";
             f[k]=input;
           }
-          const dailyLimits=limitEditor(b,p.appMinutes);
+          const dailyLimits=screenTime && limitEditor(b,p.appMinutes);
           const breaks=breakEditor(b,p.breaks);
           const zoneOptions={"":"No school restriction"};
           for(const id of d.availableZones||[])zoneOptions[id]=id;
@@ -1912,6 +1921,7 @@ class KidsPanel extends HTMLElement {
           const texting=textingEditor(b,p.texting);
           const requests={};
           for(const key of ["time","schedule","contact","app","install"]){
+            if(deferred(key))continue;
             const rule=p.requests?.[key];
             if(!rule)continue;
             const schedule=key==="schedule",contact=key==="contact",app=key==="app",install=key==="install";
@@ -1919,7 +1929,7 @@ class KidsPanel extends HTMLElement {
             el(b,"small",install?
               "Set a missing app to Request installation. Approval starts a time window for parent follow-up. A parent still installs the app separately and the shortcut stays hidden.":
               app?
-              "Set eligible apps to Ask a parent and prepare the Device Owner kiosk again. Each approval applies to one phone. Schedules, school restrictions and time limits still apply.":
+              "Set eligible apps to Ask a parent and prepare the Device Owner kiosk again. Each approval applies to one phone. Schedules and school restrictions still apply.":
               contact?
               "Only children using Send and receive can ask to text a new number. A parent must approve each number for one phone. Access ends by local midnight. Earlier texts stay hidden.":
               schedule?
@@ -1951,7 +1961,7 @@ class KidsPanel extends HTMLElement {
               if(!Object.hasOwn(textingModes,texting.choice.value))throw Error();
               settings.texting=texting.choice.value;
             }
-            settings.appMinutes=dailyLimits.read();
+            settings.appMinutes=screenTime?dailyLimits.read():(p.appMinutes??{});
             if(settings.appMinutes===false)return;
             if(settings.breaks===false)return;
             for(const [key,{enabled,limits}] of Object.entries(requests)){
@@ -2200,7 +2210,7 @@ class KidsPanel extends HTMLElement {
         if(addForm)secondary(shortcuts,"Add another child",()=>{newChild();goto(guide)});
         if(familyPanel)secondary(shortcuts,"Approved numbers",()=>openSettings(familyPanel));
 
-        if(profilesPanel)secondary(shortcuts,"Screen time & apps",()=>openSettings(profilesPanel));
+        if(profilesPanel)secondary(shortcuts,"Apps and profiles",()=>openSettings(profilesPanel));
       };
       if(parentPanel && full.every(can) && this.h.user?.is_admin){
         secondary(tools,"Parents",async()=>{if(this.advanced)view(false);await parents();goto(guide)});

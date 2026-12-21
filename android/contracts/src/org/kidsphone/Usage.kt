@@ -20,6 +20,13 @@ fun JSONObject.permitsApp(pkg:String):Boolean = opt("localPause")!="*" && opt("l
     else -> false
 }
 
+/** Daily quotas are deferred. Keep app permissions and scheduled restrictions independent of usage access. */
+fun JSONObject.availableApps(now:ZonedDateTime,school:Boolean):Set<String> {
+    val rules=optJSONObject("apps") ?: return emptySet()
+    if(school || schedulePause(now)!=null)return emptySet()
+    return rules.keys().asSequence().filter { permitsApp(it) }.toSet()
+}
+
 private val packageId=Regex("""[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+""")
 
 internal fun validOptionalPackage(pkg:String)=pkg.length<=255 && !pkg.startsWith("org.kidsphone.") && packageId.matches(pkg)

@@ -1,6 +1,5 @@
 package org.kidsphone.agent
 
-import org.kidsphone.hasBudgetAccess
 import org.kidsphone.schoolAccess
 import android.app.job.*
 import android.content.*
@@ -123,7 +122,7 @@ class Main:ComponentActivity(){
                 }
             }
         }
-        if(choices.isNotEmpty()) Text("Temporary apps · School hours and screen time limits still apply")
+        if(choices.isNotEmpty()) Text("Temporary apps · School hours still apply")
         for((pkg,name) in choices) {
             if(state!=null && state.pkg!=pkg)continue
             if(state?.granted==true) {
@@ -395,18 +394,12 @@ class Main:ComponentActivity(){
                             }
                             scheduleTarget()?.let { pause ->
                                 val state=scheduleState()
-                                Text(pause.label+" · School rules and app limits still apply")
+                                Text(pause.label+" · School rules still apply")
                                 if(state?.granted==true) {
                                     val seconds=(state.deadline-android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0)/1000
                                     Text("Schedule exception · $seconds seconds left")
                                 } else Button(enabled=!busy,onClick={task{askForSchedule()}}) {
                                     Text(if(state==null)"Ask for a schedule exception" else "Check schedule request")
-                                }
-                            }
-                            if(timeRule()?.optBoolean("enabled")==true){
-                                if(extraMinutes()>0) Text("Shared budget increased by "+extraMinutes()+" minutes")
-                                else Button(enabled=!busy,onClick={task{askForTime()}}){
-                                    Text(if(timeRequest()==null)"Ask for extra time" else "Check time request")
                                 }
                             }
                             Button(enabled=!busy,onClick={
@@ -446,7 +439,7 @@ class Main:ComponentActivity(){
                     if(owner() && active() && pref.contains("policy")){
                         val exact=KioskSupervisor(this@Main).exactAccess()
                         Text(if(exact) "Alarms & reminders · available" else
-                            "Android may delay time limits and automatic return if the agent stops. Allow Alarms & reminders for Kids Phone Agent before handoff.")
+                            "Android may delay automatic return if the agent stops. Allow Alarms & reminders for Kids Phone Agent before handoff.")
                         if(!exact) OutlinedButton(enabled=!busy,onClick={
                             runCatching {
                                 val target=requireNotNull(alarmSettings())
@@ -456,16 +449,6 @@ class Main:ComponentActivity(){
                                 status="In Android Settings, open Special app access, then Alarms & reminders and choose Kids Phone Agent."
                             }
                         }) { Text("Open Alarms & reminders") }
-                        if(!hasBudgetAccess()){
-                            Text("Optional apps need usage access for both Kids Phone apps. This lets the agent check time limits while an app is open.")
-                            OutlinedButton(onClick={
-                                runCatching {
-                                    check(active())
-                                    startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS,
-                                        android.net.Uri.parse("package:"+packageName)))
-                                }.onFailure { status="Open Usage access in Android settings for the agent." }
-                            }) { Text("Grant agent usage access") }
-                        }
                         if(policy().optJSONObject("school")?.optString("zone").orEmpty().isNotEmpty()) {
                             Text("School zone · Checks the last available location while optional apps run. No location history is saved by Kids Phone. Missing or uncertain location uses the normal schedule.")
                             if(!pref.contains("boundary"))Text("No school boundary received. Check the zone in Home Assistant and sync.")

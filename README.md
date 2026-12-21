@@ -19,7 +19,7 @@ A Home Assistant integration and two Android apps for a family-managed phone. Th
 | Home Assistant | Household claim, permission checks, editable starter profiles, child overrides, approved numbers, QR generation, device confirmation, revocation, unlock and extra-time requests | Live household validation, full dashboard, request automation, physical Companion checks, location permissions and release management |
 | Agent | HTTPS sync, cached policy, Android Keystore protection for device proof, recovery PIN with backoff, timed sessions, manual kiosk setup and reversible Private DNS settings | Production enrollment, policy authenticity beyond transport, automatic reconciliation, recovery after data loss, relocking across tasks and lifecycle transitions |
 | Launcher | Clock, dialer shortcut, approved app shortcuts, contacts and calendar readers, default SMS receiver, text composer and inbox filtering | Real carrier testing, notifications and alternate surfaces, MMS, RCS, Workspace sync and isolation, per-child media controls |
-| Rules | Text approval periods, session expiry, foreground time estimates, launch schedules and local school-zone checks | Mid-session reliability across devices, multi-window accuracy, real GPS testing, family-wide budgeting, VPN outage testing and network policy reconciliation, package management and approved updates |
+| Rules | Text approval periods, session expiry, launch schedules and local school-zone checks | Mid-session reliability across devices, multi-window accuracy, real GPS testing, family-wide budgeting, VPN outage testing and network policy reconciliation, package management and approved updates |
 
 Ordinary installation provides a replacement home screen. Users can switch apps and defaults. Device Owner is experimental. The test allowlist includes the agent, launcher, system dialer and explicitly allowed packages at setup time. Withdrawal removes managed entries automatically. Reapply manually to approve additions. Hiding an icon does not prevent other apps from opening it. Treat all unsupported settings as unenforced.
 
@@ -77,7 +77,7 @@ Enter the Android package name under Apps in kids mode for a profile or App over
 | Hide | Omit the shortcut | Also withdraw the optional lock task entry. The app can still run in the background. |
 | Block | Omit the shortcut | Also request [Android package suspension](https://developer.android.com/work/dpc/security) for eligible installed apps in kids mode. |
 | Request installation | List an eligible missing package for parent review. Keep its shortcut hidden after installation. | Also keep it outside the optional kiosk allowlist. |
-| Ask a parent | Offer a shortcut during a temporary grant. Other Android entry points remain possible. | Prepare eligible apps locally. Only approved minutes within the normal schedule and budget are available. |
+| Ask a parent | Offer a shortcut during a temporary grant. Other Android entry points remain possible. | Prepare eligible apps locally. Only approved minutes within the normal schedule are available. |
 | Allow | Offer a shortcut subject to launch limits | A parent must prepare the kiosk again to add an app to lock task. Usage and schedule checks still apply. |
 
 In parent mode select **Manage configured apps** in the agent. For eligible entries, **Open in Google Play** asks the system Play Store to show the listing. Confirm the publisher, permissions and price yourself. The option is unavailable when there is no supported system store. **Open Android app details** leads to Android’s removal controls. Back up any needed data before choosing Uninstall. Opening a settings page or listing never confirms installation or removal. Return to the agent, refresh installed status and sync. Keep Companion hidden so background reporting remains possible.
@@ -92,21 +92,11 @@ To update Kids Phone itself, use the [paired update procedure](docs/platform-upd
 
 ## App launch restrictions
 
-Configure apps in a profile or add a child override. Choose Allow for an installed package. New rules default to Hide. In parent mode grant usage access to the launcher and, for the Device Owner test kiosk, the agent. Missing usage access pauses managed shortcuts. Phone, approved texts, clock, calendar and contacts stay outside app budgets. Schedules use the local day and reset at local midnight. With matching apps, verified parent sessions are excluded from both shared and individual totals. Returning early ends the exclusion immediately. Restarting the phone ends parent access. Completed parent intervals can still be excluded after restart. An interrupted session, clock correction or upgrade from an older agent can cause some parent use to count toward the child’s day. The phone saves daily app totals locally. If Android drops events on restart, use since the last check can be lost. Estimates depend on Android reporting foreground and lock events.
+Configure apps in a profile or add a child override. Choose Allow for an installed package. New rules default to Hide. [Screen time is deferred](ROADMAP.md#deferred-feature--screen-time). Update both apps together. Older builds can still enforce saved limits.
 
-The Device Owner test kiosk checks scheduled hours and shared and individual budgets during use. When a limit is reached it removes affected optional apps from Android lock task. The launcher checks the school zone when opening an app. The Device Owner agent can also withdraw an active app based on a recent school location. In the paired agent's parent mode, choose **Open Alarms & reminders** if available. Allow the agent to schedule alarms, return and sync. Check the device report in Home Assistant. Android can delay checks after process death, especially without [exact alarm access](https://developer.android.com/develop/background-work/services/alarms). Permission alone cannot prove timely delivery. Ordinary installation checks shortcuts only.
+The Device Owner test kiosk checks scheduled hours during use. When a scheduled pause begins it removes affected optional apps from Android lock task. The launcher checks the school zone when opening an app. The Device Owner agent can also withdraw an active app based on a recent school location. In the paired agent's parent mode, choose **Open Alarms & reminders** if available. Allow the agent to schedule alarms, return and sync. Check the device report in Home Assistant. Android can delay checks after process death, especially without [exact alarm access](https://developer.android.com/develop/background-work/services/alarms). Permission alone cannot prove timely delivery. Ordinary installation checks shortcuts only.
 
 [Home Assistant automations](docs/automation.md) can remind parents to review requests or start a bounded pause for one child. Both options start disabled. A parent chooses the target and duration before enabling a pause.
-
-### Daily limits for individual apps
-
-1. Under **Starter profiles**, open **Daily app limits**, enter the package name and choose **Add daily limit**. Each new entry starts at 15 minutes. Set a whole number from 0 through 1440 and choose **Review changes**.
-2. In the child's **Daily app limit overrides**, change that package to give one child a different limit. Choose **Save child**. Clear the field to inherit again. Other packages keep their own settings.
-3. Update both Android apps, sync and check the device report. Older versions can ignore these limits even when the saved policy revision matches. Test the actual cutoff on a disposable device before relying on it.
-
-Each starter profile uses its default per-app limit until you add a package. A package limit replaces that default. Zero uses shared time only. For example, with a shared hour, a 30-minute default and a 10-minute limit for a game, the game can use up to 10 minutes. If only 3 shared minutes remain, it gets at most 3. Extra shared time never raises the game's 10-minute cap. The same limits apply to temporary app approvals.
-
-Limits never grant launch permission. A limit for a hidden or uninstalled app stays saved until you remove it. Up to 200 distinct package limits can apply to one child after inheritance. The ordinary launcher checks when opening shortcuts. Only the Device Owner test kiosk attempts to interrupt an open app.
 
 ### If the launcher closes unexpectedly
 
@@ -114,9 +104,9 @@ Update both packages together. The Device Owner test kiosk puts a restricted act
 
 ### Weekly breaks
 
-In **Starter profiles**, open the child's profile and expand **Weekly breaks**. Each profile starts with no extra pauses. **Add break** starts with Monday through Friday from 16:00 to 17:00. Change the days and times, then choose **Review changes**. Add up to 14 same-day intervals. Two breaks can touch but cannot overlap on the same day. For a dinner break, for example, select all seven days and set 18:00 to 18:30. Optional apps pause at 18:00 and become eligible again at 18:30 if the rest of the schedule and the remaining budget permit.
+In **Starter profiles**, open the child's profile and expand **Weekly breaks**. Each profile starts with no extra pauses. **Add break** starts with Monday through Friday from 16:00 to 17:00. Change the days and times, then choose **Review changes**. Add up to 14 same-day intervals. Two breaks can touch but cannot overlap on the same day. For a dinner break, for example, select all seven days and set 18:00 to 18:30. Optional apps pause at 18:00 and become eligible again at 18:30 if the schedule permits.
 
-In the child's **Weekly breaks** section, choose **Replace for this child** to edit a copy of the profile schedule. An empty replacement skips profile breaks. Choose **Follow profile** to resume inheritance. Save the child, sync the phone and refresh the dashboard. Update both apps if the dashboard warns about missing support. A received policy alone does not demonstrate enforcement. The normal opening hours, bedtime, school zone and time budgets still apply.
+In the child's **Weekly breaks** section, choose **Replace for this child** to edit a copy of the profile schedule. An empty replacement skips profile breaks. Choose **Follow profile** to resume inheritance. Save the child, sync the phone and refresh the dashboard. Update both apps if the dashboard warns about missing support. A received policy alone does not demonstrate enforcement. The normal opening hours, bedtime and school zone still apply.
 
 ### Installation requests
 
@@ -131,9 +121,9 @@ Changing the policy, restarting the phone or reaching the local deadline ends th
 ### Temporary app access
 
 1. Verify the publisher and install a test app. Choose **Ask a parent** for its package. Under **Temporary app access**, turn on **Allow app requests**. New Older Kids and Teens profiles start enabled with 15 and 30 minutes respectively. Young Kids starts disabled. All three start with a 30-minute request window and a 30-minute wait after a decline.
-2. Save and sync. On Device Owner, unlock the agent, grant usage access for both apps, and prepare the test kiosk again. Only installed, launchable, eligible third-party apps can be requested. System apps, protected roles and parent-only apps are excluded.
+2. Save and sync. On Device Owner, unlock the agent and prepare the test kiosk again. Only installed, launchable, eligible third-party apps can be requested. System apps, protected roles and parent-only apps are excluded.
 3. In kids mode, open the agent and tap **Ask to use** beside an app name. A parent with Manage, Profiles and Unlock should refresh the panel and verify the child, phone suffix and exact package. Select the minutes and **Approve temporary app access**, or decline.
-4. Check the request on the phone. The timer starts at approval and runs even while the screen is off. Foreground use counts against the existing daily and individual limits. School restrictions and scheduled pauses still apply. The maximum is 60 minutes or local midnight, whichever comes first.
+4. Check the request on the phone. The timer starts at approval and runs even while the screen is off. School restrictions and scheduled pauses still apply. The maximum is 60 minutes or local midnight, whichever comes first.
 
 Only one app request can be active per phone. A reboot or received policy revision ends the grant. Changing Ask to Allow requires local kiosk preparation again. A delayed Android timer can leave an app running past its deadline. Ordinary installation controls the shortcut only.
 
@@ -185,16 +175,9 @@ The limit is 60 minutes or local midnight, whichever comes first. Restarting the
 1. In **Starter profiles**, open **Schedule exceptions**. Teens starts with requests enabled. Young Kids and Older Kids start with them disabled. All three start with a 15-minute maximum, 30-minute expiry and 30-minute wait. Enable requests and set the maximum duration (up to 60 minutes), request expiry and wait after a decline. Under each child, **Schedule requests** can follow the profile, allow or disable requests. Save and sync both apps on the test phone.
 2. While exactly one opening time, bedtime or weekly break blocks optional apps, open the agent in kids mode and choose **Ask for a schedule exception**. Overlapping restrictions offer no request. Update both Android apps if the option is missing.
 3. A parent with **Manage**, **Profiles** and **Unlock** refreshes the dashboard, checks the child, phone and interval in phone local time, then chooses **Approve exception** or **Decline exception**. Choose a shorter duration if needed.
-4. Choose **Check schedule request** on the phone while the request and interval are still current. The timer starts when the parent approves. For example, approving 15 minutes at 18:25 during a break ending at 18:30 gives at most five minutes. School restrictions, app eligibility and time budgets still apply. Parent mode stays locked.
+4. Choose **Check schedule request** on the phone while the request and interval are still current. The timer starts when the parent approves. For example, approving 15 minutes at 18:25 during a break ending at 18:30 gives at most five minutes. School restrictions and app eligibility still apply. Parent mode stays locked.
 
 A phone can have one schedule exception at a time. Once received, it can run offline until local expiry. The phone stops honoring it at the end of the interval, midnight, a clock offset change, reboot or receipt of a new policy revision, whichever happens first. Remote withdrawal needs connectivity. Ordinary installations can restrict launcher shortcuts only.
-
-### Extra time
-
-In Starter profiles, expand a profile to edit the maximum grant, request expiry and wait after a decline. Young Kids starts with a 15-minute maximum, 30-minute expiry and 30-minute wait. Save a child override to enable or disable requests for that child. In kids mode, open the agent and choose Ask for extra time. A parent with both Manage and Unlock permissions can refresh the panel, review the request and approve a shorter duration or decline. Check the request on the phone.
-
-Check for approval before the request expires, on the same day and without rebooting. After upgrading from a build without this check, a pending request may need to expire before you can ask again. Approval increases the shared allowance on that phone for a fixed window starting when the parent approves. The timer runs even if the phone is offline. Grants do not stack. A repeated sync cannot refresh a received grant. The bonus ends at expiry, a local date change or reboot. A disabled rule cancels the bonus on the next successful sync. App caps, school launch rules and bedtime continue to apply. Parent access follows a separate approval process.
-
 
 ### School zone
 

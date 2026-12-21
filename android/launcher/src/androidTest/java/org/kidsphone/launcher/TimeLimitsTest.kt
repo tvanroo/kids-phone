@@ -4,6 +4,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.json.JSONArray
 import org.kidsphone.budgetSeconds
+import org.kidsphone.availableApps
 import org.kidsphone.appMinutes
 import org.kidsphone.permitsApp
 import org.kidsphone.scheduleBreaks
@@ -12,6 +13,24 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class TimeLimitsTest {
+    @Test fun scheduleAndPermissionsWithoutUsageAccess() {
+        val now=ZonedDateTime.parse("2026-03-02T12:00:00Z")
+        val pkg="org.example.reader"
+        val rules=JSONObject().put(pkg,"allow")
+        val policy=JSONObject().put("apps",rules).put("weekdayStart","08:00").put("end","19:00")
+            .put("individual",1).put("weekday",1).put("appMinutes",JSONObject().put(pkg,1))
+        check(policy.availableApps(now,false)==setOf(pkg))
+        check(policy.availableApps(now,true).isEmpty())
+        for(hour in listOf(7,19))check(policy.availableApps(now.withHour(hour),false).isEmpty())
+        for(mode in listOf("block","hide","install","ask")){
+            rules.put(pkg,mode)
+            check(policy.availableApps(now,false).isEmpty())
+        }
+        policy.put("requests",JSONObject().put("app",JSONObject().put("enabled",true))).put("localApp",pkg)
+        check(policy.availableApps(now,false)==setOf(pkg))
+        for(paused in listOf("*",pkg))check(policy.put("localPause",paused).availableApps(now,false).isEmpty())
+    }
+
     @Test fun verifyParentUsage() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("usageSession")=="yes")
         val c=InstrumentationRegistry.getInstrumentation().targetContext

@@ -12,9 +12,8 @@ import android.os.Looper
 import android.os.SystemClock
 import android.telecom.TelecomManager
 import org.json.JSONObject
-import org.kidsphone.budgetSeconds
+import org.kidsphone.availableApps
 import org.kidsphone.schoolApplies
-import org.kidsphone.hasBudgetAccess
 import org.kidsphone.parentOnly
 import java.time.ZonedDateTime
 import java.util.concurrent.Executors
@@ -145,20 +144,16 @@ class KioskSupervisor internal constructor(
         }
         return runCatching {
             val now=ZonedDateTime.now()
-            val policy=c.policy().put("extraMinutes",c.extraMinutes())
+            val policy=c.policy()
             prefs.getString("boundary",null)?.let { raw ->
                 runCatching { JSONObject(raw) }.getOrNull()?.let { policy.put("boundary",it) }
             }
             val untilException=c.attachSchedule(policy)
             val untilApp=c.attachApp(policy)
             val untilPause=c.attachPause(policy)
-            val times=c.budgetSeconds(policy,now,school=schoolCheck(policy,now),parentUsage=c.parentUsage(),checkpoint=true)
-            val allowed=retained.filter { (times[it] ?: 0L)>0L }.toSet()
+            val allowed=retained.intersect(policy.availableApps(now,schoolCheck(policy,now)))
             val untilBoundary=org.kidsphone.nextScheduleCheckMillis(policy,now)
-            val untilUsage=allowed.minOfOrNull { times.getValue(it)*1000L } ?: 60000L
-            val untilBonus=if(c.extraMinutes()>0)
-                prefs.getLong("bonusDeadline",0)-SystemClock.elapsedRealtime() else 60000L
-            checkAgain(minOf(untilBoundary,untilUsage,untilBonus,untilException,untilApp,untilPause))
+            checkAgain(minOf(untilBoundary,60000L,untilException,untilApp,untilPause))
             allowed
         }.getOrElse {
             runCatching { checkAgain(60000L) }
@@ -300,9 +295,6 @@ class KioskSupervisor internal constructor(
         prefs.getBoolean(BLOCK_FAILED,false) -> "Some app blocks could not be applied or restored. Check app status after sync."
         prefs.getBoolean(LOST,false) -> "Kiosk lock was interrupted. Keep the phone with a parent and review the restrictions."
         c.active() && !prefs.getBoolean(EXACT,false) -> "Android may delay automatic return. End the session before handoff."
-        (!prefs.getStringSet(APPROVED,emptySet()).isNullOrEmpty() ||
-            !prefs.getStringSet(PREPARED_ASK,emptySet()).isNullOrEmpty()) && !c.hasBudgetAccess() ->
-            "Optional apps pause in kids mode until usage access is enabled for the agent."
         else -> null
     }
 
@@ -322,7 +314,6 @@ class KioskSupervisor internal constructor(
             status.put("systemGuard",guards.systemGuard())
         }
         runCatching {
-            status.put("usage",c.hasBudgetAccess())
             status.put("kiosk",c.getSystemService(ActivityManager::class.java).lockTaskModeState ==
                 ActivityManager.LOCK_TASK_MODE_LOCKED)
         }

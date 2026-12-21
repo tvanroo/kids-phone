@@ -1,6 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="org.kidsphone.POLICY"/>
-    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.RECEIVE_SMS"/>
@@ -28,9 +27,7 @@
         <meta-data android:name="org.kidsphone.appRequests" android:value="true"/>
         <meta-data android:name="org.kidsphone.scheduleExceptions" android:value="true"/>
         <meta-data android:name="org.kidsphone.scheduleBreaks" android:value="true"/>
-        <meta-data android:name="org.kidsphone.timeReward" android:value="true"/>
         <meta-data android:name="org.kidsphone.appPause" android:value="true"/>
-        <meta-data android:name="org.kidsphone.appMinutes" android:value="true"/>
         <activity android:name=".KioskBase" android:directBootAware="true" android:process=":kiosk" android:taskAffinity="org.kidsphone.launcher.kiosk"
             android:permission="org.kidsphone.POLICY" android:exported="true" android:excludeFromRecents="true"
             android:lockTaskMode="if_whitelisted" android:launchMode="singleTask"/>

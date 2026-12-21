@@ -2,6 +2,12 @@
 
 The first delivery target is an installable, reproducible **test release candidate**. Until the physical and production gates pass, keep the system on disposable devices and isolated servers. See the [product specification](docs/kids-phone-kiosk.md), [engineering phases](docs/kids-phone-engineering.md), [implementation checklist](IMPLEMENTATION_STATUS.md) and [test matrix](TEST_MATRIX.md).
 
+## Deferred feature · Screen time
+
+Keep the main setup focused on who can use the phone, who can text and which apps are available. Daily and per-app limits, foreground usage reports, extra-time requests and rewards are paused. Both current Android apps ignore saved quotas and require no Usage access. Opening hours, bedtime, weekly breaks, school zones, manual pauses, temporary approvals and parent session expiry still apply.
+
+Reintroduce screen time as an optional feature with a single off switch, editable defaults and an explicit parent review before reactivating any saved limits. Test upgrades with old policies, overnight usage, reboot, background audio, parent sessions, missing permissions and mixed app versions before enabling it.
+
 ## Release gates
 
 A milestone closes only when its exit evidence is recorded for a specific build. Work may advance on independent tracks while earlier gates remain open.

@@ -64,10 +64,10 @@ async def exercise(root, fixture):
                 stage = "review hold"
                 main = page.locator("kids-phone-panel main")
                 await main.get_by_text("Review restored household", exact=True).wait_for()
-                await main.get_by_text("Weekday minutes · 26", exact=True).wait_for()
+                assert not await main.get_by_text("Weekday minutes", exact=False).count()
                 await main.get_by_text(next(iter(fixture["periods"])), exact=True).wait_for()
                 await main.get_by_text("Young Kids", exact=True).click()
-                await main.get_by_text("Weekday minutes · 60", exact=True).wait_for()
+                await main.get_by_text("Weekday start", exact=False).first.wait_for(state="attached")
                 assert await main.evaluate("e=>e.scrollWidth<=e.clientWidth")
                 refresh = main.get_by_role("button", name="Refresh status", exact=True)
                 resume = main.get_by_role("button", name="Resume household", exact=True)

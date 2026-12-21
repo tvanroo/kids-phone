@@ -90,16 +90,15 @@ async def exercise(root):
                             break
                         await asyncio.sleep(.1)
                     else: raise AssertionError
-                    stage="extra time settings"
                     await page.locator("summary").filter(has_text="Young Kids ·").first.click()
-                    await page.get_by_label("Maximum extra minutes").first.fill("12")
+                    for label in ("Weekday minutes","Maximum extra minutes","Daily app limits","Screen time & apps","Automation reward","Extra time requests"):
+                        assert not await page.get_by_text(label,exact=False).count()
                     stage="profile schedule"
                     await page.set_viewport_size({"width":375,"height":812})
                     profile=page.locator("section").filter(has=page.locator("summary").filter(has_text="Young Kids ·"))
                     package="org.demo.reader"
                     await profile.get_by_text("Apps in kids mode",exact=True).click()
                     music="com.apple.android.music"
-                    music_limit="Daily minutes · "+music
                     music_notice="Kids Phone cannot filter explicit songs or verify Apple Music content settings."
                     music_access=profile.get_by_role("combobox",name="Apple Music access",exact=True)
                     assert await music_access.input_value()==""
@@ -108,13 +107,6 @@ async def exercise(root):
                     await profile.get_by_label("Android package name").fill(package)
                     await profile.get_by_role("button",name="Add app",exact=True).click()
                     await profile.get_by_label(package).select_option("ask")
-                    await profile.get_by_text("Daily app limits",exact=True).click()
-                    await profile.get_by_role("button",name="Add Apple Music limit",exact=True).click()
-                    await profile.get_by_label(music_limit).fill("15")
-                    await profile.get_by_label("Package for daily limit").fill(package)
-                    await profile.get_by_role("button",name="Add daily limit",exact=True).click()
-                    limit="Daily minutes · "+package
-                    await profile.get_by_label(limit).fill("19")
                     allowed_package="org.example.reader"
                     await profile.get_by_label("Android package name").fill(allowed_package)
                     await profile.get_by_role("button",name="Add app",exact=True).click()
@@ -139,18 +131,16 @@ async def exercise(root):
                     assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
                     page.once("dialog",lambda dialog: dialog.accept())
                     await page.get_by_role("button",name="Review changes").first.click()
-                    for _ in range(50):
-                        rule=(await call("read"))["profiles"]["Young Kids"]["requests"]["time"]
-                        if rule["minutes"]==12 and rule["enabled"]:
-                            break
-                        await asyncio.sleep(.1)
-                    else: raise AssertionError
                     await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
                     stage="child schedule replacement"
                     expected={"days":[1,2,3,4,5],"start":"16:00","end":"16:30"}
-                    saved=(await call("read"))["profiles"]["Young Kids"]
+                    for _ in range(50):
+                        saved=(await call("read"))["profiles"]["Young Kids"]
+                        if saved["breaks"]==[expected]:
+                            break
+                        await asyncio.sleep(.1)
                     assert saved["breaks"]==[expected]
-                    assert saved["appMinutes"]=={package:19,music:15}
+                    assert not saved["appMinutes"]
                     assert saved["apps"][music]=="hide"
                     assert saved["apps"][package]=="ask"
                     assert saved["apps"][allowed_package]=="allow"
@@ -164,9 +154,6 @@ async def exercise(root):
                     assert saved["requests"]["schedule"]==dict(enabled=True,minutes=14,expires=20,cooldown=22,permanent=False)
                     child=page.locator("section").filter(has_text="Demo · Young Kids")
                     await child.get_by_text("Weekly breaks · Follow profile · 1",exact=True).click()
-                    await child.get_by_text("Daily app limit overrides",exact=True).click()
-                    await child.get_by_label(limit).fill("7")
-                    await child.get_by_label(music_limit).fill("7")
                     await child.get_by_text("App overrides",exact=True).click()
                     child_access=child.get_by_role("combobox",name="Apple Music access",exact=True)
                     assert await child_access.input_value()==""
@@ -184,17 +171,13 @@ async def exercise(root):
                     edited=await call("read")
                     assert edited["children"]["Demo"]["overrides"]["breaks"]==[dict(expected,end="17:00")]
                     assert edited["profiles"]["Young Kids"]["breaks"]==[expected]
-                    assert edited["profiles"]["Young Kids"]["appMinutes"]=={package:19,music:15}
+                    assert not edited["profiles"]["Young Kids"]["appMinutes"]
                     assert edited["profiles"]["Young Kids"]["apps"][music]=="hide"
-                    assert edited["children"]["Demo"]["overrides"]["appMinutes"]=={package:7,music:7}
+                    assert "appMinutes" not in edited["children"]["Demo"]["overrides"]
                     assert edited["children"]["Demo"]["overrides"]["apps"]=={music:"allow"}
                     await child.get_by_text("App overrides",exact=True).click()
                     assert await child_access.input_value()=="allow"
                     await child_access.select_option("")
-                    await child.get_by_text("Daily app limit overrides",exact=True).click()
-                    await child.get_by_label(limit).fill("")
-                    assert await child.get_by_label(music_limit).input_value()=="7"
-                    await child.get_by_label(music_limit).fill("")
                     assert edited["children"]["Demo"]["overrides"]["requests"]["schedule"]["enabled"] is False
                     assert edited["children"]["Demo"]["overrides"]["requests"]["install"]["enabled"] is False
                     assert edited["children"]["Demo"]["overrides"]["requests"]["app"]["enabled"] is False
@@ -214,7 +197,7 @@ async def exercise(root):
                     assert "breaks" not in overrides and "schedule" not in overrides.get("requests",{})
                     assert not overrides.get("appMinutes")
                     assert music not in overrides.get("apps",{})
-                    print("PASS mobile package cap, child override and restored inheritance",flush=True)
+                    print("PASS mobile app access, child override and restored inheritance",flush=True)
                     print("PASS mobile weekly break, child replacement and inheritance",flush=True)
                     stage="bounded automation pause"
                     await child.get_by_text("Automation pause · Off",exact=True).click()
@@ -360,7 +343,7 @@ async def exercise(root):
                     revision=(await call("read"))["revision"]
                     inherited=(await phone({}))["policy"]
                     assert inherited["revision"]==revision
-                    assert inherited["apps"][music]=="hide" and inherited["appMinutes"][music]==15
+                    assert inherited["apps"][music]=="hide" and not inherited.get("appMinutes")
                     print("PASS mobile Apple Music profile, child override, inheritance and policy delivery",flush=True)
                     repair=page.get_by_text("Repair phone credential",exact=True)
                     await repair.click()
@@ -441,24 +424,6 @@ async def exercise(root):
                     await page.get_by_role("button",name="Refresh status").click()
                     await page.get_by_text("No managed VPN requested · Always-on VPN configured no",exact=False).wait_for()
                     print("PASS mobile app control warning and old revision suppression",flush=True)
-                    stage="mobile reward"
-                    await child.get_by_text("Automation reward · Off",exact=True).click()
-                    await child.get_by_label("Reward minutes").fill("6")
-                    page.once("dialog",lambda dialog: dialog.accept())
-                    await child.get_by_role("button",name="Arm reward").click()
-                    await child.get_by_text("Automation reward · Armed",exact=True).click()
-                    reward=(await call("read"))["children"]["Demo"]["rewardRule"]
-                    assert reward["device"]==device and reward["minutes"]==6
-                    assert reward["id"] in await child.locator("code").text_content()
-                    await hass.services.async_call("kids_phone","grant_reward",{"rule":reward["id"]},blocking=True)
-                    assert (await phone({"status":fresh}))["timeReward"]["minutes"]==6
-                    await page.get_by_role("button",name="Refresh status").click()
-                    await child.get_by_text("Automation reward · Active",exact=True).click()
-                    page.once("dialog",lambda dialog: dialog.accept())
-                    await child.get_by_role("button",name="Cancel reward").click()
-                    await child.get_by_text("Automation reward · Off",exact=True).wait_for()
-                    assert "timeReward" not in await phone({"status":fresh})
-                    print("PASS mobile reward approval, delivery and cancellation",flush=True)
                     stage="network settings report"
                     await phone({"status":dict(fresh,dns=False)})
                     await page.get_by_role("button",name="Refresh status").click()

@@ -7,7 +7,7 @@ import org.kidsphone.schedulePause
 import java.time.ZonedDateTime
 import android.app.role.RoleManager
 import android.content.*
-import android.net.Uri
+import org.kidsphone.availableApps
 import android.os.Bundle
 import android.provider.CalendarContract
 import android.provider.ContactsContract
@@ -124,14 +124,14 @@ class Home:ComponentActivity(){
                 }
             }
             val scope=rememberCoroutineScope()
-            var remaining by remember(state.parent,state.settings.optLong("revision")) {
-                mutableStateOf(emptyMap<String,Long>())
+            var available by remember(state.parent,state.settings.optLong("revision")) {
+                mutableStateOf(emptySet<String>())
             }
             var pause by remember(state.parent,state.settings.optLong("revision")) { mutableStateOf<String?>(null) }
             LaunchedEffect(state.parent,state.settings.optLong("revision"),state.settings.optString("localApp"),state.settings.optString("localPause"),page) {
                 while(page=="Home" && !state.parent) {
                     if(hasWindowFocus()) {
-                        val (times,reason)=withContext(Dispatchers.IO) {
+                        val (apps,reason)=withContext(Dispatchers.IO) {
                             val current=snapshot()
                             val now=ZonedDateTime.now()
                             runCatching {
@@ -140,10 +140,10 @@ class Home:ComponentActivity(){
                                     schoolApplies(current,now) -> "School time"
                                     else -> current.settings.schedulePause(now)
                                 }
-                                remainingTime(current) to message
-                            }.getOrDefault(emptyMap<String,Long>() to null)
+                                (if(message==null && !current.parent)current.settings.availableApps(now,false) else emptySet()) to message
+                            }.getOrDefault(emptySet<String>() to null)
                         }
-                        remaining=times
+                        available=apps
                         pause=reason
                     }
                     delay(10000)
@@ -235,23 +235,16 @@ class Home:ComponentActivity(){
                             visible.forEach{pkg->
                                 if(!state.settings.permitsApp(pkg))return@forEach
                                 val app=packageManager.getLaunchIntentForPackage(pkg)
-                                val seconds=remaining[pkg]?.let { budget ->
-                                    if(state.settings.optString("localApp")==pkg) {
-                                        val left=state.settings.optLong("localAppDeadline")-android.os.SystemClock.elapsedRealtime()
-                                        minOf(budget,left.coerceAtLeast(0L)/1000L)
-                                    } else budget
-                                }
-                                val detail=when {
-                                    state.parent -> ""
-                                    seconds==null -> " · Ask a parent to check usage access"
-                                    seconds==0L -> " · Paused"
-                                    else -> " · "+((seconds+59)/60)+" min left"
-                                }
-                                if(app!=null)Button(enabled=state.parent || (seconds?:0L)>0,onClick={
+                                val enabled=state.parent || pkg in available
+                                val detail=if(enabled)"" else " · Paused"
+                                if(app!=null)Button(enabled=enabled,onClick={
                                     scope.launch {
                                         val before=snapshot()
                                         val allowed=withContext(Dispatchers.IO){
-                                            before.parent || runCatching { (remainingTime(before)[pkg]?:0L)>0 }.getOrDefault(false)
+                                            before.parent || runCatching {
+                                                val now=ZonedDateTime.now()
+                                                pkg in before.settings.availableApps(now,schoolApplies(before,now))
+                                            }.getOrDefault(false)
                                         }
                                         val current=snapshot()
                                         if(allowed && hasWindowFocus() && current.parent==before.parent &&
@@ -269,13 +262,9 @@ class Home:ComponentActivity(){
                                     if(snapshot().parent)permissions.launch(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION,
                                         android.Manifest.permission.ACCESS_FINE_LOCATION))
                                 }){Text("Enable local school zone check")}
-                            if(state.parent && !hasUsageAccess())TextButton(onClick={
-                                if(snapshot().parent)runCatching{startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS,
-                                    Uri.parse("package:"+packageName)))}.onFailure{notice="Usage access unavailable"}
-                            }){Text("Set up app usage access")}
                             if(state.parent && !roles.isRoleHeld(RoleManager.ROLE_HOME))TextButton(onClick={role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))}){Text("Set home app")}
                             TextButton(onClick={runCatching{startActivity(Intent().setClassName("org.kidsphone.agent","org.kidsphone.agent.Main")
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))}.onFailure{notice="Install Kids Phone Agent to manage this phone"}}){Text(if(!state.parent && state.settings.optJSONObject("requests")?.optJSONObject("time")?.optBoolean("enabled")==true) "Ask for time or parent access" else "Parent access")}
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))}.onFailure{notice="Install Kids Phone Agent to manage this phone"}}){Text("Parent access")}
                             Text(notice)
                         }else{
                             TextButton(onClick={closeView()}){Text("Back home")}

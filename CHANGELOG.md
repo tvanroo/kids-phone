@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Move screen time to the roadmap. Remove daily limits, rewards and usage access prompts from the current apps and dashboard. Keep schedules and parent access timers.
+
 * Show one eight-digit pairing code. Open the confirmation form after scanning and fetch settings automatically while the phone stays on the pairing screen.
 * Support recovery PINs from four digits and passwords with letters. Existing PINs continue to work. Change the credential locally without repeating enrollment.
 

@@ -3,11 +3,14 @@ const fs = require("node:fs");
 const {JSDOM} = require("jsdom");
 const {test} = require("node:test");
 
-async function render(data,switchPreview,config={},url="about:blank") {
+// Keep the deferred controls under test separately from the shipping panel.
+const renderRoadmap=data=>render(data,undefined,{},"about:blank",true);
+async function render(data,switchPreview,config={},url="about:blank",roadmap=false) {
   const {window} = new JSDOM("<body></body>", {runScripts:"outside-only",pretendToBeVisual:true,url});
   window.eval(fs.readFileSync("custom_components/kids_phone/panel.js","utf8"));
   const panel = window.document.createElement("kids-phone-panel");
   const calls = [];
+  if(roadmap)Object.defineProperty(panel,"screenTime",{value:true});
   panel.hass = {config,callWS:async ({op,args})=>{
     if (op==="read")return data;
     calls.push([op,JSON.parse(JSON.stringify(args))]);
@@ -36,7 +39,7 @@ test("edit and clear child overrides without replacing unrelated settings",async
     children:{Demo:{profile:"Primary",numbers:[],overrides:{weekday:12,media:{links:false}}}}
   });
   assert.equal(root.querySelector("#error").textContent,"");
-  input("Weekday minutes").value="";
+  assert.doesNotMatch(root.textContent,/Weekday minutes|Daily app limit|Extra time requests|Screen time|Automation reward|Usage access/i);
   input("Offline parent minutes").value="10";
   input("Android package").value="org.example.music";
   await click("Add app");
@@ -44,7 +47,7 @@ test("edit and clear child overrides without replacing unrelated settings",async
   input("org.example.music").value="allow";
   await click("Save child");
   assert.deepEqual(calls[0],["child",{name:"Demo",profile:"Primary",numbers:[],expectedRevision:7,
-    overrides:{offlineMinutes:10,media:{links:false},apps:{"org.example.music":"allow"}}}]);
+    overrides:{weekday:12,offlineMinutes:10,media:{links:false},apps:{"org.example.music":"allow"}}}]);
 });
 
 test("show separate policy, agent and companion health",async()=>{
@@ -62,7 +65,7 @@ test("show separate policy, agent and companion health",async()=>{
 test("extra time is capped and needs both permissions",async()=>{
   const data={rights:["manage","unlock"],permissions:{},devices:{phone:{child:"Demo",confirmed:true}},
     profiles:{},children:{},requests:{one:{kind:"time",device:"phone",minutes:15,state:"pending",until:1800000000}}};
-  const {calls,click,input,root}=await render(data);
+  const {calls,click,input,root}=await renderRoadmap(data);
   assert.match(root.textContent,/Demo requests extra time/);
   input("Minutes").value=16;
   await click("Approve");
@@ -71,13 +74,13 @@ test("extra time is capped and needs both permissions",async()=>{
   await click("Approve");
   assert.deepEqual(calls,[["decision",{id:"one",minutes:7,approve:true}]]);
   for(const right of data.rights){
-    const limited=await render({...data,rights:[right]});
+    const limited=await renderRoadmap({...data,rights:[right]});
     assert.doesNotMatch(limited.root.textContent,/Demo requests extra time/);
   }
 });
 
 test("restore inherited requests while keeping child caps",async()=>{
-  const {calls,click,input}=await render({
+  const {calls,click,input}=await renderRoadmap({
     revision:5,rights:["manage","profiles"],permissions:{},devices:{},
     profiles:{Primary:{school:{zone:""},apps:{},dns:"example.org"}},
     children:{Demo:{profile:"Primary",overrides:{requests:{time:{enabled:false,minutes:8}}}}}
@@ -523,7 +526,7 @@ test("schedule decisions require all three permissions and a bounded duration",a
   const {root,input,click,calls}=await render(data);
   assert.match(root.textContent,/Demo requests a schedule exception · 12345678/);
   assert.match(root.textContent,/Before opening · weekdays until 15:00 · weekends until 08:00/);
-  assert.match(root.textContent,/Daily and per-app limits, school restrictions and all other breaks still apply/);
+  assert.match(root.textContent,/School restrictions and all other breaks still apply/);
   assert.match(root.textContent,/A policy change cancels it on sync. Offline, it expires locally/);
   assert.equal(input("Exception minutes").value,"15");
   for(const invalid of ["","0","1.5","16"]){
@@ -576,7 +579,6 @@ test("profile schedule settings validate before preview and preserve extra time"
   await click("Review changes");
   assert.equal(calls[0][0],"preview");
   assert.deepEqual(calls[0][1].settings.requests,{
-    time:data.profiles.Family.requests.time,
     schedule:{enabled:true,minutes:60,expires:45,cooldown:25}
   });
   assert.deepEqual(calls[1],["profile",{...calls[0][1],expectedRevision:8}]);
@@ -1049,7 +1051,7 @@ test("a stalled manual read has a deadline and a working retry",async t=>{
 
 test("daily app limits require whole minutes and never grant app access",async()=>{
   const data=scheduleData();
-  const {click,root,calls,input}=await render(data);
+  const {click,root,calls,input}=await renderRoadmap(data);
   const name=input("Package for daily limit");
   name.value="org.kidsphone.agent";
   await click("Add daily limit");
@@ -1085,7 +1087,7 @@ test("daily child limits inherit per key and follow profile selection without co
   data.profiles.Family.appMinutes={[pkg]:20,[other]:5};
   data.profiles.Second={...data.profiles.Family,appMinutes:{[pkg]:0}};
   data.children.Demo={profile:"Family",overrides:{weekday:30,appMinutes:{[other]:3}}};
-  const {input,calls,click}=await render(data);
+  const {input,calls,click}=await renderRoadmap(data);
   const minutes=input("Daily minutes · "+pkg);
   assert.equal(minutes.value,"");
   assert.equal(minutes.placeholder,"20");
@@ -1107,13 +1109,13 @@ test("daily app capability warning depends on a configured confirmed phone",asyn
   const phone={child:"Demo",confirmed:true,appMinutesConfigured:true};
   const data={revision:1,rights:["devices"],devices:{a:phone},children:{}};
   const warning=/support for package-specific limits/;
-  assert.match((await render(data)).root.textContent,warning);
+  assert.match((await renderRoadmap(data)).root.textContent,warning);
   phone.status={appMinutes:true};
-  assert.doesNotMatch((await render(data)).root.textContent,warning);
+  assert.doesNotMatch((await renderRoadmap(data)).root.textContent,warning);
   phone.status.appMinutes=false;
-  assert.match((await render(data)).root.textContent,warning);
+  assert.match((await renderRoadmap(data)).root.textContent,warning);
   phone.confirmed=false;
-  assert.doesNotMatch((await render(data)).root.textContent,warning);
+  assert.doesNotMatch((await renderRoadmap(data)).root.textContent,warning);
 });
 
 function pauseData(enabled=false){
@@ -1216,7 +1218,7 @@ test("reward requires one confirmed capable phone for the selected child and a b
   data.devices.unconfirmed={...data.devices.first,confirmed:false};
   data.devices.stale={...data.devices.first,status:{timeReward:true,revision:data.revision-1}};
   data.devices.old={...data.devices.first,status:{timeReward:false,revision:data.revision}};
-  const {root,input,click,calls}=await render(data);
+  const {root,input,click,calls}=await renderRoadmap(data);
   assert.match(root.textContent,/Automation reward · Off/);
   const phone=input("Reward phone"),minutes=input("Reward minutes");
   assert.deepEqual(Array.from(phone.options,x=>x.value),["first","second"]);
@@ -1244,7 +1246,7 @@ test("only an armed reward exposes an action and cancellation binds to the displ
   for(const until of [0,now+300]){
     rule.until=until;
     if(until)Object.assign(rule,{expires:now-10,next:now+86000});
-    const {root,click,calls}=await render(data);
+    const {root,click,calls}=await renderRoadmap(data);
     assert.equal(root.querySelector("code")?.textContent,until?undefined:'action: kids_phone.grant_reward\ndata:\n  rule: "'+rule.id+'"');
     assert.doesNotMatch(root.textContent,/Arm reward/);
     root.ownerDocument.defaultView.confirm=()=>false;
@@ -1256,13 +1258,13 @@ test("only an armed reward exposes an action and cancellation binds to the displ
   }
   rule.until=now-1;
   rule.expires=now+60;
-  const cooldown=(await render(data)).root.textContent;
+  const cooldown=(await renderRoadmap(data)).root.textContent;
   assert.match(cooldown,/Next reward available/);
   assert.doesNotMatch(cooldown,/Arm reward|grant_reward|Cancel reward/);
   rule.next=0;
   for(const stale of [false,true]){
     Object.assign(rule,{stale,until:0,expires:stale?now+60:now-60});
-    const {root,click,calls}=await render(data);
+    const {root,click,calls}=await renderRoadmap(data);
     assert.doesNotMatch(root.textContent,/grant_reward|Cancel reward/);
     root.ownerDocument.defaultView.confirm=()=>true;
     await click("Arm reward");
@@ -1276,23 +1278,23 @@ test("reward reports and controls require explicit rights, current policy and ph
   const child=data.children.Demo;
   phone.rewardStatus="reported";
   for(const right of data.rights){
-    const {root}=await render({...data,rights:data.rights.filter(r=>r!==right)});
+    const {root}=await renderRoadmap({...data,rights:data.rights.filter(r=>r!==right)});
     assert.doesNotMatch(root.textContent,/Automation reward|Arm reward|reported this reward/);
     assert.equal(root.querySelector("#error").textContent,"");
   }
   for(const [status,message] of Object.entries({reported:/reported this reward/,pending:/report this reward/,
     idle:/No active reward/,clearing:/reward has cleared/,unsupported:/check reward support/})){
     phone.rewardStatus=status;
-    assert.match((await render(data)).root.textContent,message);
+    assert.match((await renderRoadmap(data)).root.textContent,message);
   }
   child.zoneRestricted=true;
-  assert.doesNotMatch((await render(data)).root.textContent,/Automation reward|Arm reward/);
+  assert.doesNotMatch((await renderRoadmap(data)).root.textContent,/Automation reward|Arm reward/);
   child.zoneRestricted=false;
   phone.status={};
-  assert.doesNotMatch((await render(data)).root.textContent,/Arm reward/);
+  assert.doesNotMatch((await renderRoadmap(data)).root.textContent,/Arm reward/);
   phone.status={timeReward:true,revision:data.revision};
   child.rewardRule.maxMinutes=0;
-  assert.doesNotMatch((await render(data)).root.textContent,/Arm reward/);
+  assert.doesNotMatch((await renderRoadmap(data)).root.textContent,/Arm reward/);
 });
 
 function switchData(state="off"){
@@ -1317,7 +1319,7 @@ test("profile switch needs an effective preview, unchanged selection and parenta
   await click("Preview switch");
   assert.match(root.textContent,/Private DNS host · "example.org" → "<iframe><\/iframe>"/);
   assert.equal(root.querySelector("iframe"),null);
-  assert.match(root.textContent,/Requests · time · minutes · 15 → 30/);
+  assert.doesNotMatch(root.textContent,/Requests · time · minutes · 15 → 30/);
   assert.match(root.textContent,/A parent must approve/);
   target.value="Holiday";
   target.onchange();
@@ -1346,7 +1348,7 @@ test("profile switch decisions bind the rule, pending review and policy revision
       }else{
         assert.equal(root.querySelector("code"),null);
         assert.match(root.textContent,/Pending approval/);
-        assert.match(root.textContent,/Requests · time · minutes · 15 → 30/);
+        assert.doesNotMatch(root.textContent,/Requests · time · minutes · 15 → 30/);
       }
       const label=approve?"Approve switch":"Cancel switch";
       root.ownerDocument.defaultView.confirm=()=>false;
@@ -1398,7 +1400,7 @@ test("restore hold isolates saved policy review until the marker is moved and ow
   const {root,input,click,calls}=await render({restoreHold:hold,setup:true,recovery:true});
   const main=root.querySelector("main");
   assert.equal(main.querySelector("i"),null);
-  for(const text of ["Review restored household","<i>Demo</i>","Weekday minutes · 25","resolver.example.org",
+  for(const text of ["Review restored household","<i>Demo</i>","resolver.example.org",
     "org.example.book · allow",...hold.family,...hold.children["<i>Demo</i>"].numbers,"kids_phone_restore"])
     assert.ok(main.textContent.includes(text));
   assert.doesNotMatch(main.textContent,/Recover full access|Designate me|Save child|Resume household/);
@@ -1758,7 +1760,7 @@ test("a report change marks the snapshot without discarding unsaved edits",async
 });
 
 test("Apple Music access and daily limits stay independent and reject duplicate package rules",async()=>{
-  const {root,input,click,calls}=await render(scheduleData());
+  const {root,input,click,calls}=await renderRoadmap(scheduleData());
   root.ownerDocument.defaultView.confirm=()=>false;
   const music="com.apple.android.music",access=input("Apple Music access");
   assert.equal(access.value,"");
@@ -1831,7 +1833,7 @@ test("shared profile review identifies retained app rules and limits before a pa
   data.profiles.Family.apps={[music]:"allow"};
   data.profiles.Family.appMinutes={[music]:15};
   data.children.Demo={profile:"Family",overrides:{apps:{[music]:"allow"},appMinutes:{[music]:0}}};
-  const {root,calls,click}=await render(data);
+  const {root,calls,click}=await renderRoadmap(data);
   const profile=Array.from(root.querySelectorAll("section")).find(s=>s.textContent.includes("Review changes"));
   const field=label=>Array.from(profile.querySelectorAll("label")).find(e=>e.textContent.startsWith(label)).querySelector("select,input");
   field("Apple Music access").value="block";
@@ -1995,8 +1997,8 @@ test("kiosk app observations distinguish configured lists from current lock evid
   assert.match(current,/On kiosk allowlist/);
   assert.match(current,/Off kiosk allowlist/);
   assert.match(current,/Phone reported a locked kiosk with matching safeguards/);
-  assert.match(await view({usage:false}),/Agent usage access is off/);
-  assert.match(await view({usage:undefined}),/Agent usage access is unknown/);
+  assert.doesNotMatch(await view({usage:false}),/Agent usage access is off/);
+  assert.doesNotMatch(await view({usage:undefined}),/Agent usage access is unknown/);
   assert.doesNotMatch(await view({usage:false},"stale"),/Agent usage access is off/);
   for(const changed of [{home:false},{home:undefined},{kiosk:false},{kiosk:undefined},{lockInterrupted:true},{lockInterrupted:undefined},
       {systemGuard:false},{activityGuard:false},{managed:false},{owner:false},{parent:true},{parent:undefined}]){
