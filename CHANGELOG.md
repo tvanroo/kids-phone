@@ -2,6 +2,9 @@
 
 ## Unreleased · development preview
 
+* Guide parents through setup, adding siblings, pairing and confirmation. Put phone reports and requests on the family overview. Keep detailed controls in Advanced settings.
+* Offer active Home Assistant accounts by name for full parent access. Use configured HTTPS addresses for pairing and keep invalid addresses out of QR codes.
+
 * Keep a household save in progress if the caller disconnects. After an uncertain save, verify the file before allowing another request. The dashboard clears controls and prompts the parent to check the result.
 
 * Test abrupt Home Assistant process exits on both sides of a profile save and concurrent parent decisions on restart.

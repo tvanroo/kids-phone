@@ -3,12 +3,12 @@ const fs = require("node:fs");
 const {JSDOM} = require("jsdom");
 const {test} = require("node:test");
 
-async function render(data,switchPreview) {
-  const {window} = new JSDOM("<body></body>", {runScripts:"outside-only",pretendToBeVisual:true});
+async function render(data,switchPreview,config={},url="about:blank") {
+  const {window} = new JSDOM("<body></body>", {runScripts:"outside-only",pretendToBeVisual:true,url});
   window.eval(fs.readFileSync("custom_components/kids_phone/panel.js","utf8"));
   const panel = window.document.createElement("kids-phone-panel");
   const calls = [];
-  panel.hass = {callWS:async ({op,args})=>{
+  panel.hass = {config,callWS:async ({op,args})=>{
     if (op==="read")return data;
     calls.push([op,JSON.parse(JSON.stringify(args))]);
     if(op==="preview")return {affected:Object.keys(data.children||{}).filter(n=>data.children[n].profile===args.name)};
@@ -2044,4 +2044,77 @@ test("uncertain storage clears controls and requires a fresh read before retry",
   await click("Refresh status");
   assert.deepEqual(calls,["claim","read"]);
   assert.equal(root.querySelector("#error").textContent,"");
+});
+
+const enrollmentData={
+  rights:["manage","devices","contacts","location"],permissions:{},revision:1,family:[],devices:{},
+  profiles:{Primary:{}},children:{Demo:{profile:"Primary",numbers:[],overrides:{}}}
+};
+
+test("HTTP dashboard selects only the configured HTTPS route for pairing",async t=>{
+  const {root,input,click,calls}=await render(enrollmentData,null,{
+    internal_url:"http://home.example.org:8123",external_url:"https://remote.example.org/"
+  },"http://home.example.org:8123/kids-phone");
+  t.after(()=>root.ownerDocument.defaultView.close());
+  assert.equal(input("Local HTTPS address").value,"");
+  assert.equal(input("External HTTPS address").value,"https://remote.example.org");
+  await click("Pair phone");
+  assert.deepEqual(calls,[["pair",{child:"Demo",hosts:["https://remote.example.org"]}]]);
+  assert.ok(root.querySelector("img"));
+  input("External HTTPS address").dispatchEvent(new root.ownerDocument.defaultView.Event("input"));
+  assert.equal(root.querySelector("img"),null);
+});
+
+test("pairing requires one usable HTTPS origin and refuses a malformed second address",async t=>{
+  const {root,input,click,calls}=await render(enrollmentData,null,{},"http://home.example.org/");
+  t.after(()=>root.ownerDocument.defaultView.close());
+  await click("Pair phone");
+  assert.match(root.textContent,/Enter at least one HTTPS address/);
+  input("External HTTPS address").value="https://remote.example.org";
+  for(const bad of ["http://home.example.org","https://example.org/kids-phone","https://name@example.org",
+                    "https://example.org:0","https://example.org?","https://example.org#","https://example.org\\x"]){
+    input("Local HTTPS address").value=bad;
+    await click("Pair phone");
+    assert.match(root.textContent,/Check the local HTTPS address/);
+    assert.equal(calls.length,0);
+  }
+  input("Local HTTPS address").value="https://REMOTE.example.org:443/";
+  await click("Pair phone");
+  assert.deepEqual(calls[0][1].hosts,["https://remote.example.org"]);
+});
+
+test("pairing preserves two distinct HTTPS routes and respects local priority",async t=>{
+  const {root,click,calls}=await render(enrollmentData,null,{
+    internal_url:"https://home.example.org:8123/",external_url:"https://remote.example.org"
+  },"https://remote.example.org/kids-phone");
+  t.after(()=>root.ownerDocument.defaultView.close());
+  await click("Pair phone");
+  assert.deepEqual(calls[0][1].hosts,["https://home.example.org:8123","https://remote.example.org"]);
+});
+
+test("guided setup rejects duplicate siblings without writing a partial family",async()=>{
+  const {root,calls,input,click}=await render({...enrollmentData,children:{}});
+  assert.ok(root.querySelector("main.simple"));
+  input("Display name").value="Alex, Taylor, alex";
+  await click("Add child");
+  assert.equal(calls.length,0);
+  assert.match(root.textContent,/already in use/);
+});
+
+test("guided view keeps edits and gives each child a distinct pairing action",async t=>{
+  const children=Object.fromEntries(["Alex","Taylor","Sam","Robin"].map(name=>[name,enrollmentData.children.Demo]));
+  const {root,calls,click}=await render({...enrollmentData,children},null,{external_url:"https://home.example.org"});
+  t.after(()=>root.ownerDocument.defaultView.close());
+  const cards=root.querySelectorAll("article.member");
+  assert.equal(cards.length,4);
+  await Array.from(cards[2].querySelectorAll("button")).find(b=>b.textContent==="Connect phone").onclick();
+  await click("Pair phone");
+  assert.deepEqual(calls,[["pair",{child:"Sam",hosts:["https://home.example.org"]}]]);
+  await click("Back to family");
+  assert.equal(root.querySelector("img"),null);
+  assert.equal(root.querySelectorAll("article.member").length,4);
+  await click("Advanced settings");
+  assert.equal(root.querySelector("main").classList.contains("simple"),false);
+  await click("Family overview");
+  assert.equal(root.querySelectorAll("article.member").length,4);
 });

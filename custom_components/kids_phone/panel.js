@@ -2,6 +2,7 @@ class KidsPanel extends HTMLElement {
   generation=0;
   set hass(h) {
     const changed=this.h && (this.h.user?.id!==h.user?.id || this.h.connection!==h.connection);
+    if(changed)this.advanced=false;
     this.h=h;
     if(h.connected===false && this.root?.querySelector("main")){
       this.lock();
@@ -125,8 +126,58 @@ class KidsPanel extends HTMLElement {
     .days label{display:flex;align-items:center;gap:4px;padding:0 8px;min-height:44px;cursor:pointer}
     .days input{width:18px;height:18px;margin:0}
     @media(max-width:540px){main{padding:14px}section{padding:16px}button{width:100%}}
+    :host{background:#f7f7f8;color:#17181b;--card-background-color:#fff;--divider-color:#d5d8df;--primary-color:#002fa7;--secondary-text-color:#535862;--error-color:#9e1733;color-scheme:light}
+    main{max-width:960px;padding:28px 32px 72px;font:16px/1.5 "Helvetica Neue",Helvetica,Arial,sans-serif}
+    main,h1,h2,h3,section,div,article,aside{box-sizing:border-box;min-width:0}
+    h1{font-size:25px;letter-spacing:-1px;margin:0;line-height:1.35}
+    main>small:first-of-type{font-size:13px;margin:4px 0 18px}
+    section{border-radius:8px;padding:22px}
+    button,input,select,textarea,fieldset{border-radius:6px}
+    button{background:#002fa7;border:1px solid transparent;font-weight:600;font-size:15px}
+    button:hover{background:#002174}
+    button.quiet{background:white;color:#002fa7;border-color:#cbd1df}
+    button.quiet:hover{background:#edf1ff}
+    main:not(.simple) .guided,main.simple .expert,[hidden]{display:none!important}
+    .bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border-top:1px solid #cdd1d9;padding:14px 0}
+    .bar button{margin:0}
+    .bar button:last-child{margin-left:auto}
+    .route{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;list-style:none;padding:0;margin:6px 0 26px}
+    .route li{border-top:3px solid #d5d8df;color:#616774;font-size:14px;padding:8px 0}
+    .route li[aria-current],.route .done{border-color:#002fa7;color:#002fa7}
+    .route li[aria-current]{font-weight:700}
+    .route b{font-size:13px;font-variant-numeric:tabular-nums;margin-right:8px}
+    .intro{display:grid;grid-template-columns:1fr 150px;gap:18px;align-items:center;margin:12px 0 24px}
+    .intro h2{font-size:clamp(32px,4vw,48px);letter-spacing:-.045em;line-height:1.06;margin:0}
+    .intro p{margin:12px 0 0;max-width:54ch;color:#474e59}
+    .intro svg{width:100%;max-height:126px}
+    .family{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(295px,100%),1fr));gap:14px}
+    .member,.task{background:#fff;padding:22px;border:1px solid #d5d8df;border-radius:8px}
+    .member h3{font-size:23px;letter-spacing:-.6px;margin:0}
+    .member p{margin:12px 0;border-top:1px solid #e1e4ec;padding-top:12px}
+    .member small{font-size:14px}
+    .member button,.task button{margin-top:12px}
+    .task{margin-bottom:16px}
+    .task h3{margin:0 0 10px;font-size:20px}
+    .task label{margin:12px 0}
+    .task img{display:block;width:min(100%,285px);image-rendering:pixelated;margin:12px 0}
+    .task [role=alert]:not(:empty){color:var(--error-color)}
+    .guided:focus,.bar:focus{outline:none}
+    .task ol{padding-left:22px}
+    .task li{margin:6px 0}
+    .tools{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0}
+    .tools button{margin:0}
+    .jump{position:sticky;top:0;z-index:1;background:#f7f7f8;padding:8px 0;display:flex;gap:8px}
+    .jump select{flex:1;min-width:0}
+    .jump button{flex-shrink:0}
+    main.simple #saved{font-size:14px}
+    @media(max-width:560px){
+      main{padding:18px 14px 48px}.intro{grid-template-columns:1fr;gap:0;margin:6px 0 20px}
+      .intro svg{display:none}.bar button,.jump button{font-size:14px;padding:9px;width:auto}
+      .route b{display:block}.route li{font-size:13px}.task,.member,section{padding:16px}
+      .bar{gap:4px}.jump select{font-size:14px}
+    }
     </style>
-    <main><h1>Kids Phone</h1><small>Development preview · Synthetic test households only</small><p id="error" role="alert"></p></main>`;
+    <main><h1>Kids Phone</h1><small>Development preview · Keep the phone with a parent during testing</small><p id="error" role="alert"></p></main>`;
     const el=(parent,tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;parent.append(node);return node};
     const main=root.querySelector("main");
     const err=()=>{
@@ -477,7 +528,43 @@ class KidsPanel extends HTMLElement {
         btn(box,"Refresh status",()=>this.refresh());
         return;
       }
-      if(d.setup){btn(main,"Designate me as first parent",async()=>{await call("claim");await this.refresh()});return}
+      const intro=(container,step,title,description)=>{
+        if(step){
+          const path=el(container,"ol");
+          path.className="route";
+          path.setAttribute("aria-label","Phone setup");
+          ["Parent","Child","Connect","Confirm"].forEach((label,i)=>{
+            const item=el(path,"li");
+            el(item,"b","0"+(i+1));
+            item.append(label);
+            if(i+1===step)item.setAttribute("aria-current","step");
+            if(i+1<step)item.className="done";
+          });
+        }
+        const banner=el(container,"div");
+        banner.className="intro";
+        const copy=el(banner,"div");
+        el(copy,"h2",title);
+        el(copy,"p",description);
+        banner.insertAdjacentHTML("beforeend",`<svg aria-hidden="true" viewBox="0 0 164 132" fill="none">
+          <circle cx="85" cy="66" r="60" fill="#e2e8fa"/>
+          <g stroke="#002fa7" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="55" y="9" width="63" height="114" rx="11" fill="#fff"/>
+            <path d="M78 18h17m-15 95h13"/>
+            <path d="M34 50 65 35l31 15v20Q96 90 65 104 34 90 34 70Z" fill="#002fa7"/>
+            <path d="m52 68 9 9 18-20" stroke="#fff" stroke-width="5"/>
+            <path d="M133 34h16m-8-8v16M21 89h10m-5-5v10"/>
+          </g></svg>`);
+      };
+      if(d.setup){
+        intro(main,1,"Set up Kids Phone","Start with your own Home Assistant account. You’ll choose a child and connect their phone next.");
+        const box=el(main,"div");
+        box.className="task";
+        el(box,"h3","Your parent account");
+        el(box,"p","You’ll be able to manage phones, approve requests and invite another parent.");
+        btn(box,"Designate me as first parent",async()=>{await call("claim");await this.refresh()});
+        return;
+      }
       if(d.recovery){
         const recovery=block("Recover parent access");
         el(recovery,"p","No active parent has all permissions. As the Home Assistant owner, you can restore full access to your account. This removes inactive accounts’ grants and pending enrollments. Confirmed phones and child settings stay in place.");
@@ -763,6 +850,10 @@ class KidsPanel extends HTMLElement {
       reportNotice(main);
       main.querySelector(".report-change")?.setAttribute("role","status");
       btn(main,"Refresh status",()=>this.refresh());
+      const refresh=main.lastElementChild;
+      const clearCodes=[];
+      const pairing=new Map(),confirmations=new Map(),devicePanels=new Map(),childPanels=new Map();
+      let addForm,parentPanel,familyPanel,profilesPanel;
       if(Object.keys(d.restorePhones||{}).length){
         el(main,"h2","Phones awaiting restore");
         el(main,"p","Review and save the child’s settings first. Keep previously revoked phones disconnected. Reconnect one phone at a time. On a trusted phone, unlock the agent with the offline PIN, choose Get restore code and refresh here.");
@@ -920,9 +1011,10 @@ class KidsPanel extends HTMLElement {
           pending(result);
         });
       };
-      el(main,"h2","Devices · policy "+d.revision);
+      const firstDevice=el(main,"h2","Devices · policy "+d.revision);
       for(const [id,v] of Object.entries(d.devices)){
         const b=block(v.child+" · "+id.slice(-8));
+        devicePanels.set(id,b);
         el(b,"p",v.confirmed?"Last report "+(v.last?new Date(v.last*1000).toLocaleString():"pending"):"Enter the latest code from the phone. If it disappeared, unlock parent mode on the phone and choose Get replacement code. The original three-minute deadline still applies.");
         if(v.rollbackDetected){
           el(b,"p","Sync blocked. This phone reported policy "+v.status.revision+" ahead of the server. Isolate Home Assistant and follow the backup restore procedure. Editing the policy cannot clear this hold.");
@@ -1329,13 +1421,15 @@ class KidsPanel extends HTMLElement {
           }
         }
         if(enroll&&!v.confirmed&&!d.children[v.child]?.zoneRestricted&&!d.children[v.child]?.zoneMissing){
-          const entry=field(b,"Confirmation code","", "password");
+          const form=el(b,"div");
+          confirmations.set(id,form);
+          const entry=field(form,"Confirmation code","", "password");
           entry.autocomplete="one-time-code";
           entry.spellcheck=false;
           entry.autocapitalize="none";
-          const message=el(b,"p","");
+          const message=el(form,"p","");
           message.setAttribute("role","alert");
-          btn(b,"Confirm phone",async()=>{
+          btn(form,"Confirm phone",async()=>{
             const confirmation=entry.value.trim().toLowerCase();
             if(!/^[0-9a-f]{8}$/.test(confirmation)){
               message.textContent="Enter eight characters using 0–9 and A–F. No attempt was used.";
@@ -1383,6 +1477,7 @@ class KidsPanel extends HTMLElement {
         const days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
         return "Weekly break "+(+match[1]+1)+" · "+rule.days.map(day=>days[day-1]).join(", ")+" · "+rule.start+"–"+rule.end;
       };
+      const beforeRequests=main.children.length;
       for(const [id,r] of Object.entries(d.requests||{})){
         if(r.kind==="install"){
           if(!["manage","profiles","unlock","updates","devices"].every(can) ||
@@ -1496,9 +1591,10 @@ class KidsPanel extends HTMLElement {
         btn(b,"Approve",()=>m.reportValidity()&&save("decision",{id,minutes:+m.value,approve:true}));
         btn(b,"Decline",()=>save("decision",{id,approve:false}));
       }
+      const requests=Array.from(main.children).slice(beforeRequests);
       const parse=v=>v.split(",").map(x=>x.trim()).filter(Boolean);
       if(can("contacts")){
-        const b=block("Shared family contacts");
+        const b=familyPanel=block("Shared family contacts");
         const n=field(b,"International numbers separated by commas",d.family.join(", "));
         btn(b,"Save family list",()=>save("family",{numbers:parse(n.value)}));
       }
@@ -1507,6 +1603,7 @@ class KidsPanel extends HTMLElement {
       const zoneNotice="Editing and pairing require Kids Phone location permission and Home Assistant access to the configured zones.";
       for(const [name,c] of Object.entries(d.children)){
         const b=block(name+" · "+c.profile);
+        childPanels.set(name,b);
         if(c.zoneRestricted){
           el(b,"p",zoneNotice);
           continue;
@@ -1608,12 +1705,67 @@ class KidsPanel extends HTMLElement {
         switchEditor(b,name,c);
         if(c.zoneMissing)el(b,"p","A configured zone is missing. Restore it in Home Assistant or update the school zone before pairing.");
         else if(enroll){
-          const l=field(b,"Local HTTPS address",location.origin);
-          const e=field(b,"External HTTPS address");
-          btn(b,"Pair phone",async()=>{
-            const {qr}=await call("pair",{child:name,hosts:[l.value,e.value]});
-            b.querySelector("img")?.remove();const img=el(b,"img");img.src=qr;img.alt="Single-use pairing code. Refresh status after scanning.";setTimeout(()=>img.remove(),180000);
-          })
+          const form=el(b,"div");
+          pairing.set(name,form);
+          const origin=value=>{
+            if(typeof value!=="string" || !/^https:\/\/[^/?#@\s\\]+\/?$/i.test(value))return "";
+            try{
+              const url=new URL(value);
+              if(!url.hostname || url.port==="0" || value.replace(/\/$/,"").endsWith(":"))return "";
+              return url.origin;
+            }catch{return ""}
+          };
+          const external=origin(this.h.config?.external_url);
+          const current=origin(location.origin);
+          const local=origin(this.h.config?.internal_url) || (current!==external?current:"");
+          const routes=el(form,"details");
+          const summary=el(routes,"summary");
+          routes.open=!local && !external;
+          el(routes,"small","Use an address for this Home Assistant that the phone can reach. One is enough. The phone tries the local address first.");
+          const l=field(routes,"Local HTTPS address",local,"url");
+          const e=field(routes,"External HTTPS address",external!==local?external:"","url");
+          const notice=el(form,"p");
+          notice.setAttribute("role","alert");
+          const code=el(form,"div");
+          let edit=0;
+          const clear=()=>{edit++;code.replaceChildren();notice.textContent=""};
+          clearCodes.push(clear);
+          const describe=()=>{
+            const addresses=[...new Set([l,e].map(input=>origin(input.value.trim())).filter(Boolean))];
+            summary.textContent=addresses.length?"Connect via "+addresses.join(" or "):"Set a Home Assistant address";
+          };
+          describe();
+          l.oninput=e.oninput=()=>{clear();describe()};
+          btn(form,"Pair phone",async()=>{
+            clear();
+            const version=edit;
+            const hosts=[];
+            for(const [input,label] of [[l,"local"],[e,"external"]]){
+              const value=input.value.trim();
+              if(!value)continue;
+              const host=origin(value);
+              if(!host){
+                notice.textContent="Check the "+label+" HTTPS address. Use only the server address and optional port, such as https://home.example.org:8123. Remove any dashboard path, sign-in details or query.";
+                routes.open=true;
+                input.focus();
+                return;
+              }
+              if(!hosts.includes(host))hosts.push(host);
+            }
+            if(!hosts.length){
+              notice.textContent="Enter at least one HTTPS address. Find your Home Assistant addresses in Settings → System → Network. Leave an unused field blank.";
+              routes.open=true;
+              l.focus();
+              return;
+            }
+            const {qr}=await call("pair",{child:name,hosts});
+            if(version!==edit)return;
+            const img=el(code,"img");
+            img.src=qr;
+            img.alt="Single-use pairing code. Refresh status after scanning.";
+            const guide=el(code,"small","Scan privately in Kids Phone Agent within three minutes. Refresh status here to confirm the phone.");
+            setTimeout(()=>{img.remove();guide.remove()},180000);
+          });
         }
       }
       if(can("manage")){
@@ -1623,7 +1775,7 @@ class KidsPanel extends HTMLElement {
           const toggle=select(events,"Send request events",{off:"Off",on:"On"},d.requestEvents?"on":"off");
           btn(events,"Save event preference",()=>save("request_events",{enabled:toggle.value==="on"}));
         }
-        const access=block("Parent permissions");
+        const access=parentPanel=block("Parent permissions");
         const user=field(access,"Home Assistant user ID");
         const choices=d.rights.map(right=>{
           const box=field(access,right,"","checkbox");
@@ -1636,17 +1788,60 @@ class KidsPanel extends HTMLElement {
           const rights=choices.filter(c=>c.box.checked).map(c=>c.right);
           if(confirm("Replace permissions for this user?"))await save("permissions",{user:user.value.trim(),rights});
         });
-        const b=block("Add a child");const n=field(b,"Display name");
-        const p=el(b,"select");p.ariaLabel="Profile";
+        const b=addForm=el(block("Add a child"),"div");
+        const n=field(b,"Display name");
+        n.maxLength=512;
+        n.placeholder="First name or nickname";
+        el(b,"label","Starting profile").htmlFor="start-profile";
+        const p=el(b,"select");p.ariaLabel="Profile";p.id="start-profile";
         const assignable=editableProfiles.filter(x=>editTexting || (d.profiles[x].texting??"approved")==="approved");
         assignable.forEach(x=>el(p,"option",x));
+        if(assignable.includes("Young Kids"))p.value="Young Kids";
+        const example=el(b,"small");
+        p.onchange=()=>{
+          const profile=d.profiles[p.value];
+          example.textContent=profile?.weekday!=null?profile.weekday+" min on weekdays · "+profile.weekend+" min on weekends":"";
+        };
+        p.onchange();
         if(assignable.length<editableProfiles.length)
           el(b,"small","Assigning a restricted texting profile requires profile and contact permissions.");
         if(!assignable.length){if(!editableProfiles.length)el(b,"small",zoneNotice);}
-        else btn(b,"Add child",()=>{if(d.children[n.value.trim()])throw Error();return save("child",{name:n.value.trim(),profile:p.value})});
+        else{
+          el(b,"small","Children added together start with the same profile.").className="expert";
+          const problem=el(b,"p");
+          problem.setAttribute("role","alert");
+          btn(b,"Add child",async()=>{
+            const children=n.value.split(",").map(x=>x.trim());
+            const chosen=p.value;
+            if(children.some(x=>!x || x.startsWith("_") || x.length>64)){
+              problem.textContent="Enter a name for each child. Remove any extra commas.";
+              return;
+            }
+            const keys=children.map(x=>x.toLowerCase());
+            if(new Set(keys).size!==children.length || Object.keys(d.children).some(x=>keys.includes(x.toLowerCase()))){
+              problem.textContent="One of these names is already in use. Choose a different nickname.";
+              return;
+            }
+            if(children.length===1)return save("child",{name:children[0],profile:chosen});
+            if(!confirm("Add "+children.join(", ")+" with the "+chosen+" profile? Each child will have separate phone settings."))return;
+            let revision=d.revision,added=0;
+            try{
+              for(const name of children){
+                await call("child",{name,profile:chosen,expectedRevision:revision});
+                added++;
+                revision++;
+              }
+            }catch(error){
+              if(generation===this.generation)problem.textContent="Confirmed "+added+" of "+children.length+". Refresh and check the family list before adding any remaining names.";
+              throw error;
+            }
+            await this.refresh();
+          });
+          n.oninput=()=>{problem.textContent="";b.querySelector("button").textContent=n.value.includes(",")?"Add children":"Add child"};
+        }
       }
       if(can("profiles")){
-        el(main,"h2","Starter profiles");
+        profilesPanel=el(main,"h2","Starter profiles");
         for(const [name,p] of Object.entries(d.profiles)){
           const holder=el(main,"section");
           const b=el(holder,"details");
@@ -1790,6 +1985,203 @@ class KidsPanel extends HTMLElement {
             if(confirm(review.join("\n")))await save("profile",{name,settings})});
         }
       }
+      if(!enroll || d.recovery || Object.keys(d.restorePhones||{}).length)return;
+      const tools=el(main,"nav");
+      tools.className="bar";
+      tools.setAttribute("aria-label","Dashboard views");
+      refresh.classList.add("quiet");
+      tools.append(refresh);
+      const guide=el(main,"div");
+      guide.className="guided";
+      const jump=el(main,"div");
+      jump.className="jump expert";
+      const destinations=el(jump,"select");
+      destinations.setAttribute("aria-label","Go to settings");
+      const targets=[];
+      const link=(label,target)=>{
+        const option=el(destinations,"option","Go to · "+label);
+        option.value=String(targets.push(target)-1);
+      };
+      for(const node of Array.from(main.children).slice(Array.from(main.children).indexOf(firstDevice))){
+        if([guide,tools,jump].includes(node))continue;
+        if(!requests.includes(node))node.classList.add("expert");
+        if(node.tagName==="SECTION")link(node.querySelector("strong,summary")?.textContent||"Settings",node);
+      }
+      main.insertBefore(tools,firstDevice);
+      main.insertBefore(guide,firstDevice);
+      main.insertBefore(jump,firstDevice);
+      const goto=node=>{
+        if(!node)return;
+        node.tabIndex=-1;
+        node.style.scrollMarginTop="80px";
+        node.focus({preventScroll:true});
+        node.scrollIntoView?.({block:"start"});
+      };
+      btn(jump,"Go to settings",()=>goto(targets[destinations.value]));
+      const moves=[];
+      const borrow=(node,place)=>{
+        const marker=document.createComment("original position");
+        node.before(marker);
+        place.append(node);
+        moves.push(()=>marker.replaceWith(node));
+      };
+      const reset=()=>{
+        for(const clear of clearCodes)clear();
+        for(const restore of moves.splice(0))restore();
+        guide.replaceChildren();
+      };
+      const mode=el(tools,"button");
+      mode.className="quiet";
+      const view=advanced=>{
+        this.advanced=advanced;
+        main.classList.toggle("simple",!advanced);
+        mode.textContent=advanced?"Family overview":"Advanced settings";
+        reset();
+        if(!advanced)overview();
+      };
+      const openSettings=node=>{
+        view(true);
+        goto(node);
+      };
+      const secondary=(parent,label,fn)=>{
+        btn(parent,label,fn);
+        parent.lastElementChild.classList.add("quiet");
+      };
+      const screen=(step,title,copy)=>{
+        reset();
+        intro(guide,step,title,copy);
+        const task=el(guide,"div");
+        task.className="task";
+        return task;
+      };
+      const back=place=>secondary(place,"Back to family",()=>{overview();goto(guide)});
+      const names=Object.keys(d.children);
+      const devices=Object.entries(d.devices);
+      const pending=devices.filter(([id,v])=>!v.confirmed && confirmations.has(id));
+      const connect=(name,automatic=false)=>{
+        const task=screen(3,"Connect "+name+"’s phone","Keep the phone nearby. You’ll need Kids Phone Agent and Kids Phone installed on it.");
+        const steps=el(task,"ol");
+        el(steps,"li","Open Kids Phone Agent. Set a private parent PIN and check that you can unlock offline.");
+        el(steps,"li","Choose Pair phone below. In the agent, tap Scan Home Assistant QR.");
+        el(steps,"li","Once the phone shows a code, refresh here to enter it.");
+        borrow(pairing.get(name),task);
+        secondary(task,"I scanned the code",()=>this.refresh());
+        if(!automatic){back(task);goto(guide)}
+      };
+      const newChild=()=>{
+        const task=screen(2,"Who’s getting a phone?","Enter a name or a list of siblings separated by commas. You can change each child’s settings later.");
+        borrow(addForm,task);
+        if(names.length)back(task);
+      };
+      const full=["manage","profiles","unlock","location","updates","devices","contacts"];
+      const parents=async()=>{
+        const task=screen(0,"Parents","Use existing Home Assistant accounts. A full parent can manage all children, approve requests and grant access to other people.");
+        const list=el(task,"div");
+        list.textContent="Loading accounts…";
+        back(task);
+        let users=[];
+        try{
+          const result=await this.h.callWS({type:"config/auth/list"});
+          if(generation!==this.generation || !task.isConnected)return;
+          users=result.filter(u=>u.is_active && !u.system_generated && u.name && u.id);
+        }catch{
+          list.textContent="Only a Home Assistant administrator can list accounts. You can still review individual permissions in advanced settings.";
+          secondary(task,"Review permissions",()=>openSettings(parentPanel));
+          return;
+        }
+        list.replaceChildren();
+        const names=new Set();
+        const duplicate=new Set();
+        for(const u of users){
+          if(names.has(u.name))duplicate.add(u.name);
+          names.add(u.name);
+        }
+        for(const u of users){
+          const current=d.permissions[u.id]||[];
+          const mine=u.id===this.h.user?.id;
+          const row=el(list,"p");
+          el(row,"strong",u.name+(mine?" (you)":""));
+          const complete=full.every(r=>current.includes(r));
+          el(row,"small",complete?"Full parent":current.length?"Custom permissions":"No Kids Phone access");
+          if(duplicate.has(u.name))el(row,"small","Duplicate display name. Check the account ID in advanced settings.");
+          else if(!mine && !complete){
+            btn(row,"Make "+u.name+" a full parent",async()=>{
+              if(!confirm("Give "+u.name+" full control of Kids Phone for every child? This includes managing other parents."))return;
+              const fresh=await this.h.callWS({type:"config/auth/list"});
+              if(generation!==this.generation || !task.isConnected)return;
+              const matches=fresh.filter(account=>account.is_active && !account.system_generated && account.name===u.name);
+              if(matches.length!==1 || matches[0].id!==u.id)throw Error();
+              await save("permissions",{user:u.id,rights:full});
+            });
+          }
+        }
+        secondary(task,"Individual permissions",()=>openSettings(parentPanel));
+      };
+      const overview=()=>{
+        reset();
+        if(!names.length && addForm){newChild();return}
+        if(pending.length){
+          intro(guide,4,"Confirm the phone","Match the child and the phone before entering the eight characters shown in Kids Phone Agent.");
+          for(const [id,v] of pending){
+            const task=el(guide,"div");
+            task.className="task";
+            el(task,"h3",v.child+" · "+id.slice(-8));
+            borrow(confirmations.get(id),task);
+            secondary(task,"Trouble pairing?",()=>openSettings(devicePanels.get(id)));
+          }
+        }else if(!devices.length && names.length===1 && pairing.has(names[0])){
+          connect(names[0],true);
+          secondary(guide,"Add another child",newChild);
+          return;
+        }else{
+          intro(guide,devices.length?0:3,devices.length?"Your family":"Choose a child to connect",
+            devices.length?"Check the last phone report or change a child’s settings.":"Choose Connect phone on the card for the child using your test phone.");
+        }
+        if(requests.length){
+          el(guide,"h2","Requests");
+          for(const item of requests)borrow(item,guide);
+        }
+        const grid=el(guide,"div");
+        grid.className="family";
+        for(const name of names){
+          const child=d.children[name];
+          const card=el(grid,"article");
+          card.className="member";
+          el(card,"h3",name);
+          el(card,"small",child.profile);
+          const phones=devices.filter(([,v])=>v.child===name);
+          if(!phones.length)el(card,"p","No phone connected");
+          for(const [id,v] of phones){
+            const state=v.rollbackDetected?"Sync blocked":!v.confirmed?"Waiting for confirmation":
+              !v.status?"Waiting for first report":v.freshness!=="recent"?"Report out of date":
+              v.status.revision!==d.revision?"Waiting for updated settings":
+              v.status.parent===true?"Parent mode":v.status.owner===false?"Ordinary install · limited controls":
+              v.status.kiosk===true?"Kiosk reported locked":"Check kiosk status";
+            el(card,"p",state);
+            if(v.last)el(card,"small","Last report "+new Date(v.last*1000).toLocaleString());
+            secondary(card,phones.length>1?"Phone details · "+id.slice(-8):"Phone details",()=>openSettings(devicePanels.get(id)));
+          }
+          if(child.zoneRestricted || child.zoneMissing)el(card,"small","Check zone access before pairing.");
+          else if(pairing.has(name)){
+            const pair=()=>connect(name);
+            if(!phones.length)btn(card,"Connect phone",pair);
+            else if(phones.every(([,v])=>v.confirmed))secondary(card,"Pair another phone",pair);
+          }
+          if(!child.zoneRestricted)secondary(card,"Child settings",()=>openSettings(childPanels.get(name)));
+        }
+        const shortcuts=el(guide,"div");
+        shortcuts.className="tools";
+        if(addForm)secondary(shortcuts,"Add another child",()=>{newChild();goto(guide)});
+        if(familyPanel)secondary(shortcuts,"Approved numbers",()=>openSettings(familyPanel));
+
+        if(profilesPanel)secondary(shortcuts,"Screen time & apps",()=>openSettings(profilesPanel));
+      };
+      if(parentPanel && full.every(can) && this.h.user?.is_admin){
+        secondary(tools,"Parents",async()=>{if(this.advanced)view(false);await parents();goto(guide)});
+        tools.append(mode);
+      }
+      mode.onclick=()=>{view(!this.advanced);goto(tools)};
+      view(Boolean(this.advanced));
     }catch{err()}
   }
 }

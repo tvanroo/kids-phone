@@ -4,6 +4,15 @@ Use a disposable emulator with no SIM or personal account and a separate, dispos
 
 After pairing and syncing both current apps, test the [optional automation examples](docs/automation.md) in the disposable instance. Keep the examples disabled during upgrades and rollback. Cancel outstanding profile switches and rewards, disable pause rules and sync each phone before changing versions.
 
+## Start with the family overview
+
+1. Open **Kids Phone** in the Home Assistant sidebar with your usual account. On a new household, use the owner account to select **Designate me as first parent**.
+2. To share management, open **Parents** from a Home Assistant administrator account with full Kids Phone rights. Check the account name before granting full access. Use **Advanced settings** for individual permissions. A second parent can use their regular Home Assistant account.
+3. Enter a nickname or a comma-separated list of siblings. Choose a starting profile and select **Add child** or **Add children**. Each addition is saved separately. If interrupted, refresh and add only the missing names.
+4. Select **Connect phone** for the intended child. For a single child, the pairing page opens automatically. Check the suggested HTTPS server address before creating the QR. One working HTTPS address is enough. Never add a dashboard path or sign-in details.
+5. Scan with **Kids Phone Agent**, select **I scanned the code**, then enter the eight characters from the phone. Choose **Sync now** in the agent. Refresh the dashboard to see what the phone has actually reported.
+6. **Advanced settings** contains the original editors, with a section selector for faster navigation. Choose **Family overview** to return. A current report alone cannot verify kiosk enforcement.
+
 ## Build a matched local bundle
 
 Start from a reviewed clean checkout of one commit. Use Python 3.13, JDK 21 and Gradle 9.5.1. Set ANDROID_HOME to an Android SDK with platform 37.0, build tools 37.0.0 and platform tools. Add adb to PATH. Keep both apps on one development signing identity. Never distribute its private key.

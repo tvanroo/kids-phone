@@ -61,9 +61,24 @@ async def exercise(root):
                     await page.locator('input[type="password"]').press("Enter")
                     stage="first parent"
                     await page.get_by_role("button",name="Designate me as first parent").click()
+                    stage="designate a second parent"
+                    await page.get_by_role("button",name="Parents",exact=True).click()
+                    guest=next(u for u in await hass.auth.async_get_users() if u.name=="Test Guest")
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await page.get_by_role("button",name="Make Test Guest a full parent",exact=True).click()
+                    await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
+                    household=await call("read")
+                    assert set(household["permissions"][guest.id])==set(household["rights"])
+                    await call("permissions",user=guest.id,rights=[])
+                    await page.get_by_role("button",name="Refresh status",exact=True).click()
+                    print("PASS full parent by active Home Assistant account name",flush=True)
                     stage="create child"
+                    await page.get_by_role("heading",name="Who’s getting a phone?").wait_for()
+                    assert not await page.get_by_text("Parent permissions",exact=True).is_visible()
                     await page.get_by_label("Display name").fill("Demo")
                     await page.get_by_role("button",name="Add child",exact=True).click()
+                    await page.get_by_role("heading",name="Connect Demo’s phone").wait_for()
+                    await page.get_by_role("button",name="Advanced settings",exact=True).click()
                     await page.get_by_text("Demo · Young Kids",exact=True).wait_for()
                     assert "Demo" in (await call("read"))["children"]
                     stage="child override"
@@ -226,6 +241,16 @@ async def exercise(root):
                     print("PASS mobile pause authorization, activation, stop and disable",flush=True)
                     stage="mobile pairing"
                     await page.set_viewport_size({"width":375,"height":812})
+                    await page.get_by_role("button",name="Family overview",exact=True).click()
+                    await page.get_by_role("heading",name="Connect Demo’s phone").wait_for()
+                    local=page.get_by_label("Local HTTPS address",exact=True)
+                    external=page.get_by_label("External HTTPS address",exact=True)
+                    await page.locator("summary").filter(has_text="Connect via").first.click()
+                    await local.fill("http://home.example.org:8123")
+                    await page.get_by_role("button",name="Pair phone",exact=True).click()
+                    await page.get_by_text("Check the local HTTPS address",exact=False).wait_for()
+                    await local.fill("")
+                    await external.fill(origin)
                     # Keep the generated ticket in memory. Android independently exercises QR decoding.
                     import segno
                     from unittest.mock import patch
@@ -266,6 +291,9 @@ async def exercise(root):
                     await field.fill(code.upper())
                     await submit.click()
                     await page.get_by_text("Phone confirmed.",exact=False).wait_for()
+                    await page.get_by_role("heading",name="Your family").wait_for()
+                    await page.get_by_role("button",name="Phone details",exact=True).click()
+                    print("PASS guided child setup, HTTPS validation, pairing, confirmation and phone details",flush=True)
                     stage="mobile texting controls"
                     approved_number="+1"+"2025550111"
                     async def refresh_family(numbers):
@@ -595,6 +623,7 @@ async def exercise(root):
                     other=await context.new_page()
                     other.set_default_timeout(15000)
                     await other.goto(origin+"/kids-phone")
+                    await other.get_by_role("button",name="Advanced settings",exact=True).click()
                     other_minutes=other.get_by_label("Offline parent minutes").first
                     await other_minutes.fill("9")
                     await page.get_by_label("Offline parent minutes").first.fill("10")
@@ -767,8 +796,14 @@ async def exercise(root):
                     await separate.close()
                     print("PASS restricted guardian login, approval and automatic lock after permission withdrawal",flush=True)
                     stage="mobile profile switch preview"
-                    for sibling in ("Second","Third"):
-                        await call("child",name=sibling,profile="Young Kids")
+                    await page.reload()
+                    await page.get_by_role("button",name="Add another child",exact=True).click()
+                    await page.get_by_label("Display name").fill("Second, Third")
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await page.get_by_role("button",name="Add children",exact=True).click()
+                    await page.locator("article.member").nth(2).wait_for()
+                    assert {"Second","Third"}<=set((await call("read"))["children"])
+                    print("PASS add siblings together from the family overview",flush=True)
                     overrides={"weekday":23,"offlineMinutes":7}
                     contacts=["+1"+"2025550119"]
                     await call("child",name="Demo",profile="Young Kids",numbers=contacts,overrides=overrides)
@@ -777,6 +812,9 @@ async def exercise(root):
                     assert prior["school"]["zone"]==zone and prior["weekday"]==23
                     # Native zone changes can lock the previous dashboard until it reloads.
                     await page.reload()
+                    await page.get_by_role("heading",name="Your family").wait_for()
+                    assert await page.locator("kids-phone-panel article.member").count()==3
+                    await page.get_by_role("button",name="Advanced settings",exact=True).click()
                     await child.get_by_text("Profile automation · Off",exact=True).click()
                     await child.get_by_label("Target profile").select_option("Teens")
                     await child.get_by_role("button",name="Preview switch",exact=True).click()
