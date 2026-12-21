@@ -1,0 +1,84 @@
+"""Android transport adapter. Only the isolated TLS harness enables enrollment."""
+from contextlib import closing
+import json
+import sqlite3
+
+from custom_components.kids_phone.policy import Household, digest, require
+
+
+def routes(con):
+    con.execute("CREATE TABLE IF NOT EXISTS routes (kind TEXT, id TEXT, tenant TEXT, PRIMARY KEY(kind,id))")
+
+
+def update_routes(con, tenant, state):
+    routes(con)
+    con.execute("DELETE FROM routes WHERE tenant=?", (tenant,))
+    for kind, items in (("ticket", state.get("tickets",{})), ("device",state["home"]["devices"])):
+        con.executemany("INSERT INTO routes VALUES(?,?,?)", ((kind,k,tenant) for k in items))
+
+
+def manage(con, tenant, state, data, hosts):
+    import segno
+    engine = Household(state["home"])
+    engine.tickets = state.get("tickets",{})
+    op = data["op"]
+    if op == "pair":
+        require(hosts)
+        raw = engine.admin("owner",op,dict(child=data["child"],hosts=hosts))
+        result = {"qr":segno.make(json.dumps(raw,separators=(",",":"))).png_data_uri(scale=5)}
+    elif op == "confirm":
+        result = engine.admin("owner",op,dict(device=data["device"],confirmation=data["confirmation"]))
+    else:
+        require(op == "revoke")
+        result = engine.admin("owner",op,dict(device=data["device"]))
+    state["tickets"] = engine.tickets
+    update_routes(con, tenant, state)
+    return result
+
+
+def sync(db, device, proof, body, now):
+    from .service import active
+    require(type(body) is dict and type(device) is str and type(proof) is str)
+    lookup = ("ticket",digest(body["ticket"])) if "ticket" in body else ("device",device)
+    with closing(sqlite3.connect(db,isolation_level=None)) as con:
+        con.execute("BEGIN IMMEDIATE")
+        routes(con)
+        row = con.execute("SELECT tenant,state FROM routes JOIN homes USING(tenant) WHERE kind=? AND id=?",
+                          lookup).fetchone()
+        require(row)
+        tenant, state = row[0], json.loads(row[1])
+        require(active(state["plan"],now))
+        engine = Household(state["home"])
+        engine.tickets = state.get("tickets",{})
+        reply = engine.phone(device, proof, body)
+        if lookup[0] == "ticket":
+            state["tickets"] = engine.tickets
+            update_routes(con,tenant,state)
+        con.execute("UPDATE homes SET state=? WHERE tenant=?", (json.dumps(state),tenant))
+        con.commit()
+        return reply
+
+
+def summary(home, now):
+    result = {}
+    for device, record in home["devices"].items():
+        if not record["confirmed"] and record["expires"] <= now:
+            continue
+        report = record.get("status",{})
+        if not record["confirmed"]:
+            label = "Awaiting code"
+        elif not 0 <= now - record.get("last",0) < 900:
+            label = "Waiting for a recent report"
+        elif report.get("revision") != home["revision"]:
+            label = "Settings pending"
+        elif report.get("parent") is True:
+            label = "Parent mode"
+        elif report.get("owner") is False:
+            label = "Ordinary install · kids can leave the launcher"
+        elif (all(report.get(k) is True for k in ("owner","managed","home","kiosk","activityGuard","systemGuard"))
+              and report.get("parent") is False and report.get("lockInterrupted") is False):
+            label = "Phone reported a locked kiosk"
+        else:
+            label = "Kiosk safeguards unconfirmed"
+        result[device] = dict(child=record["child"],confirmed=record["confirmed"],status=label)
+    return result

@@ -81,7 +81,7 @@ def identify(con, data, now):
     return name,tenant,role,key,recovery
 
 
-def dispatch(db, cookie, data, now):
+def dispatch(db, cookie, data, now, hosts=()):
     op = data["op"]
     with closing(sqlite3.connect(db,isolation_level=None)) as con:
         con.execute("BEGIN IMMEDIATE")
@@ -101,7 +101,7 @@ def dispatch(db, cookie, data, now):
                 return {"signedOut": True}, ""
             name,tenant,role = who
         require(op != "tick")
-        require(role == "owner" or op == "read" or role == "parent" and op in ("child","contact"))
+        require(role == "owner" or op == "read" or role == "parent" and op in ("child","contact","review","rules"))
         if op in ("invite","remove"):
             target = username(data)
             require(name != target)
@@ -117,7 +117,7 @@ def dispatch(db, cookie, data, now):
                                (target,tenant)).rowcount:
                     con.execute("DELETE FROM sessions WHERE name=?",(target,))
             data = {"op":"read"}
-        result = transact(con,tenant,data,now)
+        result = transact(con,tenant,data,now,hosts)
         result.update(user=name,role=role)
         if recovery:
             result["recovery"] = recovery

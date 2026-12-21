@@ -69,7 +69,7 @@ function render(s) {
       return card;
     }));
   }
-  cards("people",kids.map(k=>k+" · "+s.children[k].profile+" · No phone paired"));
+  familyControls(s,kids);
   cards("book",s.contacts.map(c=>[c.name,c.number,c.address,c.child || "Whole family"].filter(Boolean).join(" · ")));
   cards("history",(s.events||[]).slice().reverse().map(([event,cents,when])=>
     date(when)+" · "+event+(cents ? " · "+money(cents) : "")));
@@ -146,3 +146,78 @@ el("export").onclick=()=>{
 };
 tab("family");
 send("read");
+
+function append(parent,kind,text){
+  const node=document.createElement(kind);
+  node.textContent=text;
+  parent.append(node);
+  return node;
+}
+function control(parent,text,action){
+  const button=append(parent,"button",text);
+  button.type="button";
+  button.onclick=action;
+}
+function editRules(child,rules){
+  const form=el("rules");
+  form.hidden=false;
+  el("ruleTitle").textContent=child+" · Daily routine";
+  const apps={...rules.apps};
+  for(const name of ["texting","weekdayStart","weekendStart","end"]) form.elements[name].value=rules[name];
+  el("package").value="";
+  el("appList").replaceChildren();
+  for(const [pkg,mode] of Object.entries(apps)){
+    const row=append(el("appList"),"div",pkg+" · "+mode+" ");
+    control(row,"Remove",()=>{delete apps[pkg];row.remove();});
+  }
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const changes=Object.fromEntries(new FormData(form));
+    const pkg=el("package").value.trim();
+    changes.apps=pkg?{...apps,[pkg]:el("mode").value}:apps;
+    send("rules",{child,changes});
+  };
+  form.scrollIntoView({block:"start"});
+}
+el("closeRules").onclick=()=>el("rules").hidden=true;
+el("refresh").onclick=()=>send("read");
+function familyControls(s,kids){
+  el("rules").hidden=true;
+  const edit=s.available && s.role!=="viewer";
+  const owner=edit && s.role==="owner";
+  el("pending").replaceChildren();
+  if(edit) for(const [request,c] of Object.entries(s.suggestions)){
+    const row=append(el("pending"),"article","");
+    append(row,"h2",c.child+" wants to add "+c.name);
+    append(row,"p",c.number+" "+c.address);
+    for(const [choice,label] of [["child","Approve for "+c.child],["family","Approve for family"],["decline","Decline"]])
+      control(row,label,()=>send("review",{request,choice}));
+  }
+  el("people").replaceChildren();
+  if(s.action.qr){
+    const img=append(el("people"),"img","");
+    img.src=s.action.qr;
+    img.alt="Scan in parent mode, then refresh for confirmation";
+  }
+  if(s.action.ok===false)append(el("people"),"p","Incorrect confirmation. Attempts left "+s.action.remaining);
+  for(const child of kids){
+    const card=append(el("people"),"article","");
+    append(card,"h2",child);
+    append(card,"p",s.children[child].profile+" · Texting "+s.rules[child].texting+" · Bedtime "+s.rules[child].end);
+    const phones=Object.entries(s.phones).filter(([,d])=>d.child===child);
+    if(!phones.length)append(card,"p","No phone paired");
+    for(const [device,d] of phones){
+      append(card,"p",device.slice(-6)+" · "+d.status);
+      if(!owner) continue;
+      if(!d.confirmed){
+        const code=append(append(card,"label","Code on phone"),"input","");
+        code.inputMode="numeric";
+        code.maxLength=8;
+        control(card,"Confirm phone",()=>send("confirm",{device,confirmation:code.value}));
+      }
+      control(card,"Disconnect",()=>confirmAction("Disconnect phone?","Locally saved settings will remain.","Disconnect",()=>send("revoke",{device})));
+    }
+    if(edit)control(card,"Edit rules",()=>editRules(child,s.rules[child]));
+    if(owner && s.enrollment) control(card,"Pair test phone",()=>send("pair",{child}));
+  }
+}

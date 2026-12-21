@@ -2,6 +2,7 @@
 from calendar import isleap
 from datetime import datetime, timezone
 import json
+from . import phones
 import secrets
 import sqlite3
 from contextlib import closing
@@ -54,7 +55,8 @@ def request(db, tenant, data, now):
         return result
 
 
-def transact(con, tenant, data, now):
+def transact(con, tenant, data, now, hosts=()):
+    action = {}
     con.execute("CREATE TABLE IF NOT EXISTS homes (tenant TEXT PRIMARY KEY, state TEXT)")
     con.execute("CREATE TABLE IF NOT EXISTS journal (tenant TEXT, period TEXT, event TEXT, cents INTEGER, "
                 "at INTEGER, PRIMARY KEY(tenant,period,event))")
@@ -109,7 +111,24 @@ def transact(con, tenant, data, now):
             else:
                 require(data["revision"] == home["revision"])
                 engine = Household(home)
-                if op == "child":
+                if op in ("pair","confirm","revoke"):
+                    action = phones.manage(con,tenant,state,data,hosts)
+                elif op == "rules":
+                    child = home["children"][data["child"]]
+                    changes = data["changes"]
+                    require(type(changes) is dict and changes and
+                            set(changes) <= {"apps","texting","weekdayStart","weekendStart","end"})
+                    require(type(changes.get("apps",{})) is dict)
+                    overrides = {**child["overrides"],**changes}
+                    engine.admin("owner","child",dict(name=data["child"],profile=child["profile"],overrides=overrides))
+                elif op == "review":
+                    item = home["suggestions"][data["request"]]
+                    choice = data["choice"]
+                    require(choice in ("decline","family","child"))
+                    engine.admin("owner","directory",dict(**item, request=data["request"],
+                        action="decline" if choice=="decline" else "save",family=choice=="family",
+                        expectedRevision=home["revision"]))
+                elif op == "child":
                     require(data["name"].strip() not in home["children"])
                     engine.admin("owner", "child", dict(name=data["name"], profile=data["profile"]))
                 elif op == "contact":
@@ -122,6 +141,10 @@ def transact(con, tenant, data, now):
     state["plan"] = plan
     con.execute("INSERT OR REPLACE INTO homes VALUES(?,?)", (tenant, json.dumps(state)))
     events = con.execute("SELECT event,cents,at FROM journal WHERE tenant=? ORDER BY rowid", (tenant,)).fetchall()
-    return dict(plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
+    rules = {child:{field:values.get("overrides",{}).get(field,home["profiles"][values["profile"]][field])
+                    for field in ("apps","texting","weekdayStart","weekendStart","end")}
+             for child,values in home["children"].items()}
+    return dict(rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
+                suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
                 price=ANNUAL, profiles=PRESETS, events=events, revision=home["revision"],
                 children=home["children"], contacts=home.get("directory", {}).get("entries", []))

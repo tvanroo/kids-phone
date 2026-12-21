@@ -32,3 +32,9 @@ From the repository root, run `python3 -m hosted.preview` and open the printed l
 The preview uses simulated payments and reminder entries. It cannot charge, send email, enroll devices or connect to a real household. Local export contains only children and contact data in plain JSON. It is unsuitable for real data or cloud deployment. The existing HA distribution is unchanged.
 
 Run `python3 -m pytest -q tests/test_hosted.py tests/test_identity.py`. With Playwright and Chromium available run `PYTHONPATH=. python3 tests/hosted_browser.py`. Set CHROME_BIN to a local Chrome executable when needed. Tests advance the clock on the server only.
+
+### H3 staging evidence
+
+Use Edit rules to change a child's texting mode, opening hours, bedtime and app rules. Parent approval of a phone contact can grant individual or family access. Device reports distinguish pending policy from current reported kiosk state. Use Refresh status for updates. This is a subset of the HA controls. Native location and complete parity remain open.
+
+The browser-only preview deliberately disables enrollment. The TLS harness enables it with isolated addresses. With two disposable KidsPair AVDs running on 5586 and 5588, install the debug Agent, Launcher and Agent instrumentation packages. Run `PYTHONPATH=. python tests/hosted_android.py` with the test dependencies and adb available. The test starts its own short-lived TLS endpoint, pairs separate households, confirms each challenge and checks the Agent's applied revision. No HA process or real device is required.

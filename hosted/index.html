@@ -17,7 +17,16 @@
 <div id="account"></div><button class="quiet" id="logout">Sign out</button>
 <article id="notice" hidden><p id="instructions"></p><code id="once"></code><br><button id="hide">Done</button></article>
 <nav><button data-tab="family">Family</button><button data-tab="contacts">Contacts</button><button data-tab="parents">Parents</button><button data-tab="billing">Subscription</button></nav>
-<section id="family"><h1>Your family</h1><p id="status"></p><div id="people"></div>
+<section id="family"><h1>Your family</h1><p id="status"></p><button class="quiet" id="refresh">Refresh status</button><div id="pending"></div><div id="people"></div>
+<form id="rules" hidden><h2 id="ruleTitle"></h2>
+<label>Texting<select name="texting"><option value="approved">Approved contacts</option><option value="receive">Receive only</option><option value="off">Off</option></select></label>
+<label>Weekday opening<input type="time" required name="weekdayStart"></label>
+<label>Weekend opening<input type="time" required name="weekendStart"></label>
+<label>Bedtime<input type="time" required name="end"></label>
+<h2>Apps</h2><div id="appList"></div>
+<label>Android package<input id="package" placeholder="org.example.reader"></label>
+<label>New app rule<select id="mode"><option value="allow">Allow</option><option value="hide">Hide</option><option value="block">Block</option><option value="ask">Ask a parent</option></select></label>
+<button>Save rules</button><button type="button" class="quiet" id="closeRules">Close</button></form>
 <form id="child"><h2>Add a child</h2><label>First name<input name="name" required maxlength="64"></label>
 <label>Starting profile<select name="profile" id="profiles"></select></label><button>Add child</button></form>
 <details><summary>Integrations</summary><p>Home Assistant is optional. Linking is unavailable in this preview.</p></details></section>

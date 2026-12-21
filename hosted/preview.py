@@ -11,6 +11,7 @@ import time
 from threading import Event, Thread
 
 from .service import request
+from .phones import sync
 
 ROOT = Path(__file__).parent
 
@@ -23,7 +24,7 @@ class Preview(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; "
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; "
                          "base-uri 'none'; form-action 'none'; object-src 'none'")
         if cookie is not None:
             self.send_header("Set-Cookie", f"kp_parent={cookie}; Path=/; HttpOnly; SameSite=Strict")
@@ -31,7 +32,7 @@ class Preview(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def valid(self):
-        return self.headers.get("Host") == self.server.origin.removeprefix("http://")
+        return self.headers.get("Host") in self.server.authorities
 
     def session(self):
         cookies = SimpleCookie(self.headers.get("Cookie", ""))
@@ -39,7 +40,7 @@ class Preview(BaseHTTPRequestHandler):
         return item.value if item else ""
 
     def do_GET(self):
-        if not self.valid():
+        if self.server.phone_only or not self.valid():
             return self.send_error(403)
         if self.path == "/":
             return self.send((ROOT / "index.html").read_bytes(), "text/html")
@@ -49,6 +50,16 @@ class Preview(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
+        if self.server.phone_only:
+            try:
+                size = int(self.headers["Content-Length"])
+                if not self.valid() or self.path != "/api/kids_phone/sync" or not 0 < size <= 16384:
+                    raise ValueError
+                reply = sync(self.server.db,self.headers["X-Device"],self.headers["X-Device-Proof"],
+                             json.loads(self.rfile.read(size)),self.server.clock())
+            except (ValueError,TypeError,KeyError,AttributeError,PermissionError,sqlite3.IntegrityError):
+                return self.send_error(403)
+            return self.send(json.dumps(reply).encode(),"application/json")
         key = self.session()
         if not (self.valid() and self.path == "/api" and
                 self.headers.get("Origin") == self.server.origin and
@@ -61,8 +72,8 @@ class Preview(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if data["op"] == "tick":
                 raise ValueError
-            result, cookie = dispatch(self.server.db, key, data, self.server.clock())
-        except (KeyError, ValueError, TypeError, AttributeError):
+            result, cookie = dispatch(self.server.db, key, data, self.server.clock(), self.server.hosts)
+        except (KeyError, ValueError, TypeError, AttributeError, PermissionError, AssertionError):
             return self.send_error(400)
         self.send(json.dumps(result).encode(), "application/json", cookie)
 
@@ -82,12 +93,18 @@ def schedule(server):
                 continue
 
 
-def serve(db, port=0):
+def serve(db, port=0, *, tls=None, hosts=()):
     server = ThreadingHTTPServer(("127.0.0.1", port), Preview)
     server.db = db
+    server.phone_only = tls is not None
+    server.hosts = hosts
     server.clock = lambda: int(time.time())
     initialize(db)
     server.origin = f"http://127.0.0.1:{server.server_port}"
+    if tls:
+        server.socket = tls.wrap_socket(server.socket, server_side=True)
+        server.origin = server.origin.replace("http:", "https:")
+    server.authorities = {server.origin.split("://")[1]}
     return server
 
 

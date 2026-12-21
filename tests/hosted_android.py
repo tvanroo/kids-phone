@@ -1,0 +1,78 @@
+"""Exercise the standalone TLS service on two preinstalled disposable KidsPair AVDs."""
+import asyncio
+import json
+import secrets
+import ssl
+import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+
+import trustme
+
+from hosted.identity import dispatch
+from hosted.preview import serve
+from test_pairing import adb
+
+
+async def run(db, server, ca):
+    hosts = ["https://127.0.0.1:18463","https://127.0.0.1:18464"]
+    server.authorities = {url.split("://")[1] for url in hosts}
+    test_run = secrets.token_hex(8)
+    accounts = []
+    async def step(port, op, **kwargs):
+        payload = json.dumps(dict(run=test_run,ca=ca.cert_pem.bytes().decode(),**kwargs)).encode()
+        await adb(port,"exec-in","run-as org.kidsphone.agent sh -c 'umask 077; mkdir -p files && cat > files/pair-test'",data=payload)
+        result = await adb(port,"shell","am","instrument","-w","-e","class","org.kidsphone.agent.PairingTest",
+                           "-e","pairStep",op,"org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner")
+        if b"OK (1 test)" not in result:
+            import re
+            lines = re.findall(rb"PairingTest.kt:[0-9]+",result)
+            raise RuntimeError(f"Hosted Android step {op} failed {lines[:2]}")
+
+    forwarded = []
+    try:
+        for port in (5586,5588):
+            assert (await adb(port,"emu","avd","name")).splitlines()[0] == b"KidsPair"
+            assert (await adb(port,"shell","getprop","sys.boot_completed")).strip() == b"1"
+            for local in ("tcp:18463","tcp:18464"):
+                await adb(port,"reverse","--no-rebind",local,f"tcp:{server.server_port}")
+                forwarded.append((port,local))
+            result, cookie = dispatch(db,"",dict(op="register",name="demo"+str(port),
+                                      phrase=secrets.token_urlsafe(24)),int(time.time()))
+            def command(op, **fields):
+                return dispatch(db,cookie,dict(op=op,period=result["plan"]["id"],revision=result["revision"],
+                                              **fields),int(time.time()),hosts)[0]
+            result = command("child",name="Demo",profile="Young Kids")
+            result = command("contact",child="Demo",name="Sample",family=True,number="+1"+"20255501"+str(port)[-2:])
+            result = command("pair",child="Demo")
+            await step(port,"pair",png=result["action"]["qr"].split(",",1)[1])
+            confirmation = await adb(port,"exec-out","run-as","org.kidsphone.agent","cat","files/fixture-confirm")
+            result = command("read")
+            device, = result["phones"]
+            result = command("confirm",device=device,confirmation=confirmation.decode())
+            assert result["action"]["ok"]
+            await step(port,"sync",expected=60)
+            await step(port,"sync",expected=60)
+            result = command("read")
+            assert "Ordinary install" in result["phones"][device]["status"]
+            accounts.append(device)
+        assert len(set(accounts)) == 2
+        print("PASS two hosted household QR enrollments, confirmations and policy reports over TLS")
+    finally:
+        for port,local in forwarded:
+            await adb(port,"reverse","--remove",local)
+
+
+if __name__ == "__main__":
+    ca = trustme.CA()
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ca.issue_cert("127.0.0.1").configure_cert(tls)
+    with TemporaryDirectory() as folder:
+        db = Path(folder)/"demo.sqlite"
+        with serve(db,tls=tls) as server:
+            Thread(target=server.serve_forever,daemon=True).start()
+            try:
+                asyncio.run(run(db,server,ca))
+            finally:
+                server.shutdown()
