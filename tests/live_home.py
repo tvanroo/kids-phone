@@ -48,11 +48,13 @@ async def instance(root,claim=True,with_reminder=False,installer=None):
             assert bedtime["initial_state"] is False
             bedtime["actions"][0]["data"]["rule"]=(root/".pause-test").read_text()
             examples.append(bedtime)
-            reward=yaml.safe_load(guide.split("```yaml",3)[3].split("```",1)[0])
-            assert reward["initial_state"] is False
-            reward["actions"][0]["data"]["rule"]=(root/".reward-test").read_text()
-            examples.append(reward)
-            switch=yaml.safe_load(guide.split("```yaml",4)[4].split("```",1)[0])
+            # Older installations may still have this action after the dashboard retired it.
+            examples.append({
+                "alias":"Kids Phone shared time reward","initial_state":False,"mode":"single",
+                "triggers":[{"trigger":"time","at":"16:00:00"}],
+                "actions":[{"action":"kids_phone.grant_reward","data":{"rule":(root/".reward-test").read_text()}}],
+            })
+            switch=yaml.safe_load(guide.split("```yaml",3)[3].split("```",1)[0])
             assert switch["initial_state"] is False
             switch["actions"][0]["data"]["rule"]=(root/".switch-test").read_text()
             examples.append(switch)

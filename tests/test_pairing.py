@@ -508,7 +508,8 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
                                                "org.example.uninstalled":"missing"}
         if observations["status"]["owner"]:
             assert observations["schoolConfigured"] and observations["status"]["schoolAccess"] is False
-        assert observations["appMinutesConfigured"] and observations["status"]["appMinutes"] is True
+        assert observations["appMinutesConfigured"] and observations["status"]["appMinutes"] is False
+        assert "usage" not in observations["status"]
         assert observations["breaksConfigured"] and observations["status"]["scheduleBreaks"] is True
         assert observations["requestedApps"]["org.example.uninstalled"]=="block"
         assert observations["status"]["appPause"] is True
@@ -527,31 +528,16 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         await step(a,"pause",paused=False)
         await step(a,"pause",paused=False)
         assert (await admin("read"))["devices"][devices["A"]]["pauseStatus"]=="idle"
-        await admin("reward_arm",child="B",device=devices["B"],expectedId="",
+        # Retain existing household limits without advertising active time features.
+        assert (await admin("read"))["devices"][devices["B"]]["rewardStatus"]=="unsupported"
+        await admin("reward_arm",expected_error="invalid_request",child="B",device=devices["B"],expectedId="",
                     expectedRevision=before["revision"],minutes=5)
-        reward=(await admin("read"))["children"]["B"]["rewardRule"]["id"]
-        for _ in range(2):
-            await hass.services.async_call("kids_phone","grant_reward",{"rule":reward},blocking=True)
-            await step(b,"reward",minutes=5)
-        await step(a,"reward",minutes=0)
-        snapshot=await admin("read")
-        assert snapshot["devices"][devices["B"]]["rewardStatus"]=="reported"
-        await admin("reward_cancel",child="B",expectedId=reward,until=snapshot["children"]["B"]["rewardRule"]["until"])
-        await step(b,"reward",minutes=0)
-        await step(b,"reward",minutes=0)
-        assert (await admin("read"))["devices"][devices["B"]]["rewardStatus"]=="idle"
         await step(a, "request")
         rid, = (await admin("read"))["requests"]
         await admin("decision", id=rid, approve=True, minutes=1)
         await step(a, "accept")
         assert not events
         await admin("request_events",enabled=True)
-        await step(a, "askTime")
-        pending=(await admin("read"))["requests"]
-        time_id,=(key for key,r in pending.items() if r["kind"]=="time" and r["state"]=="pending")
-        await admin("decision",id=time_id,approve=True,minutes=5)
-        await step(a, "grantTime")
-        assert events==[{"kind":"time"}]
         number="+1"+"2025550102"
         await admin("child",name="A",profile="Young Kids",overrides={
             "requests":{"contact":{"enabled":True,"minutes":5}}})
@@ -559,7 +545,7 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         pending=(await admin("read"))["requests"]
         contact_id,=(key for key,r in pending.items() if r["kind"]=="contact" and r["state"]=="pending")
         assert pending[contact_id]["number"]==number
-        assert events==[{"kind":"time"},{"kind":"contact"}]
+        assert events==[{"kind":"contact"}]
         await admin("decision",id=contact_id,approve=True,minutes=5)
         await step(a,"grantContact",number=number)
         await step(b,"noContact",number=number)

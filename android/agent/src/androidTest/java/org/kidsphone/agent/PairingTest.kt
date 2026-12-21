@@ -20,7 +20,7 @@ import org.json.JSONObject
 import org.kidsphone.schedulePause
 import org.kidsphone.permitsApp
 import org.kidsphone.appMinutes
-import org.kidsphone.budgetSeconds
+import org.kidsphone.availableApps
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -794,7 +794,7 @@ class PairingTest {
                     val p=c.policy()
                     check(!p.has("localApp") && !p.permitsApp(app))
                     check(c.attachApp(p) in 1..60000 && p.permitsApp(app))
-                    check(c.budgetSeconds(p,java.time.ZonedDateTime.now(),school=true)[app]==0L)
+                    check(app !in p.availableApps(java.time.ZonedDateTime.now(),school=true))
                     check(!c.active())
                 }
                 "offlineSchedule","offlineApp" -> {
