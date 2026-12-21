@@ -14,6 +14,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- Let an authorized parent preselect a child, optional app and duration for one Home Assistant pause per 24 hours. Show pending delivery separately from a phone report and expire received pauses offline.
+
 - Set separate daily foreground limits per package, with independent child overrides and warnings for phones that have not reported support.
 
 - Parents can offer selected missing packages for installation requests. The child can check the decision on the phone. A parent handles the store or approves the exact APK separately. Installation keeps child access disabled.

@@ -20,7 +20,7 @@ import java.time.ZonedDateTime
 class LiveBudgetTest {
     @Test fun foregroundCutoff() {
         val mode=InstrumentationRegistry.getArguments().getString("budgetTest")
-        assumeTrue(mode=="allow" || mode=="deny" || mode=="break" || mode=="package")
+        assumeTrue(mode=="allow" || mode=="deny" || mode=="break" || mode=="package" || mode=="pause")
         val i=InstrumentationRegistry.getInstrumentation()
         val c=i.targetContext
         check(Build.MODEL.contains("sdk") && c.owner())
@@ -34,7 +34,7 @@ class LiveBudgetTest {
         val dialer=requireNotNull(c.getSystemService(TelecomManager::class.java).defaultDialerPackage)
         check(prefs.edit().putBoolean("fixture",true).commit())
         // The instrumentation package is reserved. Exercise overrides on the optional :fixture APK.
-        val app=if(mode=="package") "org.example.kidsfixture" else i.context.packageName
+        val app=if(mode=="package" || mode=="pause") "org.example.kidsfixture" else i.context.packageName
         check(app!=c.packageName)
         val policy=JSONObject().put("schema",1).put("numbers",JSONArray())
             .put("revision",c.policy().optLong("revision")+1)
@@ -72,21 +72,27 @@ class LiveBudgetTest {
             check(dialer in dpm.getLockTaskPackages(admin))
             if(mode!="deny") {
                 check(app in dpm.getLockTaskPackages(admin))
-                val activity=ComponentName(app,if(mode=="package") "android.app.Activity"
+                val activity=ComponentName(app,if(mode=="package" || mode=="pause") "android.app.Activity"
                     else BudgetFixtureActivity::class.java.name)
                 c.startActivity(Intent().setComponent(activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     ActivityOptions.makeBasic().setLockTaskEnabled(true).toBundle())
                 val deadline=SystemClock.elapsedRealtime()+90000L
-                if(mode=="break" || mode=="package") {
+                if(mode=="break" || mode=="package" || mode=="pause") {
                     val opened=SystemClock.elapsedRealtime()+8000
                     while(i.uiAutomation.rootInActiveWindow?.packageName?.toString()!=app &&
                           SystemClock.elapsedRealtime()<opened) SystemClock.sleep(100)
                     check(i.uiAutomation.rootInActiveWindow?.packageName?.toString()==app)
                     if(mode=="break") check(ZonedDateTime.now()<start)
                 }
+                if(mode=="pause") {
+                    val pause=JSONObject().put("id",randomHex(16)).put("revision",policy.getLong("revision"))
+                        .put("package",app).put("minutes",1).put("until",1020)
+                    c.applyPolicy(policy,response=JSONObject().put("serverTime",1000).put("appPause",pause))
+                    check(c.appPause()?.pkg==app)
+                }
                 while(app in dpm.getLockTaskPackages(admin) && SystemClock.elapsedRealtime()<deadline)
                     SystemClock.sleep(500)
-                check(c.budgetSeconds(policy,ZonedDateTime.now(),false).getValue(app)==0L)
+                if(mode!="pause") check(c.budgetSeconds(policy,ZonedDateTime.now(),false).getValue(app)==0L)
             }
             if(mode=="package") {
                 val returned=SystemClock.elapsedRealtime()+8000
@@ -102,6 +108,23 @@ class LiveBudgetTest {
             check(dialer in dpm.getLockTaskPackages(admin))
             check("org.kidsphone.launcher" in dpm.getLockTaskPackages(admin))
             check(c.getSystemService(ActivityManager::class.java).lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED)
+            if(mode=="pause") {
+                val returned=SystemClock.elapsedRealtime()+8000
+                while(i.uiAutomation.rootInActiveWindow?.packageName?.toString()!="org.kidsphone.launcher" &&
+                      SystemClock.elapsedRealtime()<returned) SystemClock.sleep(100)
+                check(i.uiAutomation.rootInActiveWindow?.packageName?.toString()=="org.kidsphone.launcher")
+                val deadline=requireNotNull(c.appPause()).deadline
+                while(SystemClock.elapsedRealtime()<deadline-500) {
+                    check(app !in dpm.getLockTaskPackages(admin))
+                    check(dialer in dpm.getLockTaskPackages(admin))
+                    SystemClock.sleep(250)
+                }
+                while(app !in dpm.getLockTaskPackages(admin) && SystemClock.elapsedRealtime()<deadline+15000)
+                    SystemClock.sleep(250)
+                check(c.appPause()==null && app in dpm.getLockTaskPackages(admin))
+                check(dialer in dpm.getLockTaskPackages(admin))
+                check(c.getSystemService(ActivityManager::class.java).lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED)
+            }
             if(mode=="break") {
                 check(ZonedDateTime.now()>=start && ZonedDateTime.now()<start.plusSeconds(10))
                 check(c.budgetSeconds(policy.put("extraMinutes",15),ZonedDateTime.now(),false).getValue(app)==0L)

@@ -86,6 +86,7 @@ class PolicyProvider:ContentProvider(){
             current.put("extraMinutes",c.extraMinutes())
             c.attachSchedule(current)
             c.attachApp(current)
+            if(!getBoolean("parent")) c.attachPause(current)
             putString("policy",current.toString())
             putString("periods",c.smsPeriods().toString())
         }
@@ -97,7 +98,9 @@ class PolicyProvider:ContentProvider(){
     override fun update(u:Uri,v:ContentValues?,s:String?,a:Array<out String>?)=0
 }
 
-@Synchronized fun Context.applyPolicy(p:JSONObject,boundary:JSONObject?=null){
+@Synchronized fun Context.applyPolicy(p:JSONObject,boundary:JSONObject?=null,
+    response:JSONObject?=null,started:Long=SystemClock.elapsedRealtime()){
+    require(!p.has("localPause") && !p.has("localPauseDeadline"))
     require(!p.has("localException") && !p.has("localApp") && !p.has("localAppDeadline"))
     p.scheduleBreaks()
     p.appMinutes()
@@ -126,8 +129,8 @@ class PolicyProvider:ContentProvider(){
             else emptyMap()
         JSONObject(approvalPeriods(previous,next,rev))
     }
-    check(prefs().edit().putString("policy",p.toString()).putString("periods",periods.toString())
-        .putString("boundary",boundary?.toString()).commit())
+    commitWithPause(prefs().edit().putString("policy",p.toString()).putString("periods",periods.toString())
+        .putString("boundary",boundary?.toString()),p,response,started)
     KioskSupervisor(this).reconcile()
 }
 
@@ -220,6 +223,8 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
         packageManager.getApplicationInfo(launcher,android.content.pm.PackageManager.GET_META_DATA).metaData
     }.getOrNull()
     report.put("scheduleBreaks",features?.getBoolean("org.kidsphone.scheduleBreaks")==true)
+    report.put("appPause",features?.getBoolean("org.kidsphone.appPause")==true)
+    appPause()?.let { report.put("activePause",it.id) }
     report.put("appMinutes",features?.getBoolean("org.kidsphone.appMinutes")==true)
     if(owner() && policy().optJSONObject("school")?.optString("zone").orEmpty().isNotEmpty()) {
         report.put("schoolAccess",schoolAccess(background=true))
@@ -275,7 +280,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
                     return "Confirm "+data.getString("confirmation")+" for phone "+id.takeLast(8)+" in Home Assistant, then sync."
                 return "Waiting for confirmation. Unlock parent mode for a replacement code."
             }
-            applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"))
+            applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"),data,started)
             updatePlatformApproval(data,started)
             updateInstall(data,started)
             updateApkApproval(data,started)

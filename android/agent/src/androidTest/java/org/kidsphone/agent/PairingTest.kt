@@ -161,6 +161,14 @@ class PairingTest {
                         check(boundary.getString("id")=="zone.test" && boundary.getInt("radius")==125)
                     } else check(!prefs.contains("boundary"))
                 }
+                "pause" -> {
+                    check(c.sync().startsWith("Received policy"))
+                    val p=c.policy()
+                    check(!p.has("localPause"))
+                    if(fixture.getBoolean("paused")) {
+                        check(c.attachPause(p) in 1L..900000L && p.getString("localPause")=="*")
+                    } else check(c.appPause()==null && c.attachPause(p)==Long.MAX_VALUE)
+                }
                 "guards" -> {
                     val admin=android.content.ComponentName(c,Admin::class.java)
                     val dpm=c.getSystemService(android.app.admin.DevicePolicyManager::class.java)

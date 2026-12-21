@@ -41,8 +41,14 @@ async def instance(root,claim=True,with_reminder=False,installer=None):
         guide=await asyncio.to_thread((ROOT/"docs"/"automation.md").read_text)
         example=yaml.safe_load(guide.split("```yaml",1)[1].split("```",1)[0])
         assert example["initial_state"] is False
+        examples=[example]
+        if (root/".pause-test").exists():
+            bedtime=yaml.safe_load(guide.split("```yaml",2)[2].split("```",1)[0])
+            assert bedtime["initial_state"] is False
+            bedtime["actions"][0]["data"]["rule"]=(root/".pause-test").read_text()
+            examples.append(bedtime)
         with (root/"configuration.yaml").open("a") as config:
-            config.write(yaml.safe_dump({"automation":[example]}))
+            config.write(yaml.safe_dump({"automation":examples}))
     tls=ssl.create_default_context()
     ca.configure_trust(tls)
     print("Stage boot",flush=True)
@@ -143,13 +149,29 @@ async def run(root,second=False,android=False):
             bundle.extractall(root/"custom_components"/"kids_phone")
     async with instance(root,with_reminder=not android) as (hass,call,ca,port):
         if android:
-            run_id=(root/".android-pair-test").read_text()
+            run_id=await asyncio.to_thread((root/".android-pair-test").read_text)
             await exercise(hass,call,ca,port,run_id,second)
         elif not second:
             await reminder(hass)
             await call("child",name="Test",profile="Young Kids")
             qr=await call("pair",child="Test",hosts=[f"https://127.0.0.1:{port}"])
             assert qr["qr"].startswith("data:image/png")
+            state=await call("read")
+            await call("pause_rule",child="Test",package="*",minutes=15,expectedId="",
+                       expectedUntil=0,expectedRevision=state["revision"])
+            rule=(await call("read"))["children"]["Test"]["pauseRule"]
+            assert rule["id"] and not rule["until"]
+            await asyncio.to_thread((root/".pause-test").write_text,rule["id"])
+        else:
+            entity="automation.kids_phone_bedtime_pause"
+            assert hass.states.get(entity).state=="off"
+            for _ in range(2):
+                await hass.services.async_call("automation","trigger",{"entity_id":entity},blocking=True)
+                await hass.async_block_till_done()
+            state=await call("read")
+            assert state["children"]["Test"]["pauseRule"]["until"]>0
+            assert sum(e["operation"]=="pause_start" for e in state["events"])==1
+            print("PASS documented bedtime automation and duplicate suppression after restart",flush=True)
         if not android: assert (await call("read"))["children"]["Test"]["profile"]=="Young Kids"
     print("PASS live Home Assistant",flush=True)
 

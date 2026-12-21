@@ -92,7 +92,7 @@ Configure apps in a profile or add a child override. Choose Allow for an install
 
 The Device Owner test kiosk checks scheduled hours and shared and individual budgets during use. When a limit is reached it removes affected optional apps from Android lock task. The launcher checks the school zone when opening an app. The Device Owner agent can also withdraw an active app based on a recent school location. In the paired agent's parent mode, choose **Open Alarms & reminders** if available. Allow the agent to schedule alarms, return and sync. Check the device report in Home Assistant. Android can delay checks after process death, especially without [exact alarm access](https://developer.android.com/develop/background-work/services/alarms). Permission alone cannot prove timely delivery. Ordinary installation checks shortcuts only.
 
-[Optional Home Assistant notifications](docs/automation.md) can remind parents to review pending decisions. Sharing is off by default.
+[Home Assistant automations](docs/automation.md) can remind parents to review requests or start a bounded pause for one child. Both options start disabled. A parent chooses the target and duration before enabling a pause.
 
 ### Daily limits for individual apps
 

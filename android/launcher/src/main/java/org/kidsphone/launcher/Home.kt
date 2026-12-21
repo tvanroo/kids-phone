@@ -107,7 +107,7 @@ class Home:ComponentActivity(){
                 mutableStateOf(emptyMap<String,Long>())
             }
             var pause by remember(state.parent,state.settings.optLong("revision")) { mutableStateOf<String?>(null) }
-            LaunchedEffect(state.parent,state.settings.optLong("revision"),state.settings.optString("localApp"),page) {
+            LaunchedEffect(state.parent,state.settings.optLong("revision"),state.settings.optString("localApp"),state.settings.optString("localPause"),page) {
                 while(page=="Home" && !state.parent) {
                     if(hasWindowFocus()) {
                         val (times,reason)=withContext(Dispatchers.IO) {
@@ -179,7 +179,16 @@ class Home:ComponentActivity(){
                                     }){Text(item,fontSize=20.sp)}
                             }
                             if(!state.parent) pause?.let { Text("Optional apps paused · $it") }
+                            if(!state.parent && state.settings.has("localPause")){
+                                val target=state.settings.getString("localPause")
+                                val left=state.settings.optLong("localPauseDeadline")-android.os.SystemClock.elapsedRealtime()
+                                val label=if(target=="*") "Optional apps" else runCatching {
+                                    packageManager.getApplicationLabel(packageManager.getApplicationInfo(target,0)).toString()
+                                }.getOrDefault(target)
+                                if(left>0) Text("$label paused by family automation · "+((left+59999)/60000)+" min left")
+                            }
                             visible.forEach{pkg->
+                                if(!state.settings.permitsApp(pkg))return@forEach
                                 val app=packageManager.getLaunchIntentForPackage(pkg)
                                 val seconds=remaining[pkg]?.let { budget ->
                                     if(state.settings.optString("localApp")==pkg) {

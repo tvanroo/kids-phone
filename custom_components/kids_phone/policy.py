@@ -197,7 +197,7 @@ APP_STATES = frozenset({
 
 BOOLEAN_REPORTS = frozenset({
     "owner", "sms", "home", "kiosk", "dns", "vpn", "networkJournal", "vpnConfigured", "usage",
-    "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "appMinutes", "scheduleExceptions", "contactRequests", "appRequests", "installRequests",
+    "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "appMinutes", "appPause", "scheduleExceptions", "contactRequests", "appRequests", "installRequests",
 })
 
 
@@ -792,6 +792,11 @@ class Household:
         status=body.get("status",{})
         require(type(status) is dict)
         d["status"]=reported_settings(status)
+        receipt=status.get("activePause")
+        if isinstance(receipt,str) and re.fullmatch("[0-9a-f]{32}",receipt):
+            d["pauseReceipt"]=receipt
+        else:
+            d.pop("pauseReceipt",None)
         if type(status.get("schoolAccess")) is bool and d["status"].get("owner") is True:
             d["status"]["schoolAccess"]=status["schoolAccess"]
         if "platformClaim" not in body and isinstance(d.get("lastPlatformClaim"),dict):

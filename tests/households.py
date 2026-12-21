@@ -59,10 +59,22 @@ async def zone_permissions(hass, admin, helper, origin):
     assert allowed["profiles"][profile]["school"]["zone"]==zone
     assert before["accessStamp"]!=allowed["accessStamp"]
     assert await admin("access",as_guest=True)=={"accessStamp":allowed["accessStamp"]}
+    await admin("pause_rule",as_guest=True,child="Demo",expectedId="",expectedUntil=0,
+                expectedRevision=allowed["revision"],package="*",minutes=15)
+    rule=(await admin("read"))["children"]["Demo"]["pauseRule"]["id"]
     await hass.auth.async_update_user(helper,group_ids=[])
     assert await admin("access",as_guest=True)==before
     guest=await admin("read",as_guest=True)
-    assert zone not in json.dumps(guest)
+    assert zone not in json.dumps(guest) and rule not in json.dumps(guest)
+    assert "pauseRule" not in guest["children"]["Demo"]
+    from homeassistant.exceptions import HomeAssistantError
+    try:
+        await hass.services.async_call("kids_phone","pause_apps",{"rule":rule},blocking=True)
+    except HomeAssistantError:
+        pass
+    else:
+        raise AssertionError("An automation retained access after native permission loss")
+    assert (await admin("read"))["children"]["Demo"]["pauseRule"]["stale"]
     await admin("preview",denied=True,name=profile,settings={})
     await admin("child",denied=True,name="Other",profile=profile)
     await admin("pair",denied=True,child="Demo",hosts=[origin])

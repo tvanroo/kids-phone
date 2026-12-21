@@ -14,7 +14,7 @@ fun Context.hasBudgetAccess() = getSystemService(AppOpsManager::class.java)
     .unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(),packageName) ==
     AppOpsManager.MODE_ALLOWED
 
-fun JSONObject.permitsApp(pkg:String):Boolean = when(optJSONObject("apps")?.optString(pkg)) {
+fun JSONObject.permitsApp(pkg:String):Boolean = opt("localPause")!="*" && opt("localPause")!=pkg && when(optJSONObject("apps")?.optString(pkg)) {
     "allow" -> true
     "ask" -> opt("localApp")==pkg && optJSONObject("requests")?.optJSONObject("app")?.opt("enabled")==true
     else -> false
@@ -22,13 +22,15 @@ fun JSONObject.permitsApp(pkg:String):Boolean = when(optJSONObject("apps")?.optS
 
 private val packageId=Regex("""[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+""")
 
+internal fun validOptionalPackage(pkg:String)=pkg.length<=255 && !pkg.startsWith("org.kidsphone.") && packageId.matches(pkg)
+
 /** Missing overrides inherit the default. Explicit zero keeps the shared limit only. */
 fun JSONObject.appMinutes():Map<String,Int> {
     if(!has("appMinutes")) return emptyMap()
     val overrides=getJSONObject("appMinutes")
     require(overrides.length()<=200)
     return overrides.keys().asSequence().associateWith { pkg ->
-        require(pkg.length<=255 && !pkg.startsWith("org.kidsphone.") && packageId.matches(pkg))
+        require(validOptionalPackage(pkg))
         val minutes=overrides.get(pkg)
         require(minutes is Int && minutes in 0..1440)
         minutes

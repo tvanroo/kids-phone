@@ -19,7 +19,7 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = Path("custom_components/kids_phone")
 FILES = ("__init__.py", "config_flow.py", "manifest.json", "panel.js",
-         "policy.py", "strings.json", "translations/en.json")
+         "policy.py", "pauses.py", "services.yaml", "strings.json", "translations/en.json")
 ICON = "brand/icon.png"
 MODULES = ("agent", "launcher")
 CHECKSUMS = "SHA256SUMS"
@@ -40,7 +40,7 @@ def integration(root):
     if (folder / ICON).exists():
         files.add(ICON)
     actual = {p.relative_to(folder).as_posix() for p in folder.rglob("*")
-              if p.is_file() and p.suffix in {".py", ".js", ".json", ".png"}}
+              if p.is_file() and p.suffix in {".py", ".js", ".json", ".png", ".yaml"}}
     require(actual == files, "Review the integration file list before packaging")
     data = io.BytesIO()
     with ZipFile(data, "w") as archive:

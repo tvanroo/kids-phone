@@ -18,6 +18,12 @@ The panel clears its contents after lost or changed access, an offline event, a 
 
 Browser suspension, background timer throttling and blocking dialogs can delay checks. A stale view is cleared on return to a visible tab when the last successful check is more than ten seconds old. Server checks cannot recall previously delivered information, screenshots or cached copies. Lock the parent device before leaving it unattended.
 
+## Automation authority
+
+The [app pause service](docs/automation.md#pause-optional-apps-at-bedtime) accepts a saved rule ID. The ID is a routing value visible to the Home Assistant operator. An unattended call without a user identity can start that authorized pause. Anyone able to trigger such an automation could start it. Only enable this when the household trusts those triggers. Calls with a user identity require current management, profile, device and applicable zone permissions. Changes and early stops require the parent dashboard. Confirmed pauses are limited to one start per child in 24 hours, with a 60-minute maximum. Home Assistant checks the issuer on activation and delivery. Disable the rule to withdraw the delegation permanently.
+
+A device reports its local pause on a subsequent sync. A report cannot prove that the operating system prevented every launch. Keep the clock accurate on the server and phone. Elapsed time governs the current boot. After a restart, the agent uses the saved wall-clock deadline bounded by the remaining duration it recorded. Clock adjustments around a reboot can affect expiry. Pauses depend on successful delivery and are unsuitable as the sole restriction for an unsafe app. Use the permanent app policy for that purpose.
+
 ## Guardian access changes
 
 Home Assistant checks the approving account and Kids Phone permissions again before sending an unlock or extra-time approval. Approvals saved by older versions without a reviewer expire on reconciliation. Ask again with a fresh request. Removing rights cancels affected approvals even if restored later. An account disabled at delivery cannot authorize a new session. To withdraw access permanently, remove the guardian’s Kids Phone permissions before disabling the account.

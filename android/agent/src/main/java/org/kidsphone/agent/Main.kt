@@ -121,7 +121,7 @@ class Main:ComponentActivity(){
         version // Reload persisted grants and the countdown on each UI tick.
         val state=appState()
         var choices by remember { mutableStateOf(emptyList<Pair<String,String>>()) }
-        LaunchedEffect(policy().optLong("revision"),state?.id) {
+        LaunchedEffect(policy().optLong("revision"),state?.id,appPause()?.id) {
             choices=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 requestableApps().sorted().map { pkg ->
                     val name=runCatching { packageManager.getApplicationLabel(

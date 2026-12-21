@@ -16,6 +16,8 @@ async def async_setup_entry(hass, entry):
     from homeassistant.helpers.storage import Store
     from homeassistant.helpers import entity_registry
     from homeassistant.auth.permissions.const import POLICY_READ
+    from homeassistant.exceptions import HomeAssistantError
+    from . import pauses
     from .policy import RIGHTS, Household, initial, effective, attach_boundary, companion_health, digest
 
     def mobile_entities(user):
@@ -149,6 +151,8 @@ async def async_setup_entry(hass, entry):
                                                          "at":now,"reported":False}
                         events=[e for e in candidate.state["events"] if e["at"]>now-2592000][-499:]
                         candidate.state["events"]=events+[{"at":now,"actor":issuer,"operation":kind+"_claim"}]
+            if phone:
+                await pauses.deliver(candidate.state,request_device,response,hass.auth)
             notify=pending_event(household.state,candidate.state,response) if phone else None
             if candidate.state!=household.state:
                 try:
@@ -165,6 +169,15 @@ async def async_setup_entry(hass, entry):
             if notify:
                 hass.bus.async_fire("kids_phone_request_pending",{"kind":notify})
             return response
+
+    async def pause_apps(call):
+        try:
+            await change(lambda h: pauses.activate(h.state,call.data["rule"],call.context.user_id,hass.auth))
+        except (StorageError,*errors) as exc:
+            raise HomeAssistantError("Check the pause rule, permissions and household storage.") from exc
+
+    hass.services.async_register("kids_phone","pause_apps",pause_apps,
+        schema=vol.Schema({vol.Required("rule"):vol.All(str,vol.Match(r"^[0-9a-f]{32}$"))}))
 
     @websocket_api.websocket_command({
         vol.Required("type"):"kids_phone/manage",
@@ -194,6 +207,13 @@ async def async_setup_entry(hass, entry):
                     raise PermissionError
                 return {"accessStamp":access_stamp(current,grants[uid],h.state)}
             can_notify={"manage","unlock"}.issubset(grants.get(uid,()))
+            if op in ("pause_rule","pause_stop"):
+                if not pauses.permitted(h.state,uid):
+                    raise PermissionError
+                child=msg["args"]["child"]
+                if not pauses.authorized(h.state,child,current):
+                    raise PermissionError
+                return pauses.configure(h.state,uid,op,msg["args"])
             if op=="request_events":
                 args=msg["args"]
                 if not can_notify or set(args)!={"enabled"} or type(args["enabled"]) is not bool:
@@ -245,6 +265,13 @@ async def async_setup_entry(hass, entry):
                     await check_issuer(h.state["requests"][handoff])
                     if grant["until"]<=int(time.time()):
                         raise PermissionError
+            if op=="permissions":
+                target=msg["args"]["user"]
+                if not pauses.permitted(h.state,target):
+                    h.state["pauseRules"]={name:rule for name,rule in h.state.get("pauseRules",{}).items()
+                                          if rule["issuer"]!=target}
+            if op=="read":
+                await pauses.project(h.state,data,hass.auth)
             if op=="read" and can_notify:
                 data["requestEvents"]=h.state.get("requestEvents",False)
             return data

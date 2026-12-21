@@ -1,0 +1,10 @@
+pause_apps:
+  name: Start an approved app pause
+  description: Start the pause a parent configured in Kids Phone. Duplicate calls within 24 hours have no effect.
+  fields:
+    rule:
+      name: Rule ID
+      description: Copy the current rule ID from the child's Automation pause settings.
+      required: true
+      selector:
+        text:

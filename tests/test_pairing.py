@@ -217,6 +217,22 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         assert observations["appMinutesConfigured"] and observations["status"]["appMinutes"] is True
         assert observations["breaksConfigured"] and observations["status"]["scheduleBreaks"] is True
         assert observations["requestedApps"]["org.example.uninstalled"]=="block"
+        assert observations["status"]["appPause"] is True
+        before=await admin("read")
+        await admin("pause_rule",child="A",expectedId="",expectedUntil=0,expectedRevision=before["revision"],package="*",minutes=15)
+        rule=(await admin("read"))["children"]["A"]["pauseRule"]
+        await hass.services.async_call("kids_phone","pause_apps",{"rule":rule["id"]},blocking=True)
+        await step(a,"pause",paused=True)
+        await step(b,"pause",paused=False)
+        await step(a,"pause",paused=True)
+        snapshot=await admin("read")
+        assert snapshot["devices"][devices["A"]]["pauseStatus"]=="reported"
+        assert "pauseStatus" not in snapshot["devices"][devices["B"]]
+        until=snapshot["children"]["A"]["pauseRule"]["until"]
+        await admin("pause_stop",child="A",expectedId=rule["id"],until=until)
+        await step(a,"pause",paused=False)
+        await step(a,"pause",paused=False)
+        assert (await admin("read"))["devices"][devices["A"]]["pauseStatus"]=="idle"
         await step(a, "request")
         rid, = (await admin("read"))["requests"]
         await admin("decision", id=rid, approve=True, minutes=1)

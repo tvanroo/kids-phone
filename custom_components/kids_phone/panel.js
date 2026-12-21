@@ -361,12 +361,76 @@ class KidsPanel extends HTMLElement {
         success.setAttribute("role","status");
         root.querySelector("#error").after(success);
       };
+      const canPause=["manage","profiles","devices"].every(can);
+      const pauseReports={
+        unsupported:"Support unconfirmed. Update both Android apps and sync before relying on a pause.",
+        pending:"Waiting for the phone to report this pause.",
+        reported:"The phone reported the pause. Check the app on the phone to verify enforcement.",
+        expired:"The pause has expired. Other app rules still apply.",
+        clearing:"Waiting for the phone to report that the pause has cleared.",
+        idle:"No pause requested."
+      };
+      const pauseEditor=(parent,name,child)=>{
+        const rule=child.pauseRule;
+        if(!canPause || !rule)return;
+        const enabled=Boolean(rule.id);
+        const area=el(parent,"details");
+        el(area,"summary","Automation pause · "+(!enabled?"Off":rule.stale?"Review required":"On"));
+        const format=seconds=>new Date(seconds*1000).toLocaleString();
+        el(area,"small","Allow Home Assistant to pause optional apps on this child’s phones once per 24 hours. Calls and approved texts stay available. Ordinary installs only restrict launcher shortcuts.");
+        el(area,"small","The timer starts when the action runs. Phones receive changes on sync and a phone that stays offline can miss the pause. Policy changes require new authorization.");
+        if(rule.until>0){
+          el(area,"p","Pause deadline · "+format(rule.until));
+          btn(area,"Stop current pause",async()=>{
+            if(confirm("End this pause for "+name+" at the next sync? Other limits stay in place."))
+              await save("pause_stop",{child:name,expectedId:rule.id,until:rule.until});
+          });
+        }
+        if(rule.next>Date.now()/1000)el(area,"p","Next eligible start · "+format(rule.next));
+        if(enabled){
+          el(area,"p","Saved rule · "+(rule.package==="*"?"All optional apps":rule.package)+" · "+rule.minutes+" min");
+          if(rule.stale)el(area,"p","Review the saved policy and authorize the rule again before using it.");
+          else{
+            el(area,"small","Use this action in your Home Assistant automation. The rule ID identifies the saved action. It is not a password.");
+            const code=el(area,"code","action: kids_phone.pause_apps\ndata:\n  rule: \""+rule.id+"\"");
+            code.style.whiteSpace="pre-wrap";
+            code.style.display="block";
+          }
+        }
+        let targets={"*":"All optional apps"};
+        const apps={...d.profiles[child.profile].apps,...child.overrides?.apps};
+        for(const pkg of Object.keys(apps).sort()){
+          if(["allow","ask"].includes(apps[pkg]) && installable({child:name},pkg))targets[pkg]=pkg;
+        }
+        if(enabled && !Object.hasOwn(targets,rule.package)){
+          targets={"":"Choose a new target",...targets};
+          el(area,"p","The saved app is no longer eligible. Choose an allowed app or disable the rule.");
+        }
+        const target=select(area,"Pause target",targets,!enabled?"*":Object.hasOwn(targets,rule.package)?rule.package:"");
+        target.required=true;
+        const minutes=field(area,"Pause minutes",rule.minutes,"number");
+        minutes.min=1;minutes.max=60;minutes.step=1;minutes.required=true;
+        el(area,"small","Choose 1–60 minutes. Save any changes to the child or profile first. Unattended automations can trigger this pause by ID. Direct callers need manage, profiles and devices permissions. Each save creates a new rule ID. Update your automation after saving. The 24-hour wait still applies.");
+        const apply=(pkg,duration)=>save("pause_rule",{child:name,package:pkg,minutes:duration,
+          expectedId:rule.id,expectedUntil:rule.until,expectedRevision:d.revision});
+        btn(area,!enabled?"Enable automation pause":rule.stale?"Reauthorize automation pause":"Replace automation pause",async()=>{
+          if(!target.reportValidity()||!target.value||!minutes.reportValidity())return;
+          if(confirm("Allow Home Assistant to pause "+targets[target.value]+" for "+name+" for "+minutes.value+" minutes once per 24 hours without asking again?"))
+            await apply(target.value,Number(minutes.value));
+        });
+        if(enabled)btn(area,"Disable automation pause",async()=>{
+          if(confirm("Disable this automation pause for "+name+"? Phones receive changes on sync."))
+            await apply("",0);
+        });
+      };
       btn(main,"Refresh status",()=>this.refresh());
       el(main,"h2","Devices · policy "+d.revision);
       for(const [id,v] of Object.entries(d.devices)){
         const b=block(v.child+" · "+id.slice(-8));
         el(b,"p",v.confirmed?"Last report "+(v.last?new Date(v.last*1000).toLocaleString():"pending"):"Enter the latest code from the phone. If it disappeared, unlock parent mode on the phone and choose Get replacement code. The original three-minute deadline still applies.");
         if(v.confirmed)el(b,"p","Agent report · "+v.freshness+" (stale after "+v.staleMinutes+" min)");
+        if(canPause && v.confirmed && Object.hasOwn(pauseReports,v.pauseStatus))
+          el(b,"p","Automation pause · "+pauseReports[v.pauseStatus]);
         if(v.confirmed && v.appMinutesConfigured===true && v.status?.appMinutes!==true)
           el(b,"p","Daily app limits configured. Update both Kids Phone apps and sync. This phone has not reported support for package-specific limits. Older versions may still allow the app under the default limit.");
         if(v.confirmed && v.breaksConfigured===true && v.status?.scheduleBreaks!==true)
@@ -913,6 +977,7 @@ class KidsPanel extends HTMLElement {
             await save("child",args);
           });
         }
+        pauseEditor(b,name,c);
         if(c.zoneMissing)el(b,"p","A configured zone is missing. Restore it in Home Assistant or update the school zone before pairing.");
         else if(enroll){
           const l=field(b,"Local HTTPS address",location.origin);

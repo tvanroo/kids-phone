@@ -31,7 +31,8 @@ private fun Context.askCandidates():Set<String> {
 }
 
 internal fun Context.requestableApps():Set<String> {
-    val candidates=askCandidates()
+    val pause=appPause()
+    val candidates=askCandidates().filterNot { pause?.covers(it)==true }.toSet()
     return if(owner()) candidates.intersect(prefs().getStringSet(PREPARED_ASK,emptySet()).orEmpty())
         else candidates
 }
@@ -150,13 +151,14 @@ class KioskSupervisor internal constructor(
             }
             val untilException=c.attachSchedule(policy)
             val untilApp=c.attachApp(policy)
+            val untilPause=c.attachPause(policy)
             val times=c.budgetSeconds(policy,now,school=schoolCheck(policy,now))
             val allowed=retained.filter { (times[it] ?: 0L)>0L }.toSet()
             val untilBoundary=org.kidsphone.nextScheduleCheckMillis(policy,now)
             val untilUsage=allowed.minOfOrNull { times.getValue(it)*1000L } ?: 60000L
             val untilBonus=if(c.extraMinutes()>0)
                 prefs.getLong("bonusDeadline",0)-SystemClock.elapsedRealtime() else 60000L
-            checkAgain(minOf(untilBoundary,untilUsage,untilBonus,untilException,untilApp))
+            checkAgain(minOf(untilBoundary,untilUsage,untilBonus,untilException,untilApp,untilPause))
             allowed
         }.getOrElse {
             runCatching { checkAgain(60000L) }

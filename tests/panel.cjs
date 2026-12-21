@@ -1114,3 +1114,87 @@ test("daily app capability warning depends on a configured confirmed phone",asyn
   phone.confirmed=false;
   assert.doesNotMatch((await render(data)).root.textContent,warning);
 });
+
+function pauseData(enabled=false){
+  const data=scheduleData();
+  data.rights.push("devices");
+  data.profiles.Family.apps={"org.example.game":"allow","org.example.video":"ask","org.example.shop":"install",
+    "org.example.mail":"block","org.example.notes":"hide","com.android.settings":"allow"};
+  data.children.Demo={profile:"Family",overrides:{apps:{"org.example.game":"hide","org.example.art":"allow"}},
+    pauseRule:{id:enabled?"b".repeat(32):"",package:enabled?"org.example.art":"*",minutes:15,until:0,next:0,stale:false}};
+  return data;
+}
+
+test("automation pause uses saved child app rules and explicit bounded authorization",async()=>{
+  const {input,click,calls,root}=await render(pauseData());
+  assert.match(root.textContent,/Automation pause · Off/);
+  const target=input("Pause target"),minutes=input("Pause minutes");
+  assert.deepEqual(Array.from(target.options,x=>x.value),["*","org.example.art","org.example.video"]);
+  assert.equal(minutes.value,"15");
+  assert.equal(target.value,"*");
+  assert.equal(root.querySelector("code"),null);
+  root.ownerDocument.defaultView.confirm=()=>true;
+  for(const value of ["","0","1.5","61"]){
+    minutes.value=value;
+    await click("Enable automation pause");
+  }
+  target.value="org.example.video";
+  minutes.value="60";
+  root.ownerDocument.defaultView.confirm=()=>false;
+  await click("Enable automation pause");
+  assert.equal(calls.length,0);
+  root.ownerDocument.defaultView.confirm=()=>true;
+  await click("Enable automation pause");
+  assert.deepEqual(calls,[["pause_rule",{child:"Demo",package:"org.example.video",minutes:60,expectedId:"",expectedUntil:0,expectedRevision:8}]]);
+});
+
+test("active automation pause can be stopped independently of disabling its rule",async()=>{
+  const data=pauseData(true);
+  const rule=data.children.Demo.pauseRule;
+  rule.until=Math.floor(Date.now()/1000)+900;
+  rule.next=rule.until+85500;
+  const {click,calls,root}=await render(data);
+  assert.match(root.textContent,/Next eligible start/);
+  assert.equal(root.querySelector("code").textContent,'action: kids_phone.pause_apps\ndata:\n  rule: "'+rule.id+'"');
+  root.ownerDocument.defaultView.confirm=()=>false;
+  await click("Stop current pause");
+  await click("Disable automation pause");
+  assert.equal(calls.length,0);
+  root.ownerDocument.defaultView.confirm=()=>true;
+  await click("Stop current pause");
+  await click("Disable automation pause");
+  assert.deepEqual(calls,[["pause_stop",{child:"Demo",expectedId:rule.id,until:rule.until}],
+    ["pause_rule",{child:"Demo",expectedId:rule.id,package:"",minutes:0,expectedUntil:rule.until,expectedRevision:8}]]);
+});
+
+test("stale pause cannot silently expand to all optional apps",async()=>{
+  const data=pauseData(true);
+  const rule=data.children.Demo.pauseRule;
+  rule.stale=true;
+  rule.package="org.example.game";
+  const {click,calls,root,input}=await render(data);
+  assert.match(root.textContent,/Review required/);
+  assert.equal(root.querySelector("code"),null);
+  assert.equal(input("Pause target").value,"");
+  root.ownerDocument.defaultView.confirm=()=>true;
+  await click("Reauthorize automation pause");
+  assert.equal(calls.length,0);
+  input("Pause target").value="*";
+  await click("Reauthorize automation pause");
+  assert.deepEqual(calls,[["pause_rule",{child:"Demo",expectedId:rule.id,package:"*",minutes:15,expectedUntil:0,expectedRevision:8}]]);
+});
+
+test("automation pause delivery and controls require all three permissions",async()=>{
+  const data=pauseData(true);
+  const phone=data.devices.a={child:"Demo",confirmed:true,pauseStatus:"reported"};
+  for(const right of data.rights){
+    const {root}=await render({...data,rights:data.rights.filter(r=>r!==right)});
+    assert.doesNotMatch(root.textContent,/Automation pause|kids_phone.pause_apps|Pause target/);
+    assert.equal(root.querySelector("#error").textContent,"");
+  }
+  for(const [status,text] of Object.entries({idle:/No pause requested/,pending:/Waiting for the phone to report this pause/,
+    reported:/verify enforcement/,expired:/pause has expired/,clearing:/pause has cleared/,unsupported:/Support unconfirmed/})){
+    phone.pauseStatus=status;
+    assert.match((await render(data)).root.textContent,text);
+  }
+});

@@ -83,6 +83,10 @@ Both emulators were reinstalled from the same versioned debug bundle after an in
 
 A separate run of the packaged launcher with the emulator SMS role retained both synthetic texts. The child saw one, the parent saw both, and after approval the child saw the new text without the previously hidden one. The offline PIN test rejected an immediate retry after a failed check. It accepted the correct PIN after the full elapsed-time delay.
 
+## Automated pause rehearsal
+
+Follow the package limit setup below on a fresh disposable owner emulator. Substitute `-e budgetTest pause` for the package mode. This delivers a pause with 20 seconds remaining to the real kiosk while its optional activity is open, then checks locked Home, continued dialer eligibility and offline restoration. The separate `org.kidsphone.agent.AppPauseTest` checks malformed deliveries, cancellation, repeated IDs and restart calculations. The paired test uses the actual Home Assistant action and two phone identities. Keep those ephemeral pairing runs separate from the standalone foreground fixture.
+
 ## Package-specific budget rehearsal
 
 Use a fresh, disposable Device Owner emulator with both debug apps, both instrumentation APKs and the optional fixture built with `-PwithInstallFixture :fixture:assembleDebug`. Keep the screen awake. The test uses the next full minute of recorded fixture usage, a shared day of 1440 minutes and no default per-app cap. It verifies the fixture reached the foreground and the launcher returned after expiry, with the dialer still eligible. The same test checks that 15 extra shared minutes cannot reopen the app. Run before pairing because the test refuses enrolled devices.

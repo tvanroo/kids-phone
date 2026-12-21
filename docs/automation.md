@@ -32,3 +32,28 @@ The fixed notification ID keeps one reminder visible. The automation switches of
 The event data contains one field named `kind`. Its value is `time`, `schedule`, `app`, `install`, `contact` or `unlock`. The event omits phone numbers, names, identifiers, message contents, coordinates and approval credentials. Home Assistant listeners and traces may still reveal the request type and timing. Persistent notifications may be visible to others. Keep this option off if sharing that information is inappropriate.
 
 Only new pending requests from authenticated, confirmed phones trigger events. The integration verifies the household write before publishing, skips existing requests and retains a per-phone request digest for a day to suppress repeat alerts after pruning. An interrupted delivery can be missed. The panel is the authoritative review queue. Other event publishers can imitate a reminder, so never treat it as proof of a request or use it to approve one.
+
+## Pause optional apps at bedtime
+
+1. A parent with **manage**, **profiles** and **devices** opens the child's **Automation pause** section. If the child has a school zone, the parent also needs location and native zone read access.
+2. Choose one allowed or requestable app, or all optional apps. The default duration is 15 minutes, adjustable from 1 to 60. Confirm **Enable automation pause**. This is off for every child until authorized.
+3. Copy the action shown under the rule into the example below, replacing the entire action including the example ID. Choose a time in the Home Assistant server's time zone. Test the action on a disposable household before enabling the automation.
+
+```yaml
+alias: Kids Phone bedtime pause
+initial_state: false
+triggers:
+  - trigger: time
+    at: "19:30:00"
+actions:
+  - action: kids_phone.pause_apps
+    data:
+      rule: "replace_with_rule_id_from_panel"
+mode: single
+```
+
+4. Run the automation, sync the phone and sync once more to report the pause. Use **Refresh status**. Check the app itself. **Stop current pause** ends only this pause on the next sync. **Disable automation pause** also retires the rule. Neither option grants access through another restriction.
+
+An approved automation can start one pause per child every 24 hours. Duplicate triggers, restarts, stopping, disabling and replacing a rule do not reset that wait. The timer starts on Home Assistant. A phone that stays offline can miss it entirely. Once received, a pause expires locally. Calls and approved texting remain available. Ordinary installations limit launcher shortcuts. Update both Android packages before testing.
+
+The rule ID selects one saved action. It can appear in Home Assistant configuration, logs or traces. Any unattended automation with this ID can invoke that action. Protect automation editing and triggering accordingly. Calls with a user identity also require current parental access. No service accepts an arbitrary package, duration, unlock, profile change or request decision. Saving a new rule rotates the ID. A household policy revision makes existing rules stale, so review each one and replace its ID in YAML. The example starts disabled after every restart.

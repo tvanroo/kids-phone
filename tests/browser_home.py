@@ -171,6 +171,29 @@ async def exercise(root):
                     assert not overrides.get("appMinutes")
                     print("PASS mobile package cap, child override and restored inheritance",flush=True)
                     print("PASS mobile weekly break, child replacement and inheritance",flush=True)
+                    stage="bounded automation pause"
+                    await child.get_by_text("Automation pause · Off",exact=True).click()
+                    await child.get_by_label("Pause target").select_option(package)
+                    await child.get_by_label("Pause minutes").fill("9")
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await child.get_by_role("button",name="Enable automation pause").click()
+                    await child.get_by_text("Automation pause · On",exact=True).click()
+                    rule=(await call("read"))["children"]["Demo"]["pauseRule"]
+                    assert rule["minutes"]==9 and rule["package"]==package
+                    assert rule["id"] in await child.locator("code").text_content()
+                    await hass.services.async_call("kids_phone","pause_apps",{"rule":rule["id"]},blocking=True)
+                    await page.get_by_role("button",name="Refresh status").click()
+                    await child.get_by_text("Automation pause · On",exact=True).click()
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await child.get_by_role("button",name="Stop current pause").click()
+                    await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
+                    assert not (await call("read"))["children"]["Demo"]["pauseRule"]["until"]
+                    await child.get_by_text("Automation pause · On",exact=True).click()
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await child.get_by_role("button",name="Disable automation pause").click()
+                    await child.get_by_text("Automation pause · Off",exact=True).wait_for()
+                    assert not (await call("read"))["children"]["Demo"]["pauseRule"]["id"]
+                    print("PASS mobile pause authorization, activation, stop and disable",flush=True)
                     stage="mobile pairing"
                     await page.set_viewport_size({"width":375,"height":812})
                     # Keep the generated ticket in memory. Android independently exercises QR decoding.
