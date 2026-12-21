@@ -123,5 +123,13 @@ class ManagedPinTest {
         check(c.prefs().getInt("minutes",0)==3 && !c.prefs().contains("fails"))
         click(c.packageName,"Return to kids mode")
         verifyHome()
+        if(InstrumentationRegistry.getArguments().getString("workspaceTest")=="locked") {
+            // Instrumenting Home itself would stop the locked task. Observe it from the agent.
+            org.kidsphone.WorkspaceScenario().run(
+                start={ verifyHome() }, recreate={ verifyHome() },
+                verifyMode={ check(locked() && !c.active()) }, verifyAgenda={}
+            )
+            verifyHome()
+        }
     }
 }

@@ -32,6 +32,8 @@ class Home:ComponentActivity(){
     private var page by mutableStateOf("Home")
     private var state by mutableStateOf(Snapshot())
     private var lines by mutableStateOf(emptyList<String>())
+    private var providerChange by mutableIntStateOf(0)
+    private fun canRead(view:String)=checkSelfPermission("android.permission.READ_"+view.uppercase())==0
     private fun permittedShortcut(current:Snapshot,pkg:String):Boolean {
         if(!current.settings.permitsApp(pkg))return false
         if(current.parent)return true
@@ -46,6 +48,7 @@ class Home:ComponentActivity(){
     private fun refresh(){
         val next=if(getSystemService(android.os.UserManager::class.java).isUserUnlocked) snapshot() else Snapshot()
         if(next.parent!=state.parent || next.periods.toString()!=state.periods.toString() ||
+            ((page=="Contacts" || page=="Calendar") && !canRead(page)) ||
             (page=="Messages" && (!hasSmsRole() || !next.sameMessageAccess(state) || !next.texting.read))){
             lines=emptyList()
             page="Home"
@@ -73,18 +76,11 @@ class Home:ComponentActivity(){
     }
     override fun onResume(){super.onResume();refresh()}
     override fun onStop(){page="Home";lines=emptyList();super.onStop()}
-    private fun readView(name:String,expected:Snapshot):List<String> {
-        if(name=="Messages") return messages(expected)
-        if(name=="Contacts"){
-            val phones=ContactsContract.CommonDataKinds.Phone.CONTENT_URI
-            return contentResolver.query(phones,arrayOf("display_name","data1"),null,null,"display_name")?.use{c->
-                buildList { while(c.moveToNext()) add(c.getString(0).orEmpty()+"\n"+c.getString(1).orEmpty()) }
-            }?:emptyList()
-        }
-        val now=System.currentTimeMillis()
-        return CalendarContract.Instances.query(contentResolver,arrayOf("begin","title"),now,now+30L*86400000).use{c->
-            buildList {while(c.moveToNext())add(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(c.getLong(0)))+"\n"+c.getString(1).orEmpty())}
-        }
+    private fun readView(name:String,expected:Snapshot):List<String> = when(name) {
+        "Messages" -> messages(expected)
+        "Contacts" -> contactRows()
+        "Calendar" -> calendarRows()
+        else -> emptyList()
     }
     override fun onCreate(b:Bundle?){
         super.onCreate(b)
@@ -148,12 +144,32 @@ class Home:ComponentActivity(){
             }
             val title=page
             BackHandler(title!="Home"){page="Home";lines=emptyList()}
-            LaunchedEffect(title,state.parent){
+            DisposableEffect(title) {
+                val uri=when(title) {
+                    "Contacts" -> ContactsContract.AUTHORITY_URI
+                    "Calendar" -> CalendarContract.CONTENT_URI
+                    else -> null
+                }
+                val observer=object:android.database.ContentObserver(android.os.Handler(mainLooper)) {
+                    override fun onChange(selfChange:Boolean) {
+                        if(page==title) {
+                            lines=emptyList()
+                            providerChange++
+                        }
+                    }
+                }
+                val registered=uri!=null && runCatching {
+                    contentResolver.registerContentObserver(uri,true,observer)
+                }.isSuccess
+                onDispose { if(registered)contentResolver.unregisterContentObserver(observer) }
+            }
+            LaunchedEffect(title,state.parent,providerChange){
                 while(title!="Home" && title==page){
+                    val request=providerChange
                     val expected=state
                     val result=withContext(Dispatchers.IO){runCatching{readView(title,expected)}.getOrElse{listOf("Access required in parent setup")}}
                     refresh()
-                    if(page==title && (title!="Messages" || expected.sameMessageAccess(state)))lines=result
+                    if(page==title && request==providerChange && (title!="Messages" || expected.sameMessageAccess(state)))lines=result
                     delay(if(title=="Messages")2000 else 30000)
                 }
             }
@@ -172,11 +188,11 @@ class Home:ComponentActivity(){
                                         notice=""
                                         val granted=when(item){
                                             "Messages"->hasSmsRole()
-                                            else->checkSelfPermission("android.permission.READ_"+item.uppercase())==0
+                                            else->canRead(item)
                                         }
                                         if(item=="Messages" && !state.sameMessageAccess(snapshot()))refresh()
                                         else if(granted)page=item
-                                        else if(!state.parent)notice="Ask a parent to finish setup"
+                                        else if(!state.parent || !snapshot().parent)notice="Ask a parent to finish setup"
                                         else if(item=="Messages")role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_SMS))
                                         else permissions.launch(arrayOf("android.permission.READ_"+item.uppercase()))
                                     }){Text(item,fontSize=20.sp)}

@@ -17,6 +17,7 @@ android {
     }
     buildFeatures { compose = true }
     sourceSets["main"].kotlin.srcDir("../contracts/src")
+    sourceSets["androidTest"].kotlin.srcDir("../contracts/androidTest")
 }
 dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")

@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Hide email-like labels and private appointment titles in the launcher. Refresh open contacts and calendar lists when Android reports changes.
 * Show default Home and SMS issues and distinguish missing SMS permissions from unknown or outdated reports.
 * Reopen parent controls after releasing the managed kiosk so a parent can return to kids mode directly.
 * Choose Send and receive, Receive only or Off for each profile or child. Turning texting back on starts fresh approval periods and keeps earlier messages private for parents.

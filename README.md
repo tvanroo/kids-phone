@@ -137,6 +137,14 @@ Changing the policy, restarting the phone or reaching the local deadline ends th
 
 Only one app request can be active per phone. A reboot or received policy revision ends the grant. Changing Ask to Allow requires local kiosk preparation again. A delayed Android timer can leave an app running past its deadline. Ordinary installation controls the shortcut only.
 
+### Read-only contacts and calendar
+
+In parent mode, open **Contacts** and **Calendar** in the launcher and grant read access. Check both lists in kids mode. Contacts shows phone numbers and names. A name supplied by an email field or containing an address marker is omitted. A phone number in this list does not grant permission to text it.
+
+The calendar shows the next 30 days from visible device calendars. Private and confidential events show their time and **Busy**. Titles with an address marker show **Calendar event**. Canceled and declined entries are skipped. Names and titles can still contain personal details. Review the synced accounts and calendars before handoff.
+
+These lists stay read-only in the launcher. Use the normal apps during a parent session to edit records. Check the launcher again after the changes reach Android. Account sync and other apps have their own settings.
+
 ### Choose who can text in kids mode
 
 1. Make Kids Phone the default SMS app. In Home Assistant, enter full international numbers with a leading plus sign under **Shared family contacts**. Choose **Save family list**. Add any **Additional approved numbers** on the individual child and choose **Save child**. Either list grants access. Removing a number from just one list leaves it approved if it remains on the other.

@@ -201,7 +201,20 @@ adb -s "$serial" shell am instrument -w -e workspaceTest disposable \
 
 The test passed on both owner and ordinary emulators. The owner emulator started without either read permission. The ordinary emulator already had contact access through its SMS role. Missing access led to the parent setup prompt. After dropping fixture setup privileges, the test checked that the launcher had neither write permission. It read the child screen through Android accessibility and verified the contact name and number and the event title. Those rows were static and the separate contact email, event description and location were absent.
 
-Free text in a display name or event title is still visible verbatim. These checks use local provider data. Workspace account synchronization, parent editing and the contents of other apps still need separate verification.
+The expanded checks require the second phone number to remain visible without its email-like name, private and confidential events to show Busy, a public title with an address to show Calendar event and a public all-day event to keep its label. Hidden calendars and canceled events must stay absent. While each view is open, a synthetic provider edit must replace the old number or remove the former event title within eight seconds. Other free text remains visible. These checks use local provider data. Workspace account synchronization, parent editing and the contents of other apps still need separate verification.
+
+### Read-only lists in locked kids mode
+
+Use a separate fresh KidsPair emulator with no accounts, a newly provisioned Device Owner and both matching apps. Install the agent instrumentation APK. Leave the launcher process running. Starting instrumentation against the launcher directly can stop the task under test. The agent test first exercises [managed offline recovery](#managed-offline-unlock-and-immediate-return), then observes the launcher through Android accessibility.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e managedPin yes -e workspaceTest locked \
+  -e class org.kidsphone.agent.ManagedPinTest \
+  org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+adb -s "$ANDROID_SERIAL" shell dumpsys activity activities | grep -E 'mLockTaskModeState|ResumedActivity.*kidsphone'
+```
+
+The agent-driven rehearsal passed on Android 12 and 16. Require one passing test and locked Home at the end. The test checks Android lock task state and absence of a parent session while reading both lists and after both provider edits. The ordinary launcher test additionally checks all-day formatting and the full set of returned calendar rows. Both tests use temporary shell privileges only to write synthetic fixtures. Neither release app requests permission to write those records. Discard the disposable emulator after each run.
 
 ## VPN outage and local rollback
 

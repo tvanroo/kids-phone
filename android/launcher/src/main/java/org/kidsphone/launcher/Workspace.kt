@@ -1,0 +1,56 @@
+package org.kidsphone.launcher
+
+import android.content.Context
+import android.provider.CalendarContract
+import android.provider.CalendarContract.Events
+import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import java.text.DateFormat
+import java.util.Date
+import java.util.TimeZone
+
+// A provider can derive a contact name from an email field. Keep address-like
+// labels out of the shared launcher view even when saved as a structured name.
+private fun String?.safeLabel()=this?.trim()?.takeUnless {
+    it.isEmpty() || '@' in it || '＠' in it || it.contains("mailto:",ignoreCase=true)
+}
+
+internal fun Context.contactRows():List<String> {
+    val columns=arrayOf(Phone.DISPLAY_NAME,Phone.NUMBER,Phone.DISPLAY_NAME_SOURCE)
+    return contentResolver.query(Phone.CONTENT_URI,columns,null,null,Phone.DISPLAY_NAME)?.use { c->
+        buildList {
+            while(c.moveToNext()) {
+                val number=c.getString(1).safeLabel() ?: continue
+                val name=if(c.getInt(2)==ContactsContract.DisplayNameSources.EMAIL) null
+                    else c.getString(0).safeLabel()
+                add(if(name==null || name==number)number else "$name\n$number")
+            }
+        }
+    } ?: emptyList()
+}
+
+internal fun Context.calendarRows():List<String> {
+    val now=System.currentTimeMillis()
+    val columns=arrayOf(CalendarContract.Instances.BEGIN,Events.TITLE,Events.ACCESS_LEVEL,
+        Events.ALL_DAY,Events.STATUS,Events.SELF_ATTENDEE_STATUS,Events.VISIBLE)
+    val timed=DateFormat.getDateTimeInstance()
+    // Android stores all-day dates as UTC midnight, independent of the device zone.
+    val date=DateFormat.getDateInstance().apply { timeZone=TimeZone.getTimeZone("UTC") }
+    return CalendarContract.Instances.query(contentResolver,columns,now,now+30L*86400000).use { c->
+        buildList {
+            while(c.moveToNext()) {
+                if(c.getInt(6)!=1 || c.getInt(4)==Events.STATUS_CANCELED ||
+                    c.getInt(5)==CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED)continue
+                val start=Date(c.getLong(0))
+                val whenText=if(c.getInt(3)==1)date.format(start)+" · All day" else timed.format(start)
+                val title=when {
+                    c.isNull(2) -> "Busy"
+                    c.getInt(2)==Events.ACCESS_DEFAULT || c.getInt(2)==Events.ACCESS_PUBLIC ->
+                        c.getString(1).safeLabel() ?: "Calendar event"
+                    else -> "Busy"
+                }
+                add("$whenText\n$title")
+            }
+        }
+    }
+}
