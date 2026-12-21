@@ -376,3 +376,11 @@ The Android 12 ordinary request and shortcut test passed twice. The Android 12 a
 ### Management connection timing
 
 On the Android 16 emulator during the dashboard access update, an agent loopback probe timed out reading the response during simulated VPN failure. A repeat passed all connection counts without changing the two-second read timeout. The cause remains unverified. Repeat under device load and with real network transitions before relying on management availability.
+
+## Repair after a lost enrollment credential
+
+Use the two disposable KidsPair emulators and the packaged APK and ZIP setup above. Add `KIDS_PHONE_REPAIR_TEST=1` to the paired test with `KIDS_PHONE_PAIR_TEST=1` and `KIDS_PHONE_RESTORE_TEST=1`. Keep real devices disconnected. The test refuses to damage a credential outside its private fixture preferences.
+
+On phone B, the driver checks refusal with a healthy proof, outside a parent session and with an added server address. It makes the fixture's original and staged ciphertext unreadable by using a different associated identifier. It leaves Keystore keys intact. The agent must accept the selected phone's QR, retain policy through a new process before approval, tolerate both probe responses being lost after approval and promote the replacement on the next sync. The test compares phone identity, addresses, messaging periods and limits before proceeding to the server rollback rehearsal.
+
+Run `tests/browser_home.py` separately to exercise the owner controls with an isolated household. The browser submits an incorrect code before the correct one and checks rejection of the old credential. Keep raw payloads and screens private. These checks use generated images and synthetic credentials. They do not exercise a physical camera or hardware key invalidation.

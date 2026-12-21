@@ -1,0 +1,239 @@
+"""Credential repair through the registered Home Assistant WebSocket and phone endpoint."""
+import asyncio
+import json
+import re
+from secrets import token_hex
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+import pytest_asyncio
+
+pytest.importorskip("homeassistant")
+import segno
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
+
+from custom_components.kids_phone import async_setup_entry
+from custom_components.kids_phone.policy import RIGHTS, digest, initial
+
+pytestmark = pytest.mark.asyncio
+
+
+@pytest_asyncio.fixture
+async def family(tmp_path, monkeypatch):
+    hass = HomeAssistant(str(tmp_path))
+    users = {name: MagicMock(id=name, is_owner=name=="owner", is_admin=True,
+                             is_active=True, system_generated=False) for name in ("owner", "admin")}
+    auth = MagicMock(async_get_user=AsyncMock(side_effect=users.get),
+                     async_get_users=AsyncMock(return_value=list(users.values())))
+    http = MagicMock(async_register_static_paths=AsyncMock())
+    with patch.object(type(hass), "auth", auth, create=True), \
+         patch.object(type(hass), "http", http, create=True), \
+         patch("homeassistant.components.panel_custom.async_register_panel", new_callable=AsyncMock), \
+         patch("homeassistant.helpers.entity_registry.async_get", return_value=MagicMock()), \
+         patch("homeassistant.components.websocket_api.async_register_command") as ws:
+        assert await async_setup_entry(hass, None)
+        home = hass.data["kids_phone"]
+        home.state = initial("owner")
+        home.state["permissions"]["admin"] = list(RIGHTS)
+        home.admin("owner", "child", dict(name="Demo", profile="Young Kids",
+                                          overrides={"apps":{"org.example.reader":"hide"}}))
+        device, sibling = token_hex(16), token_hex(16)
+        old, other, candidate = token_hex(32), token_hex(32), token_hex(32)
+        for key, proof in ((device, old), (sibling, other)):
+            home.state["devices"][key] = dict(child="Demo", keyHash=digest(proof), confirmed=True)
+        rev = home.state["revision"]
+        clock = [1800000000]
+        monkeypatch.setattr("time.time", lambda: clock[0])
+        view = http.register_view.call_args.args[0]
+
+        async def manage(op="read", actor="owner", denied=False, **args):
+            conn = MagicMock(user=users[actor])
+            await ws.call_args.args[1].__wrapped__(hass, conn, dict(id=1, type="kids_phone/manage", op=op, args=args))
+            assert conn.send_error.called == denied
+            assert conn.send_result.called != denied
+            if not denied:
+                return conn.send_result.call_args.args[1]
+
+        async def phone(body, proof=candidate, target=device, expected=200):
+            req = MagicMock(content_length=256, headers={"X-Device":target, "X-Device-Proof":proof},
+                            json=AsyncMock(return_value=body))
+            response = await view.post(req)
+            if expected is None:
+                return response
+            assert response.status == expected
+            if expected == 200:
+                return json.loads(response.body)
+
+        async def read():
+            return (await manage())["devices"][device]["credentialRepair"]
+
+        start = dict(device=device, expectedRevision=rev, expectedId="")
+        async def begin():
+            captured = []
+            make = segno.make
+            def capture(raw, **kwargs):
+                captured.append(json.loads(raw))
+                return make(raw, **kwargs)
+            with patch.object(segno, "make", capture):
+                result = await manage("repair_begin", **start)
+            payload, = captured
+            assert set(payload) == {"device", "repairTicket"} and payload["device"] == device
+            assert result["qr"].startswith("data:image/png")
+            assert result["expires"] == clock[0]+180
+            assert re.fullmatch("[0-9a-f]{32}", result["id"])
+            assert (await read())["state"] == "scan"
+            return dict(start, expectedId=result["id"]), dict(repairTicket=payload["repairTicket"],
+                                                              status={"revision":rev})
+
+        async def scan():
+            args, body = await begin()
+            reply = await phone(body)
+            assert set(reply) == {"confirmation", "repairPending"} and reply["repairPending"] is True
+            assert re.fullmatch("[0-9a-f]{8}", reply["confirmation"])
+            return dict(args, code=reply["confirmation"]), body
+
+        yield SimpleNamespace(home=home, hass=hass, users=users, device=device, sibling=sibling, old=old,
+                              other=other, candidate=candidate, clock=clock, rev=rev, start=start,
+                              begin=begin, scan=scan, phone=phone, manage=manage, read=read)
+
+
+async def test_single_use_and_atomic_device_scoped_handoff(family):
+    f = family
+    first, second = token_hex(16), token_hex(16)
+    for device, proof, rid in ((f.device, f.old, first), (f.sibling, f.other, second)):
+        await f.phone(dict(kind="unlock", request=rid), proof, device)
+        await f.manage("decision", id=rid, approve=True, minutes=1)
+        await f.manage("apk_approval", device=device, expectedRevision=f.rev, package="org.example.reader",
+                       version=1, signer=token_hex(32), sha256=token_hex(32))
+    original = (await f.phone({}, f.old))["policy"]
+    args, body = await f.scan()
+    assert (await f.read())["state"] == "confirm"
+    panel = json.dumps(await f.manage())
+    for secret in (args["code"], body["repairTicket"], f.old, f.candidate):
+        assert json.dumps(secret) not in panel and json.dumps(secret) not in json.dumps(f.home.state)
+    await f.phone(body, expected=403)
+    await f.phone({}, expected=403)
+    await f.phone({"repairProbe":True}, expected=403)
+    assert (await f.phone({}, f.old))["policy"] == original
+    for change in ({"device":f.sibling}, {"expectedId":token_hex(16)}, {"expectedRevision":f.rev-1},
+                   {"actor":"admin"}, {"approve":True}):
+        await f.manage("repair_confirm", denied=True, **(args | change))
+    with patch.object(Store, "async_save", side_effect=OSError):
+        await f.manage("repair_confirm", denied=True, **args)
+    await f.phone({"repairProbe":True}, expected=403)
+    assert (await f.phone({}, f.old))["policy"] == original
+    assert (await f.manage("repair_confirm", **args))["ok"]
+    await f.manage("repair_confirm", denied=True, **args)
+    await f.phone({}, f.old, expected=403)
+    await f.phone(body, expected=403)
+    assert await f.phone({"repairProbe":True}) == {"repairReady":True}
+    assert await f.phone({"repairProbe":True}) == {"repairReady":True}
+    reply = await f.phone({})
+    assert reply["policy"] == original and "apkApproval" not in reply
+    assert set(f.home.state["requests"]) == {second}
+    assert "apkApproval" in await f.phone({}, f.other, f.sibling)
+    assert (await f.read())["state"] == "idle"
+
+
+async def test_owner_and_registration_required(family):
+    f = family
+    assert "credentialRepair" not in (await f.manage(actor="admin"))["devices"][f.device]
+    await f.manage("repair_begin", actor="admin", denied=True, **f.start)
+    f.home.state["permissions"]["owner"].remove("updates")
+    await f.manage("repair_begin", denied=True, **f.start)
+    f.home.state["permissions"]["owner"] = list(RIGHTS)
+    record = f.home.state["devices"][f.device]
+    record["rollbackDetected"] = True
+    await f.manage("repair_begin", denied=True, **f.start)
+    record.pop("rollbackDetected")
+    record["confirmed"] = False
+    await f.manage("repair_begin", denied=True, **f.start)
+    record["confirmed"] = True
+    f.home.state["restorePending"] = {f.device: f.home.state["devices"].pop(f.device)}
+    await f.manage("repair_begin", denied=True, **f.start)
+
+
+async def test_current_zone_permission_required_again_at_confirmation(family):
+    f = family
+    zone = "zone.synthetic"
+    f.hass.states.async_set(zone, "0", dict(latitude=0, longitude=0, radius=100))
+    f.home.state["profiles"]["Young Kids"]["zones"] = [zone]
+    owner = f.users["owner"]
+    owner.permissions.check_entity.return_value = False
+    await f.manage("repair_begin", denied=True, **f.start)
+    owner.permissions.check_entity.return_value = True
+    args, _ = await f.scan()
+    owner.permissions.check_entity.return_value = False
+    await f.manage("repair_confirm", denied=True, **args)
+    await f.phone({}, expected=403)
+    assert "policy" in await f.phone({}, f.old)
+
+
+async def test_ticket_binding_strict_payload_and_cancel(family):
+    f = family
+    args, body = await f.begin()
+    await f.phone(body, target=f.sibling, expected=403)
+    await f.phone(body, proof=f.old, expected=403)
+    for invalid in ({"status":{"revision":True}}, {"status":{"revision":0}},
+                    {"status":{"revision":f.rev+1}}, {"repairProbe":True}, {"request":token_hex(16)}):
+        await f.phone(body | invalid, expected=403)
+    with patch.object(Store, "async_save", side_effect=OSError):
+        await f.phone(body, expected=503)
+    assert (await f.read())["state"] == "scan"
+    results = await asyncio.gather(*(f.phone(body, expected=None) for _ in range(2)))
+    assert sorted(response.status for response in results) == [200, 403]
+    code = next(json.loads(response.body)["confirmation"] for response in results if response.status == 200)
+    await f.manage("repair_cancel", denied=True, actor="admin", **args)
+    await f.manage("repair_cancel", **args)
+    await f.manage("repair_confirm", denied=True, code=code, **args)
+    await f.phone({"repairProbe":True}, expected=403)
+    assert "policy" in await f.phone({}, f.old)
+
+
+async def test_three_wrong_codes_end_repair(family):
+    f = family
+    args, _ = await f.scan()
+    wrong = ("0" if args["code"][0] != "0" else "1") + args["code"][1:]
+    for left in (2, 1, 0):
+        assert await f.manage("repair_confirm", **dict(args, code=wrong)) == {"ok":False, "remaining":left}
+        if left:
+            assert (await f.read())["attempts"] == 3 - left
+    assert await f.read() == dict(state="idle", id="", expires=0, attempts=0)
+    await f.manage("repair_confirm", denied=True, **args)
+    await f.phone({}, expected=403)
+    assert "policy" in await f.phone({}, f.old)
+
+
+@pytest.mark.parametrize("change", ["expired", "revision", "revoked"])
+async def test_stale_confirmation_never_activates(family, change):
+    f = family
+    args, _ = await f.scan()
+    if change == "expired":
+        f.clock[0] += 180
+    elif change == "revision":
+        await f.manage("family", numbers=[])
+    else:
+        await f.manage("revoke", device=f.device)
+    await f.manage("repair_confirm", denied=True, **args)
+    if change == "expired":
+        f.clock[0] -= 1
+        await f.manage("repair_confirm", denied=True, **args)
+    if change == "revision":
+        await f.manage("repair_confirm", denied=True, **dict(args, expectedRevision=f.rev+1))
+    await f.phone({"repairProbe":True}, expected=403)
+    await f.phone({}, f.old, expected=403 if change=="revoked" else 200)
+
+
+async def test_approved_candidate_survives_backup_before_first_sync(family):
+    from custom_components.kids_phone.restore import quarantine
+    f = family
+    args, _ = await f.scan()
+    assert (await f.manage("repair_confirm", **args))["ok"]
+    f.home.state = quarantine(f.home.state)
+    await f.phone({"repairProbe":True}, expected=403)
+    del f.home.state["restoreHold"]
+    await f.phone({"repairProbe":True}, f.old, expected=403)
+    assert await f.phone({"repairProbe":True}) == {"repairReady":True}
+    assert await f.phone({}) == {"restoreHold":True}

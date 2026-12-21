@@ -231,6 +231,31 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         await disconnect(a,"tcp:18464")
         await step(a,"sync",expected=40)
         await step(b, "sync", expected=20)
+        if os.getenv("KIDS_PHONE_REPAIR_TEST")=="1":
+            from aiohttp import web
+            original = web.json_response
+            phone_b = devices["B"]
+            revision = (await admin("read"))["revision"]
+            repair = await admin("repair_begin", device=phone_b, expectedRevision=revision, expectedId="")
+            await step(b, "repairStage", png=repair["qr"].split(",", 1)[1])
+            await step(b, "repairWait")
+            confirmation = await adb(b, "exec-out", "run-as", "org.kidsphone.agent", "cat", "files/fixture-confirm")
+            result = await admin("repair_confirm", device=phone_b, expectedRevision=revision,
+                                 expectedId=repair["id"], code=confirmation.decode())
+            assert result["ok"]
+            # Lose both HTTPS responses after approval. A fresh process must retry safely.
+            lost = 0
+            def interrupt_probe(data=None, **kwargs):
+                nonlocal lost
+                if data == {"repairReady": True}:
+                    lost += 1
+                    return web.Response(status=503)
+                return original(data, **kwargs)
+            with patch.object(web, "json_response", interrupt_probe):
+                await step(b, "repairWait")
+            assert lost == 2
+            await step(b, "repairResumed")
+            await step(b, "sync", expected=20)
         events=[]
         async def capture(event):
             events.append(dict(event.data))

@@ -2,6 +2,14 @@
 
 This is experimental software. Use disposable emulators and synthetic households. Keep all test services isolated. Never expose the development endpoint to the internet or depend on this build for child safety, emergency access or data retention.
 
+## Repairing an unreadable phone credential
+
+The active Home Assistant owner with full rights chooses one registration. The Android agent checks the current parent session, saved policy and unreadable credential before staging a replacement under a new Keystore alias. The QR carries a registration identifier and a single-use ticket. It cannot designate a server. The phone uses the enrolled HTTPS paths with redirects disabled.
+
+Treat the QR and confirmation code as sensitive. The server stores hashes and binds each challenge to the issuing owner, device and policy revision for three minutes. Three wrong codes cancel it. Confirm only a code read directly from the intended phone. This is a possession check. Anyone who obtains the QR could submit a different candidate and try to mislead the owner. There is no hardware attestation.
+
+Confirmation invalidates the old proof and clears that registration’s outstanding requests, installation approvals and associated reward rule. A separate authenticated probe allows retry after a dropped response. A successful probe never authorizes policy delivery during backup review. Repair preserves existing local data and cannot recall information previously delivered. Revoke a missing or compromised phone instead.
+
 ## Zone and Companion permissions
 
 To view or assign a zone, grant both Kids Phone location permission and native Home Assistant read access to that entity. A restricted profile or child shows a notice. Hidden zone identifiers cannot be copied, cleared through a redacted form or recovered through preview. An override can restrict edits to its shared profile. An authorized parent can clear a deleted zone or select a replacement.

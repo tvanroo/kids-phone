@@ -179,6 +179,17 @@ class Main:ComponentActivity(){
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(15*60*1000L).build())
         setContent {
             val scanner=rememberLauncherForActivityResult(ScanContract()){r->r.contents?.let { task { check(active()); sync(it) } }}
+            var repairSession by remember { mutableLongStateOf(-1L) }
+            val repairScanner=rememberLauncherForActivityResult(ScanContract()){ result ->
+                val start=repairSession
+                repairSession=-1L
+                result.contents?.let { raw ->
+                    task {
+                        check(start>=0 && start==pref.getLong("start",0) && active())
+                        repairCredential(raw)
+                    }
+                }
+            }
             var pin by remember { mutableStateOf("") }
             var confirm by remember { mutableStateOf("") }
             val setup=!pref.contains("verifier")
@@ -225,6 +236,13 @@ class Main:ComponentActivity(){
                         }
                         Button(enabled=!busy,onClick={task{sync()}}){Text("Sync now")}
                         if(active() && pref.contains("policy")){
+                            Text("If the phone credential stays unavailable after unlocking Android and retrying sync, scan the owner’s repair QR for this phone. Confirm the code in Home Assistant, then sync again.")
+                            OutlinedButton(enabled=!busy,onClick={
+                                if(active()){
+                                    repairSession=pref.getLong("start",0)
+                                    repairScanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))
+                                }
+                            }){Text("Scan repair QR")}
                             Text("After restoring a Home Assistant backup, use this code only in the owner’s recovery panel.")
                             OutlinedButton(enabled=!busy,onClick={task{requestRestoreCode()}}){Text("Get restore code")}
                         }

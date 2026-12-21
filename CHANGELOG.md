@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Added owner-approved repair for an unreadable phone credential. The agent retains the phone’s identity, saved policy and server addresses while waiting for approval.
+
 These changes describe development builds. No family deployment or production release is implied.
 
 ### Fixed

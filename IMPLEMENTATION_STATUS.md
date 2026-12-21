@@ -9,7 +9,7 @@
 | 03 | Ordinary install | Launcher and limited-protection message | Confirm loss of defaults is detected and reported on each supported Android version. |
 | 04 | Home Assistant | HACS repository client installation, browser sign-in, first parent, dashboard, storage, device endpoint and restart | Verify HACS UI setup, versioned updates and complete backup recovery. |
 | 05 | Enrollment | Short-lived QR, separate phone code, protected device proof, HTTPS and interrupted pairing recovery across restarts | Verify camera, phone replacement and device identity recovery. |
-| 06 | Remote connectivity | Dual loopback outage, untrusted certificate rejection, unavailable proof, local cache and route recovery | Verify actual external routing, certificate renewal, permanent key loss and network transitions. |
+| 06 | Remote connectivity | Dual loopback outage, untrusted certificate rejection, unavailable proof, local cache, route recovery and [owner-confirmed credential repair](DEPLOYMENT.md#repair-a-phone-credential) | Verify actual external routing, certificate renewal, permanent key loss and network transitions. |
 | 07 | Households and children | Two isolated servers, independent decisions, multiple devices per child, per-phone revocation and two-emulator pairing | Verify household recovery and migration with enrolled Android clients. |
 | 08 | Editable defaults | Three starter profiles with editable fields | Validate every default, hide ineffective options and finish first run without raw JSON. |
 | 09 | Inheritance | Profile edits, app overrides and clearing overrides | Two-tab stale saves and child override reset tested. Verify legacy profile migrations and preview parity. |

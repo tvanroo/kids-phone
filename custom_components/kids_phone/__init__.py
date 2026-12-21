@@ -17,7 +17,7 @@ async def async_setup_entry(hass, entry):
     from homeassistant.helpers import entity_registry
     from homeassistant.auth.permissions.const import POLICY_READ
     from homeassistant.exceptions import HomeAssistantError
-    from . import pauses, rewards, switches, restore
+    from . import pauses, rewards, switches, restore, repair
     from .policy import RIGHTS, Household, initial, effective, attach_boundary, companion_health, digest
 
     def mobile_entities(user):
@@ -226,6 +226,8 @@ async def async_setup_entry(hass, entry):
             op=msg["op"]
             if "restoreHold" in h.state:
                 return await restore.held(h.state,current,op,msg["args"],hass)
+            if op in ("repair_begin","repair_confirm","repair_cancel"):
+                return repair.manage(h.state,current,op,msg["args"],hass)
             if op in ("restore_confirm","restore_discard"):
                 return restore.review(h.state,current,op,msg["args"],hass)
             def admin():
@@ -302,6 +304,10 @@ async def async_setup_entry(hass, entry):
                         raise PermissionError
             if op=="permissions":
                 target=msg["args"]["user"]
+                if not set(RIGHTS).issubset(grants.get(target,())):
+                    for record in h.state["devices"].values():
+                        if record.get("repair",{}).get("issuer")==target:
+                            del record["repair"]
                 if h.state.get("switchRules") and not set(RIGHTS).issubset(grants.get(target,())):
                     h.state["switchRules"]={name:rule for name,rule in h.state["switchRules"].items()
                                             if rule["issuer"]!=target}
@@ -315,6 +321,7 @@ async def async_setup_entry(hass, entry):
             if op=="read":
                 if current.is_owner is True and set(RIGHTS).issubset(grants.get(uid,())) and h.state.get("restorePending"):
                     data["restorePhones"]=restore.waiting(h.state)
+                repair.project(h.state,data,current,hass)
                 await switches.project(h.state,data,current,hass)
                 await rewards.project(h.state,data,hass.auth)
                 await pauses.project(h.state,data,hass.auth)
@@ -333,7 +340,7 @@ async def async_setup_entry(hass, entry):
                 data=await change(action)
             # Legacy panels treat every successful WebSocket response as a saved change.
             if data.get("ok") is False and not (
-                (msg["op"]=="restore_confirm" and "remaining" in data) or
+                (msg["op"] in ("restore_confirm","repair_confirm") and "remaining" in data) or
                 msg["op"]=="confirm" and msg["args"].get("reportAttempts") is True
             ):
                 raise ValueError
@@ -357,9 +364,11 @@ async def async_setup_entry(hass, entry):
                              k.startswith(("sensor.","binary_sensor."))]
                     device["companionHealth"]=companion_health(tracker,sensors,hass.states.get,
                         device["staleMinutes"],int(time.time()))
-            if msg["op"]=="pair":
-                raw=json.dumps(data,separators=(",",":"))
-                data={"qr":await hass.async_add_executor_job(lambda: segno.make(raw).png_data_uri(scale=5))}
+            if msg["op"] in ("pair","repair_begin"):
+                payload=data.pop("payload") if msg["op"]=="repair_begin" else data
+                raw=json.dumps(payload,separators=(",",":"))
+                qr=await hass.async_add_executor_job(lambda: segno.make(raw).png_data_uri(scale=5))
+                data=dict(data,qr=qr) if msg["op"]=="repair_begin" else {"qr":qr}
             connection.send_result(msg["id"],data)
         except StorageError:
             connection.send_error(msg["id"],"storage_error","Could not save settings. Please retry.")
@@ -377,10 +386,15 @@ async def async_setup_entry(hass, entry):
                 return web.Response(status=413)
             try:
                 body=await request.json()
-                reply=await change(lambda h:h.phone(request.headers["X-Device"],
-                                  request.headers["X-Device-Proof"],body),phone=True,request_device=request.headers.get("X-Device"),
-                                  claims=body)
-                attach_boundary(reply,hass.states.get)
+                device=request.headers["X-Device"]
+                proof=request.headers["X-Device-Proof"]
+                if type(body) is dict and ("repairTicket" in body or "repairProbe" in body):
+                    reply=await change(lambda h:repair.phone(h.state,device,proof,body,hass))
+                    if reply.get("repairRejected"):
+                        return web.Response(status=403)
+                else:
+                    reply=await change(lambda h:h.phone(device,proof,body),phone=True,request_device=device,claims=body)
+                    attach_boundary(reply,hass.states.get)
             except StorageError:
                 return web.Response(status=503)
             except errors:

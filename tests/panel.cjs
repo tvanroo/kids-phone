@@ -1537,3 +1537,132 @@ test("a rollback warning replaces ordinary device controls after a newer phone r
   assert.doesNotMatch(root.textContent,/Agent report ·|saved revision matches/);
   assert.match(root.textContent,/Revoke access/);
 });
+
+function repairData(state){
+  const data=switchData();
+  const phone=data.devices.first;
+  phone.credentialRepair={state,id:state==="idle"?"":"a".repeat(32),expires:Math.floor(Date.now()/1000)+120,attempts:0};
+  return data;
+}
+
+test("credential repair requires the server owner projection and a confirmed eligible phone",async()=>{
+  for(const change of [
+    data=>delete data.devices.first.credentialRepair,
+    data=>data.devices.first.confirmed=false,
+    data=>data.devices.first.rollbackDetected=true,
+    data=>data.children.Demo.zoneRestricted=true,
+    data=>data.rights=data.rights.filter(r=>r!=="updates")
+  ]){
+    const data=repairData("idle");
+    change(data);
+    const {root}=await render(data);
+    assert.doesNotMatch(root.textContent,/Repair phone credential|Create repair QR/);
+  }
+});
+
+test("one-time repair QR stays transient and cancellation targets the exact attempt",async t=>{
+  const data=repairData("idle");
+  const {root,click,calls}=await render(data);
+  const win=root.ownerDocument.defaultView;
+  t.after(()=>win.close());
+  assert.match(root.textContent,/Only final confirmation replaces/);
+  win.confirm=()=>false;
+  await click("Create repair QR");
+  assert.equal(calls.length,0);
+  let prompt,expire;
+  win.confirm=text=>{prompt=text;return true};
+  win.setTimeout=(fn,delay)=>{assert.ok(delay>0&&delay<=180000);expire=fn};
+  const original=root.host.h.callWS;
+  const qr="data:image/png;base64,AA==";
+  const expectedId="b".repeat(32);
+  root.host.h.callWS=async msg=>{
+    const result=await original(msg);
+    if(msg.op==="repair_begin"){
+      const repair=data.devices.first.credentialRepair;
+      repair.state="scan";
+      repair.id=expectedId;
+      return {qr,id:expectedId,expires:repair.expires};
+    }
+    return result;
+  };
+  await click("Create repair QR");
+  assert.match(prompt,/Demo · first/);
+  assert.deepEqual(calls,[["repair_begin",{device:"first",expectedId:"",expectedRevision:data.revision}]]);
+  assert.equal(root.querySelector("img").src,qr);
+  assert.match(root.textContent,/Scan repair QR/);
+  assert.doesNotMatch(root.textContent,/Create repair QR/);
+  expire();
+  assert.equal(root.querySelector("img"),null);
+  await root.host.refresh();
+  assert.match(root.textContent,/Waiting for a scan/);
+  assert.equal(root.querySelector("img"),null);
+  await click("Cancel repair");
+  assert.deepEqual(calls.at(-1),["repair_cancel",{device:"first",expectedId,expectedRevision:data.revision}]);
+});
+
+test("repair verification clears input and binds code to the reviewed phone, attempt and revision",async()=>{
+  const data=repairData("confirm");
+  const {root,input,click,calls}=await render(data);
+  const code=input("Repair code");
+  const win=root.ownerDocument.defaultView;
+  assert.equal(code.type,"password");
+  assert.equal(code.autocomplete,"off");
+  code.value="short";
+  await click("Confirm repair");
+  assert.equal(code.value,"");
+  assert.match(root.textContent,/No attempt was used/);
+  win.confirm=()=>false;
+  code.value="ABCDEF01";
+  await click("Confirm repair");
+  assert.equal(calls.length,0);
+  assert.equal(code.value,"");
+  let prompt;
+  win.confirm=text=>{prompt=text;return true};
+  const original=root.host.h.callWS;
+  let remaining=2;
+  root.host.h.callWS=async msg=>{
+    const result=await original(msg);
+    if(msg.op==="repair_confirm"){
+      if(!remaining)data.devices.first.credentialRepair.state="idle";
+      return {ok:false,remaining:remaining--};
+    }
+    return result;
+  };
+  for(let i=2;i>=0;i--){
+    code.value="ABCDEF01";
+    await click("Confirm repair");
+    assert.equal(code.value,"");
+    assert.doesNotMatch(root.textContent,/abcdef01/i);
+    if(i)assert.match(root.textContent,new RegExp("Code did not match. Attempts left · "+i));
+  }
+  assert.match(prompt,/Demo · first.*pending requests/);
+  assert.deepEqual(calls[0],["repair_confirm",{device:"first",expectedId:"a".repeat(32),expectedRevision:data.revision,code:"abcdef01"}]);
+  assert.match(root.textContent,/Repair ended after three incorrect codes/);
+  assert.doesNotMatch(root.textContent,/Confirm repair/);
+});
+
+test("expired repair stops submission and success prompts for sync",async()=>{
+  const data=repairData("confirm");
+  const {root,input,click,calls}=await render(data);
+  const win=root.ownerDocument.defaultView;
+  const repair=data.devices.first.credentialRepair;
+  win.confirm=()=>true;
+  input("Repair code").value="12345678";
+  const clock=win.Date.now;
+  win.Date.now=()=>repair.expires*1000;
+  await click("Confirm repair");
+  assert.equal(calls.length,0);
+  assert.match(root.textContent,/Repair expired/);
+  win.Date.now=clock;
+  await root.host.refresh();
+  const original=root.host.h.callWS;
+  root.host.h.callWS=async msg=>{
+    if(msg.op!=="repair_confirm")return original(msg);
+    repair.state="idle";
+    return {ok:true};
+  };
+  input("Repair code").value="12345678";
+  await click("Confirm repair");
+  assert.match(root.textContent,/Phone credential replaced. Sync twice/);
+  assert.doesNotMatch(root.textContent,/Confirm repair/);
+});

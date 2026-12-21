@@ -2,6 +2,10 @@
 
 **No physical phone has been accepted at this baseline.** This guide is for an adult testing a dedicated spare after the emulator and recovery gates pass. Obtain explicit permission before any real-device changes. A phone used for family communications must stay out of the pilot.
 
+## Credential repair rehearsal
+
+Use a dedicated test registration with synthetic data. Start with a healthy phone and verify it refuses repair even with the correct QR. Cancel the attempt in the owner panel. If a test device experiences an unreadable credential, follow the [repair steps](DEPLOYMENT.md#repair-a-phone-credential). Do not clear storage or deliberately invalidate keys on a family phone. Verify the PIN, account, kiosk, text approval periods, sibling isolation and policy revision after reconnecting. Record only outcomes and software versions.
+
 ## Select the lab equipment
 
 - Consider an unlocked Pixel 8a or Pixel 9a with current security updates for a first run, then an OEM model matching the intended household. These are test candidates. Check [Google's update policy](https://support.google.com/pixelphone/answer/4457705?hl=en), current carrier support and exact software build before acquisition. No model is certified here.

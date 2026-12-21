@@ -258,6 +258,8 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     }
     message.put("status",report)
     if(hosts.length()==0)return "Unavailable · keeping saved policy"
+    if(pref.contains("repairProof") && !resumeRepair(id,hosts))
+        return "Repair pending. Ask the owner to check Home Assistant. Saved restrictions remain."
     val proof=try {
         DeviceProof.open(id,requireNotNull(pref.getString("proof",null)))
     } catch (_:Exception) {

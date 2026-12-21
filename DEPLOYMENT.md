@@ -145,4 +145,15 @@ If the window expired, the QR never reached the server, or the issuer lost acces
 
 Check both configured HTTPS addresses and their trusted certificates. Keep certificate verification enabled. Unlock Android after a restart, enter parent mode and choose **Sync now**. If the agent reports that its credential is unavailable, keep the device with a parent. The last saved restrictions remain local and new policies cannot reach the device until authentication succeeds.
 
-Retry after Android is fully unlocked. Compare the phone and dashboard revisions after a successful sync. Do not clear app storage or uninstall the agent. That can destroy the information needed to release restrictions. Permanent loss of the enrollment key has no verified in-place recovery procedure in this preview. Keep affected test devices out of use.
+Retry after Android is fully unlocked. Compare the phone and dashboard revisions after a successful sync. Do not clear app storage or uninstall the agent. That can destroy the information needed to release restrictions. If the saved credential remains unreadable on an otherwise intact test phone, use the procedure below.
+
+### Repair a phone credential
+
+Keep the selected phone in hand. You need the offline parent PIN, the existing server addresses, a saved policy and a confirmed registration. The active Home Assistant owner needs all Kids Phone permissions and access to the configured zones. Resolve any backup hold or rollback warning first.
+
+1. On the dashboard find the phone by child and phone suffix. Open **Repair phone credential** and choose **Create repair QR**. Keep the QR private. You have three minutes to complete both steps.
+2. Enter parent mode on that phone. Choose **Scan repair QR**. Check that the suffix shown with the code matches the phone on the dashboard.
+3. Refresh the dashboard and reopen **Repair phone credential**. Enter the eight characters displayed on the phone under **Repair code** and choose **Confirm repair**. Never enter a code supplied by another person. If the phone did not show a code, cancel the pending repair before starting over. Three incorrect guesses end the attempt.
+4. Choose **Sync now**. If the network drops after approval, retry sync. Compare the saved revision and phone check-in with Home Assistant. Review any requests, app approvals and reward rules that need to be issued again. Return to kids mode and verify the restrictions before handing the phone back.
+
+Cancellation before confirmation keeps the original credential valid. Repair cannot change server addresses, recover erased storage, fix an invalid certificate or reconnect a revoked registration. If the replacement also becomes unreadable or sync still fails, keep the test phone out of use.

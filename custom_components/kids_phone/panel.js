@@ -437,8 +437,8 @@ class KidsPanel extends HTMLElement {
         clearing:"Waiting for the phone to report that the reward has cleared.",
         idle:"No active reward."
       };
-      const canSwitch=["manage","profiles","devices","unlock","contacts","updates","location"].every(can);
-      const switchRule=child=>canSwitch && !child?.zoneRestricted && child?.switchRule;
+      const fullRights=["manage","profiles","devices","unlock","contacts","updates","location"].every(can);
+      const switchRule=child=>fullRights && !child?.zoneRestricted && child?.switchRule;
       const switchEditor=(parent,name,child)=>{
         const rule=switchRule(child);
         if(!rule)return;
@@ -704,6 +704,88 @@ class KidsPanel extends HTMLElement {
           discard();
         }
       }
+      const repairEditor=(parent,device,phone)=>{
+        const repair=phone.credentialRepair;
+        const child=d.children[phone.child];
+        if(!fullRights || !phone.confirmed || !repair || !child || child.zoneRestricted || child.zoneMissing ||
+            !["idle","scan","confirm"].includes(repair.state))return;
+        const area=el(parent,"details");
+        el(area,"summary","Repair phone credential");
+        const target=phone.child+" · "+device.slice(-8);
+        const warning="Only final confirmation replaces the credential. The original loses sync access. Home Assistant removes pending requests, installation approvals and the reward rule for this phone. Local requests may retry and saved grants may last until sync or expiry.";
+        el(area,"p","Keep "+target+" with you. Unlock Android and retry Sync now first. Use repair only if the saved credential remains unreadable.");
+        el(area,"small",warning+" The phone keeps its local restrictions. Never share the QR or code.");
+        const args={device,expectedRevision:d.revision};
+        const pending=({id,expires,qr})=>{
+          if(typeof id!=="string" || !/^[a-f0-9]{32}$/.test(id) || !Number.isFinite(expires))throw Error();
+          const expected={...args,expectedId:id};
+          const content=el(area,"div");
+          const message=el(area,"p");
+          message.setAttribute("role","alert");
+          const expired=()=>{
+            if(Date.now()<expires*1000)return false;
+            content.replaceChildren();
+            message.textContent="Repair expired. Refresh status to start again.";
+            return true;
+          };
+          if(expired())return;
+          el(content,"small","Expires "+new Date(expires*1000).toLocaleString()+". Refresh status after scanning.");
+          if(qr){
+            el(content,"p","On "+target+", unlock parent mode with the offline PIN and choose Scan repair QR.");
+            const img=el(content,"img");
+            img.alt="Single-use repair code. Scan on the selected phone.";
+            img.src=qr;
+            setTimeout(()=>{img.remove();expired()},Math.min(180000,expires*1000-Date.now()+1));
+          }else if(repair.state==="scan"){
+            el(content,"p","Waiting for a scan. If the QR is gone, cancel this repair and start again.");
+          }else{
+            el(content,"p","Match the child and phone suffix on "+target+" and enter the eight-character code from the phone. Attempts left · "+(3-repair.attempts));
+            const input=field(content,"Repair code","","password");
+            input.autocomplete="off";
+            input.autocapitalize="none";
+            input.spellcheck=false;
+            btn(content,"Confirm repair",async()=>{
+              const code=input.value.trim().toLowerCase();
+              input.value="";
+              if(expired())return;
+              if(!/^[0-9a-f]{8}$/.test(code)){
+                message.textContent="Enter eight characters using 0–9 and A–F. No attempt was used.";
+                input.focus();
+                return;
+              }
+              if(!confirm("Replace the phone credential for "+target+"? "+warning) || expired())return;
+              const result=await call("repair_confirm",{...expected,code});
+              if(result?.ok===false && [1,2].includes(result.remaining)){
+                message.textContent="Code did not match. Attempts left · "+result.remaining;
+                input.focus();
+                return;
+              }
+              if(result?.ok!==true && !(result?.ok===false && result.remaining===0))throw Error();
+              await this.refresh();
+              if(generation+1!==this.generation || !root.querySelector("#error") || root.querySelector("#error").textContent)return;
+              const notice=el(root.querySelector("main"),"p",result.ok?
+                "Phone credential replaced. Sync twice, refresh status and verify restrictions on "+target+".":
+                "Repair ended after three incorrect codes. The original credential is unchanged.");
+              notice.setAttribute("role",result.ok?"status":"alert");
+              root.querySelector("#error").after(notice);
+            });
+          }
+          btn(content,"Cancel repair",async()=>{
+            if(confirm("Cancel the credential repair for "+target+"? The original credential stays unchanged."))
+              await save("repair_cancel",expected);
+          });
+        };
+        if(repair.state!=="idle")return pending({id:repair.id,expires:repair.expires});
+        el(area,"small","The QR and confirmation share a three-minute window. Three incorrect codes end the repair.");
+        const start=el(area,"div");
+        btn(start,"Create repair QR",async()=>{
+          if(!confirm("Create a one-time repair QR for "+target+"? "+warning))return;
+          const result=await call("repair_begin",{...args,expectedId:""});
+          if(typeof result?.qr!=="string" || !result.qr.startsWith("data:image/png;base64,"))throw Error();
+          start.remove();
+          pending(result);
+        });
+      };
       el(main,"h2","Devices · policy "+d.revision);
       for(const [id,v] of Object.entries(d.devices)){
         const b=block(v.child+" · "+id.slice(-8));
@@ -713,6 +795,7 @@ class KidsPanel extends HTMLElement {
           if(can("devices"))btn(b,"Revoke access",()=>confirm("Disconnect this phone? Local restrictions will remain.")&&save("revoke",{device:id}));
           continue;
         }
+        repairEditor(b,id,v);
         if(v.confirmed)el(b,"p","Agent report · "+v.freshness+" (stale after "+v.staleMinutes+" min)");
         if(v.confirmed && switchRule(d.children[v.child])?.state==="applied" && ["reported","pending"].includes(v.switchStatus))
           el(b,"p",v.switchStatus==="reported"?"Profile switch · Phone reported the saved revision. Verify restrictions on the phone.":

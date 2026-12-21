@@ -201,9 +201,12 @@ async def exercise(root):
                     from unittest.mock import patch
                     make=segno.make
                     tickets=[]
+                    repairs=[]
                     def generate(payload,*args,**kwargs):
                         if isinstance(payload,str) and '"ticket"' in payload:
                             tickets.append(json.loads(payload)["ticket"])
+                        if isinstance(payload,str) and '"repairTicket"' in payload:
+                            repairs.append(json.loads(payload))
                         return make(payload,*args,**kwargs)
                     with patch.object(segno,"make",generate):
                         await page.get_by_role("button",name="Pair phone").click()
@@ -233,8 +236,50 @@ async def exercise(root):
                     await field.fill(code.upper())
                     await submit.click()
                     await page.get_by_text("Phone confirmed.",exact=False).wait_for()
-                    stage="network settings report"
+                    stage="mobile credential repair"
                     revision=(await call("read"))["revision"]
+                    assert (await phone({}))["policy"]["revision"]==revision
+                    repair=page.get_by_text("Repair phone credential",exact=True)
+                    await repair.click()
+                    qr=page.get_by_role("img",name="Single-use repair code",exact=False)
+                    with patch.object(segno,"make",generate):
+                        page.once("dialog",lambda dialog: dialog.accept())
+                        await page.get_by_role("button",name="Create repair QR").click()
+                        await qr.wait_for()
+                    assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
+                    payload,=repairs
+                    assert set(payload)=={"device","repairTicket"} and payload["device"]==device
+                    candidate={**headers,"X-Device-Proof":secrets.token_hex(32)}
+                    sync=origin+"/api/kids_phone/sync"
+                    exchange=await context.request.post(sync,headers=candidate,
+                        data={"repairTicket":payload["repairTicket"],"status":{"revision":revision}})
+                    assert exchange.ok
+                    challenge=await exchange.json()
+                    assert set(challenge)=={"repairPending","confirmation"} and challenge["repairPending"] is True
+                    code=challenge["confirmation"]
+                    await page.get_by_role("button",name="Refresh status").click()
+                    await qr.wait_for(state="detached")
+                    await repair.click()
+                    field=page.get_by_label("Repair code",exact=True)
+                    submit=page.get_by_role("button",name="Confirm repair",exact=True)
+                    assert await field.get_attribute("type")=="password"
+                    await field.fill(("1" if code[0]=="0" else "0")+code[1:])
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await submit.click()
+                    await page.get_by_text("Code did not match. Attempts left · 2",exact=True).wait_for()
+                    assert await field.input_value()==""
+                    assert (await context.request.post(sync,headers=candidate,data={})).status==403
+                    assert (await phone({}))["policy"]["revision"]==revision
+                    await field.fill(code.upper())
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await submit.click()
+                    await page.get_by_text("Phone credential replaced. Sync twice",exact=False).wait_for()
+                    assert (await context.request.post(sync,headers=headers,data={})).status==403
+                    headers=candidate
+                    assert await phone({"repairProbe":True})=={"repairReady":True}
+                    assert (await phone({}))["policy"]["revision"]==revision
+                    print("PASS mobile owner repair, rejected code, credential replacement and old proof denial",flush=True)
+                    stage="network settings report"
                     fresh={"timeReward":True,"owner":True,"dns":True,"vpn":False,"vpnConfigured":False,
                            "networkJournal":True,"revision":revision}
                     await phone({"status":fresh})
@@ -479,7 +524,7 @@ async def exercise(root):
                     approve=guardian.get_by_role("button",name="Approve",exact=True)
                     await approve.wait_for()
                     for text in ("Parent permissions","Shared family contacts","Update agent and launcher together",
-                                 "Pair phone","Save child","Configured apps","Last paired approval consumed",
+                                 "Pair phone","Repair phone credential","Save child","Configured apps","Last paired approval consumed",
                                  install_package,"requests installation","Approve installation handoff","Decline installation request",
                                  "requests temporary app access","Approve temporary app access","Decline app request",
                                  "requests a schedule exception","Approve exception","Decline exception"):

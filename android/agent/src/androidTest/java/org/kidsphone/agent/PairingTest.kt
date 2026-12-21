@@ -101,18 +101,87 @@ class PairingTest {
             HttpsURLConnection.setDefaultSSLSocketFactory(tls.socketFactory)
             val prefs = c.prefs()
             check(!prefs.contains("hosts") || prefs.getBoolean("pairFixture",false))
+            fun decodeQr():String {
+                val bytes = Base64.decode(fixture.getString("png"), Base64.DEFAULT)
+                val bitmap = BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+                val w = bitmap.width
+                val h = bitmap.height
+                val pixels = IntArray(w*h)
+                bitmap.getPixels(pixels,0,w,0,0,w,h)
+                val source = RGBLuminanceSource(w,h,pixels)
+                return QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source)),
+                    mapOf(DecodeHintType.PURE_BARCODE to true)).text
+            }
             when (op) {
+                "repairStage", "repairWait", "repairResumed" -> {
+                    check(c!==target && !target.prefs().contains("hosts"))
+                    check(prefs.getBoolean("pairFixture",false) && !c.active())
+                    val id=requireNotNull(prefs.getString("id",null))
+                    val hosts=requireNotNull(prefs.getString("hosts",null))
+                    val prior=c.policy()
+                    val periods=c.smsPeriods().toString()
+                    val proof=requireNotNull(prefs.getString("proof",null))
+                    check(prior.getLong("revision")>0)
+                    if(op=="repairStage") {
+                        val raw=decodeQr()
+                        check(JSONObject(raw).getString("device")==id && !prefs.contains("repairProof"))
+                        val healthy=DeviceProof.open(id,proof)
+                        c.session(1)
+                        try {
+                            check(runCatching { c.repairCredential(raw) }.isFailure)
+                            check(!prefs.contains("repairProof") && prefs.getString("proof",null)==proof)
+                        } finally { c.session(0) }
+                        // Bind a synthetic proof to different AAD in this run's private
+                        // fixture only. Never invalidate or remove an Android Keystore key.
+                        val broken=DeviceProof.seal("wrong-aad",randomHex(32))
+                        check(runCatching { DeviceProof.open(id,broken) }.isFailure)
+                        check(prefs.edit().putString("proof",broken).commit())
+                        check(runCatching { c.repairCredential(raw) }.isFailure)
+                        check(!prefs.contains("repairProof"))
+                        c.session(1)
+                        val status=try {
+                            val extra=JSONObject(raw).put("hosts",org.json.JSONArray(hosts)).toString()
+                            check(runCatching { c.repairCredential(extra) }.isFailure)
+                            check(!prefs.contains("repairProof"))
+                            val damaged=DeviceProof.sealForRepair("wrong-aad",randomHex(32))
+                            check(prefs.edit().putString("repairProof",damaged).commit())
+                            c.repairCredential(raw).also {
+                                check(prefs.getString("repairFallback",null)==damaged)
+                            }
+                        } finally { c.session(0) }
+                        check(status.startsWith("Confirm "))
+                        val code=status.substringAfter("Confirm ").substringBefore(" ")
+                        check(code.matches(Regex("[0-9a-f]{8}")))
+                        val staged=requireNotNull(prefs.getString("repairProof",null))
+                        check(staged.startsWith("v2:") && DeviceProof.open(id,staged)!=healthy)
+                        check(DeviceProof.open(id,proof)==healthy && prefs.getString("proof",null)==broken)
+                        target.openFileOutput("fixture-confirm",0).use { it.write(code.toByteArray()) }
+                    } else {
+                        val staged=requireNotNull(prefs.getString("repairProof",null))
+                        check(runCatching { DeviceProof.open(id,proof) }.isFailure)
+                        val candidate=DeviceProof.open(id,staged)
+                        val status=c.sync()
+                        if(op=="repairWait") {
+                            check(status.startsWith("Repair pending."))
+                            check(prefs.getString("repairProof",null)==staged && prefs.getString("proof",null)==proof)
+                        } else {
+                            check(status.startsWith("Received policy") && !prefs.contains("repairProof"))
+                            check(!prefs.contains("repairFallback"))
+                            check(prefs.getString("proof",null)==staged && DeviceProof.open(id,staged)==candidate)
+                            val current=c.policy()
+                            check(current.getLong("revision")>=prior.getLong("revision"))
+                            check(current.getInt("weekday")==prior.getInt("weekday"))
+                            check(current.getInt("weekend")==prior.getInt("weekend"))
+                            check(current.getJSONArray("numbers").toString()==prior.getJSONArray("numbers").toString())
+                        }
+                    }
+                    if(op!="repairResumed")check(c.policy().toString()==prior.toString())
+                    check(!c.active() && periods==c.smsPeriods().toString())
+                    check(id==prefs.getString("id",null) && hosts==prefs.getString("hosts",null))
+                }
                 "pair", "replay", "interrupted" -> {
                     check(!prefs.contains("policy") && !prefs.contains("hosts"))
-                    val bytes = Base64.decode(fixture.getString("png"), Base64.DEFAULT)
-                    val bitmap = BitmapFactory.decodeByteArray(bytes,0,bytes.size)
-                    val w = bitmap.width
-                    val h = bitmap.height
-                    val pixels = IntArray(w*h)
-                    bitmap.getPixels(pixels,0,w,0,0,w,h)
-                    val source = RGBLuminanceSource(w,h,pixels)
-                    val raw = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source)),
-                        mapOf(DecodeHintType.PURE_BARCODE to true)).text
+                    val raw=decodeQr()
                     val hosts = JSONObject(raw).getJSONArray("hosts")
                     check(hosts.length()==2 && hosts.getString(0)=="https://127.0.0.1:18463" &&
                         hosts.getString(1)=="https://127.0.0.1:18464")
