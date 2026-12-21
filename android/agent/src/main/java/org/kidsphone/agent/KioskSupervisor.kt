@@ -127,13 +127,14 @@ class KioskSupervisor internal constructor(
             prefs.getString("boundary",null)?.let { raw ->
                 runCatching { JSONObject(raw) }.getOrNull()?.let { policy.put("boundary",it) }
             }
+            val untilException=c.attachSchedule(policy)
             val times=c.budgetSeconds(policy,now,school=schoolCheck(policy,now))
             val allowed=retained.filter { (times[it] ?: 0L)>0L }.toSet()
             val untilBoundary=org.kidsphone.nextScheduleCheckMillis(policy,now)
             val untilUsage=allowed.minOfOrNull { times.getValue(it)*1000L } ?: 60000L
             val untilBonus=if(c.extraMinutes()>0)
                 prefs.getLong("bonusDeadline",0)-SystemClock.elapsedRealtime() else 60000L
-            checkAgain(minOf(untilBoundary,untilUsage,untilBonus))
+            checkAgain(minOf(untilBoundary,untilUsage,untilBonus,untilException))
             allowed
         }.getOrElse {
             runCatching { checkAgain(60000L) }

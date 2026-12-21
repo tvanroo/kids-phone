@@ -248,3 +248,22 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w -e class org.kidsphone.agent.Liv
 Expect two separate one-test passes. The zone test uses an injected weekday clock and synthetic Android location samples. It observes a real foreground test activity leave the kiosk, checks that the launcher returns and verifies that missing, stale or uncertain observations restore eligibility. It does not test GPS acquisition. The weekly test uses the running phone clock and a real one-minute pause. It requires removal within ten seconds of the boundary, checks that extra minutes cannot open the app, and waits for eligibility to return without reapplying the policy. Discard the emulators after testing.
 
 Both tests passed on Android 12. The paired HTTPS test checks the break on both phones and reports missing agent location permission on the owner. The mobile browser test saves a profile break, changes it for one child, then restores inheritance. The launcher instrumentation checks the same schedule with usage access granted and checks that missing access withholds app time. No real school or household is involved.
+
+## Temporary schedule exceptions
+
+Run the two-phone HTTPS exercise on fresh disposable KidsPair emulators. Use a current matched agent and launcher pair. The normal run checks the pending request, approval, repeated delivery and rejection after simulated boot identity loss. The extended run uses real agent preferences, requires Device Owner on port 5586 and leaves the second emulator as an ordinary installation. Select the empty emulators as in the pairing exercise, verify their names and boot state, dismiss the keyguard and keep the screens awake. Avoid the few minutes around midnight or a clock transition because those end the local interval. Use separate emulator sessions for installation and update tests.
+
+```sh
+(cd android && gradle --no-daemon -PwithInstallFixture :fixture:assembleDebug)
+adb -s emulator-5586 install -r android/fixture/build/outputs/apk/debug/fixture-debug.apk
+adb -s emulator-5586 shell appops set org.kidsphone.agent GET_USAGE_STATS allow
+KIDS_PHONE_PAIR_TEST=1 KIDS_PHONE_EXCEPTION_TEST=1 .venv/bin/python -m pytest -q tests/test_pairing.py
+adb -s emulator-5586 logcat -d -s KidsScheduleTest:I
+adb -s emulator-5588 shell am instrument -w \
+  -e class org.kidsphone.agent.ScheduleGrantTest \
+  org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The test blocks the fixture during a break, requests a one-minute exception and disconnects the remaining management route after approval. It opens the app, observes its removal, checks dialer eligibility and requires a locked Kids Phone Home screen within five seconds of observing removal. The timing sample starts when the test sees removal. It cannot demonstrate continuous lock task. In one Android 12 run, the immediate lock check failed, then a separate activity inspection showed the launcher locked. A follow-up run exposed an earlier failure. Restarting agent instrumentation caused Android to kill Home because of a provider dependency. Home now uses a short-lived [unstable provider client](https://developer.android.com/reference/android/content/ContentResolver#acquireUnstableContentProviderClient(java.lang.String)) and falls back to a restricted empty snapshot if a policy read fails. The test now checks that Home is locked before and after the agent restart. Treat continuous confinement as an open validation item. The harness never places a call.
+
+On the Android 12 rerun, the paired HTTPS exercise passed. The immediate removal sample reported locked and the launcher was observed 766 ms later. This is a single sample, not a latency guarantee.

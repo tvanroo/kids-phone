@@ -70,9 +70,10 @@ class PairingTest {
         check(run.matches(Regex("[a-f0-9]{16}")))
         val relock=fixture.optBoolean("relock")
         val consent=fixture.optBoolean("consent")
-        val c = if(relock || consent) {
+        val live=fixture.optBoolean("scheduleLive")
+        val c = if(relock || consent || live) {
             // The real package replacement receiver must see the same parent session.
-            check(target.owner()==relock && relock!=consent)
+            check(target.owner()==(relock || live) && listOf(relock,consent,live).count { it }==1)
             val real=target.prefs()
             if(op=="interrupted") {
                 check(real.all.isEmpty())
@@ -278,6 +279,79 @@ class PairingTest {
                         check(c.sync().startsWith("Received policy") && c.apkApproval()==null)
                         check(c.policy().getJSONObject("apps").getString(grant.pkg)=="hide")
                     } finally { c.session(0) }
+                }
+                "askSchedule" -> {
+                    check(c.sync().startsWith("Received policy"))
+                    check(c.scheduleTarget()?.scope in setOf("break:0","late"))
+                    if(live) {
+                        c.session(2)
+                        KioskSupervisor(c).configure(true)
+                        c.session(0)
+                        val ui=InstrumentationRegistry.getInstrumentation().uiAutomation
+                        val until=android.os.SystemClock.elapsedRealtime()+10000
+                        while(ui.rootInActiveWindow?.packageName?.toString()!="org.kidsphone.launcher" &&
+                            android.os.SystemClock.elapsedRealtime()<until) Thread.sleep(100)
+                        check(ui.rootInActiveWindow?.packageName?.toString()=="org.kidsphone.launcher")
+                        check(c.getSystemService(android.app.ActivityManager::class.java).lockTaskModeState==
+                            android.app.ActivityManager.LOCK_TASK_MODE_LOCKED)
+                        check(!c.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+                            .isLockTaskPermitted("org.example.kidsfixture"))
+                    }
+                    check(c.askForSchedule()=="Waiting for a parent")
+                    check(c.scheduleState()?.granted==false && !c.active())
+                }
+                "grantSchedule" -> {
+                    check(c.askForSchedule()=="Schedule exception approved")
+                    val state=requireNotNull(c.scheduleState())
+                    check(state.granted && !c.active())
+                    val current=c.policy()
+                    check(!current.has("localException"))
+                    check(c.attachSchedule(current) in 1..60000)
+                    check(current.schedulePause(java.time.ZonedDateTime.now())==null)
+                    check(c.sync().startsWith("Received policy"))
+                    check(requireNotNull(c.scheduleState()).deadline<=state.deadline)
+                    if(!live) {
+                        val raw=JSONObject(prefs.getString("scheduleState",null)!!)
+                        check(prefs.edit().putString("scheduleState",raw.put("boot",-1).toString()).commit())
+                        check(c.scheduleState()==null)
+                        check(c.sync().startsWith("Received policy") && c.scheduleState()==null)
+                        check(!prefs.contains("scheduleState"))
+                    }
+                }
+                "offlineSchedule" -> {
+                    check(live && !c.active() && c.sync().startsWith("Unavailable"))
+                    val app="org.example.kidsfixture"
+                    val dpm=c.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+                    check(dpm.isLockTaskPermitted(app))
+                    val deadline=requireNotNull(c.scheduleState()).deadline
+                    val am=c.getSystemService(android.app.ActivityManager::class.java)
+                    val locked=android.app.ActivityManager.LOCK_TASK_MODE_LOCKED
+                    check(am.lockTaskModeState==locked)
+                    val activity=android.content.Intent().setClassName(app,"android.app.Activity")
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    c.startActivity(activity,android.app.ActivityOptions.makeBasic().setLockTaskEnabled(true).toBundle())
+                    val ui=InstrumentationRegistry.getInstrumentation().uiAutomation
+                    val opened=android.os.SystemClock.elapsedRealtime()+8000
+                    while(ui.rootInActiveWindow?.packageName?.toString()!=app &&
+                        android.os.SystemClock.elapsedRealtime()<opened) Thread.sleep(100)
+                    check(ui.rootInActiveWindow?.packageName?.toString()==app)
+                    while(dpm.isLockTaskPermitted(app) && android.os.SystemClock.elapsedRealtime()<deadline+10000)
+                        Thread.sleep(200)
+                    check(c.scheduleState()==null && !dpm.isLockTaskPermitted(app))
+                    check(dpm.isLockTaskPermitted(c.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage!!))
+                    // Package removal and the return to the locked home task are asynchronous.
+                    val removed=android.os.SystemClock.elapsedRealtime()
+                    val immediate=am.lockTaskModeState==locked
+                    while((am.lockTaskModeState!=locked ||
+                            ui.rootInActiveWindow?.packageName?.toString()!="org.kidsphone.launcher") &&
+                            android.os.SystemClock.elapsedRealtime()<removed+5000) Thread.sleep(50)
+                    val elapsed=android.os.SystemClock.elapsedRealtime()-removed
+                    android.util.Log.i("KidsScheduleTest","lockedAtRemoval=$immediate homeMs=$elapsed")
+                    check(am.lockTaskModeState==locked && !c.active())
+                    check(ui.rootInActiveWindow?.packageName?.toString()=="org.kidsphone.launcher")
+                    c.session(1)
+                    KioskSupervisor(c).configure(false)
+                    c.session(0)
                 }
                 "askTime" -> {
                     check(c.askForTime()=="Waiting for a parent")

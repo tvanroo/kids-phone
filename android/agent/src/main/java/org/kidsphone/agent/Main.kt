@@ -140,6 +140,16 @@ class Main:ComponentActivity(){
                         }
                         Button(enabled=!busy,onClick={task{sync()}}){Text("Sync now")}
                         if(!active() && pref.contains("policy")){
+                            scheduleTarget()?.let { pause ->
+                                val state=scheduleState()
+                                Text(pause.label+" · School rules and app limits still apply")
+                                if(state?.granted==true) {
+                                    val seconds=(state.deadline-android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0)/1000
+                                    Text("Schedule exception · $seconds seconds left")
+                                } else Button(enabled=!busy,onClick={task{askForSchedule()}}) {
+                                    Text(if(state==null)"Ask for a schedule exception" else "Check schedule request")
+                                }
+                            }
                             if(timeRule()?.optBoolean("enabled")==true){
                                 if(extraMinutes()>0) Text("Shared budget increased by "+extraMinutes()+" minutes")
                                 else Button(enabled=!busy,onClick={task{askForTime()}}){

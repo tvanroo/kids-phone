@@ -40,14 +40,21 @@ fun JSONObject.scheduleBreaks():List<ScheduleBreak> {
     return result
 }
 
-fun JSONObject.schedulePause(now:ZonedDateTime):String? {
+data class Pause(val scope:String,val label:String,val end:LocalTime?)
+
+fun JSONObject.pauses(now:ZonedDateTime):List<Pause> = buildList {
     val time=now.toLocalTime()
     val start=LocalTime.parse(getString(if(now.dayOfWeek.value>=6)"weekendStart" else "weekdayStart"))
     val end=LocalTime.parse(getString("end"))
-    if(time<start) return "Available from $start"
-    if(time>=end) return "Bedtime"
-    return scheduleBreaks().firstOrNull { it.includes(now) }?.let { "Scheduled break until ${it.end}" }
+    if(time<start) add(Pause("early","Available from $start",start))
+    if(time>=end) add(Pause("late","Bedtime",null))
+    scheduleBreaks().forEachIndexed { i,rule ->
+        if(rule.includes(now)) add(Pause("break:$i","Scheduled break until ${rule.end}",rule.end))
+    }
 }
+
+fun JSONObject.schedulePause(now:ZonedDateTime):String? =
+    pauses(now).firstOrNull { it.scope!=optString("localException") }?.label
 
 /** Also wake at midnight or a clock transition, even when the local boundary is skipped. */
 fun nextLocalCheckMillis(now:ZonedDateTime, times:List<LocalTime>):Long {

@@ -14,8 +14,8 @@ fun parentActive(start: Long, now: Long, minutes: Int, boot: Int, currentBoot: I
         now - start < minutes * 60000L
 
 data class Budget(val daily:Int, val individual:Int, val start:LocalTime, val end:LocalTime) {
-    fun remaining(now:LocalTime, sharedSeconds:Long, appSeconds:Long, bonus:Int=0, school:Boolean=false):Long {
-        if (school || now < start || now >= end) return 0
+    fun remaining(now:LocalTime, sharedSeconds:Long, appSeconds:Long, bonus:Int=0, school:Boolean=false, exception:String=""):Long {
+        if (school || (now < start && exception!="early") || (now >= end && exception!="late")) return 0
         val app = if (individual==0) Long.MAX_VALUE else individual*60L-appSeconds
         return minOf((daily+bonus)*60L-sharedSeconds,app).coerceAtLeast(0)
     }

@@ -90,6 +90,15 @@ In **Starter profiles**, open the child's profile and expand **Weekly breaks**. 
 
 In the child's **Weekly breaks** section, choose **Replace for this child** to edit a copy of the profile schedule. An empty replacement skips profile breaks. Choose **Follow profile** to resume inheritance. Save the child, sync the phone and refresh the dashboard. Update both apps if the dashboard warns about missing support. A received policy alone does not demonstrate enforcement. The normal opening hours, bedtime, school zone and time budgets still apply.
 
+### A one-time schedule exception
+
+1. In **Starter profiles**, open **Schedule exceptions**. Teens starts with requests enabled. Young Kids and Older Kids start with them disabled. All three start with a 15-minute maximum, 30-minute expiry and 30-minute wait. Enable requests and set the maximum duration (up to 60 minutes), request expiry and wait after a decline. Under each child, **Schedule requests** can follow the profile, allow or disable requests. Save and sync both apps on the test phone.
+2. While exactly one opening time, bedtime or weekly break blocks optional apps, open the agent in kids mode and choose **Ask for a schedule exception**. Overlapping restrictions offer no request. Update both Android apps if the option is missing.
+3. A parent with **Manage**, **Profiles** and **Unlock** refreshes the dashboard, checks the child, phone and interval in phone local time, then chooses **Approve exception** or **Decline exception**. Choose a shorter duration if needed.
+4. Choose **Check schedule request** on the phone while the request and interval are still current. The timer starts when the parent approves. For example, approving 15 minutes at 18:25 during a break ending at 18:30 gives at most five minutes. School restrictions, app eligibility and time budgets still apply. Parent mode stays locked.
+
+A phone can have one schedule exception at a time. Once received, it can run offline until local expiry. The phone stops honoring it at the end of the interval, midnight, a clock offset change, reboot or receipt of a new policy revision, whichever happens first. Remote withdrawal needs connectivity. Ordinary installations can restrict launcher shortcuts only.
+
 ### Extra time
 
 In Starter profiles, expand a profile to edit the maximum grant, request expiry and wait after a decline. Young Kids starts with a 15-minute maximum, 30-minute expiry and 30-minute wait. Save a child override to enable or disable requests for that child. In kids mode, open the agent and choose Ask for extra time. A parent with both Manage and Unlock permissions can refresh the panel, review the request and approve a shorter duration or decline. Check the request on the phone.

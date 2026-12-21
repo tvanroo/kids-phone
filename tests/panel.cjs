@@ -478,6 +478,15 @@ test("break support warning requires a configured schedule on a confirmed phone"
   assert.doesNotMatch((await render(data)).root.textContent,warning);
 });
 
+test("exception support is separate from weekly break support",async()=>{
+  const phone={child:"Demo",confirmed:true,scheduleRequestsConfigured:true,status:{scheduleBreaks:true}};
+  const data={revision:5,rights:["devices"],devices:{one:phone},children:{}};
+  const warning=/not reported support for exceptions/;
+  assert.match((await render(data)).root.textContent,warning);
+  phone.status.scheduleExceptions=true;
+  assert.doesNotMatch((await render(data)).root.textContent,warning);
+});
+
 test("school permission is separate from location and enforcement",async()=>{
   const phone={child:"Demo",confirmed:true,schoolConfigured:true,status:{owner:true}};
   const data={rights:["location"],revision:1,devices:{phone},children:{}};
@@ -488,4 +497,102 @@ test("school permission is separate from location and enforcement",async()=>{
   assert.match((await render(data)).root.textContent,/does not confirm a fresh location/);
   data.rights=["unlock"];
   assert.doesNotMatch((await render(data)).root.textContent,/Agent location permission/);
+});
+
+function exceptionData(){
+  const data=scheduleData();
+  data.rights.push("unlock");
+  data.profiles.Family.requests={
+    time:{enabled:true,minutes:15,expires:20,cooldown:10},
+    schedule:{enabled:false,minutes:15,expires:30,cooldown:30}
+  };
+  data.children.Demo={profile:"Family",overrides:{requests:{schedule:{enabled:true}}}};
+  data.devices.phone12345678={child:"Demo",confirmed:true};
+  data.requests={one:{state:"pending",kind:"schedule",device:"phone12345678",
+    scope:"early",minutes:15,revision:8,until:1800000000}};
+  return data;
+}
+
+test("schedule decisions require all three permissions and a bounded duration",async()=>{
+  const data=exceptionData();
+  for(const missing of data.rights){
+    const limited=await render({...data,rights:data.rights.filter(right=>right!==missing)});
+    assert.doesNotMatch(limited.root.textContent,/requests a schedule exception|Approve exception/);
+  }
+  const {root,input,click,calls}=await render(data);
+  assert.match(root.textContent,/Demo requests a schedule exception · 12345678/);
+  assert.match(root.textContent,/Before opening · weekdays until 15:00 · weekends until 08:00/);
+  assert.match(root.textContent,/Daily and per-app limits, school restrictions and all other breaks still apply/);
+  assert.match(root.textContent,/A policy change cancels it on sync. Offline, it expires locally/);
+  assert.equal(input("Exception minutes").value,"15");
+  for(const invalid of ["","0","1.5","16"]){
+    input("Exception minutes").value=invalid;
+    await click("Approve exception");
+    assert.equal(calls.length,0);
+  }
+  input("Exception minutes").value="7";
+  await click("Approve exception");
+  assert.deepEqual(calls,[["decision",{id:"one",minutes:7,approve:true}]]);
+});
+
+test("schedule decisions identify the child's effective bedtime and numbered weekly break",async()=>{
+  const data=exceptionData();
+  const request=data.requests.one;
+  request.scope="late";
+  data.children.Demo.overrides.end="20:15";
+  const bedtime=await render(data);
+  assert.match(bedtime.root.textContent,/Bedtime · from 20:15 until midnight/);
+  bedtime.input("Exception minutes").value="";
+  await bedtime.click("Decline exception");
+  assert.deepEqual(bedtime.calls,[["decision",{id:"one",approve:false}]]);
+  data.profiles.Family.breaks=[{days:[2],start:"12:30",end:"13:30"}];
+  data.children.Demo.overrides.breaks=[{days:[1,7],start:"16:15",end:"17:15"}];
+  request.scope="break:0";
+  assert.match((await render(data)).root.textContent,/Weekly break 1 · Mon, Sun · 16:15–17:15/);
+  delete data.children.Demo.overrides.breaks;
+  assert.match((await render(data)).root.textContent,/Weekly break 1 · Tue · 12:30–13:30/);
+  for(const invalid of [{scope:"break:1"},{scope:"break:14"},{scope:"school"},{revision:7},{minutes:61}]){
+    const view=await render({...data,requests:{one:{...request,...invalid}}});
+    assert.match(view.root.textContent,/schedule could not be verified/);
+    assert.doesNotMatch(view.root.textContent,/Approve exception|Approve$/);
+  }
+});
+
+test("profile schedule settings validate before preview and preserve extra time",async()=>{
+  const data=exceptionData();
+  const {root,input,click,calls}=await render(data);
+  root.ownerDocument.defaultView.confirm=()=>true;
+  assert.equal(input("Allow schedule requests").value,"no");
+  input("Allow schedule requests").value="yes";
+  input("Schedule request expires").value=45;
+  input("Wait after declining a schedule").value=25;
+  for(const invalid of ["","0","61"]){
+    input("Maximum exception minutes").value=invalid;
+    await click("Review changes");
+    assert.equal(calls.length,0);
+  }
+  input("Maximum exception minutes").value=60;
+  await click("Review changes");
+  assert.equal(calls[0][0],"preview");
+  assert.deepEqual(calls[0][1].settings.requests,{
+    time:data.profiles.Family.requests.time,
+    schedule:{enabled:true,minutes:60,expires:45,cooldown:25}
+  });
+  assert.deepEqual(calls[1],["profile",{...calls[0][1],expectedRevision:8}]);
+});
+
+test("schedule inheritance changes only the child enable flag",async()=>{
+  const data=exceptionData();
+  const requests=data.children.Demo.overrides.requests;
+  requests.schedule.minutes=11;
+  requests.time={enabled:false};
+  const {input,click,calls}=await render(data);
+  assert.equal(input("Schedule requests").value,"yes");
+  for(const value of ["no","","yes"]){
+    input("Schedule requests").value=value;
+    await click("Save child");
+    assert.deepEqual(calls.at(-1)[1].overrides.requests,{
+      time:{enabled:false},schedule:value===""?{minutes:11}:{minutes:11,enabled:value==="yes"}
+    });
+  }
 });

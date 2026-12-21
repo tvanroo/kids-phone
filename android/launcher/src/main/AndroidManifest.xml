@@ -22,6 +22,7 @@
         <intent><action android:name="android.settings.SETTINGS"/></intent>
     </queries>
     <application android:allowBackup="false" android:label="Kids Phone" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <meta-data android:name="org.kidsphone.scheduleExceptions" android:value="true"/>
         <meta-data android:name="org.kidsphone.scheduleBreaks" android:value="true"/>
         <activity android:name=".Home" android:directBootAware="true" android:lockTaskMode="if_whitelisted" android:exported="true" android:excludeFromRecents="true" android:launchMode="singleTask">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>

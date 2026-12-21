@@ -6,6 +6,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- Children can ask to use optional apps during a single break, before opening or after bedtime. A parent can approve up to an hour for one phone. School rules and time budgets remain active.
+
 - Parents can schedule weekly pauses for optional apps and replace or inherit them per child. The Device Owner agent now applies the local school rule during use. Parents with location access can check the agent's permission report.
 
 - Ordinary Android 13 and newer agents now handle system confirmation for each APK in the approved pair. Home Assistant checks update support before offering approval. Android 12 and 12L require Device Owner for this workflow.

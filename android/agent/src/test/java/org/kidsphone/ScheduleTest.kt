@@ -22,6 +22,18 @@ class ScheduleTest {
         assertEquals(1800000L,nextLocalCheckMillis(monday,listOf(start,end)))
     }
 
+    @Test fun exceptionCannotOverrideOtherLimits() {
+        val b=Budget(10,5,start,end)
+        val early=start.minusMinutes(1)
+        assertEquals(300L,b.remaining(early,0,0,exception="early"))
+        assertEquals(300L,b.remaining(end,0,0,exception="late"))
+        assertEquals(0L,b.remaining(early,0,0,exception="late"))
+        assertEquals(0L,b.remaining(end,0,0,exception="break:0"))
+        assertEquals(0L,b.remaining(end,0,0,school=true,exception="late"))
+        assertEquals(0L,b.remaining(end,600,0,exception="late"))
+        assertEquals(0L,b.remaining(early,0,300,exception="early"))
+    }
+
     @Test fun invalidIntervals() {
         for(days in listOf(emptySet(),setOf(0),setOf(2,8)))
             assertTrue(runCatching { ScheduleBreak(days,start,end) }.isFailure)

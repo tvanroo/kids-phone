@@ -48,7 +48,10 @@ async def exercise(hass,admin,ca,server_port,run,resume):
     a, b = 5586, 5588
     relock=os.getenv("KIDS_PHONE_UPDATE_RELOCK")=="1"
     consent=os.getenv("KIDS_PHONE_UPDATE_CONSENT")=="1"
-    assert not (consent and relock)
+    live=os.getenv("KIDS_PHONE_EXCEPTION_TEST")=="1"
+    assert sum((live,consent,relock))<=1
+    if live:
+        assert os.getenv("KIDS_PHONE_GUARD_TEST")!="1" and os.getenv("KIDS_PHONE_INSTALL_FIXTURE")!="1"
     if consent or relock:
         assert os.environ.get("KIDS_PHONE_PLATFORM_DIR") and os.environ.get("KIDS_PHONE_ZIP")
         assert os.getenv("KIDS_PHONE_GUARD_TEST")!="1"
@@ -86,7 +89,7 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         forwarded.remove((port,endpoint))
 
     async def step(port, op, *, trust=ca, **values):
-        payload = json.dumps(dict(run=run, relock=relock and port==a, consent=consent and port==a, ca=trust.cert_pem.bytes().decode(), **values)).encode()
+        payload = json.dumps(dict(run=run, scheduleLive=live and port==a, relock=relock and port==a, consent=consent and port==a, ca=trust.cert_pem.bytes().decode(), **values)).encode()
         await adb(port, "exec-in", "run-as org.kidsphone.agent sh -c 'umask 077; mkdir -p files && cat > files/pair-test'", data=payload)
         result = await adb(port, "shell", "am", "instrument", "-w", "-e", "class",
                            "org.kidsphone.agent.PairingTest", "-e", "pairStep", op,
@@ -216,6 +219,22 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         assert events==[{"kind":"time"}]
         unsubscribe()
         await admin("request_events",enabled=False)
+        await admin("child",name="A",profile="Young Kids",overrides={
+            "weekdayStart":"00:00","weekendStart":"00:00","end":"23:59",
+            "breaks":[dict(days=list(range(1,8)),start="00:00",end="23:59")],
+            "apps":{"org.example.kidsfixture":"allow"},
+            "requests":{"schedule":{"enabled":True,"minutes":5}}})
+        await step(a,"askSchedule")
+        pending=(await admin("read"))["requests"]
+        schedule_id,=(key for key,r in pending.items() if r["kind"]=="schedule" and r["state"]=="pending")
+        assert pending[schedule_id]["scope"] in ("break:0","late")
+        await admin("decision",id=schedule_id,approve=True,minutes=1)
+        await step(a,"grantSchedule")
+        if live:
+            await disconnect(a,"tcp:18463")
+            await step(a,"offlineSchedule")
+            await forward(a,"tcp:18463")
+        await admin("child",name="A",profile="Young Kids",overrides={})
         if os.environ.get("KIDS_PHONE_INSTALL_FIXTURE")=="1":
             import base64
             import re

@@ -22,7 +22,7 @@ A milestone closes only when its exit evidence is recorded for a specific build.
 
 1. Extend the isolated browser onboarding, two-emulator pairing and backup restoration tests to cover interrupted enrollment and key loss during upgrades.
 2. Extend the two-household and limited guardian tests to cover native permissions, account deactivation and stale devices. Ensure Android reports requested, received and applied versions independently and alerts on drift.
-3. Close active-session gaps across app switches, role loss and process death. Test budget expiry, grants and offline operation without interrupting calling.
+3. Close active-session gaps across app switches, role loss and process death. Measure lock task continuity as an active app loses eligibility. Repeat budget expiry and offline schedule exceptions without interrupting calling.
 4. Validate application sources, filtering and network recovery using disposable applications and networks. Keep unsupported configurations visible to parents.
 5. Build, install, upgrade and restore the exact candidate in isolation. Repeat setup from the written instructions with no existing developer state.
 

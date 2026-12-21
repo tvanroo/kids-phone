@@ -206,6 +206,8 @@ class KidsPanel extends HTMLElement {
         if(v.confirmed)el(b,"p","Agent report · "+v.freshness+" (stale after "+v.staleMinutes+" min)");
         if(v.confirmed && v.breaksConfigured===true && v.status?.scheduleBreaks!==true)
           el(b,"p","Weekly breaks configured. This phone has not reported support. Update both Kids Phone apps and sync before relying on breaks.");
+        if(v.confirmed && v.scheduleRequestsConfigured===true && v.status?.scheduleExceptions!==true)
+          el(b,"p","Schedule requests are enabled but this phone has not reported support for exceptions. Update both Kids Phone apps and sync.");
         if(v.status){
           const answer=k=>v.status[k]===true?"yes":v.status[k]===false?"no":"unknown";
           const rev=v.status.revision||0;
@@ -489,7 +491,40 @@ class KidsPanel extends HTMLElement {
         for(const event of [...d.events].reverse())el(history,"p",
           new Date(event.at*1000).toLocaleString()+" · "+event.operation+" · user "+event.actor.slice(-8));
       }
+      const scheduleLabel=(request,child)=>{
+        if(!child || request.revision!==d.revision)return;
+        const profile=d.profiles[child.profile];
+        if(!profile)return;
+        const settings={...profile,...child.overrides};
+        if(request.scope==="early")
+          return "Before opening · weekdays until "+settings.weekdayStart+" · weekends until "+settings.weekendStart;
+        if(request.scope==="late")return "Bedtime · from "+settings.end+" until midnight";
+        const match=/^break:([0-9]|1[0-3])$/.exec(request.scope);
+        const rule=match && settings.breaks?.[+match[1]];
+        if(!rule)return;
+        const days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+        return "Weekly break "+(+match[1]+1)+" · "+rule.days.map(day=>days[day-1]).join(", ")+" · "+rule.start+"–"+rule.end;
+      };
       for(const [id,r] of Object.entries(d.requests||{}))if(r.state==="pending"){
+        if(r.kind==="schedule"){
+          if(!["manage","profiles","unlock"].every(can))continue;
+          const phone=d.devices[r.device];
+          if(!phone?.confirmed)continue;
+          const b=block(phone.child+" requests a schedule exception · "+r.device.slice(-8));
+          const label=scheduleLabel(r,d.children[phone.child]);
+          if(!label || !Number.isInteger(r.minutes) || r.minutes<1 || r.minutes>60){
+            el(b,"p","The schedule could not be verified. Refresh and ask for a new request.");
+            continue;
+          }
+          el(b,"p",label+" · phone local time");
+          el(b,"small","Approval applies only to the current interval on this phone. Daily and per-app limits, school restrictions and all other breaks still apply. The timer starts on approval and stops no later than the end of the interval. The phone must sync to receive the exception. A policy change cancels it on sync. Offline, it expires locally.");
+          el(b,"small","Decide by "+new Date(r.until*1000).toLocaleString());
+          const minutes=field(b,"Exception minutes",r.minutes,"number");
+          minutes.required=true;minutes.min=1;minutes.max=r.minutes;
+          btn(b,"Approve exception",()=>minutes.reportValidity()&&save("decision",{id,minutes:+minutes.value,approve:true}));
+          btn(b,"Decline exception",()=>save("decision",{id,approve:false}));
+          continue;
+        }
         const time=r.kind==="time";
         if(!can("unlock") || (time && !can("manage")) || (!time && r.kind!=="unlock"))continue;
         const b=block(d.devices[r.device].child+(time?" requests extra time":" requests parent access"));
@@ -515,7 +550,7 @@ class KidsPanel extends HTMLElement {
           const n=can("contacts")?field(b,"Additional approved numbers",c.numbers.join(", ")):null;
           const overrides=c.overrides||{};
           const fields={};
-          let apps,timeOverride,breaks;
+          let apps,timeOverride,scheduleOverride,breaks;
           if(can("profiles")){
             el(b,"small","Leave minutes blank to follow the selected profile. Launch limits require Android usage access.");
             for(const [key,label] of Object.entries({weekday:"Weekday minutes",weekend:"Weekend minutes",onlineMinutes:"Online parent minutes",offlineMinutes:"Offline parent minutes"})){
@@ -530,6 +565,9 @@ class KidsPanel extends HTMLElement {
             profile.onchange();
             timeOverride=select(b,"Extra time requests",{"":"Follow profile",yes:"Allow",no:"Disable"},
               overrides.requests?.time?.enabled===undefined?"":overrides.requests.time.enabled?"yes":"no");
+            scheduleOverride=select(b,"Schedule requests",{"":"Follow profile",yes:"Allow",no:"Disable"},
+              overrides.requests?.schedule?.enabled===undefined?"":overrides.requests.schedule.enabled?"yes":"no");
+            el(b,"small","Lets this child ask to use optional apps during a break, before opening or after bedtime. A parent must approve each exception.");
             apps=appEditor(b,overrides.apps,true);
             if(Object.keys(overrides).length)btn(b,"Reset all overrides",async()=>{
               if(confirm("Keep the child’s contacts and restore all profile settings?"))
@@ -549,10 +587,13 @@ class KidsPanel extends HTMLElement {
               if(rules===false)return;
               if(rules===undefined)delete patch.breaks;
               else patch.breaks=rules;
-              const requests={...overrides.requests},time={...requests.time};
-              if(timeOverride.value==="")delete time.enabled;
-              else time.enabled=timeOverride.value==="yes";
-              if(Object.keys(time).length)requests.time=time;else delete requests.time;
+              const requests={...overrides.requests};
+              for(const [key,choice] of Object.entries({time:timeOverride,schedule:scheduleOverride})){
+                const rule={...requests[key]};
+                if(choice.value==="")delete rule.enabled;
+                else rule.enabled=choice.value==="yes";
+                if(Object.keys(rule).length)requests[key]=rule;else delete requests[key];
+              }
               if(Object.keys(requests).length)patch.requests=requests;else delete patch.requests;
               const map=apps();
               if(Object.keys(map).length)patch.apps=map;
@@ -573,7 +614,7 @@ class KidsPanel extends HTMLElement {
       if(can("manage")){
         if(can("unlock") && typeof d.requestEvents==="boolean"){
           const events=block("Request notifications");
-          el(events,"small","Share new request types with Home Assistant automations. Other event listeners may see when a child asks for time or parent access. No name, message or device ID is included.");
+          el(events,"small","Share new request types with Home Assistant automations. Other event listeners may see when a child asks for extra time, a schedule exception or parent access. No name, message or device ID is included.");
           const toggle=select(events,"Send request events",{off:"Off",on:"On"},d.requestEvents?"on":"off");
           btn(events,"Save event preference",()=>save("request_events",{enabled:toggle.value==="on"}));
         }
@@ -634,29 +675,39 @@ class KidsPanel extends HTMLElement {
           const schoolStart=field(b,"School starts",p.school.start,"time");
           const schoolEnd=field(b,"School ends",p.school.end,"time");
           schoolStart.required=schoolEnd.required=true;
-          const rule=p.requests?.time;
-          const limits={};
-          let enabled;
-          if(rule){
-            el(b,"h3","Extra time");
-            el(b,"small","Approval starts the timer immediately and increases the shared daily allowance on one phone. Per-app limits and schedules still apply.");
-            enabled=select(b,"Allow extra time requests",{yes:"Yes",no:"No"},rule.enabled?"yes":"no");
-            for(const [key,label] of Object.entries({minutes:"Maximum extra minutes",expires:"Request expires after minutes",cooldown:"Wait after a decline (minutes)"})){
-              const x=field(b,label,rule[key],"number");
-              x.min=1;x.max=1440;x.required=true;
-              limits[key]=x;
+          const requests={};
+          for(const key of ["time","schedule"]){
+            const rule=p.requests?.[key];
+            if(!rule)continue;
+            const schedule=key==="schedule";
+            el(b,"h3",schedule?"Schedule exceptions":"Extra time");
+            el(b,"small",schedule?
+              "Let children request a temporary exception to one weekly break, opening time or bedtime. The timer starts on approval and ends no later than the end of that interval. Other schedule rules, school restrictions and time budgets stay in effect.":
+              "Approval starts the timer immediately and increases the shared daily allowance on one phone. Per-app limits and schedules still apply.");
+            const enabled=select(b,schedule?"Allow schedule requests":"Allow extra time requests",{yes:"Yes",no:"No"},rule.enabled?"yes":"no");
+            const limits={};
+            const labels=schedule?
+              {minutes:"Maximum exception minutes",expires:"Schedule request expires after minutes",cooldown:"Wait after declining a schedule request (minutes)"}:
+              {minutes:"Maximum extra minutes",expires:"Request expires after minutes",cooldown:"Wait after a decline (minutes)"};
+            for(const [name,label] of Object.entries(labels)){
+              const maximum=schedule && name==="minutes"?60:1440;
+              const x=field(b,label,Math.min(rule[name],maximum),"number");
+              x.min=1;x.max=maximum;x.required=true;
+              limits[name]=x;
             }
+            requests[key]={enabled,limits};
           }
           btn(b,"Review changes",async()=>{
             const settings={apps:readApps(),breaks:breaks.read()};
             if(settings.breaks===false)return;
-            if(rule){
-              const time={enabled:enabled.value==="yes"};
+            for(const [key,{enabled,limits}] of Object.entries(requests)){
+              const request={enabled:enabled.value==="yes"};
               for(const [k,x] of Object.entries(limits)){
                 if(!x.reportValidity())return;
-                time[k]=+x.value;
+                request[k]=+x.value;
               }
-              settings.requests={time};
+              settings.requests??={};
+              settings.requests[key]=request;
             }
             for(const [k,x] of Object.entries(f)){
               if(!x.reportValidity())return;

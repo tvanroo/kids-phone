@@ -18,7 +18,7 @@ fun Context.budgetSeconds(p:JSONObject, now:ZonedDateTime, school:Boolean):Map<S
     val rules=p.optJSONObject("apps") ?: return emptyMap()
     val apps=rules.keys().asSequence().filter { rules.optString(it)=="allow" }.toSet()
     if(apps.isEmpty() || !hasBudgetAccess())return emptyMap()
-    if(school || p.scheduleBreaks().any { it.includes(now) })return apps.associateWith { 0L }
+    if(school || p.schedulePause(now)!=null)return apps.associateWith { 0L }
     val day=if(now.dayOfWeek.value>=6)"weekend" else "weekday"
     val budget=Budget(p.getInt(day),p.getInt("individual"),LocalTime.parse(p.getString(day+"Start")),
         LocalTime.parse(p.getString("end")))
@@ -45,5 +45,5 @@ fun Context.budgetSeconds(p:JSONObject, now:ZonedDateTime, school:Boolean):Map<S
     }
     val times=foregroundMillis(start,end,apps,events)
     val shared=times.values.sum()/1000
-    return apps.associateWith{budget.remaining(now.toLocalTime(),shared,times.getOrDefault(it,0L)/1000,bonus=p.optInt("extraMinutes",0),school=school)}
+    return apps.associateWith{budget.remaining(now.toLocalTime(),shared,times.getOrDefault(it,0L)/1000,bonus=p.optInt("extraMinutes",0),school=school,exception=p.optString("localException"))}
 }

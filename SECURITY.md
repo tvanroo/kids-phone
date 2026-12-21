@@ -36,3 +36,9 @@ A guardian with only the unlock permission can review and decide parent access r
 The local hooks scan staged blobs and outgoing Git history. They reject several credential patterns, common local paths, personal identifiers, binary files, unexpected file modes and non-noreply commit addresses. They cannot detect every private detail, catch data already shared or prevent a deliberate bypass. Review names, addresses, commit messages, diffs, screenshots and newly added dependencies manually before sharing.
 
 Keep production credentials outside the repository. Never include signing material, recovery PINs, private fixtures or household configuration in builds, logs, tests or pull requests. Use separate signing infrastructure with human approval. Keep host-side secret scanning and push protection enabled. Before a stable release verify private reporting, protected branches, required checks and review of workflow changes. Do not automatically publish artifacts or execute untrusted contributions with credentials.
+
+## Schedule exceptions
+
+The integration requires Manage, Profiles and Unlock together for schedule decisions. It checks the issuing account again on delivery. A confirmed phone reports support and the policy revision. The phone checks the current interval locally. The server cannot attest to the phone's clock or physical location. Request digests remain in the enrollment record until revocation to reject reused IDs.
+
+The agent accepts a grant only for its own pending request, scope and revision. It limits elapsed time to the current local interval and never extends it on repeated delivery. A successful sync without the active grant withdraws it. Offline devices cannot learn about permission changes until they reconnect. Enforcement while another app runs depends on Device Owner, usage access and Android timer delivery. Treat this as a preview until tested on the intended device.
