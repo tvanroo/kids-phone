@@ -6,6 +6,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- An opt-in HACS rehearsal installs the public repository into a clean Home Assistant instance, verifies the installed files and checks that the child profile survives restart.
+
 - Continuous integration now runs two isolated Home Assistant servers to check household separation, shared child updates, independent unlock decisions and per-phone revocation.
 
 - The agent reports unavailable enrollment credentials in parent mode and retains the existing policy. The two-phone rehearsal checks failed certificate trust and restoration of authenticated sync.

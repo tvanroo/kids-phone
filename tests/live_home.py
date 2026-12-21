@@ -24,7 +24,7 @@ sys.path[:]=[p for p in sys.path if Path(p).resolve()!=ROOT]
 
 
 @asynccontextmanager
-async def instance(root,claim=True,with_reminder=False):
+async def instance(root,claim=True,with_reminder=False,installer=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0))
         port=sock.getsockname()[1]
@@ -51,6 +51,8 @@ async def instance(root,claim=True,with_reminder=False):
     try:
         await hass.async_start()
         await hass.async_block_till_done()
+        if installer is not None:
+            await installer(hass,root)
         print("Stage config flow",flush=True)
         if not hass.config_entries.async_entries("kids_phone"):
             flow=await hass.config_entries.flow.async_init("kids_phone",context={"source":"user"})

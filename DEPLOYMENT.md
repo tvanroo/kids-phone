@@ -40,7 +40,7 @@ test -f "$component/manifest.json"
 ```
 
 3. Restart the test instance. In Settings → Devices & services → Add integration choose Kids Phone. Open the sidebar panel, claim the household as the initial administrator and create a synthetic child with the Young Kids profile. Verify that an undesignated account cannot read the household.
-4. For [HACS custom repository testing](https://www.hacs.xyz/docs/faq/custom_repositories/), use a different test instance. Select the Integration category and enter `https://github.com/tvanroo/kids-phone`. This repository uses the [standard integration layout](https://www.hacs.xyz/docs/publish/integration/) and [root metadata](https://www.hacs.xyz/docs/publish/start/). Branch-based HACS installation can differ from a specific local bundle. Check the revision and manifest version before enrolling. Neither a default-store listing nor a successful HACS client installation is asserted here.
+4. For [HACS custom repository testing](https://www.hacs.xyz/docs/faq/custom_repositories/), use a different test instance. Select the Integration category and enter `https://github.com/tvanroo/kids-phone`. This repository uses the [standard integration layout](https://www.hacs.xyz/docs/publish/integration/) and [root metadata](https://www.hacs.xyz/docs/publish/start/). Branch-based HACS installation can differ from a specific local bundle. Check the revision and manifest version before enrolling. The [isolated HACS rehearsal](docs/validation.md#hacs-custom-repository) verified registration, download, setup and restart with the 2.0.5 repository client. The interactive HACS sign-in and custom repository screens still need a separate check. No default-store listing is claimed.
 
 ## Install the Android pair
 

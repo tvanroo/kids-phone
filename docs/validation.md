@@ -1,6 +1,6 @@
 # Development validation
 
-This record covers one disposable Android API 36 emulator and synthetic data. It establishes individual behaviors only. The build remains unsuitable for a child’s phone.
+The initial observations below cover one disposable API 36 emulator. Later sections record multi-device and isolated server rehearsals with synthetic data. It establishes individual behaviors only. The build remains unsuitable for a child’s phone.
 
 | Check | Observation |
 | --- | --- |
@@ -190,3 +190,20 @@ The harness counts calls to the real household phone handler without retaining a
 Run `python tests/households.py` with the same dependencies as the isolated Home Assistant test. It starts two independent Home Assistant processes with separate temporary configuration directories, identity stores, TLS authorities and parent sessions. Each installs the packaged integration. The clients use synthetic identities over HTTPS. This checks the server boundary independently of Android.
 
 The first household enrolled two clients for the same child. The other enrolled a client with the same child name and one matching device identifier but a different credential. Each rejected the other household's tickets and credentials. A policy edit updated both clients in the first household and left the other household unchanged. The same unlock request identifier received opposing decisions on the two servers. The second phone in the first household could not retrieve its sibling device's approval. Revoking one client left both other clients able to sync.
+
+## HACS custom repository
+
+Run from a trusted checkout matching the public main branch, in a disposable Python 3.13 environment. This check reaches GitHub without a user token. It starts a temporary Home Assistant instance, uses the actual HACS repository client and installs only in the temporary configuration. It is opt-in because it downloads live public content and depends on GitHub availability and anonymous rate limits.
+
+```sh
+set -eu
+python -m pip install -r tests/requirements.txt aiogithubapi==26.0.0 backoff==2.2.1
+mkdir -p .lab
+export HACS_TEST_ZIP="$PWD/.lab/hacs-2.0.5.zip"
+curl -fsSL --retry 2 https://github.com/hacs/integration/releases/download/2.0.5/hacs.zip -o "$HACS_TEST_ZIP"
+python tests/hacs_home.py
+```
+
+The script verifies the archive against the SHA-256 recorded from the tested HACS 2.0.5 release before extraction. Investigate a mismatch before running a new version. The expected results are `PASS HACS installed files`, `PASS HACS installation and active household` and `PASS restart and retained child`.
+
+With Home Assistant 2026.2.3, HACS registered the public Kids Phone repository as an integration and downloaded main. Its installed files matched the integration ZIP generated from the checkout, including the icon and translations. Home Assistant completed the config flow, served the panel, accepted the first parent and saved a child override. A second Home Assistant process retained the override and one config entry. The test invokes the HACS client directly. It does not cover the HACS user interface, OAuth setup, default catalog inclusion, a tagged release or an upgrade through HACS.
