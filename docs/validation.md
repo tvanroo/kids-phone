@@ -311,4 +311,19 @@ Two fresh local checkouts of `d7f9cd0` produced identical debug APKs, integratio
 
 Use the [two-phone schedule exception procedure](#temporary-schedule-exceptions) with the disposable app installed on the owner. The same test then changes its rule from Allow to Ask. It checks the app is unavailable until preparation and a specific parent decision. It verifies a school pause still gives zero available time, disconnects management, opens the fixture for a one-minute grant and checks its removal from lock task. It checks for a locked Home and a permitted dialer. Changing Ask back to Allow must leave the app unprepared.
 
-The separate launcher TimeLimitsTest checks denied and allowed usage access, a nonmatching grant, hidden and blocked rules, a school pause and a scheduled break. The mobile panel exercise checks the package, child override and limited guardian permissions. The phone harness drives the agent methods. It does not tap the child's app request button or verify third-party content.
+The separate launcher TimeLimitsTest checks denied and allowed usage access, a nonmatching grant, hidden and blocked rules, a school pause and a scheduled break. The mobile panel exercise checks the package, child override and limited guardian permissions. The paired harness drives the agent methods directly. A separate ordinary-install test checks the child interface.
+
+### Ordinary app request interface
+
+Use an English disposable KidsPair emulator with no accounts or owner. The example uses port 5590. Verify it has no personal messages, pairing or household configuration. Install both debug apps and the agent instrumentation APK first. Build the disposable app as described above. The fixture creates synthetic local preferences. It cannot send requests to any server.
+
+```sh
+adb -s emulator-5590 install -r android/fixture/build/outputs/apk/debug/fixture-debug.apk
+adb -s emulator-5590 shell appops set org.kidsphone.launcher GET_USAGE_STATS allow
+adb -s emulator-5590 shell am instrument -w -e class org.kidsphone.agent.OfflineTest org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+adb -s emulator-5590 shell am instrument -w -e appUi yes -e class org.kidsphone.agent.AppRequestUiTest org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Expect one passing test per command. The second test checks Settings and a missing package are excluded, taps the request button, verifies the pending state and supplies a synthetic one-minute response locally. It then opens Home and taps the time-limited shortcut. The fixture must reach the foreground without a parent session. Discard the emulator after testing. This tests neither ordinary-mode confinement nor third-party content restrictions.
+
+The Android 12 ordinary request and shortcut test passed twice. The Android 12 and 16 mixed-mode HTTPS runs both passed the schedule and app grants, offline removal, locked Home checks and refusal to promote an Ask app to permanent access. The Android 16 run used clean local build `254efff`. The matching public HACS integration installed in isolation, retained the child after restart and passed separate upgrade, restore and household isolation exercises. These are point-in-time emulator observations. Continuous confinement between observations still needs verification.
