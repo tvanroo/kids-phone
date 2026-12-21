@@ -31,7 +31,7 @@ jobs:
       - name: Install isolated Home Assistant dependencies
         run: python -m pip install -r tests/requirements.txt
       - name: Test integration registration
-        run: python -m pytest -q tests/test_portable.py tests/test_hosted_phones.py tests/test_integration.py tests/test_schedule_requests.py tests/test_contact_requests.py tests/test_app_requests.py tests/test_install_requests.py tests/test_recovery.py tests/test_repair.py tests/test_automation.py tests/test_switches.py tests/test_apk_claim.py tests/test_platform_approval.py
+        run: python -m pytest -q tests/test_cloud.py tests/test_portable.py tests/test_hosted_phones.py tests/test_integration.py tests/test_schedule_requests.py tests/test_contact_requests.py tests/test_app_requests.py tests/test_install_requests.py tests/test_recovery.py tests/test_repair.py tests/test_automation.py tests/test_switches.py tests/test_apk_claim.py tests/test_platform_approval.py
       - name: Check contact approval and texting policies on loopback
         run: python tests/directory_home.py
       - name: Validate clean installation and restart on loopback

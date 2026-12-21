@@ -9,7 +9,7 @@ async function refreshIfChanged(){
   const current=generation;
   polling=true;
   try{
-    const response=await fetch("/api",{method:"POST",headers:{"Content-Type":"application/json"},
+    const response=await fetch("api",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({op:"read"}),signal:AbortSignal.timeout(6000)});
     if(!response.ok)throw Error();
     const next=await response.json();
@@ -125,7 +125,7 @@ async function send(op, fields={}) {
   generation++;
   el("error").textContent = "";
   try {
-    const response = await fetch("/api",{method:"POST",headers:{"Content-Type":"application/json"},
+    const response = await fetch("api",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({op,period:state?.plan?.id,revision:state?.revision,...fields})});
     if (!response.ok) throw Error();
     state = await response.json();
