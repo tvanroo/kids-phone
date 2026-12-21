@@ -46,6 +46,10 @@ async def run_phase(tmp_path,phase):
 
 async def exercise(hass,admin,ca,server_port,run,resume):
     a, b = 5586, 5588
+    relock=os.getenv("KIDS_PHONE_UPDATE_RELOCK")=="1"
+    if relock:
+        assert os.environ.get("KIDS_PHONE_PLATFORM_DIR") and os.environ.get("KIDS_PHONE_ZIP")
+        assert os.getenv("KIDS_PHONE_GUARD_TEST")!="1"
     for port in (a, b):
         assert (await adb(port, "emu", "avd", "name")).splitlines()[0] == b"KidsPair"
         assert (await adb(port, "shell", "getprop", "sys.boot_completed")).strip() == b"1"
@@ -80,7 +84,7 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         forwarded.remove((port,endpoint))
 
     async def step(port, op, *, trust=ca, **values):
-        payload = json.dumps(dict(run=run, ca=trust.cert_pem.bytes().decode(), **values)).encode()
+        payload = json.dumps(dict(run=run, relock=relock and port==a, ca=trust.cert_pem.bytes().decode(), **values)).encode()
         await adb(port, "exec-in", "run-as org.kidsphone.agent sh -c 'umask 077; mkdir -p files && cat > files/pair-test'", data=payload)
         result = await adb(port, "shell", "am", "instrument", "-w", "-e", "class",
                            "org.kidsphone.agent.PairingTest", "-e", "pairStep", op,
@@ -279,6 +283,17 @@ async def exercise(hass,admin,ca,server_port,run,resume):
                 except RuntimeError:
                     continue
             assert await pair(a)==expected and await pair(b)==before
+            if relock:
+                # Observe Android directly before starting a new agent process ourselves.
+                for _ in range(40):
+                    tasks=await adb(a,"shell","dumpsys","activity","activities")
+                    if (b"mLockTaskModeState=LOCKED" in tasks and
+                            any(b"org.kidsphone.launcher/.Home" in line and b"ResumedActivity" in line
+                                for line in tasks.splitlines())):
+                        break
+                    await asyncio.sleep(.5)
+                else:
+                    raise AssertionError("Kiosk did not resume after replacement")
             await step(a,"platformVerified")
             records=(await admin("read"))["devices"]
             assert records[devices["A"]]["lastPlatformClaim"]["reported"]
@@ -291,5 +306,17 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         await step(a, "revoked")
         await step(b, "sync", expected=20)
     finally:
+        # A restarted emulator can lose its reverse mappings. Continue cleanup
+        # on the other emulator and preserve the original test failure.
+        earlier=sys.exc_info()[0]
+        cleanup_failed=False
         for port,endpoint in forwarded:
-            await adb(port, "reverse", "--remove", endpoint)
+            try:
+                routes=await adb(port,"reverse","--list")
+                if any(line.split()[-2:]==[endpoint.encode(),target.encode()]
+                       for line in routes.splitlines()):
+                    await adb(port,"reverse","--remove",endpoint)
+            except (RuntimeError,asyncio.TimeoutError):
+                cleanup_failed=True
+        if cleanup_failed and earlier is None:
+            raise RuntimeError("Could not release disposable emulator routes")

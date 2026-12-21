@@ -50,3 +50,13 @@ KIDS_PHONE_GUARD_TEST=1 KIDS_PHONE_PAIR_TEST=1 .venv/bin/python -m pytest -q tes
 ```
 
 The test supplies the files directly to the installer. It checks a damaged second file, a lost response after consumption, fresh approval, both installed hashes on both phones, renewed sync, version reporting and revocation. It does not exercise the Android file picker, ordinary-mode confirmation, power loss or recovery from incompatible data migrations. Discard the disposable instances after the run.
+
+### Check automatic return during replacement
+
+Use a separate pair of fresh disposable KidsPair emulators. This variant enrolls the first emulator in the agent's actual app preferences so the Android replacement receiver can see the same parent session used to install the pair. The test refuses existing preferences on that emulator. After setting up the baseline and version 2 directory as above, run the following command.
+
+```sh
+KIDS_PHONE_GUARD_TEST=0 KIDS_PHONE_UPDATE_RELOCK=1 KIDS_PHONE_PAIR_TEST=1 .venv/bin/python -m pytest -q tests/test_pairing.py
+```
+
+The agent prepares the managed kiosk in an active three-minute parent session. After both package hashes change, the host checks for Android lock task mode and the resumed Kids Phone Home activity before starting another instrumentation step. The test then checks that the session was explicitly closed and both safeguards are present. It releases the managed kiosk for teardown. Discard both emulators even if a check fails. This checks the resulting state and cannot exclude a brief unprotected interval during process replacement.

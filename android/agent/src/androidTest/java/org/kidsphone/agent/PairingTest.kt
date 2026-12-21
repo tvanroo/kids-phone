@@ -30,7 +30,18 @@ class PairingTest {
         val fixture = try { JSONObject(file.readText()) } finally { file.delete() }
         val run = fixture.getString("run")
         check(run.matches(Regex("[a-f0-9]{16}")))
-        val c = object : ContextWrapper(target) {
+        val relock=fixture.optBoolean("relock")
+        val c = if(relock) {
+            // The real package replacement receiver must see the same parent session.
+            check(target.owner())
+            val real=target.prefs()
+            if(op=="interrupted") {
+                check(real.all.isEmpty())
+                check(real.edit().putString("fixtureRun",run).commit())
+            }
+            check(real.getString("fixtureRun",null)==run)
+            target
+        } else object : ContextWrapper(target) {
             override fun getSharedPreferences(name: String, mode: Int) =
                 target.getSharedPreferences("fixture-$run-$name", mode)
         }
@@ -153,17 +164,32 @@ class PairingTest {
                             check(!c.installPrefs().contains("platformSession"))
                             check(c.sync().startsWith("Received policy") && c.platformApproval()==null)
                         } else {
+                            if(relock) {
+                                KioskSupervisor(c).configure(true)
+                                check(c.active() && prefs.getBoolean("managedKiosk",false))
+                            }
                             submit(false)
                             submitted=true
                         }
                     } finally { if(!submitted) c.session(0) }
                 }
                 "platformVerified" -> {
+                    if(relock) {
+                        check(!c.active() && prefs.getInt("minutes",-1)==0)
+                        val report=JSONObject()
+                        KioskSupervisor(c).report(report)
+                        for(key in listOf("managed","kiosk","activityGuard","systemGuard"))
+                            check(report.getBoolean(key))
+                    }
                     c.reconcilePlatform()
                     check(!c.installPrefs().contains("platformSession"))
                     check(c.installPrefs().getString("platformState",null)==
                         "Both platform versions and signing certificates verified.")
                     check(c.platformApproval()==null)
+                    if(relock) {
+                        c.session(1)
+                        KioskSupervisor(c).configure(false)
+                    }
                     c.session(0)
                     check(c.sync().startsWith("Received policy"))
                 }

@@ -37,6 +37,7 @@ Run each relevant [matrix scenario](TEST_MATRIX.md) in both installation modes. 
 | Accounts and apps | Sync test contacts and events. Edit in parent mode, allow one app, revoke it and inspect links, recent tasks and notifications. | Child views remain read-only. Mail and blocked apps stay inaccessible. Supported music settings match what the parent sees. |
 | Time and location | Run a short limit, lock playback, cross a test zone offline and revoke location permission. | Only active foreground time counts. Expiry is enforced while running. Uncertain location restores the normal schedule without granting extra time. |
 | Network | Test both origins independently, switch networks, disconnect the managed VPN and interrupt DNS. | Filtering is observable, general traffic stays blocked under lockdown, approved management can recover and no unauthorized path works. |
+| Paired upgrade | With a verified backup, approve a higher-code pair. Update during a timed parent session. Watch the screen through process replacement and check both versions after sync and reboot. | Both versions match, parent mode closes, lock task and safeguards return, and no unrestricted surface appears. Record any gap as a failure. |
 | Companion and recovery | Stop Companion independently from agent sync, test a restricted guardian and rehearse upgrade failure. | Distinct stale warnings, no unauthorized tracking access, recoverable apps and preserved restrictions. |
 
 ## Stop and recover

@@ -6,6 +6,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- An opt-in two-emulator test observes Android lock task and the foreground launcher after a paired update during parent access.
+
 - The dashboard clears household details when Home Assistant denies access. Browser tests cover two simultaneous editors and withdrawal of unlock-only access while a request is open.
 
 - Parents can approve both Kids Phone APKs for a single phone. The dashboard flags mismatched versions and separates approval consumption from later phone reports. The agent checks both selected files and claims approval before submitting one Android installation.
