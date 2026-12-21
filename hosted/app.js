@@ -24,8 +24,10 @@ async function refreshIfChanged(){
       .some(field=>JSON.stringify(next[field])!==JSON.stringify(state[field]));
     el("activity").textContent="";
     if(!changed)return;
+    const awaitingScan=state.action?.qr && !Object.entries(next.phones).some(([id,d])=>
+      !state.phones[id] && !d.confirmed && d.child===state.action.child);
     if(dirty || el("confirm").open || !el("notice").hidden || !el("rules").hidden ||
-       el("linkCode").textContent || state.action?.qr){
+       el("linkCode").textContent || awaitingScan){
       el("activity").textContent="Family activity changed. Refresh status after saving your work.";
       return;
     }
@@ -255,9 +257,11 @@ function familyControls(s,kids){
   }
   el("people").replaceChildren();
   if(s.action.qr){
+    append(el("people"),"h2","Connect a test phone for "+s.action.child);
+    append(el("people"),"p","In Kids Phone Staging Agent, save a recovery code and tap Scan staging QR. Scan within three minutes. The phone will show eight digits to enter here.");
     const img=append(el("people"),"img","");
     img.src=s.action.qr;
-    img.alt="Scan in parent mode, then refresh for confirmation";
+    img.alt="Pairing QR for the staging Agent";
   }
   if(s.action.ok===false)append(el("people"),"p","Incorrect confirmation. Attempts left "+s.action.remaining);
   for(const child of kids){
@@ -273,6 +277,7 @@ function familyControls(s,kids){
         const code=append(append(card,"label","Code on phone"),"input","");
         code.inputMode="numeric";
         code.maxLength=8;
+        code.autocomplete="off";
         control(card,"Confirm phone",()=>send("confirm",{device,confirmation:code.value}));
       }
       control(card,"Disconnect",()=>confirmAction("Disconnect phone?","Locally saved settings will remain.","Disconnect",()=>send("revoke",{device})));

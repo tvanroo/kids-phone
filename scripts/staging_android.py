@@ -36,4 +36,8 @@ for relative in subprocess.check_output(["git","ls-files","android"],cwd=root,te
         content=ET.tostring(manifest,encoding="unicode")
     if relative.endswith("/Main.kt"):
         content=content.replace("Scan Home Assistant QR","Scan staging QR")
+        content=content.replace("In Home Assistant, open Kids Phone, choose the child and tap Pair phone.",
+                                "In the staging console, choose the child and tap Pair test phone.")
+        content=content.replace("in Home Assistant and select Confirm phone.", "in the staging console and select Confirm phone.")
+        content=content.replace("Waiting for Home Assistant…","Waiting for the staging console…")
     out.write_text(content)

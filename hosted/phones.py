@@ -26,7 +26,7 @@ def manage(con, tenant, state, data, hosts):
     if op == "pair":
         require(hosts)
         raw = engine.admin("owner",op,dict(child=data["child"],hosts=hosts))
-        result = {"qr":segno.make(json.dumps(raw,separators=(",",":"))).png_data_uri(scale=5)}
+        result = {"child":data["child"],"qr":segno.make(json.dumps(raw,separators=(",",":"))).png_data_uri(scale=5)}
     elif op == "confirm":
         result = engine.admin("owner",op,dict(device=data["device"],confirmation=data["confirmation"]))
     else:
