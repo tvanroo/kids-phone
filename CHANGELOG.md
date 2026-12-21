@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Verify that cancelling a two-app installation before commit preserves both installed APKs during enrollment and credential repair.
 * Keep the approved recovery copy until the new phone credential is saved. Require a fresh server check after a failed write changes memory.
 
 * Keep measured daily child usage and completed parent-time exclusions across a verified restart while ending the parent session.

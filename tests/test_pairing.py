@@ -102,6 +102,43 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         update = Path(upgrade).resolve()
         versions = json.loads((update/"update.json").read_text())
 
+    async def abandon_pair(port, update, apps):
+        """Cancel a fully written multi-package session before either APK is committed."""
+        import re
+        before = {app: await installed(port, app) for app in apps}
+
+        async def create(*options):
+            result = await adb(port, "shell", "pm", "install-create", "-r", *options)
+            match = re.fullmatch(rb"Success: created install session \[([0-9]+)\]", result.strip())
+            if not match:
+                raise RuntimeError("Expected a new disposable install session")
+            return match[1].decode("ascii")
+
+        async def abandon(session):
+            result = await adb(port, "shell", "pm", "install-abandon", session)
+            assert result.strip() == b"Success"
+
+        parent = await create("--multi-package")
+        try:
+            for app in apps:
+                data = await asyncio.to_thread((update / f"{app}.apk").read_bytes)
+                assert hashlib.sha256(data).hexdigest() == versions[app + "Sha256"]
+                assert before[app] != versions[app + "Sha256"]
+                child = await create("-S", str(len(data)))
+                try:
+                    result = await adb(port, "shell", "-T", "pm", "install-write", "-S",
+                                       str(len(data)), child, "base.apk", "-", data=data)
+                    assert result.strip() == f"Success: streamed {len(data)} bytes".encode()
+                    attached = await adb(port, "shell", "pm", "install-add-session", parent, child)
+                    assert attached.strip() == b"Success"
+                except BaseException:
+                    await abandon(child)
+                    raise
+        finally:
+            await abandon(parent)
+        for app in apps:
+            assert await installed(port, app) == before[app]
+
     async def replace_pair(port):
         # Disposable AVDs only. The Android installer approval path has a separate test.
         apps = ("agent", "launcher")
@@ -111,9 +148,7 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         accounts = await adb(port, "shell", "dumpsys", "account")
         if [line.strip() for line in accounts.splitlines() if line.strip().startswith(b"Accounts:")] != [b"Accounts: 0"]:
             raise RuntimeError("Expected account-free emulator")
-        for app in apps:
-            data = await asyncio.to_thread((update/f"{app}.apk").read_bytes)
-            assert hashlib.sha256(data).hexdigest() == versions[app+"Sha256"]
+        await abandon_pair(port, update, apps)
         await adb(port, "install-multi-package", "-r", *(str(update/f"{app}.apk") for app in apps))
         for app in apps:
             assert await installed(port, app) == versions[app+"Sha256"]
