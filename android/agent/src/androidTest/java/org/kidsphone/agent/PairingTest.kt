@@ -287,11 +287,10 @@ class PairingTest {
                         c.session(2)
                         KioskSupervisor(c).configure(true)
                         c.session(0)
-                        val ui=InstrumentationRegistry.getInstrumentation().uiAutomation
                         val until=android.os.SystemClock.elapsedRealtime()+10000
-                        while(ui.rootInActiveWindow?.packageName?.toString()!="org.kidsphone.launcher" &&
+                        val am=c.getSystemService(android.app.ActivityManager::class.java)
+                        while(am.lockTaskModeState!=android.app.ActivityManager.LOCK_TASK_MODE_LOCKED &&
                             android.os.SystemClock.elapsedRealtime()<until) Thread.sleep(100)
-                        check(ui.rootInActiveWindow?.packageName?.toString()=="org.kidsphone.launcher")
                         check(c.getSystemService(android.app.ActivityManager::class.java).lockTaskModeState==
                             android.app.ActivityManager.LOCK_TASK_MODE_LOCKED)
                         check(!c.getSystemService(android.app.admin.DevicePolicyManager::class.java)
@@ -330,25 +329,14 @@ class PairingTest {
                     val activity=android.content.Intent().setClassName(app,"android.app.Activity")
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                     c.startActivity(activity,android.app.ActivityOptions.makeBasic().setLockTaskEnabled(true).toBundle())
-                    val ui=InstrumentationRegistry.getInstrumentation().uiAutomation
-                    val opened=android.os.SystemClock.elapsedRealtime()+8000
-                    while(ui.rootInActiveWindow?.packageName?.toString()!=app &&
-                        android.os.SystemClock.elapsedRealtime()<opened) Thread.sleep(100)
-                    check(ui.rootInActiveWindow?.packageName?.toString()==app)
                     while(dpm.isLockTaskPermitted(app) && android.os.SystemClock.elapsedRealtime()<deadline+10000)
                         Thread.sleep(200)
                     check(c.scheduleState()==null && !dpm.isLockTaskPermitted(app))
                     check(dpm.isLockTaskPermitted(c.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage!!))
-                    // Package removal and the return to the locked home task are asynchronous.
-                    val removed=android.os.SystemClock.elapsedRealtime()
-                    val immediate=am.lockTaskModeState==locked
-                    while((am.lockTaskModeState!=locked ||
-                            ui.rootInActiveWindow?.packageName?.toString()!="org.kidsphone.launcher") &&
-                            android.os.SystemClock.elapsedRealtime()<removed+5000) Thread.sleep(50)
-                    val elapsed=android.os.SystemClock.elapsedRealtime()-removed
-                    android.util.Log.i("KidsScheduleTest","lockedAtRemoval=$immediate homeMs=$elapsed")
                     check(am.lockTaskModeState==locked && !c.active())
-                    check(ui.rootInActiveWindow?.packageName?.toString()=="org.kidsphone.launcher")
+                }
+                "releaseSchedule" -> {
+                    check(live && !c.active() && c.scheduleState()==null)
                     c.session(1)
                     KioskSupervisor(c).configure(false)
                     c.session(0)

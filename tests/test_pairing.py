@@ -105,6 +105,16 @@ async def exercise(hass,admin,ca,server_port,run,resume):
             if b"INSTRUMENTATION_FAILED" in result: locations.append(b"INSTRUMENTATION_FAILED")
             raise RuntimeError(f"Pair step {op} failed {locations[:2]}")
 
+    async def locked_foreground(component, seconds):
+        deadline=asyncio.get_running_loop().time()+seconds
+        while asyncio.get_running_loop().time()<deadline:
+            tasks=await adb(a,"shell","dumpsys","activity","activities")
+            if b"mLockTaskModeState=LOCKED" in tasks and any(
+                    component in line and b"ResumedActivity" in line for line in tasks.splitlines()):
+                return
+            await asyncio.sleep(.2)
+        raise AssertionError("Expected locked foreground activity")
+
     async def code(child):
         qr = await admin("pair", child=child, hosts=["https://127.0.0.1:18463","https://127.0.0.1:18464"])
         return qr["qr"].split(",", 1)[1]
@@ -225,6 +235,8 @@ async def exercise(hass,admin,ca,server_port,run,resume):
             "apps":{"org.example.kidsfixture":"allow"},
             "requests":{"schedule":{"enabled":True,"minutes":5}}})
         await step(a,"askSchedule")
+        if live:
+            await locked_foreground(b"org.kidsphone.launcher/.Home",10)
         pending=(await admin("read"))["requests"]
         schedule_id,=(key for key,r in pending.items() if r["kind"]=="schedule" and r["state"]=="pending")
         assert pending[schedule_id]["scope"] in ("break:0","late")
@@ -232,7 +244,13 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         await step(a,"grantSchedule")
         if live:
             await disconnect(a,"tcp:18463")
-            await step(a,"offlineSchedule")
+            await locked_foreground(b"org.kidsphone.launcher/.Home",5)
+            # Observe from outside instrumentation so restarting the agent
+            # cannot invalidate the observer's Android UiAutomation connection.
+            await asyncio.gather(step(a,"offlineSchedule"),
+                                 locked_foreground(b"org.example.kidsfixture/",20))
+            await locked_foreground(b"org.kidsphone.launcher/.Home",5)
+            await step(a,"releaseSchedule")
             await forward(a,"tcp:18463")
         await admin("child",name="A",profile="Young Kids",overrides={})
         if os.environ.get("KIDS_PHONE_INSTALL_FIXTURE")=="1":

@@ -52,7 +52,15 @@ fun Context.policy()=JSONObject(prefs().getString("policy","{}")!!)
 fun randomHex(bytes:Int)=ByteArray(bytes).also { SecureRandom().nextBytes(it) }.joinToString(""){"%02x".format(it)}
 
 class PolicyProvider:ContentProvider(){
-    override fun onCreate()=true
+    override fun onCreate():Boolean {
+        // Home may bring this process back before Android delivers the backup
+        // alarm. Rebuild the in-process timers from persisted deadlines.
+        val app=requireNotNull(context).applicationContext
+        KioskReceiver.worker.execute {
+            if(app.prefs().getBoolean("managedKiosk",false)) KioskSupervisor(app).reconcile()
+        }
+        return true
+    }
     override fun call(method:String,arg:String?,extras:Bundle?):Bundle {
         val c=requireNotNull(context)
         c.enforceCallingPermission("org.kidsphone.POLICY","Restricted")
