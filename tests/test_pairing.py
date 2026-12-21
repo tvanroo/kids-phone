@@ -393,8 +393,35 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
             assert lost == 2
             if upgrade:
                 await replace_pair(b)
-                await step(b, "repairInterrupted", png=repair["qr"].split(",", 1)[1])
+                probes = 0
+                def interrupt_memory_retry(data=None, **kwargs):
+                    nonlocal probes
+                    if data == {"repairReady": True}:
+                        probes += 1
+                        if probes in (2, 3):
+                            return web.Response(status=503)
+                    return original(data, **kwargs)
+                with patch.object(web, "json_response", interrupt_memory_retry):
+                    await step(b, "repairInterrupted", png=repair["qr"].split(",", 1)[1])
+                assert probes == 4
+                assert not (await admin("read"))["devices"][phone_b].get("status")
                 await step(b, "fallbackResumed")
+                # Lose both staged copies after a second owner approval. Only a
+                # fresh owner decision can restore this synthetic registration.
+                async def approve_repair(op):
+                    current = (await admin("read"))["revision"]
+                    ticket = await admin("repair_begin", device=phone_b, expectedRevision=current, expectedId="")
+                    await step(b, op, png=ticket["qr"].split(",", 1)[1])
+                    code = await adb(b, "exec-out", "run-as", "org.kidsphone.agent", "cat", "files/fixture-confirm")
+                    reply = await admin("repair_confirm", device=phone_b, expectedRevision=current,
+                                        expectedId=ticket["id"], code=code.decode())
+                    assert reply["ok"]
+                    return ticket["qr"].split(",", 1)[1]
+
+                consumed = await approve_repair("repairStage")
+                await step(b, "repairLost", png=consumed)
+                await approve_repair("repairRestage")
+                await step(b, "repairResumed")
             else:
                 await step(b, "repairResumed")
             await step(b, "sync", expected=20)

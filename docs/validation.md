@@ -418,7 +418,9 @@ KIDS_PHONE_PAIR_TEST=1 KIDS_PHONE_REPAIR_TEST=1 KIDS_PHONE_RESTORE_TEST=1 \
 
 The harness compares the descriptor, signing identities and version codes. It uses ADB multi-package replacement on A after a lost enrollment reply and Home Assistant restart, then on B after owner approval and two lost probe replies. It verifies installed hashes and both phones’ version reports. Private fixture digests compare A’s sealed proof and addresses and B’s identity, addresses, saved policy and SMS approval periods across replacement.
 
-On B the fixture places the approved proof in reserve, simulates an unreadable primary, retries the consumed QR and then removes the synthetic primary. A test editor drops one promotion commit before writing. The phone must retain the reserve and cached restrictions, then recover in another process. This simulates a failed write. It does not exercise actual power loss, failing flash storage or user confirmation in the installer. Run the [parent-approved update test](platform-updates.md) separately.
+On B the fixture places the approved proof in reserve, simulates an unreadable primary, retries the consumed QR and then removes the synthetic primary. The test editor first exposes the replacement in memory while reporting a failed write. Both server addresses then lose the next probe response. The agent must keep the repair pending and Home Assistant must still have no ordinary status report. Another editor drops the write entirely. The phone must retain the reserve and cached restrictions, then recover in another process.
+
+A second repair on B loses both staged copies after approval. The test checks the child and parent error messages, retries the consumed QR and verifies that sync remains pending. The owner must issue a fresh QR and confirm the phone’s new challenge. A new process then syncs with the same identity, addresses, policy and message approval periods. All storage faults are confined to test preferences. It does not exercise actual power loss, failing flash storage or user confirmation in the installer. Run the [parent-approved update test](platform-updates.md) separately.
 
 ## Music access and limits
 

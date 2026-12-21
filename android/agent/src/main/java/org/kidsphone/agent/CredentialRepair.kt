@@ -118,10 +118,15 @@ internal fun Context.resumeRepair(id:String,hosts:JSONArray):Boolean {
         val proof=runCatching { DeviceProof.open(id,staged) }.getOrNull() ?: continue
         val reply=repairPost(hosts,id,proof,JSONObject().put("repairProbe",true))
         if(reply?.length()==1 && reply.opt("repairReady")==true) {
-            // Stop this sync on a failed write, even if preferences changed in memory.
-            return p.edit().putString("proof",staged).remove("repairProof").remove("repairFallback").commit()
+            // A failed commit may already be visible to this process. Keep the
+            // approved candidate staged until the primary write succeeds.
+            if(!p.edit().putString("proof",staged).commit())return false
+            return p.edit().remove("repairProof").remove("repairFallback").commit()
         }
     }
     // A temporarily inaccessible original credential may have become usable again.
+    // A partially promoted candidate still needs an affirmative server probe.
+    val current=p.getString("proof",null)
+    if(current==p.getString("repairProof",null) || current==p.getString("repairFallback",null))return false
     return readableProof(id)
 }

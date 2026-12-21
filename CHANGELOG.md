@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Keep the approved recovery copy until the new phone credential is saved. Require a fresh server check after a failed write changes memory.
+
 * Keep measured daily child usage and completed parent-time exclusions across a verified restart while ending the parent session.
 * Keep an eligible foreground app open when a delayed boot broadcast or backup parent timeout arrives after a successful kiosk return.
 * Exclude verified parent sessions from shared and individual app time, including early return and timed expiry.

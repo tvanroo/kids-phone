@@ -63,8 +63,10 @@ class PairingTest {
         } else check(!journal.contains("platformSession"))
     }
 
-    // Drop exactly the local promotion write after a successful HTTPS probe.
-    private class InterruptedPromotion(base:android.content.Context):ContextWrapper(base) {
+    // Fail promotion after a real HTTPS probe. Optionally expose the failed
+    // write to this context only, leaving the underlying fixture unchanged.
+    private class InterruptedPromotion(base:android.content.Context, val changeMemory:Boolean):ContextWrapper(base) {
+        private var visible:String?=null
         var interrupted=false
             private set
 
@@ -72,6 +74,8 @@ class PairingTest {
             val store=super.getSharedPreferences(name,mode)
             if(name!="private")return store
             return object:SharedPreferences by store {
+                override fun getString(key:String?,defValue:String?):String? =
+                    if(key=="proof" && visible!=null)visible else store.getString(key,defValue)
                 override fun edit():SharedPreferences.Editor {
                     val editor=store.edit()
                     return object:SharedPreferences.Editor by editor {
@@ -83,11 +87,15 @@ class PairingTest {
                             }
                             editor.putString(key,value)
                         }
-                        override fun remove(key:String?)=apply { editor.remove(key) }
+                        override fun remove(key:String?)=apply {
+                            check(!promoting)
+                            editor.remove(key)
+                        }
                         override fun commit():Boolean {
                             if(!promoting)return editor.commit()
                             check(!interrupted)
                             interrupted=true
+                            if(changeMemory)visible=requireNotNull(store.getString("repairFallback",null))
                             return false
                         }
                     }
@@ -156,7 +164,7 @@ class PairingTest {
                     mapOf(DecodeHintType.PURE_BARCODE to true)).text
             }
             when (op) {
-                "repairStage", "repairWait", "repairInterrupted", "repairResumed", "fallbackResumed" -> {
+                "repairStage", "repairLost", "repairRestage", "repairWait", "repairInterrupted", "repairResumed", "fallbackResumed" -> {
                     check(c!==target && !target.prefs().contains("hosts"))
                     check(prefs.getBoolean("pairFixture",false) && !c.active())
                     val id=requireNotNull(prefs.getString("id",null))
@@ -166,7 +174,28 @@ class PairingTest {
                     val proof=requireNotNull(prefs.getString("proof",null))
                     check(prior.getLong("revision")>0)
                     checkpoint("repair",op=="repairStage",id,hosts,prior.toString(),periods)
-                    if(op=="repairStage") {
+                    if(op=="repairLost") {
+                        check(prefs.contains("repairProof") && prefs.contains("repairFallback"))
+                        check(prefs.edit().remove("repairProof").remove("repairFallback").commit())
+                        check(c.sync().startsWith("Sync unavailable."))
+                        c.session(1)
+                        try {
+                            check(c.sync().startsWith("Phone credential unavailable."))
+                            check(c.repairCredential(decodeQr()).startsWith("Repair unavailable."))
+                            check(c.sync().startsWith("Repair pending."))
+                            check(prefs.getString("proof",null)==proof)
+                        } finally { c.session(0) }
+                    } else if(op=="repairRestage") {
+                        check(runCatching { DeviceProof.open(id,proof) }.isFailure)
+                        val replacement=requireNotNull(prefs.getString("repairProof",null))
+                        c.session(1)
+                        val status=try { c.repairCredential(decodeQr()) } finally { c.session(0) }
+                        check(status.startsWith("Confirm ") && prefs.getString("repairProof",null)==replacement)
+                        check(c.sync().startsWith("Repair pending."))
+                        val code=status.substringAfter("Confirm ").substringBefore(" ")
+                        check(code.matches(Regex("[0-9a-f]{8}")))
+                        target.openFileOutput("fixture-confirm",0).use { it.write(code.toByteArray()) }
+                    } else if(op=="repairStage") {
                         val raw=decodeQr()
                         check(JSONObject(raw).getString("device")==id && !prefs.contains("repairProof"))
                         val healthy=DeviceProof.open(id,proof)
@@ -220,7 +249,16 @@ class PairingTest {
                                 check(prefs.getString("repairProof",null)==damaged)
                             } finally { c.session(0) }
                             check(prefs.edit().remove("repairProof").commit())
-                            val fault=InterruptedPromotion(c)
+                            val memory=InterruptedPromotion(c,true)
+                            check(memory.sync().startsWith("Repair pending."))
+                            check(memory.interrupted && memory.prefs().getString("proof",null)==staged)
+                            check(memory.prefs().getString("repairFallback",null)==staged)
+                            check(prefs.getString("proof",null)==proof)
+                            // Both endpoints lose the next probe reply. A readable
+                            // memory-only primary cannot bypass the pending repair.
+                            check(memory.sync().startsWith("Repair pending."))
+                            check(memory.policy().toString()==prior.toString() && !memory.active())
+                            val fault=InterruptedPromotion(c,false)
                             fault.sync().also {
                                 check(fault.interrupted && !prefs.contains("repairProof"))
                                 check(prefs.getString("repairFallback",null)==staged)
