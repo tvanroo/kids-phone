@@ -114,3 +114,18 @@ def test_reserved_observation_preserves_requested_allow(phone):
     sync({package:"reserved", "org.example.unlisted":"reserved"})
     assert read()["requestedApps"][package] == "allow"
     assert read()["status"]["apps"] == {package:"reserved"}
+
+
+def test_network_report_and_child_override(phone):
+    home, _, sync, read = phone
+    sync({}, owner=True, dns=True, vpn=False, vpnConfigured=False, networkJournal=True)
+    assert read()["vpnRequested"] is False
+    assert read()["status"]["networkJournal"] is True
+    assert read()["status"]["vpnConfigured"] is False
+    home.admin("parent","child",dict(name="Demo",profile="Young Kids",overrides={"vpn":"org.example.filter"}))
+    assert read()["vpnRequested"] is True
+    home.admin("parent","permissions",dict(user="helper",rights=["devices"]))
+    assert "vpnRequested" not in read("helper")
+    sync({}, owner=True, vpnConfigured="yes", networkJournal=1)
+    assert "networkJournal" not in read()["status"]
+    assert "vpnConfigured" not in read()["status"]

@@ -79,6 +79,10 @@ If temporary contact requests are enabled, check the [temporary texting flow](RE
 
 For optional third-party APK testing follow the [approval procedure](docs/local-apk.md) and [isolated rehearsal](docs/validation.md#local-apk-installation-rehearsal). Keep the test fixture outside the deployment bundle.
 
+## Network recovery before an upgrade
+
+Use the offline PIN to verify parent access first. Record the original network state privately. After applying a managed configuration, sync and verify the current revision, Private DNS and any requested VPN lockdown on the dashboard. During rollback, stay in parent mode until the agent confirms automatic DNS and removal of its managed VPN. Stop on an ownership conflict and verify Android settings before retrying. Restoring the server backup alone does not undo Android device policy.
+
 ## Upgrade and rollback drill
 
 Use the [paired update procedure](docs/platform-updates.md) for compatible builds. Retain a matched snapshot set before testing.

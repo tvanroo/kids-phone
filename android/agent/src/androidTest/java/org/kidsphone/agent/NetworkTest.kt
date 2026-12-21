@@ -41,10 +41,33 @@ class NetworkTest {
             val report=JSONObject()
             network.report(report)
             check(report.getBoolean("dns") && !report.getBoolean("vpn"))
+            check(report.getBoolean("networkJournal") && !report.getBoolean("vpnConfigured"))
+            // Simulate a mismatch in the local fixture without touching a second provider.
+            val saved=requireNotNull(c.prefs().getString("networkChange",null))
+            try {
+                val other=JSONObject(saved).put("dns","example.invalid")
+                check(c.prefs().edit().putString("networkChange",other.toString()).commit())
+                check(network.release().startsWith("Network settings changed"))
+                check(c.prefs().contains("networkChange"))
+                val after=JSONObject()
+                network.report(after)
+                check(after.getBoolean("dns") && dpm.getGlobalPrivateDnsHost(admin)==host)
+            } finally {
+                check(c.prefs().edit().putString("networkChange",saved).commit())
+            }
+            val guards=KioskGuards(c)
+            try {
+                check(guards.enforce())
+                check(network.release().startsWith("Restore incomplete"))
+                check(guards.systemGuard() && dpm.getGlobalPrivateDnsHost(admin)==host)
+            } finally { check(guards.restore()) }
         } finally {
             if(c.prefs().contains("networkChange")) network.release()
             c.session(0)
         }
         check(dpm.getGlobalPrivateDnsMode(admin)==DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC)
+        val restored=JSONObject()
+        network.report(restored)
+        check(!restored.getBoolean("networkJournal") && !restored.getBoolean("dns"))
     }
 }

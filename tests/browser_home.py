@@ -196,6 +196,21 @@ async def exercise(root):
                     await field.fill(code.upper())
                     await submit.click()
                     await page.get_by_text("Phone confirmed.",exact=False).wait_for()
+                    stage="network settings report"
+                    revision=(await call("read"))["revision"]
+                    fresh={"owner":True,"dns":True,"vpn":False,"vpnConfigured":False,
+                           "networkJournal":True,"revision":revision}
+                    await phone({"status":fresh})
+                    await page.get_by_role("button",name="Refresh status").click()
+                    await page.get_by_text("No managed VPN requested · Always-on VPN configured no",exact=False).wait_for()
+                    await phone({"status":dict(fresh,dns=False)})
+                    await page.get_by_role("button",name="Refresh status").click()
+                    await page.get_by_text("Network settings need attention.",exact=False).wait_for()
+                    await phone({"status":dict(fresh,revision=revision-1)})
+                    await page.get_by_role("button",name="Refresh status").click()
+                    await page.get_by_text("Network settings unverified.",exact=False).wait_for()
+                    assert not await page.get_by_text("Private DNS and settings restrictions matched",exact=False).count()
+                    print("PASS network drift and stale revision reporting",flush=True)
                     stage="mobile platform approval"
                     report={"status":{"agent":1,"launcher":1,"pairedUpdates":True}}
                     assert "policy" in await phone(report)

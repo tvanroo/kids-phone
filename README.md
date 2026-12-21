@@ -56,6 +56,14 @@ The owner asks Android to block activities outside the allowlist even when launc
 
 Core calling remains separate. The launcher and agent reserve known settings, browser, mail, store and Companion packages for parents, including apps that handle generic browser, store and mail intents. A profile can retain an Allow request while the device reports that package as reserved. This check cannot identify every app with an embedded browser, messaging surface or file picker. Test each approved app separately. The [physical checks](PHYSICAL_DEVICE_TESTING.md) remain necessary before relying on incoming calls, emergency access or notification privacy.
 
+## Checking network policy
+
+For a disposable Device Owner phone, start with automatic Private DNS, no managed VPN and a verified recovery PIN. Select the provider and optional installed VPN in the household profile. Sync and open parent mode to apply the settings on the phone. Sync again to report the result. A profile change alone does not replace an existing Android network setup.
+
+The dashboard flags a requested VPN that lacks matching lockdown and an unexpected always-on VPN when none was requested. Old reports and mismatched revisions need a fresh sync. The agent checks Android settings. Test actual filtering separately. Ordinary installation cannot enforce this configuration.
+
+To change providers, review the current setup and choose **Restore network settings** in parent mode before applying a new configuration. If the recorded provider or VPN differs from Android, the agent refuses to clear the conflicting settings. Keep the phone with a parent and identify the owner of the change. See the [network test](docs/validation.md#device-owner-network-test) and [outage rehearsal](docs/validation.md#vpn-outage-and-local-rollback).
+
 ## Managing apps
 
 Enter the Android package name under Apps in kids mode for a profile or App overrides for a child. Verify the package and publisher before approving access. New entries start hidden.

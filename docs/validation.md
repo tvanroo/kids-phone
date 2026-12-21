@@ -138,6 +138,8 @@ adb -s emulator-5588 shell am instrument -w -e installUi yes -e class 'org.kidsp
 
 Require one passing test from each command. Discard the emulator afterwards.
 
+The request and exact file approval rehearsal passed on Android 12 and 16. Android 12 also passed the independent parent-directed variant. Both ordinary installation UI runs passed. The isolated mobile browser verified that cancelling the file approval left the review window intact. These tests used a disposable APK, without a real Play account or purchase.
+
 ## Kiosk protection
 
 Use an otherwise unconfigured disposable owner emulator with both debug applications and both instrumentation APKs installed. Check the serial and owner before running. The test changes real restrictions and opens the dialer without dialing.
@@ -174,9 +176,11 @@ Free text in a display name or event title is still visible verbatim. These chec
 
 ## VPN outage and local rollback
 
-Run `python3 scripts/check_vpn_outage.py` only on a disposable API 36 KidsPair emulator at emulator-5590. Install both debug apps and their instrumentation APKs. Provision the agent as Device Owner with no accounts, pairing, kiosk or existing network policy. Start with automatic Private DNS and no VPN. The test requires the Cloudflare Families provider to be reachable and loopback port 18468 free on the host. It changes actual Android network policy on the emulator. Discard the disposable instance if interrupted.
+Run `python3 scripts/check_vpn_outage.py` only on a disposable API 36 KidsPair emulator at emulator-5590. Use `--port 5586` for the equivalent disposable owner at that port. Install both debug apps and their instrumentation APKs. Provision the agent as Device Owner with no accounts, pairing, kiosk or existing network policy. Start with automatic Private DNS and no VPN. The test requires the Cloudflare Families provider to be reachable and loopback port 18468 free on the host. It changes actual Android network policy on the emulator. Discard the disposable instance if interrupted.
 
 The agent test APK supplies an Android VPN service that never establishes a tunnel. A separate receiver in the launcher test APK runs under its own app UID and only accepts a matching signed agent caller. Both make short TCP connections to a one-byte server on host loopback through the Android emulator network. The test uses the [emulator host alias](https://developer.android.com/studio/run/emulator-networking) without DNS or ADB port forwarding.
+
+In the recovery regression, the test temporarily replaces the expected DNS name in the disposable agent's local recovery record while Android retains the original provider. A restore attempt must preserve the provider, settings restrictions and existing VPN lockdown. The fixture restores its record before normal rollback. The separate NetworkTest checks refusal during a kiosk guard transition. Android 16 passed both tests. This models a mismatch without asking Android to connect to a second provider.
 
 Both clients reached the endpoint initially. The agent applied strict DNS and always-on lockdown through the parent workflow. During the outage the ordinary test app failed all three connection attempts and the management agent succeeded three times. After local rollback Android reported automatic DNS and no managed VPN. Both clients connected again. The server independently counted seven connections.
 

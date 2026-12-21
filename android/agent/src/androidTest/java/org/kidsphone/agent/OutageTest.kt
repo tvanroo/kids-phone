@@ -61,7 +61,18 @@ class OutageTest {
             check(outcome.startsWith("Network settings verified")) { outcome }
             val report=JSONObject()
             network.report(report)
+            check(report.getBoolean("vpnConfigured") && report.getBoolean("networkJournal"))
             check(report.getBoolean("vpn") && report.getBoolean("dns"))
+            // A conflicting DNS setting must not cause VPN lockdown to be released first.
+            val saved=requireNotNull(c.prefs().getString("networkChange",null))
+            try {
+                val other=JSONObject(saved).put("dns","example.invalid")
+                check(c.prefs().edit().putString("networkChange",other.toString()).commit())
+                check(network.release().startsWith("Network settings changed"))
+                val unchanged=JSONObject()
+                network.report(unchanged)
+                check(unchanged.getBoolean("vpn") && unchanged.getBoolean("dns"))
+            } finally { check(c.prefs().edit().putString("networkChange",saved).commit()) }
             Thread.sleep(1500)
             repeat(3) {
                 agentConnection()

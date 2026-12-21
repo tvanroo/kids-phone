@@ -14,6 +14,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Fixed
 
+- Network recovery checks the provider and VPN before releasing restrictions. The dashboard flags stale observations and distinguishes a requested VPN from an unexpected always-on configuration.
+
 - A separate locked task beneath Home gives Android a restricted screen to resume if the launcher process dies. The owner agent responds to unexpected lock-task exits and reports interruptions to the parent dashboard.
 
 - The agent rejects first delivery of extra screen time if the local request expired, crossed midnight or belonged to a previous boot. A failed agent policy read leaves Home running with restricted defaults.

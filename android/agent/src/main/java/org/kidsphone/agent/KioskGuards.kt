@@ -6,6 +6,10 @@ import android.content.Context
 import android.os.UserManager
 import org.json.JSONObject
 
+// Serialize the shared DNS/VPN restriction flags with network setup and recovery.
+// Never hold this lock during a provider connection check.
+internal val restrictionLock=Any()
+
 /** Owned by the supervisor. Persist the previous admin state before the first mutation. */
 internal class KioskGuards(private val c:Context) {
     private val admin=ComponentName(c,Admin::class.java)
@@ -33,7 +37,7 @@ internal class KioskGuards(private val c:Context) {
     }
     fun systemGuard()=missing().isEmpty()
 
-    fun enforce():Boolean {
+    fun enforce():Boolean = synchronized(restrictionLock) {
         val state=current()
         val keyguard=dpm.getKeyguardDisabledFeatures(admin)
         if(!prefs.contains("guardBaseline")){
@@ -48,7 +52,7 @@ internal class KioskGuards(private val c:Context) {
         return activityGuard() && systemGuard()
     }
 
-    fun restore():Boolean {
+    fun restore():Boolean = synchronized(restrictionLock) {
         val previous=JSONObject(prefs.getString("guardBaseline",null) ?: return true)
         val featuresBefore=previous.getInt("features")
         val keyguardBefore=previous.getInt("keyguard")

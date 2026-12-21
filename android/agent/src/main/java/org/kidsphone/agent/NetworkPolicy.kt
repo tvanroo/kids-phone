@@ -20,6 +20,8 @@ class NetworkPolicy(private val context: Context) {
         runCatching {
             val desired = context.policy()
             val vpn = desired.optString("vpn")
+            status.put("networkJournal",prefs.contains(journal))
+            status.put("vpnConfigured",manager.getAlwaysOnVpnPackage(admin)!=null)
             status.put("dns", dnsMatches(desired.optString("dns")))
             status.put("vpn", vpn.isNotEmpty() && vpnMatches(vpn))
         }
@@ -38,6 +40,8 @@ class NetworkPolicy(private val context: Context) {
     fun apply(host:String,vpn:String):String {
         check(context.owner() && context.active())
         check(!prefs.contains(journal))
+        val session=prefs.getLong("start",-1)
+        requireSession(session)
         val p = context.policy()
         require(host == p.getString("dns") && vpn == p.optString("vpn"))
         require(host.length <= 253 && host.matches(Regex("""([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,63}""")))
@@ -54,41 +58,68 @@ class NetworkPolicy(private val context: Context) {
         check(prefs.edit().putString(journal,target.toString()).commit())
         return try {
             check(manager.setGlobalPrivateDnsModeSpecifiedHost(admin,host) == DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR)
-            check(context.active())
+            requireSession(session)
             if (vpn.isNotEmpty()) {
                 manager.setAlwaysOnVpnPackage(admin,vpn,true,bypass)
                 check(vpnMatches(vpn))
             }
-            for (rule in restrictions) manager.addUserRestriction(admin,rule)
-            check(dnsMatches(host))
+            synchronized(restrictionLock) {
+                requireSession(session)
+                for (rule in restrictions) manager.addUserRestriction(admin,rule)
+                check(dnsMatches(host))
+            }
             "Network settings verified on Android. Test connectivity separately."
         } catch (failure: Exception) {
-            if (runCatching { restore() }.isSuccess) "Network setup failed. Previous settings restored."
+            if (runCatching { restore(session) }.getOrDefault(false)) "Network setup failed. Previous settings restored."
             else "Network setup incomplete. Use Restore network settings."
         }
     }
 
-    fun release():String {
-        check(context.owner() && context.active())
-        restore()
-        return "Automatic DNS restored. Test network restrictions released."
+    private fun requireSession(session:Long) {
+        check(context.owner() && context.active() && prefs.getLong("start",-1)==session)
+        check(!prefs.contains("guardBaseline"))
     }
 
-    private fun restore() {
-        val change = JSONObject(requireNotNull(prefs.getString(journal,null)))
-        val active = manager.getAlwaysOnVpnPackage(admin)
-        if (active != null) {
-            check(active == change.getString("vpn"))
-            manager.setAlwaysOnVpnPackage(admin,null,false)
-            check(manager.getAlwaysOnVpnPackage(admin)==null)
+    fun release():String {
+        check(context.owner() && context.active())
+        val session=prefs.getLong("start",-1)
+        return try {
+            if(restore(session)) "Automatic DNS restored. Test network restrictions released."
+            else "Network settings changed outside this setup. Nothing was released. Check Private DNS and always-on VPN with a parent."
+        } catch (_:Exception) {
+            "Restore incomplete. Keep the phone with a parent, unlock again and retry."
         }
-        for (rule in restrictions) manager.clearUserRestriction(admin,rule)
-        check(restrictions.none { manager.getUserRestrictions(admin).getBoolean(it) })
-        if (manager.getGlobalPrivateDnsMode(admin)==DevicePolicyManager.PRIVATE_DNS_MODE_PROVIDER_HOSTNAME) {
-            check(manager.getGlobalPrivateDnsHost(admin)==change.getString("dns"))
+    }
+
+    private fun restore(session:Long):Boolean {
+        val change = JSONObject(requireNotNull(prefs.getString(journal,null)))
+        val mode=manager.getGlobalPrivateDnsMode(admin)
+        val strict=mode==DevicePolicyManager.PRIVATE_DNS_MODE_PROVIDER_HOSTNAME
+        val automatic=DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC
+        // A mismatch must not lift lockdown or remove a restriction. Automatic
+        // DNS and an absent VPN are also valid intermediate rollback states.
+        if(strict) {
+            if(manager.getGlobalPrivateDnsHost(admin)!=change.getString("dns"))return false
+        } else if(mode!=automatic)return false
+        val active = manager.getAlwaysOnVpnPackage(admin)
+        if(active!=null && (active!=change.getString("vpn") || !vpnMatches(active)))return false
+        requireSession(session)
+        if(strict) {
             check(manager.setGlobalPrivateDnsModeOpportunistic(admin)==DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR)
         }
-        check(manager.getGlobalPrivateDnsMode(admin)==DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC)
-        check(prefs.edit().remove(journal).commit())
+        check(manager.getGlobalPrivateDnsMode(admin)==automatic)
+        if(active!=null) {
+            requireSession(session)
+            check(vpnMatches(active))
+            manager.setAlwaysOnVpnPackage(admin,null,false)
+        }
+        synchronized(restrictionLock) {
+            requireSession(session)
+            check(manager.getAlwaysOnVpnPackage(admin)==null && manager.getGlobalPrivateDnsMode(admin)==automatic)
+            for (rule in restrictions) manager.clearUserRestriction(admin,rule)
+            check(restrictions.none { manager.getUserRestrictions(admin).getBoolean(it) })
+            check(prefs.edit().remove(journal).commit())
+        }
+        return true
     }
 }

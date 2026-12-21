@@ -190,7 +190,7 @@ APP_STATES = frozenset({
 
 
 BOOLEAN_REPORTS = frozenset({
-    "owner", "sms", "home", "kiosk", "dns", "vpn", "usage",
+    "owner", "sms", "home", "kiosk", "dns", "vpn", "networkJournal", "vpnConfigured", "usage",
     "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "scheduleExceptions", "contactRequests", "appRequests", "installRequests",
 })
 
@@ -522,6 +522,7 @@ class Household:
                     policy=effective(s,d["child"])
                     if "manage" in rights and "profiles" in rights:
                         info["requestedApps"]=policy["apps"]
+                        info["vpnRequested"]=bool(policy["vpn"])
                         info["breaksConfigured"]=bool(policy.get("breaks"))
                         info["scheduleRequestsConfigured"]=policy["requests"]["schedule"]["enabled"]
                         info["appRequestsConfigured"]=(policy["requests"]["app"]["enabled"]

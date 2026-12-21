@@ -886,3 +886,35 @@ test("installation settings preserve catalog mode and respect profile and child 
   await child.click("Save child");
   assert.deepEqual(child.calls[0][1].overrides.requests,{install:{minutes:10},schedule:{enabled:true}});
 });
+
+test("network settings distinguish policy drift, no VPN and stale observations",async()=>{
+  const data=exceptionData(),phone=data.devices.phone12345678;
+  phone.freshness="recent";
+  phone.vpnRequested=false;
+  phone.status={revision:8,owner:true,dns:true,vpn:false,vpnConfigured:false,networkJournal:true};
+  const text=async()=>(await render(data)).root.textContent;
+  assert.match(await text(),/No managed VPN requested · Always-on VPN configured no/);
+  assert.doesNotMatch(await text(),/Network settings need attention/);
+  phone.status.vpnConfigured=true;
+  assert.match(await text(),/Network settings need attention.*Review the saved setup/);
+  phone.vpnRequested=true;
+  assert.match(await text(),/VPN lockdown matched no/);
+  phone.status.vpn=true;
+  assert.doesNotMatch(await text(),/Network settings need attention/);
+  for(const change of [{freshness:"stale"},{freshness:"clock mismatch"},{freshness:"missing"}]){
+    Object.assign(phone,change);
+    assert.match(await text(),/Network settings unverified/);
+    assert.doesNotMatch(await text(),/VPN lockdown matched yes/);
+  }
+  phone.freshness="recent";
+  phone.status.revision=7;
+  assert.match(await text(),/Network settings unverified/);
+  phone.status.revision=8;
+  delete phone.status.vpnConfigured;
+  assert.match(await text(),/Network report incomplete/);
+  phone.status.dns=false;
+  phone.status.networkJournal=false;
+  assert.match(await text(),/Network settings need attention.*Check existing DNS/);
+  phone.status.owner=false;
+  assert.match(await text(),/Ordinary installation cannot enforce DNS/);
+});

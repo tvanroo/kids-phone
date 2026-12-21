@@ -271,7 +271,30 @@ class KidsPanel extends HTMLElement {
               "Alarms & reminders unavailable. Android may delay time limits and automatic return. In parent mode, open Alarms & reminders for Kids Phone Agent, then sync.":
               "Alarms & reminders status unknown. Update the agent and sync to check timer access.");
           }
-          if(v.status.owner===true)el(b,"small","Agent usage access "+answer("usage")+" · Android settings matched · DNS "+answer("dns")+" · VPN lockdown "+answer("vpn"));
+          if(v.status.owner===true){
+            el(b,"small","Agent usage access "+answer("usage"));
+            if(v.freshness!=="recent" || rev!==d.revision){
+              el(b,"small","Network settings unverified. Sync this phone with the current policy.");
+            }else if(can("manage") && can("profiles")){
+              const status=v.status;
+              const vpn=v.vpnRequested===true?"VPN lockdown matched "+answer("vpn"):
+                v.vpnRequested===false?"No managed VPN requested · Always-on VPN configured "+answer("vpnConfigured"):
+                "VPN request unknown";
+              el(b,"small","Private DNS and settings restrictions matched "+answer("dns")+" · "+vpn);
+              const mismatch=status.dns===false || (v.vpnRequested===true &&
+                (status.vpn===false || status.vpnConfigured===false)) ||
+                (v.vpnRequested===false && status.vpnConfigured===true);
+              if(mismatch){
+                el(b,"p","Network settings need attention. "+
+                  (status.networkJournal===true?
+                    "Review the saved setup in parent mode. Restore only after checking DNS and VPN ownership, then apply the current policy and sync.":
+                    "Check existing DNS and VPN settings in parent mode before applying a new setup. Sync again after changes."));
+              }else if(status.dns!==true || typeof v.vpnRequested!=="boolean" ||
+                typeof status.vpnConfigured!=="boolean" || (v.vpnRequested && status.vpn!==true)){
+                el(b,"small","Network report incomplete. Update the agent and sync.");
+              }
+            }
+          }else if(v.status.owner===false)el(b,"small","Ordinary installation cannot enforce DNS or VPN lockdown.");
           el(b,"small","A saved policy or settings match alone cannot verify enforcement.");
         }
         if(v.confirmed && can("manage") && can("profiles") && v.requestedApps){

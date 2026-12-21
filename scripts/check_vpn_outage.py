@@ -1,4 +1,5 @@
 """Run only on the isolated KidsPair emulator with both instrumentation APKs."""
+import argparse
 import socketserver
 import subprocess
 import threading
@@ -16,7 +17,7 @@ class Marker(socketserver.BaseRequestHandler):
 
 
 def adb(*args, timeout=10):
-    return subprocess.check_output(["adb", "-s", "emulator-5590", *args],
+    return subprocess.check_output(["adb", "-s", SERIAL, *args],
                                    timeout=timeout, text=True)
 
 
@@ -34,7 +35,7 @@ def main():
                        "org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner",
                        timeout=150)
             if "OK (1 test)" not in result:
-                raise SystemExit(result)
+                raise SystemExit("Outage instrumentation failed. Review the isolated test runner locally.")
         finally:
             server.shutdown()
         # Both UIDs before and after, plus three agent connections during the outage.
@@ -44,4 +45,7 @@ def main():
 
 
 if __name__ == "__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port",type=int,choices=(5586,5590),default=5590)
+    SERIAL=f"emulator-{parser.parse_args().port}"
     main()
