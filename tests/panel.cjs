@@ -2179,3 +2179,42 @@ test("family contacts open inside the guided view and return to the overview",as
   await click("← Family overview");
   assert.equal(root.querySelectorAll("article.member").length,2);
 });
+
+test("primary navigation retains the child and preview when changing priorities",async t=>{
+  const base={name:"Everyday",days:"daily",start:"",end:"",zone:"",send:"all",receive:"all"};
+  const child={profile:"Primary",numbers:[],overrides:{},textZones:[],textPlan:{rules:[
+    {...base,name:"Dinner",start:"17:00",end:"19:00"},
+    {...base,name:"Homework",start:"16:00",end:"18:00"},base]}};
+  const {root,click,calls,input}=await render({...enrollmentData,children:{One:child,Two:child},
+    directory:{groups:["Friends"],entries:[]},suggestions:{}});
+  t.after(()=>root.ownerDocument.defaultView.close());
+  assert.deepEqual([...root.querySelectorAll(".primaryNav button")].map(b=>b.textContent),["Family","Contacts","Policies"]);
+  await click("Contacts");
+  await root.querySelectorAll(".switcher button")[1].onclick();
+  await click("Policies");
+  assert.match(root.querySelector(".directory h3").textContent,/for Two/);
+  const time=input("Preview time");
+  time.value="17:30";
+  time.dispatchEvent(new root.ownerDocument.defaultView.Event("change",{bubbles:true}));
+  assert.match(root.querySelector(".winning").textContent,/Dinner/);
+  await click("Move down");
+  assert.match(root.querySelector(".winning").textContent,/Homework/);
+  assert.equal(root.querySelectorAll(".directoryTitle button").length,1);
+  assert.equal(calls.length,0);
+  await click("Save texting policies");
+  assert.equal(calls[0][1].child,"Two");
+  assert.equal(calls[0][1].rules[0].name,"Homework");
+});
+
+test("contacts-only access hides policy controls and keeps the personal address book scoped",async t=>{
+  const {root,click}=await render({revision:3,rights:["contacts"],family:[],devices:{},
+    children:{One:{profile:"Primary",numbers:[]},Two:{profile:"Primary",numbers:[]}},
+    directory:{groups:["Friends"],entries:[{id:"sample",child:"Two",name:"Person Two",
+      number:"+1"+"2025550191",address:"Demo Road",memberships:{Two:["Friends"]}}]}});
+  t.after(()=>root.ownerDocument.defaultView.close());
+  assert.doesNotMatch(root.querySelector(".directory").textContent,/Texting policies|Demo Road/);
+  await root.querySelectorAll(".switcher button")[1].onclick();
+  assert.match(root.querySelector(".directory .person").textContent,/Demo Road/);
+  await click("Groups");
+  assert.match(root.querySelector(".groupRow").textContent,/Person Two/);
+});

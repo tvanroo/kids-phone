@@ -4,7 +4,7 @@ class KidsPanel extends HTMLElement {
   generation=0;
   set hass(h) {
     const changed=this.h && (this.h.user?.id!==h.user?.id || this.h.connection!==h.connection);
-    if(changed){this.advanced=false;this.contactsOpen=false;this.directoryChild=null}
+    if(changed){this.advanced=false;this.contactsOpen=false;this.directoryChild=null;this.directoryPage=null}
     this.h=h;
     if(h.connected===false && this.root?.querySelector("main")){
       this.lock();
@@ -196,6 +196,80 @@ class KidsPanel extends HTMLElement {
       .intro svg{display:none}.bar button,.jump button{font-size:14px;padding:9px;width:auto}
       .route b{display:block}.route li{font-size:13px}.task,.member,section{padding:16px}
       .bar{gap:4px}.jump select{font-size:14px}
+    }
+    :host{--primary-color:#08695e;--secondary-text-color:#526777;--divider-color:#dbe5eb;--mint:#e0f4ed;--ink:#183345;color:var(--ink);background:#f1f5f8}
+    main{max-width:1020px;font:15px/1.45 system-ui,sans-serif;padding-top:18px}
+    h1{margin:0;font-size:25px}main>small:first-of-type{margin-bottom:8px}
+    .bar{border:0;gap:6px;padding:6px 0 12px}.bar button{font-size:13px;padding:8px 10px}
+    .primaryNav{display:flex;gap:5px;flex-wrap:wrap;margin-right:auto}
+    .primaryNav svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}
+    .primaryNav button{display:inline-flex;gap:7px;align-items:center;font-size:16px;padding:10px 15px;background:transparent;color:var(--ink)}
+    .primaryNav button[aria-pressed=true]{background:var(--primary-color);color:white}
+    .bar button:last-child{margin-left:0}
+    button,input,select,.task,.member,section{border-radius:11px}
+    .member,.task{border-color:var(--divider-color);border-radius:17px}
+    .intro h2{font-size:30px}.intro p{margin-top:5px}.intro svg{max-height:86px}
+    button{background:var(--primary-color)}button:hover{background:#05554b}
+    button.quiet,.bar button.quiet{background:white;color:var(--primary-color);border-color:#ccdce2}
+    button.quiet:hover,.primaryNav button[aria-pressed=false]:hover,button.chip:hover{background:#edf9f6}
+    .directory{container-type:inline-size;max-width:100%;font-size:15px}
+    .guided .directory{margin:0;background:none;border:0;padding:0}
+    .guided .directory>strong,.guided .directory>details,.directory.policyView>details,.childSelect{display:none}
+    .directoryTitle,.headingRow,.ruleTitle,.person,.groupRow,.rowActions,.bookTabs,.switcher{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .directoryTitle,.groupRow{justify-content:space-between}
+    .directory h2,.directory h3,.directory h4,.directory strong,.directory button{margin:0}
+    .directory h2{font-size:27px;letter-spacing:-1px}
+    .directory h3{font-size:19px;letter-spacing:-.5px}
+    .directory h4{font-size:13px;color:var(--secondary-text-color);margin:18px 0 8px}
+    .directory p,.directory small{margin:5px 0;color:var(--secondary-text-color)}
+    .directory [role=alert]{color:var(--error-color)}
+    .directory input,.directory select{font-size:16px;font-weight:400;margin-right:0}
+    .directory label{font-size:14px;font-weight:600;margin:8px 0}
+    .directory button,.directory .tools button{font-size:14px;min-height:44px}
+    .directory button.add:before{content:"＋ ";font-size:16px}
+    .switcher,.bookTabs{gap:6px;margin:12px 0}
+    .switcher button,.bookTabs button{display:flex;align-items:center;gap:8px;border:1px solid transparent;color:var(--secondary-text-color);background:transparent;padding:8px 12px}
+    .switcher button{background:white;border-color:var(--divider-color);color:var(--ink);padding:6px 12px 6px 7px}
+    .switcher button[aria-pressed=true],.bookTabs button[aria-pressed=true]{color:#07584c;background:var(--mint);border-color:#77b8aa}
+    .avatar,.rank{border-radius:50%;width:42px;height:42px;display:grid;place-items:center;font-weight:700;flex:none}
+    .switcher .avatar,.rank{width:29px;height:29px;font-size:13px}
+    .tone0{background:#d9e9fa;color:#285780}.tone1{background:#ecdefb;color:#684099}
+    .tone2{background:#ffe2d6;color:#973f2d}.tone3{background:#d3f0e8;color:#205d52}
+    .primaryNav:not(:empty)~button{font-weight:500}
+    .guided .bookTabs button.policyLink{display:none}
+    .directory .rowActions button.quiet{color:#943848}
+    .directory .fields{margin-top:10px}
+    .directory .empty{border-radius:14px;background:#f6fafc;padding:28px 14px}
+    .directory .sheet>small{max-width:72ch}
+    .sheet,.ruleCard,.directions>div{background:white;border:1px solid var(--divider-color);border-radius:17px;padding:20px;margin:12px 0}
+    .sheet>button,.sheet>div:not(.tools,.person,.groupRow)>button{margin:6px 6px 0 0}
+    .person,.groupRow{padding:14px 0;border-bottom:1px solid var(--divider-color)}
+    .person:last-child,.groupRow:last-child{border:0}
+    .person>div:first-of-type,.groupRow>div,.ruleTitle>div{flex:1 1 110px}
+    .person strong,.groupRow strong,.ruleTitle strong{font-size:16px}
+    .person small,.ruleTitle small{margin:1px 0}
+    .count,.badge{display:inline-block;background:var(--mint);color:#096657;padding:4px 9px;font-size:12px;font-weight:600;border-radius:24px;margin:3px 4px 0 0}
+    .count,.attention{background:#fff3db;color:#844704}
+    .empty{padding:20px 0;text-align:center}.empty p{margin:7px auto 15px}
+    .directory .preview,.directions small{background:var(--mint);color:#07584c;padding:14px;border-radius:12px}
+    .preview .full{grid-column:1/-1}.preview h4.full{margin:0;color:inherit}
+    .result{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:14px}
+    .result strong{grid-column:1/-1;font-size:17px}
+    .result b,.ruleCard b{font-size:12px;color:var(--secondary-text-color)}
+    .ruleCard{padding:15px;border-radius:13px}.ruleCard.winning{border-color:#69ad9e}
+    .ruleCard.winning .rank{background:var(--primary-color);color:white}
+    .rank{background:#edf3f7}.ruleCard .grid{margin:8px 0 0 39px;font-size:14px}
+    .ruleCard .tools{margin:8px 0 0 39px}.ruleCard .tools:empty{display:none}
+    .directory .ruleCard .tools button{padding:6px 10px;background:white;color:var(--primary-color);border-color:var(--divider-color)}
+    .directions>div{padding:12px}.times{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));align-items:center}
+    .directory .days label{margin:3px 0}
+    @media(max-width:830px){.primaryNav{flex-basis:100%;margin-bottom:4px}.primaryNav button{flex:1;justify-content:center;padding:8px;font-size:14px}.bar button.quiet{font-size:12px}}
+    @media(max-width:540px){.primaryNav{flex-wrap:nowrap}.primaryNav button{flex-direction:column;gap:3px;font-size:13px}.directory button{width:auto}.bar{padding:4px 0}.bar button.quiet{padding:5px 7px}}
+    @container(max-width:530px){
+      .sheet{padding:13px}.switcher button{flex:1 1 42%}.bookTabs{gap:3px}.bookTabs button{padding:6px;font-size:13px}
+      .directoryTitle h2{font-size:22px}.directoryTitle button{padding:8px}.person .rowActions{flex-basis:100%}
+      .person>.avatar{width:32px;height:32px;font-size:12px}.person button,.ruleTitle button{padding:7px}
+      .ruleCard .grid,.ruleCard .tools{margin-left:0}.ruleCard .grid{gap:4px}.result{grid-template-columns:1fr}
     }
     </style>
     <main><h1>Kids Phone</h1><small>Development preview · Keep the phone with a parent during testing</small><p id="error" role="alert"></p></main>`;
@@ -871,11 +945,11 @@ class KidsPanel extends HTMLElement {
       };
       reportNotice(main);
       main.querySelector(".report-change")?.setAttribute("role","status");
-      btn(main,"Refresh status",()=>this.refresh());
+      btn(main,"Refresh status",()=>{if(!this.contactsOpen||discardDraft())return this.refresh()});
       const refresh=main.lastElementChild;
       const clearCodes=[];
       const pairing=new Map(),confirmations=new Map(),devicePanels=new Map(),childPanels=new Map();
-      let addForm,parentPanel,familyPanel,profilesPanel;
+      let addForm,parentPanel,familyPanel,profilesPanel,openDirectory,discardDraft=()=>true;
       if(Object.keys(d.restorePhones||{}).length){
         el(main,"h2","Phones awaiting restore");
         el(main,"p","Review and save the child’s settings first. Keep previously revoked phones disconnected. Reconnect one phone at a time. On a trusted phone, unlock the agent with the offline PIN, choose Get restore code and refresh here.");
@@ -1633,12 +1707,63 @@ class KidsPanel extends HTMLElement {
             }
           }
           const pending=Object.entries(d.suggestions||{});
+          const header=el(b,"div");header.className="directoryTitle";
+          const title=el(header,"h2","Contacts");
           const child=select(b,"Viewing contacts for",Object.fromEntries(children.map(k=>[k,k])),
             children.includes(this.directoryChild)?this.directoryChild:pending[0]?.[1].child||children[0]);
-          const stage=el(b,"div");
-          const commit=args=>save("directory",{...args,expectedRevision:d.revision,child:child.value});
-          const policies=()=>{
+          child.parentElement.className="childSelect";
+          const switcher=el(b,"div");switcher.className="switcher";
+          const stage=el(b,"div");stage.className="stage";
+          const quick=(where,text,fn,style="quiet")=>{
+            btn(where,text,fn);
+            const control=where.lastElementChild;
+            control.className=style;
+            if(style==="add")control.setAttribute("aria-label",text);
+            return control;
+          };
+          const pick=(where,text,fn,on)=>{
+            const node=quick(where,text,fn,"chip");
+            node.setAttribute("aria-pressed",String(on));
+            return node;
+          };
+          const face=(where,name,index)=>{
+            const icon=el(where,"span",name.trim().split(/\s+/).slice(0,2).map(w=>Array.from(w)[0]).join("").toUpperCase()||"+");
+            icon.className="avatar tone"+index%4;
+            icon.setAttribute("aria-hidden","true");
+          };
+          const people=()=>entries.filter(c=>c.child===null||c.child===child.value);
+          const requestsFor=k=>pending.filter(([,c])=>c.child===k);
+          const renderChild=()=>{
+            this.directoryChild=child.value;
+            switcher.replaceChildren();
+            children.forEach((k,i)=>{
+              const node=pick(switcher,k,()=>{
+                if(k===child.value||!discardDraft())return;
+                child.value=k;
+                openDirectory(this.directoryPage);
+              },child.value===k);
+              face(node,k,i);node.prepend(node.lastElementChild);
+              if(requestsFor(k).length)el(node,"span",requestsFor(k).length).className="count";
+            });
+          };
+          const go=page=>{if(discardDraft())openDirectory(page)};
+          const start=(page,label)=>{
+            this.directoryPage=page;
+            discardDraft=()=>true;
+            renderChild();
+            title.textContent=label;
+            header.querySelector("button")?.remove();
             stage.replaceChildren();
+            b.classList.toggle("policyView",page==="policies");
+            for(const tab of main.querySelectorAll(".primaryNav button"))
+              tab.setAttribute("aria-pressed",String(tab.dataset.page===(page==="policies"?"policies":"contacts")));
+          };
+          const commit=args=>{
+            if(args.action==="save")this.directoryPage="book";
+            return save("directory",{...args,expectedRevision:d.revision,child:child.value});
+          };
+          const policies=()=>{
+            start("policies","Policies");
             const who=child.value, info=d.children[who], plan=info.textPlan;
             const fallback={name:"Everyday",days:"daily",start:"",end:"",zone:"",send:"all",receive:"all"};
             const rules=JSON.parse(JSON.stringify(plan?.rules||[fallback]));
@@ -1651,37 +1776,55 @@ class KidsPanel extends HTMLElement {
             const audience=a=>a==="all"?"All approved contacts":
               [...a.groups,...a.numbers.map(n=>contacts.find(c=>c.number===n)?.name||n)].join(", ")||"Nobody";
             const controls=parent=>{const row=el(parent,"div");row.className="tools";return row};
-            el(stage,"h3","Texting policies for "+who);
-            el(stage,"p","The first match wins. Phone settings can further restrict texting. Saving replaces temporary contact requests and ends any manual override.");
-            el(stage,"small","Update both phone apps before saving. Older apps will lose kids-mode texting. Location rules use the phone’s saved zones and require background location. Without a reliable fix, schedule rules apply.");
-            for(const phone of Object.values(d.devices).filter(v=>v.child===who && v.confirmed)){
+            const phones=Object.values(d.devices).filter(v=>v.child===who&&v.confirmed);
+            const panel=el(stage,"div");panel.className="sheet";
+            el(panel,"h3","Texting policies for "+who);
+            el(panel,"small","One policy applies at a time. The first match wins.");
+            for(const phone of phones){
               const ready=phone.status?.textPlans===true;
               const synced=phone.freshness==="recent" && phone.status?.revision===d.revision;
-              el(stage,"p",!ready?"Support unconfirmed. Update both apps and sync.":synced?
-                "Phone reported current settings. Verify the active rule on the phone.":"Waiting for the phone to report current settings.");
+              const status=el(panel,"span",!ready?"Update both apps and sync":synced?"✓ Settings synced":"Waiting for sync");
+              status.className=ready&&synced?"badge":"badge attention";
+              if(phone.status?.sms===false)el(panel,"small","Kids Phone must be the default SMS app to filter messages.");
             }
-            const area=el(stage,"div");
+            const tips=el(stage,"details");
+            el(tips,"summary","How texting and location work");
+            el(tips,"p","Profile restrictions still apply. Older apps lose kids-mode texting. Location rules need background location and a saved zone. An uncertain location falls back to schedules.");
+            const cap=info.overrides?.texting??d.profiles?.[info.profile]?.texting??"approved";
+            if(cap!=="approved")el(panel,"small",cap==="receive"?"Profile limit · Receive only":"Profile limit · Texting off");
+            const initial=JSON.stringify(rules);
+            let editing=false;
+            const dirty=()=>initial!==JSON.stringify(rules);
+            discardDraft=()=>!(editing||dirty())||confirm("Leave without saving your policy changes?");
+            const sample={day:String(new Date().getDay()||7),time:new Date().toTimeString().slice(0,5),place:""};
+            const area=el(panel,"div");
             const form=i=>{
+              editing=true;
+              header.querySelector("button")?.remove();
               const isNew=i===-1, last=i===rules.length-1;
               const r=rules[i]||{...fallback,name:"",days:"weekdays",start:"08:00",end:"15:00",
                 send:{groups:["Parents"],numbers:[]},receive:{groups:["Parents","Friends"],numbers:[]}};
               area.replaceChildren();
+              el(area,"h3",isNew?"New texting policy":"Edit "+r.name);
               const name=field(area,"Policy name",r.name);name.maxLength=40;
               let day,start,end,zone,full;
               if(!last){
-                day=select(area,"Days",days,r.days);
-                full=field(area,"All day","","checkbox");full.checked=!r.start;
-                start=field(area,"From",r.start||"08:00","time");
-                end=field(area,"Until",r.end||"15:00","time");
+                const when=el(area,"div");when.className="grid times";
+                day=select(when,"Days",days,r.days);
+                full=field(when,"All day","","checkbox");full.checked=!r.start;
+                start=field(when,"From",r.start||"08:00","time");
+                end=field(when,"Until",r.end||"15:00","time");
                 full.onchange=()=>{start.disabled=end.disabled=full.checked};full.onchange();
-                zone=select(area,"Location",zones,r.zone);
+                zone=select(when,"Location",zones,r.zone);
                 if(!info.textZones.length)el(area,"small","To use a location, add a Home Assistant zone to this child’s profile first.");
                 if(!Object.hasOwn(zones,r.zone))el(area,"p","The previous zone is unavailable. Choose a location before saving.");
               }
+              const directions=el(area,"div");directions.className="grid directions";
               const direction=(key,title)=>{
-                const a=r[key],mode=select(area,title,{all:"All approved contacts",some:"Groups and people",none:"Nobody"},
+                const column=el(directions,"div");
+                const a=r[key],mode=select(column,title,{all:"All approved contacts",some:"Groups and people",none:"Nobody"},
                   a==="all"?"all":a.groups.length||a.numbers.length?"some":"none");
-                const choices=el(area,"div");
+                const choices=el(column,"div");
                 const labels=el(choices,"div");labels.className="days";
                 const groupBoxes=groups.map(g=>{
                   const input=field(labels,g,"","checkbox");input.checked=a.groups?.includes(g)||false;return input;
@@ -1690,7 +1833,7 @@ class KidsPanel extends HTMLElement {
                 const boxes=contacts.map(c=>{
                   const input=field(individual,c.name||c.number,"","checkbox");input.checked=a.numbers?.includes(c.number)||false;return input;
                 });
-                const preview=el(area,"small");
+                const preview=el(column,"small");
                 const read=()=>mode.value==="all"?"all":{
                   groups:groups.filter((_,j)=>mode.value==="some"&&groupBoxes[j].checked),
                   numbers:contacts.filter((_,j)=>mode.value==="some"&&boxes[j].checked).map(c=>c.number)
@@ -1705,6 +1848,7 @@ class KidsPanel extends HTMLElement {
               const send=direction("send","Who can "+who+" text?");
               const receive=direction("receive","Who can text "+who+"?");
               const error=el(area,"p");error.setAttribute("role","alert");
+              el(area,"small","Review the order and preview permissions next. Save the list to apply it.");
               btn(area,"Use in preview",()=>{
                 const next={...fallback,name:name.value.trim(),send:send(),receive:receive()};
                 if(!next.name || rules.some((x,j)=>i!==j && x.name.toLowerCase()===next.name.toLowerCase())){
@@ -1721,20 +1865,28 @@ class KidsPanel extends HTMLElement {
                 if(isNew)rules.splice(rules.findIndex(x=>rank(x)<rank(next)),0,next);
                 else rules[i]=next;
                 order();
+                area.querySelector(".preview").scrollIntoView?.({block:"nearest"});
               });
-              btn(area,"Cancel edit",order);
+              quick(area,"Cancel edit",order);
+              name.focus();
             };
             const order=()=>{
               area.replaceChildren();
-              const buttons=controls(area);
-              if(rules.length<12)btn(buttons,"New texting policy",()=>form(-1));
-              btn(buttons,"Back to contacts",show);
+              editing=false;
+              header.querySelector("button")?.remove();
+              if(rules.length<12)quick(header,"New texting policy",()=>form(-1),"add");
               const live=el(area,"div");live.className="grid preview";
-              const weekday=select(live,"Preview day",Object.fromEntries(Object.entries(days).filter(([k])=>k.length===1)),"2");
-              const time=field(live,"Preview time","10:00","time");
-              const place=select(live,"Preview location",zones,"");
-              const summary=el(live,"p");summary.setAttribute("aria-live","polite");
+              el(live,"h4","Preview a day").className="full";
+              const weekday=select(live,"Preview day",Object.fromEntries(Object.entries(days).filter(([k])=>k.length===1)),sample.day);
+              const time=field(live,"Preview time",sample.time,"time");
+              const place=select(live,"Preview location",zones,sample.place);
+              const summary=el(live,"div");summary.className="full result";summary.setAttribute("aria-live","polite");
+              const cards=[];
               const simulate=()=>{
+                Object.assign(sample,{day:weekday.value,time:time.value,place:place.value});
+                summary.replaceChildren();
+                for(const card of cards)card.classList.remove("winning");
+                if(!time.value){el(summary,"span","Choose a preview time");return}
                 const r=rules.find(x=>{
                   if(x.zone&&x.zone!==place.value)return false;
                   let d=+weekday.value,t=time.value;
@@ -1746,23 +1898,43 @@ class KidsPanel extends HTMLElement {
                   return ["daily",String(d),d>5?"weekends":"weekdays"].includes(x.days);
                 });
                 const names=a=>contacts.filter(c=>allowed(a,c)).map(c=>c.name||c.number).join(", ")||"Nobody";
-                summary.textContent="Automatic · "+r.name+" · Can text "+names(r.send)+" · Can hear from "+names(r.receive);
+                cards[rules.indexOf(r)].classList.add("winning");
+                el(summary,"strong","Automatic · "+r.name);
+                for(const [label,a] of [["Can text",r.send],["Can hear from",r.receive]]){
+                  const side=el(summary,"div");
+                  el(side,"b",label);
+                  el(side,"div",cap==="off"||(cap==="receive"&&label==="Can text")?"Blocked by profile":names(a));
+                }
               };
-              live.onchange=simulate;simulate();
+              live.oninput=live.onchange=simulate;
+              el(area,"h4","Priority order");
               rules.forEach((r,i)=>{
-                const box=el(area,"div");box.className="contactRow";
+                const box=el(area,"div");box.className="ruleCard";cards.push(box);
                 const last=i===rules.length-1;
-                el(box,"strong",(i+1)+" · "+r.name);
-                el(box,"p",last?"Default":days[r.days]+" · "+(r.start?r.start+" – "+r.end:"All day")+" · "+(r.zone||"Anywhere"));
-                el(box,"small","Send · "+audience(r.send)+" | Receive · "+audience(r.receive));
+                const title=el(box,"div");title.className="ruleTitle";
+                el(title,"span",i+1).className="rank";
+                const text=el(title,"div");
+                el(text,"strong",r.name);
+                el(text,"small",last?"Default · Always last":days[r.days]+" · "+(r.start?r.start+" – "+r.end:"All day")+" · "+(r.zone||"Anywhere"));
+                quick(title,"Edit rule",()=>form(i));
+                const pair=el(box,"div");pair.className="grid";
+                for(const [label,a] of [["Send",r.send],["Receive",r.receive]]){
+                  const col=el(pair,"div");el(col,"b",label);el(col,"div",audience(a));
+                }
                 const row=controls(box);
-                btn(row,"Edit rule",()=>form(i));
                 const move=j=>{[rules[i],rules[j]]=[rules[j],rules[i]];order()};
                 if(!last&&i)btn(row,"Move up",()=>move(i-1));
                 if(i<rules.length-2)btn(row,"Move down",()=>move(i+1));
                 if(!last)btn(row,"Remove rule",()=>{rules.splice(i,1);order()});
               });
-              btn(area,"Save texting policies",()=>commitPlan({rules}));
+              simulate();
+              if(dirty()||!plan){
+                el(area,"small",dirty()?"Preview only. Save to apply these changes.":"Everyday is the suggested starting policy.");
+                el(area,"small","Saving turns off temporary contact requests for "+who+" and ends any override.");
+                btn(area,"Save texting policies",()=>commitPlan({rules}));
+                if(dirty())quick(area,"Discard changes",policies);
+              }
+              if(!this.contactsOpen)quick(area,"Back to contacts",()=>go("book"));
               if(plan && JSON.stringify(plan.rules)===JSON.stringify(rules)){
                 const manual=el(area,"details");el(manual,"summary","Change temporarily");
                 const choice=select(manual,"Use policy",Object.fromEntries(rules.map((x,i)=>[i,x.name])),"0");
@@ -1778,31 +1950,38 @@ class KidsPanel extends HTMLElement {
             order();
           };
           const editor=(c={},request)=>{
+            header.querySelector("button")?.remove();
             stage.replaceChildren();
-            el(stage,"h3",request?"Review contact":c.id?"Edit contact":"Add contact");
-            const name=field(stage,"Contact name",c.name);
-            const number=field(stage,"Phone with + and country code",c.number,"tel");
+            const previous=this.directoryPage;
+            let modified=false;
+            discardDraft=()=>!modified||confirm("Leave without saving this contact?");
+            const stageForm=el(stage,"div");stageForm.className="sheet";
+            stageForm.oninput=()=>{modified=true};
+            el(stageForm,"h3",request?"Review contact":c.id?"Edit contact":"Add contact");
+            const fields=el(stageForm,"div");fields.className="grid fields";
+            const name=field(fields,"Contact name",c.name);
+            const number=field(fields,"Phone with + and country code",c.number,"tel");
             number.readOnly=!!request||!!c.existing;
-            const address=field(stage,"Postal address (optional)",c.address);
+            const address=field(stageForm,"Postal address (optional)",c.address);
             name.maxLength=64; address.maxLength=160; number.maxLength=32;
-            const scope=select(stage,"Share name, number and address with",
+            const scope=select(stageForm,"Share name, number and address with",
               {child:child.value+" only",family:"All children"},c.child===null?"family":"child");
             scope.disabled=!!c.existing;
-            el(stage,"h4","Groups for "+child.value);
-            const labels=el(stage,"div");labels.className="days";
+            el(stageForm,"h4","Groups for "+child.value);
+            const labels=el(stageForm,"div");labels.className="days";
             const checks=groups.map(g=>{
               const box=field(labels,g,"","checkbox");
               box.checked=c.memberships?.[child.value]?.includes(g)||false;
               return box;
             });
-            const effect=el(stage,"p");effect.className="preview";
+            const effect=el(stageForm,"p");effect.className="preview";
             const preview=()=>{
               const names=scope.value==="family"?children:[child.value];
               effect.textContent="Approves this number for "+names.join(", ")+". Current texting settings still apply. "+
                 (c.child===null && names.length===1?"Other children lose this shared contact. ":"")+
                 "Group changes apply only to "+child.value+".";
             };
-            const access=el(stage,"div");
+            const access=el(stageForm,"div");
             const explain=()=>{
               preview();
               access.replaceChildren();
@@ -1814,9 +1993,10 @@ class KidsPanel extends HTMLElement {
                 el(access,"small",r.name+" · Send · "+reason(r.send)+" | Receive · "+reason(r.receive));
               }
             };
+            name.focus();
             scope.onchange=labels.onchange=number.oninput=explain;explain();
-            const error=el(stage,"p");error.setAttribute("role","alert");
-            btn(stage,request?"Approve contact":"Save contact",()=>{
+            const error=el(stageForm,"p");error.setAttribute("role","alert");
+            btn(stageForm,request?"Approve contact":"Save contact",()=>{
               const value=number.value.replace(/[ ().-]/g,"");
               if(!name.value.trim()||!/^\+[1-9][0-9]{7,14}$/.test(value)){
                 error.textContent="Enter a name and an international number starting with +.";return;
@@ -1830,56 +2010,99 @@ class KidsPanel extends HTMLElement {
               return commit({action:"save",id:c.id,existing:c.existing,request,name:name.value.trim(),number:value,
                 address:address.value.trim(),family:scope.value==="family",groups:groups.filter((_,i)=>checks[i].checked)});
             });
-            btn(stage,"Cancel",show);
-            if(c.id)btn(stage,"Remove contact",()=>{
+            quick(stageForm,"Cancel",()=>openDirectory(previous));
+            if(c.id)quick(stageForm,"Remove contact",()=>{
               if(confirm("Remove this contact and its approval for "+(c.child??"all children")+"?"))
                 return commit({action:"remove",id:c.id});
             });
           };
-          const show=()=>{
-            this.directoryChild=child.value;
-            stage.replaceChildren();
-            const waiting=pending.filter(([,c])=>c.child===child.value);
-            if(waiting.length)el(stage,"h3","Waiting for approval");
-            for(const [request,c] of waiting){
-              const line=el(stage,"div");line.className="contactRow";
-              el(line,"strong",c.name);el(line,"p",c.number);
-              btn(line,"Review contact",()=>editor(c,request));
-              btn(line,"Decline",()=>commit({action:"decline",request}));
-            }
-            const actions=el(stage,"div");actions.className="tools";
-            btn(actions,"Add contact",()=>editor());
-            if(d.children[child.value].textZones)btn(actions,"Texting policies",policies);
-            const search=field(stage,"Find a contact","","search");
-            const results=el(stage,"div");
-            const render=()=>{
-              results.replaceChildren();
-              for(const owner of [null,child.value]){
-                el(results,"h3",owner===null?"Shared with everyone":owner+" only");
-                const matches=entries.filter(c=>c.child===owner &&
-                  [c.name,c.number,c.address].join(" ").toLowerCase().includes(search.value.toLowerCase()));
-                if(!matches.length)el(results,"small","No matching contacts");
-                for(const c of matches){
-                  const line=el(results,"div");line.className="contactRow";
-                  el(line,"strong",c.name||"Add a name");el(line,"p",[c.number,c.address].filter(Boolean).join(" · "));
-                  el(line,"small",(c.memberships[child.value]||[]).join(" · "));
-                  btn(line,"Edit contact",()=>editor(c));
-                }
-              }
+          const show=page=>{
+            const who=child.value, waiting=requestsFor(who);
+            start(page,"Contacts");
+            quick(header,"Add contact",()=>editor(),"add");
+            const tabs=el(stage,"div");tabs.className="bookTabs";
+            for(const [key,label] of [["book","Address book"],["requests","Requests ("+waiting.length+")"],["groups","Groups"]])
+              pick(tabs,label,()=>go(key),page===key);
+            if(d.children[who].textZones)quick(tabs,"Texting policies",()=>go("policies"),"policyLink");
+            const body=el(stage,"div");body.className="sheet";
+            const person=(target,c,index)=>{
+              const line=el(target,"div");line.className="person";
+              face(line,c.name||"",index);
+              const info=el(line,"div");el(info,"strong",c.name||"Add a name");
+              el(info,"div",c.number);
+              if(c.address)el(info,"small",c.address);
+              for(const g of c.memberships?.[who]||[])el(info,"span",g).className="badge";
+              return line;
             };
-            search.oninput=render;render();
-            const settings=el(stage,"details");
-            el(settings,"summary","Groups · "+groups.length);
-            for(const group of groups){
-              const members=entries.filter(c=>c.memberships[child.value]?.includes(group));
-              el(settings,"p",group+" · "+(members.map(c=>c.name).join(", ")||"No members"));
+            if(page==="requests"){
+              el(body,"h3","Requests from "+who);
+              if(!waiting.length)el(body,"p","All caught up. New contacts from "+who+" will appear here.");
+              else el(body,"small","Pending contacts have no texting access. Check each number before approving.");
+              waiting.forEach(([request,c],i)=>{
+                const line=person(body,c,i);
+                const actions=el(line,"div");actions.className="rowActions";
+                btn(actions,"Review contact",()=>editor(c,request));
+                quick(actions,"Decline",()=>commit({action:"decline",request}));
+              });
+            }else if(page==="groups"){
+              el(body,"h3",who+"’s groups");
+              el(body,"small","Group names are shared. Each child has their own members.");
+              for(const group of groups){
+                const members=people().filter(c=>c.memberships[who]?.includes(group));
+                const line=el(body,"div");line.className="groupRow";
+                const info=el(line,"div");el(info,"strong",group);
+                el(info,"small",members.map(c=>c.name||c.number).join(", ")||"No members yet");
+                quick(line,"Edit members",()=>{
+                  body.replaceChildren();
+                  el(body,"h3",group+" · "+who);
+                  el(body,"small","Choose a contact to edit their groups.");
+                  people().forEach((c,i)=>{
+                    const row=person(body,c,i);
+                    quick(row,"Edit contact",()=>editor(c));
+                  });
+                  if(!people().length)el(body,"p","Add a contact first.");
+                  quick(body,"Back to groups",()=>go("groups"));
+                });
+              }
+              const group=field(body,"New group name");group.maxLength=32;
+              btn(body,"Create group",()=>group.value.trim()&&commit({action:"group",name:group.value.trim()}));
+            }else{
+              const contacts=people();
+              if(!contacts.length){
+                const empty=el(body,"div");empty.className="empty";
+                el(empty,"h3","Start your address book");
+                el(empty,"p","Use Add contact to share a number with everyone or save it just for "+who+".");
+                el(empty,"small","When "+who+" adds a friend on the phone, you can approve them in Requests.");
+              }else{
+                const search=field(body,"Find a contact","","search");search.placeholder="Name, number or address";
+                const results=el(body,"div");
+                const render=()=>{
+                  results.replaceChildren();
+                  for(const owner of [null,who]){
+                    const matches=contacts.filter(c=>c.child===owner&&
+                      [c.name,c.number,c.address].join(" ").toLowerCase().includes(search.value.toLowerCase()));
+                    if(!matches.length)continue;
+                    el(results,"h4",(owner===null?"Shared with everyone":owner+" only")+" · "+matches.length);
+                    matches.forEach((c,i)=>quick(person(results,c,i),"Edit contact",()=>editor(c)));
+                  }
+                  if(!results.children.length)el(results,"p","No matching contacts");
+                };
+                search.oninput=render;render();
+              }
             }
-            const group=field(settings,"New group name");
-            group.maxLength=32;
-            btn(settings,"Create group",()=>group.value.trim()&&commit({action:"group",name:group.value.trim()}));
           };
-          child.onchange=show;
-          show();
+          openDirectory=page=>{
+            if(page==="policies"&&d.children[child.value].textZones)policies();
+            else if(page==="policies"){
+              start("policies","Policies");
+              el(stage,"p","Texting policies are unavailable for this child. Check profile and location permissions.");
+            }else show(page|| (requestsFor(child.value).length?"requests":"book"));
+          };
+          child.onchange=()=>{
+            if(!discardDraft()){child.value=this.directoryChild;return}
+            openDirectory(this.directoryPage);
+          };
+          openDirectory(this.contactsOpen?this.directoryPage:null);
         }
         const raw=el(b,"details");
         el(raw,"summary","Advanced · Approved family numbers");
@@ -2345,22 +2568,43 @@ class KidsPanel extends HTMLElement {
         for(const restore of moves.splice(0))restore();
         guide.replaceChildren();
       };
+      const primary=el(tools,"div");primary.className="primaryNav";
+      tools.prepend(primary);
       const mode=el(tools,"button");
       mode.className="quiet";
       const view=advanced=>{
         this.advanced=advanced;this.contactsOpen=false;
+        for(const tab of primary.children)tab.setAttribute("aria-pressed",String(!advanced&&tab.dataset.page==="family"));
         main.classList.toggle("simple",!advanced);
         mode.textContent=advanced?"Family overview":"Advanced settings";
         reset();
         if(!advanced)overview();
       };
-      const openContacts=()=>{
+      const openContacts=(page=null)=>{
+        if(this.contactsOpen&&!discardDraft())return;
+        if(this.advanced)view(false);
         reset();
         this.contactsOpen=true;
-        secondary(guide,"← Family overview",()=>{this.contactsOpen=false;view(false)});
         borrow(familyPanel,guide);
-        goto(guide);
+        openDirectory(page);
+        secondary(guide,"← Family overview",()=>{if(discardDraft())view(false)});
+        goto(tools);
       };
+      if(openDirectory){
+        const tab=(page,label,icon,fn)=>{
+          btn(primary,label,fn);
+          const item=primary.lastElementChild;item.dataset.page=page;
+          const glyph=document.createElementNS("http://www.w3.org/2000/svg","svg");
+          glyph.setAttribute("viewBox","0 0 24 24");glyph.setAttribute("aria-hidden","true");
+          const path=document.createElementNS(glyph.namespaceURI,"path");
+          path.setAttribute("d",icon);glyph.append(path);item.prepend(glyph);
+        };
+        tab("family","Family","M3 10 12 3l9 7v11h-6v-7H9v7H3Z",()=>{if(!this.contactsOpen||discardDraft())view(false)});
+        const count=Object.keys(d.suggestions||{}).length;
+        tab("contacts","Contacts"+(count?" · "+count+" pending":""),"M5 3h15v18H5zM3 7h4M3 12h4M3 17h4M11 9a2 2 0 1 0 4 0 2 2 0 1 0-4 0M9 17q4-7 8 0",()=>openContacts());
+        if(Object.values(d.children).some(c=>c.textZones))
+          tab("policies","Policies","M3 6h6m4 0h8M3 12h12m4 0h2M3 18h3m4 0h11M9 4v4h4V4zM15 10v4h4v-4zM6 16v4h4v-4z",()=>openContacts("policies"));
+      }
       const openSettings=node=>{
         view(true);
         goto(node);
@@ -2495,18 +2739,18 @@ class KidsPanel extends HTMLElement {
         const shortcuts=el(guide,"div");
         shortcuts.className="tools";
         if(addForm)secondary(shortcuts,"Add another child",()=>{newChild();goto(guide)});
-        if(familyPanel)secondary(shortcuts,"Contacts"+(Object.keys(d.suggestions||{}).length?" · "+Object.keys(d.suggestions).length+" pending":""),openContacts);
+        if(familyPanel&&!openDirectory)secondary(shortcuts,"Approved numbers",()=>openSettings(familyPanel));
 
         if(profilesPanel)secondary(shortcuts,"Apps and profiles",()=>openSettings(profilesPanel));
       };
       if(parentPanel && full.every(can) && this.h.user?.is_admin){
-        secondary(tools,"Parents",async()=>{this.contactsOpen=false;if(this.advanced)view(false);await parents();goto(guide)});
+        secondary(tools,"Parents",async()=>{if(this.contactsOpen&&!discardDraft())return;this.contactsOpen=false;if(this.advanced)view(false);await parents();goto(guide)});
         tools.append(mode);
       }
-      mode.onclick=()=>{view(!this.advanced);goto(tools)};
+      mode.onclick=()=>{if(this.contactsOpen&&!discardDraft())return;view(!this.advanced);goto(tools)};
       const resumeContacts=this.contactsOpen;
       view(Boolean(this.advanced));
-      if(resumeContacts && familyPanel && !this.advanced)openContacts();
+      if(resumeContacts && openDirectory && !this.advanced)openContacts(this.directoryPage);
     }catch{err()}
   }
 }

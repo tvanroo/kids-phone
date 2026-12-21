@@ -139,7 +139,7 @@ These lists stay read-only in the launcher. Unlock **Parent access** and choose 
 
 ### Choose who can text in kids mode
 
-1. Make Kids Phone the default SMS app. Open **Contacts** on the family overview. Choose a child and select **Add contact**. Enter a number with its international prefix and choose who can see the entry. For separate send and receive rules choose **Texting policies**. Removing a number from only one legacy list leaves it approved if it remains on the other.
+1. Make Kids Phone the default SMS app. Open **Contacts** on the family overview. Choose a child and select **Add contact**. Enter a number with its international prefix and choose who can see the entry. For separate send and receive rules choose **Policies** at the top of the dashboard. Removing a number from only one legacy list leaves it approved if it remains on the other.
 2. With both profile and contact permissions, open **Starter profiles**, select **Profile texting** and choose **Review changes**. Confirm the affected children. To change one child, set **Child texting** and choose **Save child**. Select **Follow profile** to restore inheritance.
 3. Sync each phone. Check **Requested texting**, the latest policy report and the default SMS role. Try the actual controls in kids mode. An offline phone keeps its previous rule until it syncs.
 
