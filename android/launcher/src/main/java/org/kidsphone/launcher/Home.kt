@@ -42,7 +42,8 @@ class Home:ComponentActivity(){
 
     private fun refresh(){
         val next=if(getSystemService(android.os.UserManager::class.java).isUserUnlocked) snapshot() else Snapshot()
-        if(next.parent!=state.parent || next.periods.toString()!=state.periods.toString()){
+        if(next.parent!=state.parent || next.periods.toString()!=state.periods.toString() ||
+            (page=="Messages" && !hasSmsRole())){
             lines=emptyList()
             page="Home"
         }
@@ -136,13 +137,13 @@ class Home:ComponentActivity(){
                             if(state.settings.has("boundary")) Text("School rules use this phone’s location when available")
                             Button(onClick={runCatching{startActivity(Intent(Intent.ACTION_DIAL))}.onFailure{notice="Dialer unavailable"}},modifier=Modifier.fillMaxWidth().height(68.dp)){Text("Phone",fontSize=22.sp)}
                             listOf("Messages","Contacts","Calendar").forEach { item->
-                                val granted=when(item){
-                                    "Messages"->roles.isRoleHeld(RoleManager.ROLE_SMS)
-                                    else->checkSelfPermission("android.permission.READ_"+item.uppercase())==0
-                                }
                                 OutlinedButton(modifier=Modifier.fillMaxWidth().height(58.dp),shape=RoundedCornerShape(18.dp),
                                     onClick={
                                         notice=""
+                                        val granted=when(item){
+                                            "Messages"->hasSmsRole()
+                                            else->checkSelfPermission("android.permission.READ_"+item.uppercase())==0
+                                        }
                                         if(granted)page=item
                                         else if(!state.parent)notice="Ask a parent to finish setup"
                                         else if(item=="Messages")role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_SMS))

@@ -22,7 +22,7 @@ The initial observations below cover one disposable API 36 emulator. Later secti
 
 ## Reproducing the two-phone pairing test
 
-Use two fresh, disposable API 36 Android emulators named KidsPair on ports 5586 and 5588. Install the debug agent and its Android test APK on each. Install trustme 1.2.1 in the local Python test environment. Run the following from the repository root with adb on PATH.
+Use two fresh, disposable Android emulators on the same API level (31 or 36) named KidsPair on ports 5586 and 5588. Install the debug agent and its Android test APK on each. Install trustme 1.2.1 in the local Python test environment. Run the following from the repository root with adb on PATH.
 
 ```sh
 KIDS_PHONE_PAIR_TEST=1 .venv/bin/python -m pytest -q tests/test_pairing.py
@@ -207,3 +207,17 @@ python tests/hacs_home.py
 The script verifies the archive against the SHA-256 recorded from the tested HACS 2.0.5 release before extraction. Investigate a mismatch before running a new version. The expected results are `PASS HACS installed files`, `PASS HACS installation and active household` and `PASS restart and retained child`.
 
 With Home Assistant 2026.2.3, HACS registered the public Kids Phone repository as an integration and downloaded main. Its installed files matched the integration ZIP generated from the checkout, including the icon and translations. Home Assistant completed the config flow, served the panel, accepted the first parent and saved a child override. A second Home Assistant process retained the override and one config entry. The test invokes the HACS client directly. It does not cover the HACS user interface, OAuth setup, default catalog inclusion, a tagged release or an upgrade through HACS.
+
+## Android 12 compatibility and SMS role changes
+
+Two API 31 Google APIs ARM64 emulators completed the packaged HTTPS pairing rehearsal with the installation fixture and kiosk checks enabled. The first was provisioned as Device Owner. The second used ordinary installation. Both passed app controls and read-only provider tests. The owner passed parent expiry, restricted activity blocking, dialer access while locked, denied usage access and foreground budget cutoff. The test identifies the Android block notice by its exact activity name under either supported foreground activity field in the system dump. The outage probe requires API 34 or later and was excluded from the API 31 run.
+
+After pairing tests on the disposable **ordinary** emulator on port 5588, keep both debug apps and both instrumentation APKs installed. Use a fresh KidsPair AVD with no accounts, owner or personal messages. The following test replaces synthetic setup preferences, changes the default SMS role and injects three inbound emulator texts. It leaves the launcher holding the SMS role on success. Discard this test instance afterwards.
+
+```sh
+python3 scripts/check_sms_role.py
+```
+
+Use `--port 5590` for an additional ordinary KidsPair emulator. The default is port 5588. The check uses the same authorization function as the SMS composer. It tests an approved number, a second number before and after approval, parent access, a multi-recipient string, invalid text and loss of the SMS role. It never calls the send operation.
+
+The complete SMS role and recipient check passed on the API 31 and 36 ordinary emulators. The check reads launcher controls in memory. It requires a visible approved message, removes the SMS role while the inbox is open, checks the parent setup prompt and restores the role. Parent mode must show the earlier unapproved text. After approval, kids mode must show the new text and withhold the old one. This tests the launcher only. Another SMS app may handle messages and notifications during role loss. No carrier SMS is sent.

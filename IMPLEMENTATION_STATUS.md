@@ -4,7 +4,7 @@
 
 | ID | Requirement | Available at baseline | Remaining acceptance |
 | --- | --- | --- | --- |
-| 01 | Device Owner | Agent, admin receiver and manual kiosk controls on an emulator | Verify supported provisioning, unattended reconciliation and safe removal. |
+| 01 | Device Owner | Agent, admin receiver and manual kiosk controls on API 31 and 36 emulators | Verify supported provisioning, unattended reconciliation and safe removal. |
 | 02 | Separate apps | Agent and launcher debug APKs with a signature-protected provider | Verify signer mismatch rejection, partial upgrades and independent failure recovery. |
 | 03 | Ordinary install | Launcher and limited-protection message | Confirm loss of defaults is detected and reported on each supported Android version. |
 | 04 | Home Assistant | HACS repository client installation, browser sign-in, first parent, dashboard, storage, device endpoint and restart | Verify HACS UI setup, versioned updates and complete backup recovery. |
@@ -18,7 +18,7 @@
 | 12 | Timed return | Elapsed-time and boot checks with launcher relock | Relock reliably with another app open, after process death and during an update. |
 | 13 | Offline operation | Last received policy retained | Verify prolonged isolation, role changes and reconciliation without an unrestricted interval. |
 | 14 | Calling | Dialer shortcut and dialer included in test kiosk | Validate inbound, unrestricted outbound and emergency UI on each carrier and handset. |
-| 15 | Approved SMS | Default SMS role, normalized recipients, family and child lists | Verify outbound and inbound on carrier, number variants, short codes and alternate reply paths. |
+| 15 | Approved SMS | Default SMS role checks on opening, reading and submitting, normalized recipients, family and child lists | Verify outbound and inbound on carrier, number variants, short codes and alternate reply paths. |
 | 16 | Silent retention | Synthetic inbox filtering and parent review | Check every notification surface, backups, other readers, lock screen and connected devices. |
 | 17 | Messaging options | Approval periods and basic individual texts | Missed-revision revocation tested in isolation. Verify real carrier behavior. Establish supported media, group and RCS behavior. |
 | 18 | Read-only views | Contacts and calendar provider readers tested with synthetic Android records on both installation types | Validate event details, invitations and contact links cannot open editing or mail. |

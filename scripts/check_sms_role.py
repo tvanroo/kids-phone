@@ -1,0 +1,124 @@
+"""Exercise inbound SMS on a disposable, unpaired KidsPair AVD. Never send carrier SMS."""
+import argparse
+import re
+import secrets
+import subprocess
+import time
+from xml.etree import ElementTree
+
+LAUNCHER="org.kidsphone.launcher"
+ROLE="android.app.role.SMS"
+SERIAL="emulator-5588"
+
+
+def adb(*args):
+    result=subprocess.run(["adb","-s",SERIAL,*args],capture_output=True,timeout=60)
+    if result.returncode:
+        raise RuntimeError("Test emulator operation failed")
+    return result.stdout.decode(errors="replace")
+
+
+def fixture(name, *args):
+    output=adb("shell","am","instrument","-w","-e","class","org.kidsphone.agent."+name,
+               *args,"org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner")
+    if "OK (1 test)" not in output:
+        raise RuntimeError("Expected a clean agent test fixture")
+
+
+def access(phase):
+    output=adb("shell","am","instrument","-w","-e","class",LAUNCHER+".SmsAccessTest",
+               "-e","smsPhase",phase,LAUNCHER+".test/androidx.test.runner.AndroidJUnitRunner")
+    if "OK (1 test)" not in output:
+        raise RuntimeError("SMS access check failed in "+phase)
+
+
+def role(enable):
+    adb("shell","cmd","role","add-role-holder" if enable else "remove-role-holder",ROLE,LAUNCHER)
+    for _ in range(10):
+        dump=adb("shell","dumpsys","role")
+        match=re.search(r"name=android[.]app[.]role[.]SMS\s+(?:fallback_enabled=(?:true|false)\s+)?holders=([^\n]*)",dump)
+        if match and (LAUNCHER in match[1].split(","))==enable:
+            return
+        time.sleep(.5)
+    raise RuntimeError("Could not confirm SMS role state")
+
+
+def screen(*required, forbidden=()):
+    for _ in range(6):
+        raw=adb("exec-out","uiautomator","dump","/dev/tty")
+        if "</hierarchy>" not in raw:
+            continue
+        tree=ElementTree.fromstring(raw.split("</hierarchy>")[0]+"</hierarchy>")
+        nodes=[n for n in tree.iter("node") if n.get("package")==LAUNCHER]
+        visible="\n".join(n.get("text","") for n in nodes)
+        if any(label in visible for label in forbidden):
+            raise RuntimeError("Unexpected content on the child screen")
+        if all(label in visible for label in required):
+            return nodes
+        time.sleep(.5)
+    raise RuntimeError("Expected launcher screen did not appear")
+
+
+def open_messages():
+    adb("shell","am","start","-W","-n",LAUNCHER+"/.Home")
+    nodes=screen("Messages")
+    button,=(n for n in nodes if n.get("text")=="Messages")
+    x,y,right,bottom=map(int,re.findall(r"\d+",button.get("bounds")))
+    adb("shell","input","tap",str((x+right)//2),str((y+bottom)//2))
+
+
+def main():
+    if adb("emu","avd","name").splitlines()[0]!="KidsPair":
+        raise RuntimeError("Expected disposable KidsPair AVD")
+    if adb("shell","getprop","ro.kernel.qemu").strip()!="1":
+        raise RuntimeError("Expected an Android emulator")
+    accounts=adb("shell","dumpsys","account").splitlines()
+    if [line.strip() for line in accounts if line.strip().startswith("Accounts:")]!=["Accounts: 0"]:
+        raise RuntimeError("Use only an emulator without accounts")
+    if "no owners" not in adb("shell","dpm","list-owners"):
+        raise RuntimeError("Expected ordinary test installation")
+    fixture("OfflineTest")
+    role(True)
+    access("child")
+    suffix=secrets.token_hex(3)
+    visible,private,later=[name+suffix for name in ("Visible","Private","Later")]
+    first,second="+1"+"2025550100","+1"+"2025550101"
+    print("Stage child inbox",flush=True)
+    adb("emu","sms","send",first,visible)
+    adb("emu","sms","send",second,private)
+    open_messages()
+    screen("KIDS PHONE",visible,forbidden=(private,))
+    print("Stage role withdrawal",flush=True)
+    role(False)
+    try:
+        time.sleep(2)
+        # Android may terminate the launcher on permission loss.
+        if LAUNCHER in adb("shell","dumpsys","activity","top").split("ACTIVITY ")[-1][:120]:
+            screen("KIDS PHONE",forbidden=(private,visible,"Text message"))
+        open_messages()
+        screen("Ask a parent to finish setup",forbidden=(private,visible,"Text message"))
+        access("withdrawn")
+    finally:
+        role(True)
+    print("Stage parent review",flush=True)
+    fixture("InboxFixture","-e","demoStep","parent")
+    try:
+        access("parent")
+        open_messages()
+        screen("PARENT MODE",visible,private)
+        adb("shell","input","keyevent","KEYCODE_BACK")
+    finally:
+        fixture("InboxFixture","-e","demoStep","approve")
+    print("Stage new approval",flush=True)
+    access("approved")
+    adb("emu","sms","send",second,later)
+    open_messages()
+    screen("KIDS PHONE",visible,later,forbidden=(private,))
+    print("PASS recipient checks, synthetic SMS visibility, role loss, recovery and approval boundary")
+
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port",type=int,choices=(5588,5590),default=5588)
+    SERIAL=f"emulator-{parser.parse_args().port}"
+    main()

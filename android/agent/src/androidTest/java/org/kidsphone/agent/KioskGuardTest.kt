@@ -53,11 +53,16 @@ class KioskGuardTest {
             check((tasks.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED)==locked)
             i.runOnMainSync { activity.startActivity(target) }
             if(locked) {
-                // API 36 displays a system block notice instead of leaving focus on Main.
+                // Both API 31 and 36 display a system block notice. The dump labels differ.
                 awaitWindow("android")
                 val top=android.os.ParcelFileDescriptor.AutoCloseInputStream(
                     i.uiAutomation.executeShellCommand("dumpsys activity activities")
-                ).bufferedReader().useLines { lines-> lines.first { "topResumedActivity=" in it } }
+                ).bufferedReader().useLines { lines->
+                    lines.first { line->
+                        val field=line.trimStart()
+                        field.startsWith("topResumedActivity=") || field.startsWith("mResumedActivity:")
+                    }
+                }
                 check("android/com.android.internal.app.BlockedAppActivity" in top)
                 check(tasks.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED)
                 check(i.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))

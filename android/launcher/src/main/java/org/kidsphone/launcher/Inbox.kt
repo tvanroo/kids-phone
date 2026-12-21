@@ -3,7 +3,9 @@ package org.kidsphone.launcher
 import android.app.Activity
 import android.app.PendingIntent
 import android.app.Service
+import android.app.role.RoleManager
 import android.content.*
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Telephony
 import android.telephony.SmsManager
@@ -62,7 +64,17 @@ class Inbox:BroadcastReceiver(){
     }
 }
 
+internal fun Context.hasSmsRole():Boolean = runCatching {
+    // On the API 36 emulator the telephony lookup can be null even with the SMS role.
+    // A conflicting holder still closes the inbox. Never substitute permission for role.
+    val holder=Sms.getDefaultSmsPackage(this)
+    getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS) &&
+        (holder==null || holder==packageName) &&
+        checkSelfPermission(android.Manifest.permission.READ_SMS)==PackageManager.PERMISSION_GRANTED
+}.getOrDefault(false)
+
 fun Context.messages():List<String>{
+    check(hasSmsRole())
     val p=snapshot()
     return buildList {
         contentResolver.query(Sms.CONTENT_URI,columns,"type IN (1,2,4,5)",null,"date DESC")?.use { cursor->
@@ -135,10 +147,16 @@ class SmsResult : BroadcastReceiver() {
     }
 }
 
-fun Context.send(raw:String,text:String){
+internal fun Context.authorizeSms(raw:String,text:String):Pair<String,Snapshot> {
+    check(checkSelfPermission(android.Manifest.permission.SEND_SMS)==PackageManager.PERMISSION_GRANTED)
     val n=number(raw)
     val p=snapshot()
-    require(Sms.getDefaultSmsPackage(this)==packageName && p.allows(n) && text.isNotBlank() && text.length<=1000)
+    require(hasSmsRole() && p.allows(n) && text.isNotBlank() && text.length<=1000)
+    return n to p
+}
+
+fun Context.send(raw:String,text:String){
+    val (n,p)=authorizeSms(raw,text)
     val sms=getSystemService(SmsManager::class.java)
     val parts=sms.divideMessage(text)
     require(parts.isNotEmpty())
@@ -155,8 +173,8 @@ fun Context.send(raw:String,text:String){
                 .setData(Uri.parse("sms-result://$id/$job/$index"))
             PendingIntent.getBroadcast(this,0,intent,PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE)
         }
-        val fresh=snapshot()
-        check(fresh.parent==p.parent && fresh.allows(n) && fresh.periods.optLong(n)==p.periods.optLong(n))
+        val (verified,fresh)=authorizeSms(n,text)
+        check(verified==n && fresh.parent==p.parent && fresh.periods.optLong(n)==p.periods.optLong(n))
         sms.sendMultipartTextMessage(n,null,parts,callbacks,null)
     } catch(failure:Exception){
         setState(id,date,SendState.FAILED)

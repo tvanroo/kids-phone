@@ -6,6 +6,9 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- The launcher rechecks its SMS role while the inbox is open and immediately before submission. A disposable emulator test checks role loss, recovery and message visibility across approval changes.
+- Android 12 compatibility coverage includes two-phone enrollment, app management, kiosk restrictions, read-only contacts and calendar, and budget enforcement.
+
 - An opt-in HACS rehearsal installs the public repository into a clean Home Assistant instance, verifies the installed files and checks that the child profile survives restart.
 
 - Continuous integration now runs two isolated Home Assistant servers to check household separation, shared child updates, independent unlock decisions and per-phone revocation.
