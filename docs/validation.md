@@ -459,3 +459,18 @@ On Android 12 and 16 the two-phone run passed with one Device Owner and one ordi
 For the texting build, two separate clean checkouts using the same workstation, development signer and Gradle dependencies produced identical APKs, integration ZIP and checksum manifest. The incremental build produced a different pair of APKs. Use the verified clean bundle for the whole rehearsal. The HACS download test installed the integration into isolated Home Assistant and retained the synthetic child after restart.
 
 The Android 16 SMS role run used the clean APK pair. It populated an unsent body with no recipient before SMS role withdrawal and before switching to Receive only. Neither transition exposed the draft on the checked launcher screens. After a force-stop and cold start in Off, Messages stayed hidden. Parent review still showed the retained incoming text. Returning to approved texting exposed a new message and none of the earlier test rows. This covers the launcher UI and local submission checks only. Keyboard history, notification mirrors, carrier behavior and other apps require separate checks.
+
+## Managed offline unlock and immediate return
+
+Use a fresh KidsPair Device Owner emulator with no accounts, no pairing and no existing agent data. Install the matching agent, launcher and agent instrumentation APK as in the [offline PIN checks](#offline-pin-restart-and-interruption). Wait for startup to settle. Use this emulator only for this test. It ends with kiosk management enabled and no saved copy of the random PIN.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e managedPin yes \
+  -e class org.kidsphone.agent.ManagedPinTest \
+  org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+adb -s "$ANDROID_SERIAL" shell dumpsys activity activities | grep -E 'mLockTaskModeState|ResumedActivity.*kidsphone'
+```
+
+Require one passing test, `org.kidsphone.launcher/.Home` resumed and `mLockTaskModeState=LOCKED`. Discard the disposable emulator after checking the result.
+
+The test presses Parent access from Home, populates the PIN inside the agent process and puts the display to sleep. It checks that wake leaves the entry empty and the kiosk locked. It simulates focus loss during verification and requires a charged retry with no parent session. A successful retry must open a three-minute session, release lock task and expose Return to kids mode without navigation through the stock launcher. Pressing that button must restore locked Home with Phone and Parent access visible and the dialer still eligible. No phone call is placed. The test does not exercise a vendor keyboard, a secure device credential or automatic expiry.

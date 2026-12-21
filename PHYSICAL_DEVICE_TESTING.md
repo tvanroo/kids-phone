@@ -4,7 +4,7 @@
 
 ## Offline parent access
 
-Keep a second authorized parent available during the test. Verify the local PIN works before activating the kiosk. Disconnect both management routes. Enter part of the PIN, switch apps and return. Confirm the field is empty. Submit a correct PIN and immediately interrupt it with a screen lock. If verification had not finished, returning must require a new entry. Try one incorrect PIN, confirm a countdown and verify a correct entry after the delay. Confirm the child's configured offline duration and explicit return to kids mode. Reboot during a parent session and check the first visible screen both before and after device unlock. Do not change a real phone's clock or intentionally lock out a family device.
+Keep a second authorized parent available during the test. Verify the local PIN works before activating the kiosk. After activation, unlock offline from the locked launcher. Require the agent’s Return to kids mode button without navigating the stock launcher. Press it and verify locked Home and calling access. Disconnect both management routes. Enter part of the PIN, switch apps and return. Confirm the field is empty. Submit a correct PIN and immediately interrupt it with a screen lock. If verification had not finished, returning must require a new entry. Try one incorrect PIN, confirm a countdown and verify a correct entry after the delay. Confirm the child's configured offline duration and explicit return to kids mode. Reboot during a parent session and check the first visible screen both before and after device unlock. Do not change a real phone's clock or intentionally lock out a family device.
 
 ## Music access and background playback
 

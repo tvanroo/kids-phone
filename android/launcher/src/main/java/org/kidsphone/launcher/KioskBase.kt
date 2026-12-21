@@ -18,7 +18,15 @@ class KioskBase:Activity() {
     // old release intent long after the parent session expired.
     private fun releaseParent(request:Intent) {
         if(request.action!=RELEASE || !snapshot().parent) return
-        runCatching { stopLockTask() }.onSuccess { finish() }
+        if(runCatching { stopLockTask() }.isFailure)return
+        // Releasing the locked stack can remove Main and reveal the previous
+        // system launcher. Give the parent a direct way to end the session.
+        if(snapshot().parent)runCatching {
+            startActivity(Intent().setClassName("org.kidsphone.agent","org.kidsphone.agent.Main")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
+        finish()
     }
 
     override fun onNewIntent(intent:Intent) {

@@ -1,0 +1,127 @@
+package org.kidsphone.agent
+
+import android.app.ActivityManager
+import android.app.admin.DevicePolicyManager
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.os.PowerManager
+import android.os.SystemClock
+import android.telecom.TelecomManager
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.test.platform.app.InstrumentationRegistry
+import java.security.SecureRandom
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+/** Fresh disposable owner emulator only. Keep the generated PIN inside the agent process. */
+class ManagedPinTest {
+    private val inst=InstrumentationRegistry.getInstrumentation()
+    private val c=inst.targetContext
+    private val am=c.getSystemService(ActivityManager::class.java)
+    private val launcher="org.kidsphone.launcher"
+
+    private fun shell(command:String)=
+        ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand(command))
+            .bufferedReader().use { it.readText().trim() }
+
+    private fun await(stage:String, ready:()->Boolean) {
+        val until=SystemClock.elapsedRealtime()+30000
+        while(!ready()) {
+            check(SystemClock.elapsedRealtime()<until) { stage }
+            SystemClock.sleep(120)
+        }
+    }
+
+    private fun locked()=am.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED
+
+    private fun button(pkg:String, label:String):AccessibilityNodeInfo? {
+        val root=inst.uiAutomation.rootInActiveWindow ?: return null
+        if(root.packageName!=pkg || !root.refresh())return null
+        fun find(n:AccessibilityNodeInfo?):AccessibilityNodeInfo? {
+            if(n==null)return null
+            if(n.text?.toString()==label && n.isVisibleToUser)return n
+            for(i in 0 until n.childCount)find(n.getChild(i))?.let { return it }
+            return null
+        }
+        var node=find(root) ?: return null
+        while(!node.isClickable)node=node.parent ?: return null
+        return node.takeIf { it.isEnabled }
+    }
+
+    private fun click(pkg:String,label:String) {
+        await(label) { button(pkg,label)?.performAction(AccessibilityNodeInfo.ACTION_CLICK)==true }
+    }
+
+    private fun verifyHome() {
+        await("locked") { locked() && !c.active() }
+        await("phone button") { button(launcher,"Phone")!=null }
+        await("parent button") { button(launcher,"Parent access")!=null }
+        check(locked() && !c.active())
+        val dialer=requireNotNull(c.getSystemService(TelecomManager::class.java).defaultDialerPackage)
+        check(c.getSystemService(DevicePolicyManager::class.java).isLockTaskPermitted(dialer))
+        check(KioskSupervisor(c).warning()==null)
+    }
+
+    @Test fun interruptedUnlockAndReturn() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("managedPin")=="yes")
+        check(Build.MODEL.contains("sdk") && shell("getprop ro.kernel.qemu")=="1")
+        check(shell("getprop ro.boot.qemu.avd_name")=="KidsPair")
+        check(shell("dumpsys account").lineSequence().map { it.trim() }
+            .filter { it.startsWith("Accounts:") }.toList()==listOf("Accounts: 0"))
+        check(c.owner() && c.prefs().all.isEmpty() && !c.active())
+        val code=(10000000+SecureRandom().nextInt(90000000)).toString()
+        c.preparePin(code,code).finish()
+        c.applyPolicy(JSONObject().put("schema",1).put("revision",1)
+            .put("numbers",JSONArray()).put("offlineMinutes",3))
+        val kiosk=KioskSupervisor(c)
+        c.session(1)
+        kiosk.configure(true)
+        c.session(0)
+        verifyHome()
+
+        val monitor=inst.addMonitor(Main::class.java.name,null,false)
+        val activity=try {
+            click(launcher,"Parent access")
+            requireNotNull(inst.waitForMonitorWithTimeout(monitor,15000) as? Main)
+        } finally { inst.removeMonitor(monitor) }
+        fun resumed():Boolean {
+            var ready=false
+            inst.runOnMainSync { ready=activity.hasWindowFocus() && !activity.busy }
+            return ready
+        }
+        await("agent focus") { resumed() }
+        check(locked() && !c.active())
+        inst.runOnMainSync { activity.pin=code }
+        await("entry") { button(c.packageName,"Unlock offline")!=null }
+        val power=c.getSystemService(PowerManager::class.java)
+        try {
+            shell("input keyevent KEYCODE_SLEEP")
+            await("screen off") { !power.isInteractive && !resumed() }
+            inst.runOnMainSync { check(activity.pin.isEmpty()) }
+            check(locked() && !c.active())
+        } finally {
+            shell("input keyevent KEYCODE_WAKEUP")
+            shell("wm dismiss-keyguard")
+        }
+        await("wake") { resumed() }
+        check(locked() && !c.active() && button(c.packageName,"Unlock offline")==null)
+        inst.runOnMainSync {
+            activity.pin=code
+            activity.submitPin()
+            check(activity.busy)
+            activity.onWindowFocusChanged(false)
+            activity.onWindowFocusChanged(true)
+        }
+        await("interrupted verification") { resumed() }
+        check(locked() && !c.active() && c.prefs().getInt("fails",0)==1)
+        await("retry") { c.pinRetrySeconds()==0L }
+        inst.runOnMainSync { activity.pin=code }
+        click(c.packageName,"Unlock offline")
+        await("parent session") { c.active() && am.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_NONE }
+        check(c.prefs().getInt("minutes",0)==3 && !c.prefs().contains("fails"))
+        click(c.packageName,"Return to kids mode")
+        verifyHome()
+    }
+}
