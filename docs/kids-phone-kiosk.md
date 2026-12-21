@@ -287,3 +287,5 @@ The pilot organizer will choose the spare phone model and carrier before physica
 - Verify that calendar, contacts, the dialer, links and notifications cannot edit synced data or open email in kids mode. Confirm a parent can edit and sync the same account outside kids mode.
 - Demonstrate offline PIN recovery after a restart and an interrupted update. Confirm the timer restores restrictions and the dashboard reports actual protection after reconnecting.
 - Compare location permissions across the dashboard, map and history. Check that the agent stores only required zone definitions and no record of the child's coordinates. Keep coordinates out of logs.
+
+See [Family setup in staging](family-setup.md) for account setup and checks before handoff.

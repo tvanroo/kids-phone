@@ -2362,3 +2362,51 @@ test("typed suggestions retain house and unit, filter unrelated streets and can 
   await new Promise(resolve=>setTimeout(resolve,950));
   assert.equal(calls,1);
 });
+
+test("Accounts is parent only and requests explicit policy review",async t=>{
+  const data=approvalData();
+  data.devices.phone.accountChecks={google:true,emmInstalled:true,relay:true,sms:true,at:Date.now()/1000};
+  const {root,input,click,calls}=await render(data);
+  t.after(()=>root.ownerDocument.defaultView.close());
+  assert.match(root.textContent,/ManageEngine/);
+  assert.match(root.textContent,/SMS read · Granted/);
+  const send=[...root.querySelectorAll("button")].find(b=>b.textContent==="Send to phone");
+  assert.ok(send.disabled);
+  const kind=input("Account type");
+  assert.deepEqual([...kind.options].map(o=>o.value),["personal","workspace","school","supervised"]);
+  kind.value="workspace";kind.onchange();
+  assert.match(root.textContent,/Android EMM/);
+  const email=input("Intended email");
+  email.value="student@example.org";email.oninput();
+  const check=input("I checked the account");check.checked=true;check.onchange();
+  assert.equal(send.disabled,false);
+  await click("Send to phone");
+  assert.deepEqual(calls[0],["account_setup",{device:"phone",expectedId:"",action:"add",
+    email:email.value,kind:"workspace",reviewed:true}]);
+  data.rights=["devices"];
+  assert.doesNotMatch((await render(data)).root.textContent,/Android Relay readiness/);
+  data.rights=["manage","devices"];
+  data.devices.phone.confirmed=false;
+  assert.doesNotMatch((await render(data)).root.textContent,/Android Relay readiness/);
+});
+
+test("family card distinguishes pairing, kiosk safeguards and SMS setup",async t=>{
+  const status={revision:1,owner:true,managed:true,home:true,kiosk:true,parent:false,
+    lockInterrupted:false,activityGuard:true,systemGuard:true,sms:true,textingModes:true,
+    smsRead:true,smsReceive:true,smsSend:true};
+  for(const [patch,label] of [
+    [{},/Phone reported a locked kiosk/],[{owner:false},/kids can leave/],
+    [{parent:true},/Parent mode/],[{lockInterrupted:true},/lock interrupted/],
+    [{home:false},/unconfirmed/],[{activityGuard:false},/unconfirmed/],
+    [{systemGuard:undefined},/unconfirmed/],[{revision:0},/Waiting for updated/],
+    [{smsSend:false},/Check SMS setup/]
+  ]){
+    const device={child:"Demo",confirmed:true,freshness:"recent",textingMode:"approved",status:{...status,...patch}};
+    const {root}=await render({...enrollmentData,devices:{demo:device}});
+    t.after(()=>root.ownerDocument.defaultView.close());
+    const card=root.querySelector("article.member").textContent;
+    assert.match(card,label);
+    assert.match(card,/Check before handoff/);
+    if(patch.revision===0)assert.doesNotMatch(card,/reported a locked kiosk|permissions reported/);
+  }
+});

@@ -90,7 +90,7 @@ def manage(state, user, op, args, hass):
         # Replace only the proof. Keep child, policy and message epochs, but retire
         # authorizations issued to the previous credential and its observations.
         record["keyHash"] = pending["candidate"]
-        for key in ("repair", "status", "last", "pauseReceipt", "rewardReceipt", *INSTALL_FIELDS):
+        for key in ("repair", "accountSetup", "accountChecks", "sharedAccounts", "status", "last", "pauseReceipt", "rewardReceipt", *INSTALL_FIELDS):
             record.pop(key, None)
         state["requests"] = {rid:r for rid,r in state["requests"].items() if r["device"] != device}
         rule = state.get("rewardRules", {}).get(record["child"], {})

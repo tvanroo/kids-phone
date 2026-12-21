@@ -346,6 +346,18 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         await disconnect(a,"tcp:18464")
         await step(a,"sync",expected=40)
         await step(b, "sync", expected=20)
+        if os.getenv("KIDS_PHONE_ACCOUNT_TEST")=="1":
+            await step(b,"sync",expected=20)
+            phone=devices["B"]
+            checks=(await admin("read"))["devices"][phone]["accountChecks"]
+            assert checks["google"] and not checks["restricted"] and not checks["otherAdmin"]
+            for kind in ("personal","workspace","school","supervised"):
+                await admin("account_setup",device=phone,expectedId="",kind=kind,action="add",
+                            email="sample@example.org",reviewed=True)
+                await step(b,"accountSetup",kind=kind)
+                result=(await admin("read"))["devices"][phone]["accountSetup"]
+                assert result["stage"]=="cancelled"
+                await admin("account_setup",device=phone,action="cancel",expectedId=result["id"])
         if os.getenv("KIDS_PHONE_ROLE_TEST")=="1":
             # Only the disposable ordinary sibling changes defaults. Observe the
             # actual HTTPS status received by Home Assistant on every transition.

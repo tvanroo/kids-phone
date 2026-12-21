@@ -460,6 +460,23 @@ class PairingTest {
                     for(number in periods.keys())check(periods.getLong(number)!=updated.getLong(number))
                     check(proof==prefs.getString("proof",null) && !c.active())
                 }
+                "accountSetup" -> {
+                    check(!c.active())
+                    check(runCatching { c.accountExchange(0,null) }.isFailure)
+                    c.session(1)
+                    try {
+                        val start=prefs.getLong("start",0)
+                        val r=c.accountExchange(start,null).getJSONObject("accountSetup")
+                        check(r.getString("kind")==fixture.getString("kind"))
+                        check(r.getString("email")=="sample@example.org")
+                        val id=r.getString("id")
+                        val command=JSONObject().put("id",id).put("step","open")
+                        check(c.accountExchange(start,command).getString("accountOpen")==id)
+                        check(!c.accountExchange(start,command).has("accountOpen"))
+                        check(setupIntent(r.getString("action")).resolveActivity(c.packageManager)!=null)
+                        c.accountExchange(start,command.put("step","cancelled"))
+                    } finally { c.session(0) }
+                }
                 "sync" -> {
                     check(c.sync().startsWith("Received policy"))
                     check(c.policy().getInt("weekday")==fixture.getInt("expected"))

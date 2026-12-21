@@ -99,6 +99,19 @@ class KioskGuardTest {
             check(c.getSystemService(TelecomManager::class.java).defaultDialerPackage in dpm.getLockTaskPackages(admin))
             check(UserManager.DISALLOW_OUTGOING_CALLS !in rules())
             check(tasks.appTasks.none { it.taskInfo?.baseActivity==ComponentName(c,Main::class.java) })
+            // Test the child's navigation buttons offline, with no parent activity open.
+            awaitWindow("org.kidsphone.launcher")
+            for(key in listOf("KEYCODE_HOME","KEYCODE_APP_SWITCH","KEYCODE_BACK")){
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                    i.uiAutomation.executeShellCommand("input keyevent $key")
+                ).use { it.readBytes() }
+                SystemClock.sleep(600)
+                check(tasks.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED) { "$key left lock task" }
+                check(i.uiAutomation.rootInActiveWindow?.packageName=="org.kidsphone.launcher") {
+                    "$key left Kids Phone Home"
+                }
+            }
+            check(UserManager.DISALLOW_MODIFY_ACCOUNTS in rules())
             tryActivity(true)
             dpm.clearUserRestriction(admin,UserManager.DISALLOW_INSTALL_APPS)
             check(!KioskGuards(c).systemGuard())

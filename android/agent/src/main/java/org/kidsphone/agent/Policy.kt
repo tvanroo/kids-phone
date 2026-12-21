@@ -192,7 +192,7 @@ private fun Context.receiveCapabilityChange(old:JSONObject, next:JSONObject):Boo
     val edit=prefs().edit().putString("policy",p.toString()).putString("periods",visiblePeriods.toString())
         .putString("boundary",boundary?.toString())
     if(response!=null)edit.putString("textBoundaries",response.optJSONObject("textBoundaries")?.toString())
-    if(response!=null) {
+    if(response?.has("addressBook")==true) {
         val contacts=response.optJSONArray("addressBook")
         edit.putString("addressBook",contacts?.toString())
         val approved=if(contacts==null) emptyList() else (0 until contacts.length()).mapNotNull {
@@ -255,16 +255,28 @@ internal fun Context.requestRestoreCode():String {
     }
 }
 
+internal fun Context.accountExchange(start:Long, command:JSONObject?):JSONObject = synchronized(transportLock) {
+    check(active() && prefs().getLong("start",0)==start && prefs().contains("policy"))
+    var result:JSONObject?=null
+    exchange(null,null,null,accountCommand=command,accountReply={ result=it })
+    check(active() && prefs().getLong("start",0)==start)
+    requireNotNull(result)
+}
+
 private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:String?=null, renew:Boolean=false, platform:String?=null,schedule:String?=null,contact:String?=null,app:String?=null,install:String?=null,
-                             restoreStart:Long?=null):String {
+                             restoreStart:Long?=null,accountCommand:JSONObject?=null,
+                             accountReply:((JSONObject)->Unit)?=null):String {
     require(listOfNotNull(qr,request,extra,claim,platform,schedule,contact,app,install,restoreStart).size<=1)
     if(extra!=null && (extra!=timeRequest() || active())) return "Time request expired"
     val pref=prefs()
     val sessionStart=pref.getLong("start",0)
     if(request!=null && pendingRequest()!=request) return "Approval request expired"
-    val message=JSONObject().put("addressBook",true)
+    // Confirmation and installation claims accept only their own field and status.
+    val regular=!renew && platform==null && claim==null && restoreStart==null
+    val message=JSONObject()
+    if(regular)message.put("addressBook",true)
     val suggestion=pref.getString("outgoingContact",null)
-    if(suggestion!=null && pref.contains("policy") && !active())
+    if(regular && suggestion!=null && pref.contains("policy") && !active())
         message.put("suggestContact",JSONObject(suggestion))
     if(restoreStart!=null)message.put("restoreCode",true)
     if(renew)message.put("renewConfirmation",true)
@@ -338,6 +350,18 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
         }
         message.put("request",install).put("kind","install").put("package",pending.pkg)
     }
+    if(regular && pref.contains("policy") && pref.getBoolean("accountSupport",false))
+        runCatching { message.put("accountChecks",accountChecks()) }
+    if(accountReply!=null){
+        check(active())
+        if(!message.has("accountChecks")) {
+            check(accountCommand==null)
+        }
+        message.put("accountParent",true)
+        if(accountCommand?.has("shareAccounts")==true)
+            message.put("shareAccounts",accountCommand.getJSONArray("shareAccounts"))
+        else message.put("accountCommand",accountCommand)
+    }
     message.put("status",report)
     if(hosts.length()==0)return "Unavailable · keeping saved policy"
     if((pref.contains("repairProof") || pref.contains("repairFallback")) && !resumeRepair(id,hosts))
@@ -369,6 +393,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             con.setFixedLengthStreamingMode(body.size)
             if(restoreStart!=null && (!active() || pref.getLong("start",0)!=restoreStart))
                 return "Parent session ended"
+            if(accountReply!=null)check(active() && pref.getLong("start",0)==sessionStart)
             con.outputStream.use{it.write(body)}
             if(restoreStart!=null && con.responseCode==403)
                 return "Restore code unavailable. Check the recovery status in Home Assistant."
@@ -405,6 +430,9 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
                     check(pref.edit().remove("outgoingContact").commit())
             }
             ContactUpdates.received(this,data,i)
+            if(pref.getBoolean("accountSupport",false)!=data.optBoolean("accountSupport"))
+                pref.edit().putBoolean("accountSupport",data.optBoolean("accountSupport")).apply()
+            if(accountReply!=null && active() && pref.getLong("start",0)==sessionStart)accountReply(data)
             updatePlatformApproval(data,started)
             updateInstall(data,started)
             updateApkApproval(data,started)

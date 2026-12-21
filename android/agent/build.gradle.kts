@@ -7,6 +7,9 @@ android {
     compileSdk = 37
     defaultConfig {
         applicationId = "org.kidsphone.agent"
+        val relay = providers.gradleProperty("relayStagingPackage").orElse("").get()
+        require(relay.isEmpty() || relay.matches(Regex("[a-zA-Z][a-zA-Z0-9_.]+[.]staging")))
+        buildConfigField("String","RELAY_STAGING_PACKAGE","\"$relay\"")
         minSdk = 31
         targetSdk = 36
         versionCode = providers.gradleProperty("kidsPhoneVersionCode").orElse("1").get().toInt().also {
@@ -15,7 +18,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionName = "0.1.0-dev"
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     sourceSets["main"].kotlin.srcDir("../contracts/src")
     sourceSets["androidTest"].kotlin.srcDir("../contracts/androidTest")
 }

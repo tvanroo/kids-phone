@@ -43,6 +43,27 @@ async def run(root):
                     assert response.status == 200
                     return await response.json()
             await call("confirm", device=device, confirmation=(await sync(ticket=ticket))["confirmation"])
+            checks=dict.fromkeys(("owner","restricted","otherAdmin","emmInstalled","androidPolicy",
+                                  "google","relay","camera","sms","images","notifications","location","precise"), False)
+            checks.update(google=True,relay=True)
+            await sync(accountChecks=checks)
+            setup=dict(device=device,expectedId="",kind="school",action="add",email="sample@example.org",reviewed=True)
+            await call("account_setup",denied=True,**setup)
+            await call("account_setup",**setup)
+            assert "accountSetup" not in await sync(accountChecks=checks)
+            info=await sync(accountChecks=checks,accountParent=True,shareAccounts=["example@example.org"])
+            assert info["accountsShared"]
+            key=info["accountSetup"]["id"]
+            command=dict(accountParent=True,accountChecks=checks,accountCommand={"id":key,"step":"open"})
+            assert (await sync(**command))["accountOpen"]==key
+            assert "accountOpen" not in await sync(**command)
+            command["accountCommand"]["step"]="confirmed"
+            await sync(**command)
+            summary=(await call("read"))["devices"][device]
+            assert summary["accountSetup"]["stage"]=="confirmed"
+            assert summary["sharedAccounts"]["names"]==["example@example.org"]
+            await call("account_setup",device=device,action="cancel",expectedId=key)
+            print("PASS account request, parent-only dispatch, snapshot, replay rejection and confirmation")
             person = dict(name="Example", number="+1"+"2025550101", address="Example Street")
             before = (await call("read"))["contactStamp"]
             assert "suggestions" not in await call("access", contactStamp=before)

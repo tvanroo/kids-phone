@@ -18,7 +18,7 @@ async def async_setup_entry(hass, entry):
     from homeassistant.helpers import entity_registry
     from homeassistant.auth.permissions.const import POLICY_READ
     from homeassistant.exceptions import HomeAssistantError
-    from . import backup, directory, pauses, rewards, switches, restore, repair
+    from . import accounts, backup, directory, pauses, rewards, switches, restore, repair
     from .policy import RIGHTS, Household, initial, effective, attach_boundary, companion_health, digest
 
     from .policy import app_report, report_health, reported_settings
@@ -277,6 +277,7 @@ async def async_setup_entry(hass, entry):
                         events=[e for e in candidate.state["events"] if e["at"]>now-2592000][-499:]
                         candidate.state["events"]=events+[{"at":now,"actor":issuer,"operation":kind+"_claim"}]
             if phone:
+                await accounts.sync(candidate.state, request_device, claims or {}, response, hass.auth)
                 await rewards.deliver(candidate.state,request_device,response,hass.auth)
                 await pauses.deliver(candidate.state,request_device,response,hass.auth)
             notify=pending_event(household.state,candidate.state,response) if phone else None
@@ -375,6 +376,8 @@ async def async_setup_entry(hass, entry):
                 if not pauses.authorized(h.state,child,current):
                     raise PermissionError
                 return pauses.configure(h.state,uid,op,msg["args"])
+            if op=="account_setup":
+                return accounts.manage(h.state, uid, msg["args"])
             if op=="request_events":
                 args=msg["args"]
                 if not can_notify or set(args)!={"enabled"} or type(args["enabled"]) is not bool:
@@ -437,6 +440,10 @@ async def async_setup_entry(hass, entry):
                         raise PermissionError
             if op=="permissions":
                 target=msg["args"]["user"]
+                if not accounts.allowed(h.state,target):
+                    for record in h.state["devices"].values():
+                        if record.get("accountSetup",{}).get("issuer")==target:
+                            del record["accountSetup"]
                 if not set(RIGHTS).issubset(grants.get(target,())):
                     for record in h.state["devices"].values():
                         if record.get("repair",{}).get("issuer")==target:
@@ -454,6 +461,7 @@ async def async_setup_entry(hass, entry):
             if op=="read":
                 if current.is_owner is True and set(RIGHTS).issubset(grants.get(uid,())) and h.state.get("restorePending"):
                     data["restorePhones"]=restore.waiting(h.state)
+                accounts.project(h.state, uid, data)
                 data["reportStamp"]=report_stamp(current,data["rights"],h.state,data["devices"])
                 repair.project(h.state,data,current,hass)
                 await rewards.project(h.state,data,hass.auth)

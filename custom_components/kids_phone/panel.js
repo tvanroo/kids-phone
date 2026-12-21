@@ -973,7 +973,7 @@ class KidsPanel extends HTMLElement {
       btn(main,"Refresh status",()=>{if(!this.contactsOpen||discardDraft())return this.refresh()});
       const refresh=main.lastElementChild;
       const clearCodes=[];
-      const pairing=new Map(),confirmations=new Map(),devicePanels=new Map(),childPanels=new Map();
+      const accounts=new Map(),pairing=new Map(),confirmations=new Map(),devicePanels=new Map(),childPanels=new Map();
       let addForm,parentPanel,familyPanel,profilesPanel,openDirectory,discardDraft=()=>true;
       if(Object.keys(d.restorePhones||{}).length){
         el(main,"h2","Phones awaiting restore");
@@ -1141,6 +1141,68 @@ class KidsPanel extends HTMLElement {
           el(b,"p","Sync blocked. This phone reported policy "+v.status.revision+" ahead of the server. Isolate Home Assistant and follow the backup restore procedure. Editing the policy cannot clear this hold.");
           if(can("devices"))btn(b,"Revoke access",()=>confirm("Disconnect this phone? Local restrictions will remain.")&&save("revoke",{device:id}));
           continue;
+        }
+        if(v.confirmed && can("devices") && can("manage")){
+          const section=el(b,"details");
+          accounts.set(id,section);
+          el(section,"summary","Accounts");
+          const checks=v.accountChecks||{}, current=v.accountSetup;
+          const fresh=Number.isFinite(checks.at)&&Math.abs(Date.now()/1000-checks.at)<1800;
+          const ready=fresh && checks.google && !checks.restricted && !checks.otherAdmin;
+          el(section,"h3","Google accounts on "+v.child+"’s phone");
+          el(section,"p",!fresh?"Waiting for a recent account check. In Agent parent mode choose Check account requests after the first sync.":
+            !checks.google?"Google sign-in is unavailable.":checks.restricted?"Android blocks account changes. Check device policy.":
+            checks.otherAdmin?"Another administrator is active. Resolve the conflict before continuing.":
+            checks.owner?"Kids Phone manages this device.":"Ordinary install · Android account changes remain available outside Kids Phone.");
+          if(checks.emmInstalled||checks.androidPolicy)
+            el(section,"p","Management software detected · "+[checks.emmInstalled?"ManageEngine":"",checks.androidPolicy?"Android Device Policy":""].filter(Boolean).join(", ")+". Installation alone does not prove enrollment.");
+          el(section,"small","Use Android Settings for the full account list. Kids Phone never collects Google passwords. App rules apply to the whole app, including all accounts in it.");
+          if(v.sharedAccounts){
+            el(section,"h4","Accounts shared from this phone");
+            for(const email of v.sharedAccounts.names)el(section,"p",email);
+            if(!v.sharedAccounts.names.length)el(section,"small","No accounts visible to the Agent.");
+            el(section,"small","Partial list · Shared until "+new Date(v.sharedAccounts.until*1000).toLocaleTimeString());
+          }
+          const submit=args=>save("account_setup",{device:id,expectedId:current?.id||"",...args});
+          const labels={queued:"Waiting for a parent on this phone",review:"Ready for parent review",opening:"Check Android sign-in or account settings",confirmed:"Parent verified the change",cancelled:"Parent reported no change",failed:"Setup failed",expired:"Request expired"};
+          if(current){
+            const status=el(section,"div");status.className="sheet";
+            el(status,"strong",(current.action==="add"?"Add ":"Review removal of ")+current.email);
+            el(status,"p",labels[current.stage]||"Check on phone");
+            el(status,"small","Refresh status for the latest report. Cancelling cannot close a Google screen already open.");
+            btn(status,["queued","review","opening"].includes(current.stage)?"Cancel account request":"Clear account request",
+                ()=>submit({action:"cancel"}));
+          }
+          if(!current && ready){
+            const form=el(section,"div");form.className="sheet";
+            const action=select(form,"Account action",{add:"Add Google account",remove:"Review account removal"},"add");
+            const kind=select(form,"Account type",{personal:"Personal Gmail",workspace:"Google Workspace",school:"School",supervised:"Supervised child"},"personal");
+            const email=field(form,"Intended email address","","email");
+            email.required=true;email.maxLength=254;email.autocomplete="off";
+            const warning=el(form,"p");
+            const reviewed=field(form,"I checked the account policy and authorize this request","","checkbox");
+            btn(form,"Send to phone",()=>submit({action:action.value,kind:kind.value,email:email.value.trim(),reviewed:reviewed.checked}));
+            const send=form.lastElementChild;
+            const validate=()=>{send.disabled=!reviewed.checked||!email.checkValidity()||!email.value.includes(".")};
+            const describe=()=>{
+              warning.textContent=action.value==="remove"?"Android Settings opens for a parent. Removing an account can erase its local data.":
+                ({personal:"Complete Google sign-in on the phone.",workspace:"Check Google Admin → Devices → Mobile & endpoints → Settings → Third-party integrations → Android EMM for this user. Stop if enrollment is required.",
+                  school:"Ask the school whether enrollment or a work profile is mandatory before signing in.",
+                  supervised:"Family Link is optional for other accounts. Check Google’s supervision requirements for this child."})[kind.value];
+              reviewed.checked=false;validate();
+            };
+            action.onchange=kind.onchange=email.oninput=describe;
+            reviewed.onchange=validate;describe();
+          }
+          el(section,"p","Unlock parent mode in the Agent and tap Check account requests within 15 minutes. Complete the change in Android, then report the result on the phone.");
+          const relay=el(section,"details");
+          el(relay,"summary","Android Relay readiness");
+          if(!fresh||!checks.relay)el(relay,"p","No recent report for a configured Relay staging package.");
+          else {
+            for(const [key,label] of Object.entries({camera:"QR camera",sms:"SMS read",images:"Full photo access",notifications:"Notifications",location:"Location",precise:"Precise location"}))
+              el(relay,"p",label+" · "+(checks[key]?"Granted":"Not granted"));
+            el(relay,"small","Pair with Mac Relay, select sources there, then start a visible sharing session in Relay. Permission checks cannot verify pairing or a running session. Automatic RCS archiving is unavailable.");
+          }
         }
         repairEditor(b,id,v);
         if(v.confirmed)reportNotice(b);
@@ -2938,13 +3000,39 @@ class KidsPanel extends HTMLElement {
           const phones=devices.filter(([,v])=>v.child===name);
           if(!phones.length)el(card,"p","No phone connected");
           for(const [id,v] of phones){
-            const state=v.rollbackDetected?"Sync blocked":!v.confirmed?"Waiting for confirmation":
-              !v.status?"Waiting for first report":v.freshness!=="recent"?"Report out of date":
-              v.status.revision!==d.revision?"Waiting for updated settings":
-              v.status.parent===true?"Parent mode":v.status.owner===false?"Ordinary install · limited controls":
-              v.status.kiosk===true?"Kiosk reported locked":"Check kiosk status";
+            const report=v.status;
+            const waiting=v.rollbackDetected?"Sync blocked":!v.confirmed?"Waiting for confirmation":
+              !report?"Waiting for first report":v.freshness!=="recent"?"Report out of date":
+              report.revision!==d.revision?"Waiting for updated settings":null;
+            const state=waiting || (report.parent===true?"Parent mode":
+              report.owner===false?"Ordinary install · kids can leave the launcher":
+              report.lockInterrupted===true?"Kiosk lock interrupted":
+              report.owner===true && report.managed===true && report.home===true &&
+              report.kiosk===true && report.parent===false && report.lockInterrupted===false &&
+              report.activityGuard===true && report.systemGuard===true?
+                "Phone reported a locked kiosk":"Kiosk safeguards unconfirmed");
             el(card,"p",state);
+            if(v.confirmed){
+              if(!waiting && can("contacts") && Object.hasOwn(textingModes,v.textingMode)){
+                const ready=report.sms===true && report.textingModes===true && report.smsRead===true &&
+                  report.smsReceive===true && (v.textingMode!=="approved" || report.smsSend===true);
+                el(card,"small",ready?"SMS role and permissions reported":"Check SMS setup in Phone details");
+              }
+              const checks=el(card,"details");
+              el(checks,"summary","Check before handoff");
+              el(checks,"p","Keep the phone with a parent until you test the locked kiosk. Pairing alone leaves ordinary phones unrestricted.");
+              const steps=el(checks,"ol");
+              for(const step of [
+                "Try Home, Back, Recents and links inside allowed apps. Check that Settings stays blocked.",
+                "Open the dialer. Test approved texts and check that other texts stay hidden, including notifications.",
+                "Go offline. Check allowed apps, unlock with your parent code and wait for the kiosk to lock again."
+              ])el(steps,"li",step);
+            }
             if(v.last)el(card,"small","Last report "+new Date(v.last*1000).toLocaleString());
+            if(accounts.has(id))secondary(card,phones.length>1?"Accounts · "+id.slice(-8):"Accounts",()=>{
+              const section=accounts.get(id);
+              section.open=true;openSettings(section);
+            });
             secondary(card,phones.length>1?"Phone details · "+id.slice(-8):"Phone details",()=>openSettings(devicePanels.get(id)));
           }
           if(child.zoneRestricted || child.zoneMissing)el(card,"small","Check zone access before pairing.");

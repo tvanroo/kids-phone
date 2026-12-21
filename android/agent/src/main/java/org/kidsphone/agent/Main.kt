@@ -432,6 +432,7 @@ class Main:ComponentActivity(){
                         }
                     }
                     if(active() && pref.contains("policy")) {
+                        GoogleAccounts(this@Main,busy) { foreground }
                         ParentApps(this@Main,busy,version)
                         PlatformUpdate(this@Main,busy,version) { grant,start,agent,launcher->
                             task {

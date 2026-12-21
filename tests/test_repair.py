@@ -272,3 +272,54 @@ async def test_refresh_notice_tracks_only_visible_phone_reports(family):
     assert (await f.manage(actor="admin"))["devices"][f.device]["freshness"] == "stale"
     f.home.state["permissions"]["admin"] = []
     await f.manage("access",actor="admin",reports=True,denied=True)
+
+
+async def test_account_setup_bound_to_device_parent_and_request(family):
+    from custom_components.kids_phone.accounts import CHECKS
+    f = family
+    payload = dict(device=f.device, expectedId="", kind="workspace", action="add",
+                   reviewed=True, email="student@example.org")
+    await f.manage("account_setup", denied=True, **payload)
+    report = dict.fromkeys(CHECKS, False)
+    report.update(google=True, emmInstalled=True, relay=True)
+    await f.phone(dict(accountChecks=report), f.old)
+    for invalid in ({"password": True}, {"reviewed": False}, {"kind": "other"}, {"email": "bad"}):
+        await f.manage("account_setup", denied=True, **(payload | invalid))
+    await f.manage("account_setup", **payload)
+    await f.manage("account_setup", denied=True, **payload)
+    assert "accountSetup" not in await f.phone({}, f.old)
+    assert "accountSetup" not in await f.phone({"accountParent":True}, f.other, f.sibling)
+    assert "student" not in str(f.home.state["events"])
+    view = (await f.manage())["devices"][f.device]
+    assert view["accountChecks"]["relay"] and view["accountSetup"]["stage"] == "queued"
+    request = (await f.phone({"accountParent":True}, f.old))["accountSetup"]
+    assert request["email"] == payload["email"] and request["stage"] == "review"
+    command = dict(accountParent=True, accountChecks=report, accountCommand=dict(id=request["id"], step="open"))
+    assert "accountOpen" not in await f.phone(command | {"accountChecks":report | {"restricted":True}}, f.old)
+    assert (await f.phone(command, f.old))["accountOpen"] == request["id"]
+    assert "accountOpen" not in await f.phone(command, f.old)
+    command["accountCommand"]["step"] = "confirmed"
+    assert (await f.phone(command, f.old))["accountSetup"]["stage"] == "confirmed"
+    f.home.state["permissions"]["admin"] = ["devices"]
+    assert "accountSetup" not in (await f.manage(actor="admin"))["devices"][f.device]
+    await f.manage("account_setup", actor="admin", denied=True, **payload)
+    await f.manage("account_setup", action="cancel", device=f.device, expectedId=request["id"])
+    assert "accountSetup" not in (await f.manage())["devices"][f.device]
+
+
+@pytest.mark.parametrize("kind", ["personal","school","workspace","supervised"])
+async def test_account_expiry_and_revalidation(family,kind):
+    from custom_components.kids_phone.accounts import CHECKS
+    f = family
+    report = dict.fromkeys(CHECKS, False) | {"google":True}
+    await f.phone(dict(accountChecks=report),f.old)
+    payload = dict(device=f.device, expectedId="", kind=kind, action="remove",
+                   reviewed=True, email="student@example.org")
+    await f.manage("account_setup", actor="admin", **payload)
+    f.clock[0]+=901
+    assert "accountSetup" not in await f.phone({"accountParent": True},f.old)
+    old=(await f.manage())["devices"][f.device]["accountSetup"]
+    assert old["stage"]=="expired"
+    await f.manage("account_setup", actor="admin", **(payload | {"expectedId":old["id"]}))
+    f.users["admin"].is_active=False
+    assert "accountSetup" not in await f.phone({"accountParent": True},f.old)
