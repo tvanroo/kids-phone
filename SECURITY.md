@@ -20,6 +20,16 @@ Browser suspension, background timer throttling and blocking dialogs can delay c
 
 ## Automation authority
 
+## Restored household safety
+
+Use the [marked restore procedure](DEPLOYMENT.md#restore-a-household-while-phones-retain-newer-policies) before starting the isolated server. A local operator must supply the marker. The system cannot automatically detect every backup restore. Startup imports only settings and registration hashes into a private hold and verifies the stored result before exposing the integration. The Home Assistant owner must review the backup. Existing Home Assistant accounts and login sessions are outside this process. Validate those separately before trusting the owner session.
+
+The backup cannot reveal revocations made after it was taken. No restored phone gets a policy, unlock or automation grant until individually confirmed. Treat every held phone as untrusted. The owner must check the child and device in person, discard retired registrations and leave unknown ones on hold. A valid existing device proof plus a fresh code links the owner action to the phone. A compromised phone, copied credential or compromised owner session is outside this assurance. Earlier message approval periods are retired. Restrictions, existing offline timers and previously delivered data on disconnected phones cannot be withdrawn remotely.
+
+An authenticated report ahead of the server blocks that phone even if the server later catches up. Equal or newer server revisions do not prove backup freshness. Never rely on this check in place of the startup marker.
+
+## Automation authority
+
 A [profile switch](docs/automation.md#switch-profiles-on-low-battery) uses a parent-selected child, target and revision. The service accepts only the rule ID. A single-use trigger can apply unchanged settings or tighter shared hours and limits. Other changes go to a 15-minute review, including changes that can invalidate a sibling's pause. All seven Kids Phone permissions and native zone access are required. The service cannot approve its own review. The trigger delegates authority to automation editors, so disable it if those editors are untrusted. On backup restoration disable triggers first, cancel restored switches and check each phone before rearming.
 
 A [reward](docs/automation.md#grant-one-screen-time-reward) delegates one narrowly scoped increase in access. Treat automation editors, traces and triggers as trusted. Keep rewards disabled if anyone else can fire unattended actions. A rule ID can trigger only its preapproved action, and a different identifier tracks phone receipt. Restoring a household backup may restore spent approvals. Keep automation triggers disabled during recovery, retire restored rules and inspect each phone before resuming use. An offline phone cannot observe cancellation until it syncs.

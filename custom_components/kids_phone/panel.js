@@ -331,6 +331,65 @@ class KidsPanel extends HTMLElement {
         this.stamp=d.accessStamp;
         this.watch();
       }
+      if(d.restoreHold){
+        const hold=d.restoreHold;
+        el(main,"h2","Review restored household");
+        el(main,"p","Backup policy "+hold.revision+" · Phones held for verification · "+hold.phones);
+        el(main,"p","Keep phones with a parent. They keep their saved policy while disconnected. A backup may contain old permissions, contact lists and network settings.");
+        const warning="At startup Kids Phone isolated the restored phones and cleared old permissions, pending approvals, automation rules and Companion links. Resuming makes you, the Home Assistant owner, the sole parent with access. Text approvals start fresh and earlier texts stay hidden in kids mode. Every phone needs separate verification.";
+        el(main,"p",warning);
+        const numbers=values=>values?.length?values.join(", "):"None";
+        const names={weekday:"Weekday minutes",weekend:"Weekend minutes",individual:"Per-app minutes",
+          weekdayStart:"Weekday start",weekendStart:"Weekend start",end:"End time",appMinutes:"App limits in minutes",
+          apps:"App access",dns:"Private DNS",vpn:"VPN package",offlineMinutes:"Offline parent minutes",
+          onlineMinutes:"Online parent minutes",explicitFilter:"Explicit content filter",requests:"Requests",
+          zones:"Zones",school:"School",media:"Message media",breaks:"Weekly breaks",warnings:"Time warnings"};
+        const settings=(box,policy)=>{
+          for(const [key,value] of Object.entries(policy)){
+            const label=Object.hasOwn(names,key)?names[key]:key;
+            if(value && typeof value==="object" && Object.keys(value).length){
+              const group=el(box,"details");
+              el(group,"summary",label);
+              settings(group,value);
+            }else{
+              const text=value===true?"Yes":value===false?"No":value===""||typeof value==="object"?"None":String(value);
+              el(box,"p",label+" · "+text);
+            }
+          }
+        };
+        const family=block("Shared texting numbers");
+        el(family,"p",numbers(hold.family));
+        el(main,"h2","Children and overrides");
+        for(const [name,child] of Object.entries(hold.children)){
+          const box=block(name+" · "+child.profile);
+          el(box,"p","Additional texting numbers · "+numbers(child.numbers));
+          if(Object.keys(child.overrides||{}).length){
+            el(box,"strong","Overrides");
+            settings(box,child.overrides);
+          }else el(box,"small","All settings follow the profile.");
+        }
+        el(main,"h2","Saved profiles");
+        for(const [name,profile] of Object.entries(hold.profiles)){
+          const group=el(main,"details");
+          el(group,"summary",name);
+          settings(group,profile);
+        }
+        const box=block("Resume after review");
+        if(hold.marker!==false){
+          el(box,"p","Move kids_phone_restore out of the Home Assistant configuration folder, then refresh here. No restart is needed.");
+        }else{
+          const reviewed=field(box,"I reviewed the restored settings and contacts","","checkbox");
+          reviewed.required=true;
+          btn(box,"Resume household",async()=>{
+            if(!reviewed.reportValidity() || !confirm("Resume this household? "+warning))return;
+            const result=await call("restore_resume",{session:hold.session,expectedRevision:hold.revision,confirm:true});
+            if(result?.ok!==true)throw Error();
+            await this.refresh();
+          });
+        }
+        btn(box,"Refresh status",()=>this.refresh());
+        return;
+      }
       if(d.setup){btn(main,"Designate me as first parent",async()=>{await call("claim");await this.refresh()});return}
       if(d.recovery){
         const recovery=block("Recover parent access");
@@ -570,10 +629,90 @@ class KidsPanel extends HTMLElement {
         });
       };
       btn(main,"Refresh status",()=>this.refresh());
+      if(Object.keys(d.restorePhones||{}).length){
+        el(main,"h2","Phones awaiting restore");
+        el(main,"p","Review and save the child’s settings first. Keep previously revoked phones disconnected. Reconnect one phone at a time. On a trusted phone, unlock the agent with the offline PIN, choose Get restore code and refresh here.");
+        el(main,"small","Request a fresh code after any policy revision change. Replacement codes keep the original three-minute deadline and attempt count. After three incorrect entries, wait for the deadline before requesting a new code.");
+        const warning="The server policy revision may advance and invalidate temporary approvals and automation rules across the household. Other held phones stay disconnected.";
+        el(main,"small",warning);
+        for(const [device,phone] of Object.entries(d.restorePhones)){
+          const target=phone.child+" · "+device.slice(-8);
+          const box=block(target);
+          el(box,"p","Phone policy · "+(phone.revision||"Unknown")+" · Server policy · "+d.revision);
+          const discard=()=>{
+            const danger="Only discard previously revoked or retired phones. This permanently blocks future sync with this registration. Restrictions stay on the phone and an already managed phone cannot pair with a fresh QR code.";
+            el(box,"small",danger);
+            btn(box,"Discard restored registration",async()=>{
+              if(!confirm("Discard the restored registration for "+target+"? "+danger))return;
+              const result=await call("restore_discard",{device,expectedRevision:d.revision,confirm:true});
+              if(result?.ok!==true)throw Error();
+              await this.refresh();
+            });
+          };
+          if(!(phone.expires>Date.now()/1000)){
+            el(box,"small","Waiting for a fresh code from this phone.");
+            discard();
+            continue;
+          }
+          const deadline=new Date(phone.expires*1000).toLocaleString();
+          const locked="Three attempts used. Wait until "+deadline+" before requesting another code.";
+          if(phone.attempts>=3){
+            el(box,"small",locked);
+            discard();
+            continue;
+          }
+          el(box,"small","Match the phone and child. Code expires "+deadline+". Attempts left · "+(3-phone.attempts));
+          const entry=field(box,"Restore code","","password");
+          entry.autocomplete="off";
+          entry.spellcheck=false;
+          entry.autocapitalize="none";
+          const message=el(box,"p","");
+          message.setAttribute("role","alert");
+          const verify=el(box,"div");
+          btn(verify,"Confirm restored phone",async()=>{
+            const code=entry.value.trim().toLowerCase();
+            entry.value="";
+            if(!/^[0-9a-f]{8}$/.test(code)){
+              message.textContent="Enter eight characters using 0–9 and A–F. No attempt was used.";
+              entry.focus();
+              return;
+            }
+            if(phone.expires<=Date.now()/1000){
+              message.textContent="Code expired. Request another code and refresh here.";
+              return;
+            }
+            if(!confirm("Reconnect "+target+" to the reviewed settings? "+warning))return;
+            message.textContent="";
+            const result=await call("restore_confirm",{device,code,expectedRevision:d.revision});
+            if(result?.ok===false){
+              message.textContent=result.remaining>0?
+                "Code did not match. Attempts left · "+result.remaining:
+                locked;
+              if(result.remaining===0){
+                entry.disabled=true;
+                verify.hidden=true;
+              }else entry.focus();
+              return;
+            }
+            if(result?.ok!==true)throw Error();
+            await this.refresh();
+            if(generation+1!==this.generation || !root.querySelector("#error") || root.querySelector("#error").textContent)return;
+            const notice=el(root.querySelector("main"),"p","Restored phone confirmed. Sync twice, refresh here and verify restrictions on the phone.");
+            notice.setAttribute("role","status");
+            root.querySelector("#error").after(notice);
+          });
+          discard();
+        }
+      }
       el(main,"h2","Devices · policy "+d.revision);
       for(const [id,v] of Object.entries(d.devices)){
         const b=block(v.child+" · "+id.slice(-8));
         el(b,"p",v.confirmed?"Last report "+(v.last?new Date(v.last*1000).toLocaleString():"pending"):"Enter the latest code from the phone. If it disappeared, unlock parent mode on the phone and choose Get replacement code. The original three-minute deadline still applies.");
+        if(v.rollbackDetected){
+          el(b,"p","Sync blocked. This phone reported policy "+v.status.revision+" ahead of the server. Isolate Home Assistant and follow the backup restore procedure. Editing the policy cannot clear this hold.");
+          if(can("devices"))btn(b,"Revoke access",()=>confirm("Disconnect this phone? Local restrictions will remain.")&&save("revoke",{device:id}));
+          continue;
+        }
         if(v.confirmed)el(b,"p","Agent report · "+v.freshness+" (stale after "+v.staleMinutes+" min)");
         if(v.confirmed && switchRule(d.children[v.child])?.state==="applied" && ["reported","pending"].includes(v.switchStatus))
           el(b,"p",v.switchStatus==="reported"?"Profile switch · Phone reported the saved revision. Verify restrictions on the phone.":

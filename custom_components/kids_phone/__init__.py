@@ -17,7 +17,7 @@ async def async_setup_entry(hass, entry):
     from homeassistant.helpers import entity_registry
     from homeassistant.auth.permissions.const import POLICY_READ
     from homeassistant.exceptions import HomeAssistantError
-    from . import pauses, rewards, switches
+    from . import pauses, rewards, switches, restore
     from .policy import RIGHTS, Household, initial, effective, attach_boundary, companion_health, digest
 
     def mobile_entities(user):
@@ -46,6 +46,12 @@ async def async_setup_entry(hass, entry):
         return False
     store=Store(hass,1,"kids_phone.household",private=True,atomic_writes=True)
     state=await store.async_load()
+    # Hold restored data before registering any action, panel or sync endpoint.
+    if await restore.marked(hass):
+        state=restore.quarantine(state)
+        await store.async_save(state)
+        if await Store(hass,1,"kids_phone.household",private=True,read_only=True).async_load()!=state:
+            raise RuntimeError("Could not persist Kids Phone restore hold")
     household=Household(state)
     lock=asyncio.Lock()
     errors=(KeyError,TypeError,ValueError,AttributeError,PermissionError,IndexError)
@@ -218,6 +224,10 @@ async def async_setup_entry(hass, entry):
                 return {"ok":True}
             uid=connection.user.id
             op=msg["op"]
+            if "restoreHold" in h.state:
+                return await restore.held(h.state,current,op,msg["args"],hass)
+            if op in ("restore_confirm","restore_discard"):
+                return restore.review(h.state,current,op,msg["args"],hass)
             def admin():
                 return h.admin(uid,op,msg["args"],
                                can_read_zone=lambda z: connection.user.permissions.check_entity(z.lower(),POLICY_READ),
@@ -303,6 +313,8 @@ async def async_setup_entry(hass, entry):
                     h.state["pauseRules"]={name:rule for name,rule in h.state.get("pauseRules",{}).items()
                                           if rule["issuer"]!=target}
             if op=="read":
+                if current.is_owner is True and set(RIGHTS).issubset(grants.get(uid,())) and h.state.get("restorePending"):
+                    data["restorePhones"]=restore.waiting(h.state)
                 await switches.project(h.state,data,current,hass)
                 await rewards.project(h.state,data,hass.auth)
                 await pauses.project(h.state,data,hass.auth)
@@ -321,6 +333,7 @@ async def async_setup_entry(hass, entry):
                 data=await change(action)
             # Legacy panels treat every successful WebSocket response as a saved change.
             if data.get("ok") is False and not (
+                (msg["op"]=="restore_confirm" and "remaining" in data) or
                 msg["op"]=="confirm" and msg["args"].get("reportAttempts") is True
             ):
                 raise ValueError

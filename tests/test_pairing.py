@@ -26,6 +26,11 @@ async def adb(port, *args, data=None):
 async def test_pair(tmp_path):
     for phase in ("android","android-resume"):
         await run_phase(tmp_path,phase)
+    if os.getenv("KIDS_PHONE_RESTORE_TEST")=="1":
+        # Both server processes have exited. Only the disposable household is rolled back.
+        (tmp_path/".restore-snapshot").replace(tmp_path/".storage"/"kids_phone.household")
+        (tmp_path/"kids_phone_restore").touch()
+        await run_phase(tmp_path,"android-restore")
 
 
 async def run_phase(tmp_path,phase):
@@ -44,7 +49,7 @@ async def run_phase(tmp_path,phase):
         raise RuntimeError(f"Device integration failed at {frames[-5:]}")
 
 
-async def exercise(hass,admin,ca,server_port,run,resume):
+async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
     a, b = 5586, 5588
     relock=os.getenv("KIDS_PHONE_UPDATE_RELOCK")=="1"
     consent=os.getenv("KIDS_PHONE_UPDATE_CONSENT")=="1"
@@ -123,6 +128,29 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         for port in (a,b):
             await forward(port,"tcp:18463")
             await forward(port,"tcp:18464")
+        if restoring:
+            hold=(await admin("read"))["restoreHold"]
+            assert hold["phones"]==2 and hold["marker"]
+            root=Path(hass.config.config_dir)
+            await asyncio.to_thread((root/"kids_phone_restore").rename,root/".used-marker")
+            await admin("restore_resume",session=hold["session"],expectedRevision=hold["revision"],confirm=True)
+            hass.states.async_set("zone.test","0",{"latitude":0,"longitude":0,"radius":125})
+            await step(b,"restoreHeld")
+            snapshot=await admin("read")
+            identities={d["child"]:key for key,d in snapshot["restorePhones"].items()}
+            newer=snapshot["restorePhones"][identities["B"]]["revision"]
+            assert newer>hold["revision"] and not snapshot["devices"]
+            code_bytes=await adb(b,"exec-out","run-as","org.kidsphone.agent","cat","files/fixture-confirm")
+            await admin("restore_confirm",device=identities["B"],code=code_bytes.decode(),
+                        expectedRevision=snapshot["revision"])
+            await step(b,"restoreResumed",weekday=20,weekend=90)
+            await step(b,"sync",expected=20)
+            after=await admin("read")
+            assert set(after["devices"])=={identities["B"]} and after["revision"]>newer
+            assert after["devices"][identities["B"]]["status"]["revision"]==after["revision"]
+            await admin("restore_discard",device=identities["A"],expectedRevision=after["revision"],confirm=True)
+            await step(a,"revoked")
+            return
         if not resume:
             await admin("family", numbers=["+1"+"2025550100"])
             await admin("child", name="A", profile="Young Kids")
@@ -443,6 +471,10 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         snapshot=await admin("read")
         review=snapshot["children"]["B"]["switchRule"]
         assert review["state"]=="pending" and snapshot["revision"]==revision
+        if os.getenv("KIDS_PHONE_RESTORE_TEST")=="1":
+            import shutil
+            root=Path(hass.config.config_dir)
+            await asyncio.to_thread(shutil.copyfile,root/".storage"/"kids_phone.household",root/".restore-snapshot")
         await step(b,"profileSwitch",weekend=90)
         await admin("switch_approve",child="B",expectedId=rule,expectedRevision=revision,
                     reviewId=review["reviewId"])

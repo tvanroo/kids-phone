@@ -18,7 +18,7 @@ def phone():
 
     def sync(apps, **status):
         status.setdefault("revision", home.state["revision"])
-        home.phone(device, key, {"status": dict(status, apps=apps)})
+        return home.phone(device, key, {"status": dict(status, apps=apps)})
 
     def read(user="parent"):
         return home.admin(user, "read", {})["devices"][device]
@@ -54,7 +54,7 @@ def test_revision_change_hides_old_report_until_current_sync(phone):
     home.admin("parent", "profile", dict(name="Young Kids", settings={"apps":{"org.example.reader":"hide"}}))
     assert read()["requestedApps"]["org.example.reader"] == "hide"
     assert "apps" not in read()["status"]
-    for bad in (revision, revision+2, True, str(revision+1), None):
+    for bad in (revision, True, str(revision+1), None):
         sync(report, revision=bad)
         assert "apps" not in read()["status"]
     sync({"org.example.reader": "hidden"})
@@ -129,3 +129,13 @@ def test_network_report_and_child_override(phone):
     sync({}, owner=True, vpnConfigured="yes", networkJournal=1)
     assert "networkJournal" not in read()["status"]
     assert "vpnConfigured" not in read()["status"]
+
+def test_ahead_report_blocks_delivery_even_after_revision_catches_up(phone):
+    home, device, sync, read = phone
+    revision = home.state["revision"]
+    assert sync({}, revision=revision+1) == {"restoreHold":True}
+    assert read()["rollbackDetected"] and read()["status"] == {"revision":revision+1}
+    for _ in range(2):
+        home.admin("parent", "family", {"numbers":[]})
+    assert sync({"org.example.reader":"allowed"}) == {"restoreHold":True}
+    assert read()["rollbackDetected"] and "apps" not in read()["status"]

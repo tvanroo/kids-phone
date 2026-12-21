@@ -97,13 +97,13 @@ async def instance(root,claim=True,with_reminder=False,installer=None):
             ws=await connect(parent)
             guest=await connect(helper)
             count=0
-            async def call(op, *, denied=False, as_guest=False, **args):
+            async def call(op, *, denied=False, as_guest=False, owner_denied=False, **args):
                 nonlocal count
                 count+=1
                 channel=guest if denied or as_guest else ws
                 await channel.send_json(dict(id=count,type="kids_phone/manage",op=op,args=args))
                 result=await channel.receive_json(timeout=10)
-                assert result["id"]==count and result["success"]!=denied
+                assert result["id"]==count and result["success"]!=(denied or owner_denied)
                 return result.get("result")
             print("Stage WebSocket",flush=True)
             await call("read",denied=True)
@@ -146,7 +146,7 @@ async def reminder(hass):
     print("PASS documented request reminder",flush=True)
 
 
-async def run(root,second=False,android=False):
+async def run(root,second=False,android=False,restoring=False):
     if not second:
         _, archive = await asyncio.to_thread(integration,ROOT)
         if os.environ.get("KIDS_PHONE_ZIP"):
@@ -158,7 +158,7 @@ async def run(root,second=False,android=False):
     async with instance(root,with_reminder=not android) as (hass,call,ca,port):
         if android:
             run_id=await asyncio.to_thread((root/".android-pair-test").read_text)
-            await exercise(hass,call,ca,port,run_id,second)
+            await exercise(hass,call,ca,port,run_id,second,restoring)
         elif not second:
             await reminder(hass)
             await call("child",name="Test",profile="Young Kids")
@@ -243,11 +243,11 @@ if __name__=="__main__":
             for mode in ("setup","restart"):
                 subprocess.run([sys.executable,__file__,tmp,mode],check=True,timeout=90)
     else:
-        if len(sys.argv)!=3 or sys.argv[2] not in {"android","android-resume","setup","restart"}:
+        if len(sys.argv)!=3 or sys.argv[2] not in {"android","android-resume","android-restore","setup","restart"}:
             raise ValueError("Run without arguments")
         target=Path(sys.argv[1]).resolve()
-        android=sys.argv[2] in {"android","android-resume"}
-        second=sys.argv[2] in {"restart","android-resume"}
+        android=sys.argv[2] in {"android","android-resume","android-restore"}
+        second=sys.argv[2] in {"restart","android-resume","android-restore"}
         marker=target/(".android-pair-test" if android else ".kids-phone-test")
         if second:
             if not marker.is_file(): raise ValueError("Unknown test directory")
@@ -257,4 +257,4 @@ if __name__=="__main__":
             marker.write_text(secrets.token_hex(8) if android else "")
         if android:
             from test_pairing import exercise
-        asyncio.run(run(target,second,android))
+        asyncio.run(run(target,second,android,sys.argv[2]=="android-restore"))

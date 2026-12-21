@@ -1389,3 +1389,151 @@ test("profile automation controls and phone reports require full access and a vi
     assert.equal(calls[1][1].expectedAutomatic,true);
   }
 });
+
+test("restore hold isolates saved policy review until the marker is moved and owner confirms",async()=>{
+  const hold={session:"b".repeat(32),revision:8,phones:2,marker:true,
+    profiles:{Primary:{apps:{"org.example.book":"allow"},dns:"resolver.example.org"}},
+    children:{"<i>Demo</i>":{profile:"Primary",numbers:["+1"+"2025550101"],overrides:{weekday:25}}},
+    family:["+1"+"2025550100"]};
+  const {root,input,click,calls}=await render({restoreHold:hold,setup:true,recovery:true});
+  const main=root.querySelector("main");
+  assert.equal(main.querySelector("i"),null);
+  for(const text of ["Review restored household","<i>Demo</i>","Weekday minutes · 25","resolver.example.org",
+    "org.example.book · allow",...hold.family,...hold.children["<i>Demo</i>"].numbers,"kids_phone_restore"])
+    assert.ok(main.textContent.includes(text));
+  assert.doesNotMatch(main.textContent,/Recover full access|Designate me|Save child|Resume household/);
+  assert.equal(main.textContent.includes(hold.session),false);
+  hold.marker=false;
+  await click("Refresh status");
+  root.ownerDocument.defaultView.confirm=()=>true;
+  await click("Resume household");
+  assert.equal(calls.length,0);
+  input("I reviewed").checked=true;
+  root.ownerDocument.defaultView.confirm=()=>false;
+  await click("Resume household");
+  assert.equal(calls.length,0);
+  let prompt;
+  root.ownerDocument.defaultView.confirm=text=>{prompt=text;return true};
+  await click("Resume household");
+  assert.match(prompt,/sole parent/);
+  assert.match(prompt,/separate verification/);
+  assert.deepEqual(calls,[["restore_resume",{session:hold.session,expectedRevision:8,confirm:true}]]);
+});
+
+test("restore confirmation binds one phone and revision and clears the private input",async()=>{
+  const device="a".repeat(24)+"fedc1234";
+  const data={rights:["manage"],revision:9,devices:{},permissions:{},children:{},profiles:{},
+    restorePhones:{[device]:{child:"Demo",revision:12,expires:Date.now()/1000+100,attempts:0},
+      waiting:{child:"Other",revision:0,expires:0,attempts:0}}};
+  const {calls,click,input,root}=await render(data);
+  const entry=input("Restore code");
+  assert.equal(entry.type,"password");
+  assert.equal(entry.autocomplete,"off");
+  assert.equal(root.querySelectorAll('input[type="password"]').length,1);
+  assert.match(root.textContent,/Phones awaiting restore/);
+  assert.match(root.textContent,/Phone policy · 12 · Server policy · 9/);
+  assert.match(root.textContent,/Waiting for a fresh code/);
+  entry.value="bad";
+  await click("Confirm restored phone");
+  assert.equal(entry.value,"");
+  assert.match(root.textContent,/No attempt was used/);
+  entry.value="FEDCBA98";
+  root.ownerDocument.defaultView.confirm=()=>false;
+  await click("Confirm restored phone");
+  assert.equal(entry.value,"");
+  assert.equal(calls.length,0);
+  let message;
+  root.ownerDocument.defaultView.confirm=text=>{message=text;return true};
+  const original=root.host.h.callWS;
+  root.host.h.callWS=async msg=>{
+    const result=await original(msg);
+    return msg.op==="restore_confirm"?{ok:false,remaining:1}:result;
+  };
+  entry.value="FEDCBA98";
+  await click("Confirm restored phone");
+  assert.match(message,/Demo · fedc1234/);
+  assert.match(message,/across the household/);
+  assert.equal(entry.value,"");
+  assert.match(root.textContent,/Attempts left · 1/);
+  assert.doesNotMatch(root.textContent,/fedcba98/i);
+  assert.deepEqual(calls,[["restore_confirm",{device,code:"fedcba98",expectedRevision:9}]]);
+  data.restorePhones[device].expires=0;
+  entry.value="FEDCBA98";
+  await click("Confirm restored phone");
+  assert.match(root.textContent,/Code expired/);
+  assert.equal(calls.length,1);
+  data.restorePhones[device].expires=Date.now()/1000+100;
+  root.host.h.callWS=async msg=>msg.op==="restore_confirm"?{ok:false,remaining:0}:await original(msg);
+  entry.value="1234abcd";
+  await click("Confirm restored phone");
+  assert.ok(entry.disabled);
+  assert.match(root.textContent,/Three attempts used/);
+  data.restorePhones[device].attempts=3;
+  await click("Refresh status");
+  assert.match(root.textContent,/Three attempts used/);
+  assert.doesNotMatch(root.textContent,/Confirm restored phone/);
+  delete data.restorePhones;
+  await click("Refresh status");
+  assert.doesNotMatch(root.textContent,/Phones awaiting restore|Restore code|Confirm restored phone/);
+});
+
+test("verified restore prompts for on-device checks and leaves other held phones visible",async()=>{
+  const data={rights:["manage"],revision:10,devices:{},permissions:{},children:{},profiles:{},
+    restorePhones:{phone:{child:"Demo",revision:13,expires:Date.now()/1000+100,attempts:0},
+      waiting:{child:"Other",revision:0,expires:0,attempts:0}}};
+  const {click,input,root}=await render(data);
+  root.ownerDocument.defaultView.confirm=()=>true;
+  root.host.h.callWS=async ({op})=>{
+    if(op==="read")return data;
+    assert.equal(op,"restore_confirm");
+    delete data.restorePhones.phone;
+    return {ok:true};
+  };
+  input("Restore code").value="1234aaaa";
+  await click("Confirm restored phone");
+  assert.match(root.textContent,/Restored phone confirmed/);
+  assert.match(root.textContent,/Other · waiting/);
+  assert.doesNotMatch(root.textContent,/Confirm restored phone/);
+});
+
+test("discard requires explicit confirmation and targets only the named restored registration",async()=>{
+  const device="a".repeat(24)+"deadbeef";
+  const data={rights:["manage"],revision:10,devices:{},permissions:{},children:{},profiles:{},
+    restorePhones:{[device]:{child:"Retired",revision:0,expires:0,attempts:0},
+      active:{child:"Other",revision:13,expires:Date.now()/1000+100,attempts:0},
+      locked:{child:"Locked",revision:12,expires:Date.now()/1000+100,attempts:3}}};
+  const {click,root}=await render(data);
+  const buttons=()=>[...root.querySelectorAll("button")].filter(b=>b.textContent==="Discard restored registration");
+  assert.equal(buttons().length,3);
+  let prompt;
+  root.ownerDocument.defaultView.confirm=message=>{prompt=message;return false};
+  const submitted=[];
+  root.host.h.callWS=async ({op,args})=>{
+    if(op==="read")return data;
+    submitted.push([op,JSON.parse(JSON.stringify(args))]);
+    delete data.restorePhones[args.device];
+    return {ok:true};
+  };
+  await click("Discard restored registration");
+  assert.match(prompt,/Retired · deadbeef/);
+  assert.match(prompt,/permanently blocks future sync/);
+  assert.match(prompt,/Restrictions stay on the phone/);
+  assert.match(prompt,/cannot pair with a fresh QR/);
+  assert.deepEqual(submitted,[]);
+  root.ownerDocument.defaultView.confirm=()=>true;
+  await click("Discard restored registration");
+  assert.deepEqual(submitted,[["restore_discard",{device,expectedRevision:10,confirm:true}]]);
+  assert.equal(buttons().length,2);
+  assert.doesNotMatch(root.textContent,/Retired · deadbeef/);
+  assert.match(root.textContent,/Other · active/);
+  assert.match(root.textContent,/Locked · locked/);
+  assert.match(root.textContent,/Confirm restored phone/);
+});
+
+test("a rollback warning replaces ordinary device controls after a newer phone report",async()=>{
+  const device={child:"Demo",confirmed:true,rollbackDetected:true,status:{revision:8}};
+  const {root}=await render({rights:["devices"],devices:{phone:device},children:{},revision:9});
+  assert.match(root.textContent,/Sync blocked.*reported policy 8.*backup restore/);
+  assert.doesNotMatch(root.textContent,/Agent report ·|saved revision matches/);
+  assert.match(root.textContent,/Revoke access/);
+});

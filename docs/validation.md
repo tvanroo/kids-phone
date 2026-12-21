@@ -35,6 +35,12 @@ For an independent clean install and restart check, run `.venv/bin/python tests/
 
 The two-emulator run passed. It verified refusal of a reused QR, separate pairing, parent confirmation, family approval delivery, a profile change with a preserved sibling override, one-time application of an approved parent session, and continued access for the other phone after revocation. The disconnected device retained its cached policy.
 
+## Server rollback while Android stays enrolled
+
+Run the two-phone test with `KIDS_PHONE_RESTORE_TEST=1` and `KIDS_PHONE_PAIR_TEST=1` using the current packaged pair and ZIP. Run separately from platform replacement. A third server process restores a saved household from before a protected profile change and revocation. The test exercises the real agent request in a synthetic parent session, confirms the selected phone over the owner WebSocket, checks policy advancement and fresh messaging periods, discards the retired registration and verifies its sync remains denied. It does not interactively type a PIN or inspect actual retained SMS.
+
+Run `tests/restore_home.py` and `tests/browser_restore.py` separately as described in [deployment](../DEPLOYMENT.md#reproduce-the-server-tests). These exercise a disposable household store and owner login. A complete Home Assistant backup with restored user credentials, a physical phone and a production network remain untested.
+
 ## Device Owner network test
 
 A disposable API 36 emulator verified that changes require parent access, rejected a host differing from the saved policy, applied the Cloudflare Families Private DNS host, read back the strict mode and DNS/VPN settings restrictions, then restored automatic DNS. The opt-in NetworkTest requires a dedicated emulator provisioned with the test agent as Device Owner and the instrumentation argument networkTest set to yes.

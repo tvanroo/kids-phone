@@ -478,7 +478,7 @@ def change_install(state, user, args, now, field):
     require(type(args.get("expectedRevision")) is int and args["expectedRevision"] == state["revision"])
     require(type(args.get("device")) is str and args["device"] in state["devices"])
     device = state["devices"][args["device"]]
-    require(device["confirmed"])
+    require(device["confirmed"] and not device.get("rollbackDetected"))
     if "cancel" in args:
         require(set(args) == required | {"cancel","id"} and args["cancel"] is True)
         approval = current_install(state, device, effective(state,device["child"]), now, field)
@@ -546,6 +546,8 @@ class Household:
             for device,d in s["devices"].items():
                 if not d["confirmed"] and d["expires"]<=now: continue
                 info={k:d.get(k) for k in ("child","confirmed","last","status")}
+                if d.get("rollbackDetected"):
+                    info["rollbackDetected"]=True
                 status=d.get("status")
                 if status is not None:
                     info["status"]=reported_settings(status)
@@ -765,6 +767,10 @@ class Household:
         now=int(time.time())
         require(re.fullmatch("[a-f0-9]{32}",device) and re.fullmatch("[a-f0-9]{64}",key))
         require(isinstance(body,dict))
+        if "restoreHold" in s or device in s.get("restorePending", {}):
+            from .restore import phone
+            return phone(s, device, key, body)
+        require("restoreCode" not in body)
         if "platformClaim" in body or "apkClaim" in body:
             kind="platformClaim" if "platformClaim" in body else "apkClaim"
             require(set(body)<={kind,"status"})
@@ -799,7 +805,17 @@ class Household:
         d["last"]=now
         status=body.get("status",{})
         require(type(status) is dict)
-        d["status"]=reported_settings(status)
+        reported=reported_settings(status)
+        if d.get("rollbackDetected") or reported.get("revision",0)>s["revision"]:
+            # Never auto-resume by editing the server until its revision catches up.
+            # One authenticated phone cannot place the rest of the household on hold.
+            if not d.get("rollbackDetected"):
+                d.update(rollbackDetected=True,status={"revision":reported["revision"]})
+                s["requests"]={k:v for k,v in s["requests"].items() if v["device"]!=device}
+                for field in INSTALL_FIELDS:
+                    d.pop(field,None)
+            return {"restoreHold":True}
+        d["status"]=reported
         reward=status.get("activeReward")
         if isinstance(reward,str) and re.fullmatch("[0-9a-f]{32}",reward):
             d["rewardReceipt"]=reward

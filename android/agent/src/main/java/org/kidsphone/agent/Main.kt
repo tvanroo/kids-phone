@@ -61,6 +61,12 @@ private fun derive(pin:String,salt:String):String {
 class Main:ComponentActivity(){
     private val io=Executors.newSingleThreadExecutor()
     private var status by mutableStateOf("Test devices only")
+    private var confirmationStart=-1L
+    private fun confirmationVisible()=foreground && active() && confirmationStart==prefs().getLong("start",0)
+    private val sessionListener=SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
+        if((key=="start" || key=="minutes" || key=="boot") && status.startsWith("Confirm ") && !confirmationVisible())
+            status="Unlock for a replacement code"
+    }
     private var foreground=false
     private var visibilityEpoch=0L
     private var busy by mutableStateOf(false)
@@ -146,21 +152,29 @@ class Main:ComponentActivity(){
         if(busy)return
         busy=true
         val epoch=visibilityEpoch
+        val start=prefs().getLong("start",0)
+        if(status.startsWith("Confirm "))status="Checking…"
         io.execute {
             val result=runCatching(work).getOrDefault("Check setup or input and retry")
             runOnUiThread {
-                status=if(result.startsWith("Confirm ") && (!foreground || epoch!=visibilityEpoch || !active()))
+                confirmationStart=start
+                status=if(result.startsWith("Confirm ") && (epoch!=visibilityEpoch || !confirmationVisible()))
                     "Sync or unlock for a replacement code" else result
                 busy=false
                 version++
             }
         }
     }
-    override fun onDestroy(){io.shutdown();super.onDestroy()}
+    override fun onDestroy(){
+        prefs().unregisterOnSharedPreferenceChangeListener(sessionListener)
+        io.shutdown()
+        super.onDestroy()
+    }
     override fun onCreate(b:Bundle?){
         super.onCreate(b)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val pref=prefs()
+        pref.registerOnSharedPreferenceChangeListener(sessionListener)
         getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(72,ComponentName(this,SyncJob::class.java))
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(15*60*1000L).build())
         setContent {
@@ -171,8 +185,16 @@ class Main:ComponentActivity(){
             LaunchedEffect(Unit){
                 while(true){
                     kotlinx.coroutines.delay(1000)
-                    if(!active() && status.startsWith("Confirm "))status="Unlock for a replacement code"
+                    if(status.startsWith("Confirm ") && !confirmationVisible())status="Unlock for a replacement code"
                     version++
+                }
+            }
+            if(status.startsWith("Confirm ")) {
+                LaunchedEffect(confirmationStart) {
+                    val end=confirmationStart+pref.getInt("minutes",0)*60000L
+                    kotlinx.coroutines.delay((end-SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+                    if(status.startsWith("Confirm ") && !confirmationVisible())
+                        status="Unlock for a replacement code"
                 }
             }
             version
@@ -182,7 +204,7 @@ class Main:ComponentActivity(){
                     Text("Kids Phone",style=MaterialTheme.typography.headlineLarge)
                     Text(if(owner())"Device Owner · experimental" else "Ordinary install · limited protection")
                     Text(if(active()) "Parent mode" else "Kids mode")
-                    if(!status.startsWith("Confirm ") || active())Text(status)
+                    if(!status.startsWith("Confirm ") || confirmationVisible())Text(status)
                     KioskSupervisor(this@Main).warning()?.let { Text(it) }
                     if(!active()){
                         OutlinedTextField(pin,{pin=it},label={Text(if(setup)"Set recovery PIN (8–16 digits)" else "Recovery PIN")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
@@ -202,6 +224,10 @@ class Main:ComponentActivity(){
                             OutlinedButton(enabled=!busy,onClick={task{restartPairing()}}){Text("Restart pairing")}
                         }
                         Button(enabled=!busy,onClick={task{sync()}}){Text("Sync now")}
+                        if(active() && pref.contains("policy")){
+                            Text("After restoring a Home Assistant backup, use this code only in the owner’s recovery panel.")
+                            OutlinedButton(enabled=!busy,onClick={task{requestRestoreCode()}}){Text("Get restore code")}
+                        }
                         if(!active() && pref.contains("policy")){
                             if(policy().installRule()!=null) InstallationRequests()
                             if(policy().appRule()!=null) AppRequests()

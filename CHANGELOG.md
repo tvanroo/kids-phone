@@ -14,6 +14,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- A marked backup restore holds phone access until owner review and individual confirmation in parent mode. The panel can discard retired registrations. Restored approvals, automation rules and old SMS approval periods are retired. Phones reporting a newer policy than the server stop syncing and show a dashboard warning.
+
 - A one-time Home Assistant profile action compares effective settings after child overrides. Parents can review the exact changes, cancel an action and check phone reports. The low battery example starts disabled.
 
 - Parents can arm one extra shared time reward for one phone and trigger it through Home Assistant. The panel shows the selected phone, local report and cancellation controls. Repeated triggers cannot extend the window.

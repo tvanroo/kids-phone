@@ -168,13 +168,25 @@ internal fun Context.renewConfirmation():String {
     }
 }
 
-private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:String?=null, renew:Boolean=false, platform:String?=null,schedule:String?=null,contact:String?=null,app:String?=null,install:String?=null):String {
-    require(listOfNotNull(qr,request,extra,claim,platform,schedule,contact,app,install).size<=1)
+internal fun Context.requestRestoreCode():String {
+    val start=prefs().getLong("start",0)
+    check(active())
+    return synchronized(transportLock) {
+        check(active() && prefs().getLong("start",0)==start &&
+            prefs().contains("hosts") && prefs().contains("policy"))
+        exchange(null,null,null,restoreStart=start)
+    }
+}
+
+private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:String?=null, renew:Boolean=false, platform:String?=null,schedule:String?=null,contact:String?=null,app:String?=null,install:String?=null,
+                             restoreStart:Long?=null):String {
+    require(listOfNotNull(qr,request,extra,claim,platform,schedule,contact,app,install,restoreStart).size<=1)
     if(extra!=null && (extra!=timeRequest() || active())) return "Time request expired"
     val pref=prefs()
     val sessionStart=pref.getLong("start",0)
     if(request!=null && pendingRequest()!=request) return "Approval request expired"
     val message=JSONObject()
+    if(restoreStart!=null)message.put("restoreCode",true)
     if(renew)message.put("renewConfirmation",true)
     if(platform!=null)message.put("platformClaim",platform)
     if(claim!=null)message.put("apkClaim",claim)
@@ -271,7 +283,11 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             val body=message.toString().toByteArray()
             con.doOutput=true
             con.setFixedLengthStreamingMode(body.size)
+            if(restoreStart!=null && (!active() || pref.getLong("start",0)!=restoreStart))
+                return "Parent session ended"
             con.outputStream.use{it.write(body)}
+            if(restoreStart!=null && con.responseCode==403)
+                return "Restore code unavailable. Check the recovery status in Home Assistant."
             if(con.responseCode==403 && !pref.contains("policy")) {
                 // An earlier endpoint may have consumed the ticket before its reply was lost.
                 rejected++
@@ -279,6 +295,18 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             }
             if(con.responseCode!=200) continue
             val data=JSONObject(con.inputStream.bufferedReader().use{it.readText()})
+            // A hold is authoritative across both addresses. Never apply a policy,
+            // grant or unlock while the recovered server is waiting for verification.
+            if(data.has("restoreHold") || restoreStart!=null) {
+                val code=data.opt("confirmation") as? String
+                if(data.opt("restoreHold")==true && restoreStart!=null &&
+                    code!=null && code.matches(Regex("[0-9a-f]{8}")) &&
+                    active() && pref.getLong("start",0)==restoreStart)
+                    return "Confirm $code for phone "+id.takeLast(8)+" in Home Assistant recovery, then sync."
+                return if(data.opt("restoreHold")==true)
+                    "Restore pending. Keeping saved restrictions. Ask a parent to check Home Assistant."
+                else "Restore unavailable. Keeping saved restrictions."
+            }
             if(data.optBoolean("pending")) {
                 if((qr!=null || renew) && active() && pref.getLong("start",0)==sessionStart && data.has("confirmation"))
                     return "Confirm "+data.getString("confirmation")+" for phone "+id.takeLast(8)+" in Home Assistant, then sync."

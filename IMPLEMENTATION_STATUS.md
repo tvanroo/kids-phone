@@ -38,7 +38,7 @@
 | 32 | Automations | Opt-in reminders and parent-authorized pauses for one optional app or all optional apps, plus single-use shared time rewards for a selected phone. Pauses and rewards each allow one activation per child per 24 hours. Profile switches compare effective settings and hold protected changes for a parent. | Test long offline gaps, power saving and recovery of saved automations during backup restore. |
 | 33 | Updates | [Paired update](docs/platform-updates.md) approval, signer and hash checks, one-use online claim, Android multi-package installation and version readback | Android 16 ordinary consent tested. Android 12 and 12L require Device Owner for paired submission. Verify other installers, interrupted commits and migration recovery. |
 | 34 | Compliance | Requested and cached revisions, settings, roles, freshness, recent administrative actions and paired update drift with recovery steps | Add device-specific enforcement drift checks across app and network settings. |
-| 35 | Recovery | Offline PIN, manual network and kiosk release, server revocation | Demonstrate offline recovery, full unenrollment, replacement, supported repair and server rollback. |
+| 35 | Recovery | Offline PIN, manual network and kiosk release, revocation, isolated marked server restore, owner review and per-phone reconnection with fresh messaging periods | Verify full backup recovery, offline parent access on hardware, unenrollment, lost device proof and replacement. |
 
 ## Release decision
 

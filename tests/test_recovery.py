@@ -81,3 +81,98 @@ async def test_owner_recovery(tmp_path):
         assert not h.tickets
         audit = [e for e in h.state["events"] if e["operation"] == "recover"]
         assert len(audit) == 1 and audit[0]["actor"] == owner.id
+
+
+@pytest.mark.asyncio
+async def test_restore_codes_are_scoped_and_expire_permanently(tmp_path, monkeypatch):
+    pytest.importorskip("homeassistant")
+    from secrets import token_hex
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.storage import Store
+    from custom_components.kids_phone import async_setup_entry, restore
+    from custom_components.kids_phone.policy import Household, digest, initial
+
+    hass = HomeAssistant(str(tmp_path))
+    owner = SimpleNamespace(id="owner", is_owner=True, is_active=True, system_generated=False)
+    admin = SimpleNamespace(id="admin", is_owner=False, is_active=True, system_generated=False)
+    users = {user.id:user for user in (owner,admin)}
+    previous = Household(initial(admin.id))
+    previous.admin(admin.id,"child",dict(name="Demo",profile="Young Kids"))
+    device, proof = token_hex(16), token_hex(32)
+    previous.state["devices"][device] = dict(confirmed=True,child="Demo",keyHash=digest(proof))
+    await Store(hass,1,"kids_phone.household",private=True).async_save(previous.state)
+    marker = tmp_path/"kids_phone_restore"
+    marker.touch()
+    http = MagicMock(async_register_static_paths=AsyncMock())
+    auth = MagicMock(async_get_user=AsyncMock(side_effect=users.get),async_get_users=AsyncMock(return_value=list(users.values())))
+    with patch.object(type(hass),"auth",auth,create=True), \
+         patch.object(type(hass),"http",http,create=True), \
+         patch("homeassistant.helpers.entity_registry.async_get", return_value=MagicMock()), \
+         patch("homeassistant.components.panel_custom.async_register_panel",new_callable=AsyncMock), \
+         patch("homeassistant.components.websocket_api.async_register_command") as ws:
+        assert await async_setup_entry(hass,None)
+        home = hass.data["kids_phone"]
+        clock = [1800000000]
+        monkeypatch.setattr(restore.time,"time",lambda: clock[0])
+
+        async def dispatch(op="read", actor=owner, denied=False, **args):
+            conn=MagicMock(user=actor)
+            await ws.call_args.args[1].__wrapped__(hass,conn,dict(id=1,op=op,args=args))
+            assert conn.send_error.called == denied
+            if not denied:
+                return conn.send_result.call_args.args[1]
+
+        await dispatch(actor=admin,denied=True)
+        held=await dispatch()
+        assert await dispatch("access")=={"accessStamp":held["accessStamp"]}
+        marker.rename(tmp_path/"used")
+        info=held["restoreHold"]
+        resume=dict(session=info["session"],expectedRevision=info["revision"],confirm=True)
+        await dispatch("restore_resume",denied=True,**(resume|{"confirm":1}))
+        await dispatch("restore_resume",denied=True,**(resume|{"session":token_hex(16)}))
+        with patch.object(Store,"async_save",side_effect=OSError):
+            await dispatch("restore_resume",denied=True,**resume)
+        assert home.phone(device,proof,{})=={"restoreHold":True}
+        await dispatch("restore_resume",**resume)
+        args=dict(device=device,expectedRevision=home.state["revision"])
+        request={"restoreCode":True,"status":{"revision":30}}
+        def issue():
+            return home.phone(device,proof,request)["confirmation"]
+        with pytest.raises(ValueError):
+            home.phone(device,token_hex(32),request)
+        with pytest.raises(ValueError):
+            home.phone(device,proof,{"restoreCode":True,"status":{"revision":True}})
+        first=issue()
+        assert digest(first) not in str(await dispatch())
+        clock[0]+=180
+        await dispatch("restore_confirm",denied=True,code=first,**args)
+        clock[0]-=30
+        await dispatch("restore_confirm",denied=True,code=first,**args)
+        second=issue()
+        clock[0]-=1
+        assert (await dispatch())["restorePhones"][device]["expires"]==0
+        clock[0]+=1
+        await dispatch("restore_confirm",denied=True,code=second,**args)
+        for remaining in (2,1,0):
+            code=issue()
+            wrong=("0" if code[0]!="0" else "1")+code[1:]
+            assert (await dispatch("restore_confirm",code=wrong,**args))["remaining"]==remaining
+        with pytest.raises(ValueError):
+            issue()
+        await dispatch("restore_confirm",denied=True,code=code,**args)
+        clock[0]+=181
+        code=issue()
+        await dispatch("family",numbers=[])
+        args["expectedRevision"]+=1
+        assert (await dispatch())["restorePhones"][device]["expires"]==0
+        await dispatch("restore_confirm",denied=True,code=code,**args)
+        code=issue()
+        with patch.object(Store,"async_save",side_effect=OSError):
+            await dispatch("restore_confirm",denied=True,code=code,**args)
+        assert not home.state["devices"]
+        await dispatch("restore_discard",actor=admin,denied=True,confirm=True,**args)
+        await dispatch("restore_discard",denied=True,confirm=1,**args)
+        await dispatch("restore_discard",confirm=True,**args)
+        await dispatch("restore_confirm",denied=True,code=code,**args)
+        with pytest.raises(KeyError):
+            home.phone(device,proof,{})

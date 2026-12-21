@@ -1,0 +1,209 @@
+"""Restore an earlier synthetic household while two phones keep their newer state."""
+import asyncio
+from io import BytesIO
+import multiprocessing
+import os
+from pathlib import Path
+import re
+import secrets
+import ssl
+import tempfile
+from zipfile import ZipFile
+
+import aiohttp
+from homeassistant.exceptions import HomeAssistantError
+
+from households import issue_ticket
+from live_home import COMPONENT, ROOT, instance, integration
+
+
+async def exercise(root, phase, fixture):
+    async with instance(root) as (hass, admin, ca, port):
+        owner = next(u for u in await hass.auth.async_get_users() if u.is_owner)
+        origin = f"https://127.0.0.1:{port}"
+        trust = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        trust.load_verify_locations(cadata=ca.cert_pem.bytes().decode())
+        first, second = fixture["keys"]
+        rules = fixture["rules"]
+        status = {"revision": fixture.get("newer", 0), "timeReward": True, "appPause": True}
+
+        async def trigger(service, denied=False):
+            try:
+                await hass.services.async_call("kids_phone", service, {"rule": rules[service]}, blocking=True)
+            except HomeAssistantError:
+                if not denied:
+                    raise
+            else:
+                assert not denied, "A restored automation could still run"
+
+        async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=trust)) as client:
+            async def phone(device, **body):
+                headers = {"X-Device": device, "X-Device-Proof": fixture["keys"][device]}
+                async with client.post(origin + "/api/kids_phone/sync", headers=headers,
+                                       json={"status": status, **body}, allow_redirects=False) as reply:
+                    assert reply.status == 200
+                    return await reply.json()
+
+            if phase == "snapshot":
+                await admin("child", name="Demo", profile="Young Kids", overrides={"weekday": 26})
+                await admin("family", numbers=["+1" + "2025550100"])
+                guest = next(u for u in await hass.auth.async_get_users() if u.name == "Test Guest")
+                await admin("permissions", user=guest.id, rights=["manage", "unlock"])
+                data = await admin("read")
+                revision = fixture["revision"] = status["revision"] = data["revision"]
+                for device in (first, second):
+                    ticket = await issue_ticket(admin, origin)
+                    reply = await phone(device, ticket=ticket)
+                    await admin("confirm", device=device, confirmation=reply["confirmation"])
+                    fixture["periods"] = (await phone(device))["policy"]["approvalPeriods"]
+                args = dict(child="Demo", expectedId="", expectedRevision=revision)
+                await admin("reward_arm", device=first, minutes=5, **args)
+                await admin("pause_rule", package="*", minutes=5, expectedUntil=0, **args)
+                await admin("switch_arm", target="Teens", expectedAutomatic=False, **args)
+                data = (await admin("read"))["children"]["Demo"]
+                rules.update(grant_reward=data["rewardRule"]["id"], pause_apps=data["pauseRule"]["id"],
+                             activate_profile=data["switchRule"]["id"])
+                # Include a previously granted parent session in the old backup.
+                request = fixture["request"] = secrets.token_hex(16)
+                assert (await phone(first, kind="unlock", request=request))["decision"]["state"] == "pending"
+                await admin("decision", id=request, approve=True, minutes=1)
+                return
+
+            if phase == "advance":
+                status["revision"] = fixture["revision"]
+                for service in rules:
+                    await trigger(service)
+                reply = await phone(first, kind="unlock", request=fixture["request"])
+                assert reply["decision"]["state"] == "approved"
+                assert "timeReward" in reply and "appPause" in reply
+                review = (await admin("read"))["children"]["Demo"]["switchRule"]
+                await admin("switch_approve", child="Demo", expectedId=review["id"],
+                            reviewId=review["reviewId"], expectedRevision=status["revision"])
+                await admin("revoke", device=second)
+                await admin("family", numbers=[])
+                await admin("family", numbers=["+1" + "2025550100"])
+                latest = (await phone(first))["policy"]
+                assert latest["approvalPeriods"] != fixture["periods"]
+                fixture["latestPeriods"] = latest["approvalPeriods"]
+                fixture["newer"] = latest["revision"]
+                assert fixture["newer"] >= fixture["revision"] + 3
+                return
+
+            for service in rules:
+                await trigger(service, denied=True)
+            held = {"restoreHold": True}
+            assert await phone(second) == held
+            if phase in ("hold", "resume"):
+                data = await admin("read")
+                assert set(data) == {"restoreHold", "accessStamp"}
+                hold = data["restoreHold"]
+                assert hold["revision"] == fixture["revision"] and hold["phones"] == 2
+                assert hold["children"]["Demo"]["profile"] == "Young Kids"
+                assert hold["marker"] == (phase == "hold")
+                assert await phone(first, request=fixture["request"], kind="unlock") == held
+                await admin("family", numbers=[], owner_denied=True)
+                await admin("claim", owner_denied=True)
+                args = dict(session=hold["session"], expectedRevision=hold["revision"], confirm=True)
+                await admin("restore_resume", denied=True, **args)
+                if phase == "hold":
+                    await admin("restore_resume", owner_denied=True, **args)
+                    fixture["holdSession"] = hold["session"]
+                    return
+                assert hold["session"] == fixture["holdSession"]
+                await admin("restore_resume", **args)
+                await admin("restore_resume", owner_denied=True, **args)
+                assert await phone(first) == held
+                challenge = await phone(first, restoreCode=True)
+                assert set(challenge) == {"restoreHold", "confirmation"} and challenge["restoreHold"]
+                code = challenge["confirmation"]
+                assert re.fullmatch("[a-f0-9]{8}", code)
+                data = await admin("read")
+                assert set(data["restorePhones"]) == {first, second} and not data["devices"]
+                assert data["restorePhones"][first]["revision"] == fixture["newer"]
+                args = dict(device=first, expectedRevision=data["revision"])
+                wrong = ("0" if code[0] != "0" else "1") + code[1:]
+                assert (await admin("restore_confirm", **args, code=wrong))["ok"] is False
+                await admin("restore_confirm", denied=True, **args, code=code)
+                assert (await admin("restore_confirm", **args, code=code))["ok"]
+                await admin("restore_confirm", owner_denied=True, **args, code=code)
+                assert await phone(second) == held
+                for service in rules:
+                    await trigger(service, denied=True)
+
+            data = await admin("read")
+            assert set(data["permissions"]) == {owner.id}
+            assert not data["requests"] and set(data["devices"]) == {first}
+            assert set(data["restorePhones"]) == {second}
+            assert all(not data["children"]["Demo"][key]["id"]
+                       for key in ("switchRule", "pauseRule", "rewardRule"))
+            reply = await phone(first)
+            assert all(k not in reply for k in ("timeReward", "appPause", "decision", "apkApproval",
+                                                "platformApproval", "timeGrant", "contactGrant"))
+            policy = reply["policy"]
+            assert policy["weekday"] == 26 and policy["weekend"] == 90
+            assert policy["revision"] > fixture["newer"]
+            periods = policy["approvalPeriods"]
+            assert periods.keys() == fixture["periods"].keys() and periods
+            assert periods not in (fixture["periods"], fixture["latestPeriods"])
+            if phase == "resume":
+                fixture["restored"] = policy
+            else:
+                assert policy == fixture["restored"]
+
+
+def worker(pipe, root, phase):
+    with pipe:
+        fixture = pipe.recv()
+        asyncio.run(exercise(root, phase, fixture))
+        pipe.send(fixture)
+
+
+def rehearse(directory):
+    root = directory / "isolated"
+    root.mkdir()
+    _, archive = integration(ROOT)
+    if "KIDS_PHONE_ZIP" in os.environ:
+        assert Path(os.environ["KIDS_PHONE_ZIP"]).read_bytes() == archive
+    with ZipFile(BytesIO(archive)) as bundle:
+        bundle.extractall(root / COMPONENT)
+    fixture = {"keys": {secrets.token_hex(16): secrets.token_hex(32) for _ in range(2)}, "rules": {}}
+
+    def launch(phase):
+        nonlocal fixture
+        # Keep synthetic phone proofs out of arguments, logs and backup files.
+        ctx = multiprocessing.get_context("spawn")
+        parent, child = ctx.Pipe()
+        process = ctx.Process(target=worker, args=(child, root, phase))
+        process.start()
+        child.close()
+        try:
+            with parent:
+                parent.send(fixture)
+                if not parent.poll(120):
+                    raise TimeoutError("Isolated restore phase timed out")
+                fixture = parent.recv()
+        finally:
+            process.join(15)
+            if process.is_alive():
+                process.terminate()
+                process.join()
+        assert process.exitcode == 0
+        print("PASS isolated restore", phase, flush=True)
+
+    store = root / ".storage" / "kids_phone.household"
+    marker = root / "kids_phone_restore"
+    launch("snapshot")
+    backup = store.read_bytes()
+    launch("advance")
+    assert store.read_bytes() != backup
+    store.write_bytes(backup)
+    marker.touch()
+    launch("hold")
+    marker.rename(directory / "consumed-marker")
+    launch("resume")
+    launch("restart")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp:
+        rehearse(Path(temp))

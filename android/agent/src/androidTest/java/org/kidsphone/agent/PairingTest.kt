@@ -147,6 +147,37 @@ class PairingTest {
                         it.write(status.substringAfter("Confirm ").substringBefore(" ").toByteArray())
                     }
                 }
+                "restoreHeld" -> {
+                    val saved=c.policy().toString()
+                    val proof=prefs.getString("proof",null)
+                    check(proof!=null && prefs.contains("policy") && !c.active())
+                    check(c.sync().startsWith("Restore pending."))
+                    check(runCatching { c.requestRestoreCode() }.isFailure)
+                    c.session(1)
+                    val status=try { c.requestRestoreCode() } finally { c.session(0) }
+                    check(status.startsWith("Confirm "))
+                    val code=status.substringAfter("Confirm ").substringBefore(" ")
+                    check(code.matches(Regex("[0-9a-f]{8}")))
+                    val held=c.sync()
+                    check(held.startsWith("Restore pending.") && !held.contains(code))
+                    check(!c.active() && saved==c.policy().toString() && proof==prefs.getString("proof",null))
+                    target.openFileOutput("fixture-confirm",0).use { it.write(code.toByteArray()) }
+                }
+                "restoreResumed" -> {
+                    val prior=c.policy()
+                    val periods=c.smsPeriods()
+                    val proof=prefs.getString("proof",null)
+                    check(!c.active() && c.sync().startsWith("Received policy"))
+                    val current=c.policy()
+                    check(current.getLong("revision")>prior.getLong("revision"))
+                    check(current.getInt("weekday")==fixture.getInt("weekday"))
+                    check(current.getInt("weekend")==fixture.getInt("weekend"))
+                    check(current.getJSONArray("numbers").toString()==prior.getJSONArray("numbers").toString())
+                    val updated=c.smsPeriods()
+                    check(periods.length()>0 && updated.length()==periods.length())
+                    for(number in periods.keys())check(periods.getLong(number)!=updated.getLong(number))
+                    check(proof==prefs.getString("proof",null) && !c.active())
+                }
                 "sync" -> {
                     check(c.sync().startsWith("Received policy"))
                     check(c.policy().getInt("weekday")==fixture.getInt("expected"))
