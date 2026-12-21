@@ -10,7 +10,7 @@ import org.junit.Test
 import org.kidsphone.schedulePause
 
 class ScheduleGrantTest {
-    @Test fun bindToPendingRequestAndLocalInterval() {
+    private fun fixture():ContextWrapper {
         val target=InstrumentationRegistry.getInstrumentation().targetContext
         check(android.os.Build.MODEL.contains("sdk") || android.os.Build.FINGERPRINT.contains("generic"))
         val c=object:ContextWrapper(target) {
@@ -19,6 +19,43 @@ class ScheduleGrantTest {
         }
         val pref=c.prefs()
         check(pref.edit().clear().commit())
+        return c
+    }
+
+    @Test fun extraMinutesNeedALiveRequestOnFirstDelivery() {
+        val c=fixture()
+        val pref=c.prefs()
+        val rule=JSONObject().put("enabled",true).put("expires",30).put("minutes",5)
+        c.applyPolicy(JSONObject().put("revision",1).put("schema",1).put("numbers",JSONArray())
+            .put("requests",JSONObject().put("time",rule)))
+        fun deliver(id:String) {
+            val grant=JSONObject().put("id",id).put("minutes",5).put("until",1300)
+            c.updateTime(JSONObject().put("serverTime",1000).put("timeGrant",grant),SystemClock.elapsedRealtime())
+        }
+        deliver(randomHex(16))
+        check(c.extraMinutes()==0)
+        for(key in listOf("timeBoot","timeDeadline","timeDay")) {
+            c.askForTime()
+            val id=requireNotNull(c.timeRequest())
+            check(pref.edit().remove(key).commit())
+            deliver(id)
+            check(c.extraMinutes()==0 && c.timeRequest()==null)
+        }
+        c.askForTime()
+        val id=requireNotNull(c.timeRequest())
+        deliver(id)
+        check(c.extraMinutes()==5 && c.timeRequest()==null)
+        val deadline=pref.getLong("bonusDeadline",0)
+        deliver(id)
+        check(c.extraMinutes()==5 && pref.getLong("bonusDeadline",0)<=deadline)
+        c.updateTime(JSONObject(),SystemClock.elapsedRealtime())
+        deliver(id)
+        check(c.extraMinutes()==0)
+    }
+
+    @Test fun bindToPendingRequestAndLocalInterval() {
+        val c=fixture()
+        val pref=c.prefs()
         val p=JSONObject().put("revision",1).put("schema",1).put("numbers",JSONArray())
             .put("weekdayStart","00:00").put("weekendStart","00:00").put("end","23:59")
             .put("requests",JSONObject().put("schedule",JSONObject().put("enabled",true)

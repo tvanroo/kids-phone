@@ -10,20 +10,22 @@ fun Context.timeRule()=policy().optJSONObject("requests")?.optJSONObject("time")
 fun Context.timeRequest():String? {
     val p=prefs()
     val now=SystemClock.elapsedRealtime()
-    if (p.getInt("timeBoot",-1)!=boot() || boot()<0 || now>=p.getLong("timeDeadline",0)) return null
+    if (p.getInt("timeBoot",-1)!=boot() || boot()<0 ||
+        p.getString("timeDay",null)!=LocalDate.now().toString() || now>=p.getLong("timeDeadline",0)) return null
     return p.getString("timeRequest",null)
 }
 
-fun Context.askForTime():String {
+fun Context.askForTime():String = synchronized(transportLock) {
     val rule=requireNotNull(timeRule())
     check(!active() && rule.getBoolean("enabled") && boot()>=0 && extraMinutes()==0)
     val id=timeRequest() ?: randomHex(16).also {
         val duration=rule.getInt("expires")
         require(duration in 1..1440)
         check(prefs().edit().putString("timeRequest",it).putInt("timeBoot",boot())
+            .putString("timeDay",LocalDate.now().toString())
             .putLong("timeDeadline",SystemClock.elapsedRealtime()+duration*60000L).commit())
     }
-    return sync(timeRequest=id)
+    sync(timeRequest=id)
 }
 
 fun Context.extraMinutes():Int {
@@ -46,7 +48,9 @@ internal fun Context.updateTime(data:JSONObject,started:Long) {
     val seconds=(grant?.optLong("until",0) ?: 0)-now
     val day=LocalDate.now().toString()
     val same=id==pref.getString("bonusId",null)
-    if(grant==null || rule?.optBoolean("enabled")!=true || now<=0 || boot()<0 ||
+    // A first delivery needs a live local request. Repeated delivery can only
+    // shorten an existing grant, including after an interrupted response.
+    if((!same && id!=timeRequest()) || grant==null || rule?.optBoolean("enabled")!=true || now<=0 || boot()<0 ||
         !id.matches(Regex("[a-f0-9]{32}")) || cap !in 1..1440 || minutes !in 1..cap ||
         seconds !in 1L..minutes*60L || (same && (pref.getInt("bonusBoot",-1)!=boot() ||
         pref.getString("bonusDay",null)!=day))) {

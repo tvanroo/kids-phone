@@ -4,6 +4,10 @@
 
 These changes describe development builds. No family deployment or production release is implied.
 
+### Fixed
+
+- The agent rejects first delivery of extra screen time if the local request expired, crossed midnight or belonged to a previous boot. A failed agent policy read leaves Home running with restricted defaults.
+
 ### Added
 
 - Children can ask to use optional apps during a single break, before opening or after bedtime. A parent can approve up to an hour for one phone. School rules and time budgets remain active.
