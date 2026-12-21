@@ -20,7 +20,8 @@ import java.time.ZonedDateTime
 class LiveBudgetTest {
     @Test fun foregroundCutoff() {
         val mode=InstrumentationRegistry.getArguments().getString("budgetTest")
-        assumeTrue(mode=="allow" || mode=="deny" || mode=="break" || mode=="package" || mode=="pause")
+        val external=mode=="package" || mode=="pause" || mode=="reward"
+        assumeTrue(mode=="allow" || mode=="deny" || mode=="break" || external)
         val i=InstrumentationRegistry.getInstrumentation()
         val c=i.targetContext
         check(Build.MODEL.contains("sdk") && c.owner())
@@ -34,13 +35,18 @@ class LiveBudgetTest {
         val dialer=requireNotNull(c.getSystemService(TelecomManager::class.java).defaultDialerPackage)
         check(prefs.edit().putBoolean("fixture",true).commit())
         // The instrumentation package is reserved. Exercise overrides on the optional :fixture APK.
-        val app=if(mode=="package" || mode=="pause") "org.example.kidsfixture" else i.context.packageName
+        val app=if(external) "org.example.kidsfixture" else i.context.packageName
         check(app!=c.packageName)
         val policy=JSONObject().put("schema",1).put("numbers",JSONArray())
             .put("revision",c.policy().optLong("revision")+1)
             .put("apps",JSONObject().put(app,"allow"))
             .put("weekdayStart","00:00").put("weekendStart","00:00").put("end","23:59:59")
             .put("weekday",1440).put("weekend",1440).put("individual",0)
+        if(mode=="reward") {
+            val rule=JSONObject().put("enabled",true).put("minutes",1)
+            policy.put("weekday",1).put("weekend",1).put("requests",JSONObject().put("time",rule))
+            check(c.budgetSeconds(policy,ZonedDateTime.now(),false).getValue(app)>30)
+        }
         if(mode=="allow" || mode=="package") {
             val used=86400L-c.budgetSeconds(policy,ZonedDateTime.now(),false).getValue(app)
             val cap=(used/60+1).toInt()
@@ -72,12 +78,15 @@ class LiveBudgetTest {
             check(dialer in dpm.getLockTaskPackages(admin))
             if(mode!="deny") {
                 check(app in dpm.getLockTaskPackages(admin))
-                val activity=ComponentName(app,if(mode=="package" || mode=="pause") "android.app.Activity"
+                val activity=ComponentName(app,if(external) "android.app.Activity"
                     else BudgetFixtureActivity::class.java.name)
-                c.startActivity(Intent().setComponent(activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    ActivityOptions.makeBasic().setLockTaskEnabled(true).toBundle())
+                fun openFixture() {
+                    c.startActivity(Intent().setComponent(activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        ActivityOptions.makeBasic().setLockTaskEnabled(true).toBundle())
+                }
+                openFixture()
                 val deadline=SystemClock.elapsedRealtime()+90000L
-                if(mode=="break" || mode=="package" || mode=="pause") {
+                if(mode=="break" || external) {
                     val opened=SystemClock.elapsedRealtime()+8000
                     while(i.uiAutomation.rootInActiveWindow?.packageName?.toString()!=app &&
                           SystemClock.elapsedRealtime()<opened) SystemClock.sleep(100)
@@ -92,6 +101,35 @@ class LiveBudgetTest {
                 }
                 while(app in dpm.getLockTaskPackages(admin) && SystemClock.elapsedRealtime()<deadline)
                     SystemClock.sleep(500)
+                if(mode=="reward") {
+                    // Start from a real, exhausted daily budget and deliver the last 20 seconds offline.
+                    check(app !in dpm.getLockTaskPackages(admin))
+                    check(c.budgetSeconds(policy,ZonedDateTime.now(),false).getValue(app)==0L)
+                    val reward=JSONObject().put("id",randomHex(16)).put("revision",policy.getLong("revision"))
+                        .put("minutes",1).put("until",1020)
+                    val response=JSONObject().put("serverTime",1000).put("timeReward",reward)
+                    c.applyPolicy(policy,response=response)
+                    check(c.extraMinutes()==1 && app in dpm.getLockTaskPackages(admin))
+                    val expiry=prefs.getLong("bonusDeadline",0)
+                    openFixture()
+                    val opened=SystemClock.elapsedRealtime()+8000
+                    while(i.uiAutomation.rootInActiveWindow?.packageName?.toString()!=app &&
+                          SystemClock.elapsedRealtime()<opened) SystemClock.sleep(100)
+                    check(i.uiAutomation.rootInActiveWindow?.packageName?.toString()==app)
+                    c.applyPolicy(policy,response=response)
+                    check(prefs.getLong("bonusDeadline",0)==expiry)
+                    while(SystemClock.elapsedRealtime()<expiry-500) {
+                        check(app in dpm.getLockTaskPackages(admin) && dialer in dpm.getLockTaskPackages(admin))
+                        SystemClock.sleep(250)
+                    }
+                    while(app in dpm.getLockTaskPackages(admin) && SystemClock.elapsedRealtime()<expiry+10000)
+                        SystemClock.sleep(250)
+                    check(c.activeReward()==null && c.extraMinutes()==0)
+                    val returned=SystemClock.elapsedRealtime()+8000
+                    while(i.uiAutomation.rootInActiveWindow?.packageName?.toString()!="org.kidsphone.launcher" &&
+                          SystemClock.elapsedRealtime()<returned) SystemClock.sleep(100)
+                    check(i.uiAutomation.rootInActiveWindow?.packageName?.toString()=="org.kidsphone.launcher")
+                }
                 if(mode!="pause") check(c.budgetSeconds(policy,ZonedDateTime.now(),false).getValue(app)==0L)
             }
             if(mode=="package") {

@@ -83,6 +83,12 @@ Both emulators were reinstalled from the same versioned debug bundle after an in
 
 A separate run of the packaged launcher with the emulator SMS role retained both synthetic texts. The child saw one, the parent saw both, and after approval the child saw the new text without the previously hidden one. The offline PIN test rejected an immediate retry after a failed check. It accepted the correct PIN after the full elapsed-time delay.
 
+## Single-use reward rehearsal
+
+Use the fresh disposable owner setup in the package-specific test below, substituting `-e budgetTest reward`. Run before other fixture usage. Wait for startup and SIM setup to settle first. A system prompt interrupting the fixture stops foreground accounting. If the initial minute times out, check the resumed activity and usage events before repeating on a settled device. The test spends a real one-minute shared allowance, checks the app is excluded, then supplies a local test response with 20 seconds left on a one-minute reward. It reopens the app, repeats the delivery and waits offline for the original deadline. Inspect the dialer eligibility, lock task state and return to the launcher. This test isolates Android enforcement. Run the paired test separately to verify delivery from Home Assistant and withdrawal on sync.
+
+The [household test](../tests/households.py) reuses a synthetic phone ID on two isolated servers and assigns two phones to one child on the first server. It also removes and restores a delegated parent's location right before attempting a zoned child's reward.
+
 ## Automated pause rehearsal
 
 Follow the package limit setup below on a fresh disposable owner emulator. Substitute `-e budgetTest pause` for the package mode. This delivers a pause with 20 seconds remaining to the real kiosk while its optional activity is open, then checks locked Home, continued dialer eligibility and offline restoration. The separate `org.kidsphone.agent.AppPauseTest` checks malformed deliveries, cancellation, repeated IDs and restart calculations. The paired test uses the actual Home Assistant action and two phone identities. Keep those ephemeral pairing runs separate from the standalone foreground fixture.

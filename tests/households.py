@@ -131,6 +131,26 @@ async def serve(pipe, minutes):
                     pipe.send(await zone_permissions(hass,admin,helper,origin))
                 elif op=="tracker_permissions":
                     pipe.send(await tracker_permissions(hass,admin,args["device"]))
+                elif op=="trigger_reward":
+                    from homeassistant.exceptions import HomeAssistantError
+                    try:
+                        await hass.services.async_call("kids_phone","grant_reward",args,blocking=True)
+                    except HomeAssistantError:
+                        pipe.send(False)
+                    else:
+                        pipe.send(True)
+                elif op=="withdraw_location":
+                    from homeassistant.auth.const import GROUP_ID_READ_ONLY
+                    await hass.auth.async_update_user(helper,group_ids=[GROUP_ID_READ_ONLY])
+                    rights=(await admin("read"))["rights"]
+                    await admin("permissions",user=helper.id,rights=rights)
+                    await admin("reward_arm",as_guest=True,**args)
+                    rule=(await admin("read"))["children"]["Demo"]["rewardRule"]["id"]
+                    await admin("permissions",user=helper.id,rights=[r for r in rights if r!="location"])
+                    await admin("permissions",user=helper.id,rights=rights)
+                    assert not (await admin("read"))["children"]["Demo"]["rewardRule"]["id"]
+                    await hass.auth.async_update_user(helper,group_ids=[])
+                    pipe.send(rule)
                 elif op=="delegate":
                     pipe.send(await admin("permissions",user=helper.id,rights=["manage","unlock"]))
                 elif op=="deactivate":
@@ -233,6 +253,27 @@ async def exercise():
             assert await limits()==[25,25,40]
             left("child",name="Demo",profile="Young Kids",overrides={"weekday":15})
             assert await limits()==[15,15,40]
+            # A rule must stay with its phone and server even when device IDs overlap.
+            revision=left("read")["revision"]
+            other_revision=right("read")["revision"]
+            report={"status":{"revision":revision,"timeReward":True}}
+            other_report={"status":{"revision":other_revision,"timeReward":True}}
+            await first(client,shared_id,a,report)
+            await first(client,extra_id,extra,report)
+            await second(client,shared_id,b,other_report)
+            args=dict(child="Demo",device=shared_id,minutes=5,expectedId="")
+            retired=right("withdraw_location",expectedRevision=other_revision,**args)
+            assert not right("trigger_reward",rule=retired)
+            left("reward_arm",expectedRevision=revision,**args)
+            reward=left("read")["children"]["Demo"]["rewardRule"]["id"]
+            assert not right("trigger_reward",rule=reward)
+            assert left("trigger_reward",rule=reward)
+            assert "timeReward" in await first(client,shared_id,a,report)
+            assert "timeReward" not in await first(client,extra_id,extra,report)
+            assert "timeReward" not in await second(client,shared_id,b,other_report)
+            until=left("read")["children"]["Demo"]["rewardRule"]["until"]
+            left("reward_cancel",child="Demo",expectedId=reward,until=until)
+            print("PASS one reward across two phones, overlapping household IDs and location withdrawal")
             # Even matching device and request IDs must use each server's own decision.
             request=secrets.token_hex(16)
             ask={"request":request,"kind":"unlock"}
