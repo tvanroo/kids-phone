@@ -133,7 +133,7 @@ def effective(state,child,*,legacy_wire=False):
     settings=child_settings(profile,c["overrides"],legacy_wire=legacy_wire)
     allowed=sorted(set(state["family"]+c["numbers"]))
     mode=settings.get("texting","approved")
-    if mode!="approved":
+    if mode!="approved" or child in state.get("textPlans",{}):
         settings["requests"]["contact"]["enabled"]=False
     if mode=="off":
         # Rotating the grant on return prevents skipped offline revisions from
@@ -164,15 +164,24 @@ def refresh_approval_periods(state):
 
 def attach_boundary(reply, lookup):
     policy=reply.get("policy",{})
+    permitted=set(policy.get("zones",[]))
+    if "textPlan" in policy:
+        selected={rule["zone"] for rule in policy["textPlan"]["rules"]}
+        reply["textBoundaries"]={z:value for z in selected & permitted
+                                 if (value:=zone_boundary(z,lookup))}
     zone=policy.get("school",{}).get("zone")
-    if not zone or zone not in policy.get("zones",[]): return
+    if zone and zone in permitted and (value:=zone_boundary(zone,lookup)):
+        reply["boundary"]=value
+
+
+def zone_boundary(zone,lookup):
     state=lookup(zone)
     if state is None or state.state in ("unknown","unavailable"): return
     attrs=state.attributes
     values={k:attrs.get(k) for k in ("latitude","longitude","radius")}
     if not all(type(v) in (int,float) and math.isfinite(v) for v in values.values()): return
     if abs(values["latitude"])>90 or abs(values["longitude"])>180 or values["radius"]<=0: return
-    reply["boundary"]=dict(id=zone,**values)
+    return dict(id=zone,**values)
 
 
 def report_health(last, now, minutes):
@@ -218,7 +227,7 @@ SMS_PERMISSIONS = frozenset({"smsRead", "smsReceive", "smsSend"})
 
 BOOLEAN_REPORTS = SMS_PERMISSIONS | frozenset({
     "owner", "sms", "home", "kiosk", "dns", "vpn", "networkJournal", "vpnConfigured", "usage",
-    "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "appMinutes", "appPause", "timeReward", "scheduleExceptions", "textingModes", "contactRequests", "appRequests", "installRequests",
+    "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "appMinutes", "appPause", "timeReward", "scheduleExceptions", "textPlans", "textingModes", "contactRequests", "appRequests", "installRequests",
 })
 
 
@@ -549,7 +558,7 @@ class Household:
         def missing(settings):
             return zone_exists and any(not zone_exists(z) for z in settings["zones"])
 
-        right={"directory":"contacts","companion":"devices","family":"contacts","profile":"profiles","child":"manage","pair":"devices",
+        right={"text_plan":"profiles","directory":"contacts","companion":"devices","family":"contacts","profile":"profiles","child":"manage","pair":"devices",
                "confirm":"devices","revoke":"devices","permissions":"manage","decision":"unlock",
                "platform_approval":"updates","apk_approval":"updates","update":"updates","preview":"profiles","reset":"profiles"}.get(op)
         if op=="read":
@@ -565,6 +574,13 @@ class Household:
                 visible={"profile":c["profile"]}
                 if "manage" in rights and "profiles" in rights: visible["overrides"]=c["overrides"]
                 if "contacts" in rights: visible["numbers"]=c["numbers"]
+                if {"contacts","profiles","location"}.issubset(rights):
+                    settings=effective(s,name)
+                    plan=s.get("textPlans",{}).get(name)
+                    prior={"zones":[r["zone"] for r in plan["rules"] if r["zone"]]} if plan else {}
+                    if not restricted(settings) and not restricted(prior):
+                        visible["textZones"]=settings["zones"]
+                        visible["textPlan"]=plan
                 response["children"][name]=visible
             now=int(time.time())
             for device,d in s["devices"].items():
@@ -666,6 +682,15 @@ class Household:
             kind=op.split("_")[0]
             change_install(s,user,args,now,kind+"Approval")
             if args.get("cancel"): op=kind+"_cancel"
+        elif op=="text_plan":
+            authorize(s,user,"contacts")
+            authorize(s,user,"location")
+            settings=effective(s,args["child"])
+            check(settings,assigning=True)
+            prior=s.get("textPlans",{}).get(args["child"])
+            if prior:
+                check({"zones":[r["zone"] for r in prior["rules"] if r["zone"]]})
+            directory.set_rules(s,args,settings["zones"],now)
         elif op=="directory":
             directory.change(s,args)
         elif op=="family":
@@ -788,7 +813,7 @@ class Household:
             req.update(state="approved" if args["approve"] else "denied",minutes=minutes)
         else:
             raise ValueError("Unsupported operation")
-        if op in ("child","family","profile","reset","directory"):
+        if op in ("child","family","profile","reset","directory","text_plan"):
             directory.prune(s)
             # Only add new wire fields with a revision change. A phone can reject
             # a different policy body at its already cached revision.
@@ -885,6 +910,8 @@ class Household:
         if p.get("texting")=="receive" and reported.get("textingModes") is not True:
             p["numbers"]=[]
             p["approvalPeriods"]={}
+        if d["child"] in s.get("textPlans",{}):
+            directory.restrict(s,d["child"],p)
         if observed:=app_report(status,p):
             d["status"]["apps"]=observed
         out={"policy":p}

@@ -23,6 +23,7 @@
     <application android:allowBackup="false" android:label="Kids Phone" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <provider android:name=".SmsStatusProvider" android:authorities="org.kidsphone.smsstatus"
             android:process=":roles" android:permission="org.kidsphone.POLICY" android:exported="true"/>
+        <meta-data android:name="org.kidsphone.textPlans" android:value="true"/>
         <meta-data android:name="org.kidsphone.textingModes" android:value="true"/>
         <meta-data android:name="org.kidsphone.appRequests" android:value="true"/>
         <meta-data android:name="org.kidsphone.scheduleExceptions" android:value="true"/>

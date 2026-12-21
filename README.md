@@ -127,9 +127,11 @@ Changing the policy, restarting the phone or reaching the local deadline ends th
 
 Only one app request can be active per phone. A reboot or received policy revision ends the grant. Changing Ask to Allow requires local kiosk preparation again. A delayed Android timer can leave an app running past its deadline. Ordinary installation controls the shortcut only.
 
-### Read-only contacts and calendar
+### Family contacts and calendar
 
-In parent mode, open **Contacts** and **Calendar** in the launcher and grant read access. Check both lists in kids mode. Contacts shows phone numbers and names. A name supplied by an email field or containing an address marker is omitted. A phone number in this list does not grant permission to text it.
+After both apps sync with the updated integration, **Contacts** in kids mode opens the [family address book](docs/family-contacts.md). Children can submit new contacts for approval. Parents can share contacts and postal addresses, manage groups, and preview scheduled texting rules. The Android contacts reader remains available in parent mode and on older installations.
+
+In parent mode, open **Contacts** and **Calendar** in the launcher and grant read access. Check the calendar in kids mode. The Android contacts reader shows phone numbers and names. A name supplied by an email field or containing an address marker is omitted. A phone number in this list does not grant permission to text it.
 
 The calendar shows the next 30 days from visible device calendars. Private and confidential events show their time and **Busy**. Titles with an address marker show **Calendar event**. Canceled and declined entries are skipped. Names and titles can still contain personal details. Review the synced accounts and calendars before handoff.
 
@@ -137,7 +139,7 @@ These lists stay read-only in the launcher. Unlock **Parent access** and choose 
 
 ### Choose who can text in kids mode
 
-1. Make Kids Phone the default SMS app. In Home Assistant, enter full international numbers with a leading plus sign under **Shared family contacts**. Choose **Save family list**. Add any **Additional approved numbers** on the individual child and choose **Save child**. Either list grants access. Removing a number from just one list leaves it approved if it remains on the other.
+1. Make Kids Phone the default SMS app. Open **Contacts** on the family overview. Choose a child and select **Add contact**. Enter a number with its international prefix and choose who can see the entry. For separate send and receive rules choose **Texting policies**. Removing a number from only one legacy list leaves it approved if it remains on the other.
 2. With both profile and contact permissions, open **Starter profiles**, select **Profile texting** and choose **Review changes**. Confirm the affected children. To change one child, set **Child texting** and choose **Save child**. Select **Follow profile** to restore inheritance.
 3. Sync each phone. Check **Requested texting**, the latest policy report and the default SMS role. Try the actual controls in kids mode. An offline phone keeps its previous rule until it syncs.
 

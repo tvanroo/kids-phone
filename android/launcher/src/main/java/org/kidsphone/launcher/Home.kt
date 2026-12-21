@@ -278,6 +278,23 @@ class Home:ComponentActivity(){
                                 val draft=remember(generation) {state}
                                 var address by remember(generation) {mutableStateOf("")}
                                 var body by remember(generation) {mutableStateOf("")}
+                                val contacts=draft.settings.optJSONObject("localNames")
+                                if(!draft.parent && contacts!=null){
+                                    val choices=remember(generation){
+                                        contacts.keys().asSequence().filter { draft.allows(it) }
+                                            .sortedBy { contacts.getString(it).lowercase() }.toList()
+                                    }
+                                    if(choices.isNotEmpty()) Box {
+                                        var expanded by remember(generation){mutableStateOf(false)}
+                                        OutlinedButton(onClick={expanded=true}) { Text("Choose contact") }
+                                        DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){
+                                            choices.forEach { n ->
+                                                DropdownMenuItem(text={Text(contacts.getString(n)+" · "+n)},
+                                                    onClick={address=n;expanded=false})
+                                            }
+                                        }
+                                    }
+                                }
                                 OutlinedTextField(address,{address=it},singleLine=true,label={Text("Phone number")})
                                 OutlinedTextField(body,{body=it},label={Text("Text message")})
                                 Button(onClick={runCatching{

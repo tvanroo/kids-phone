@@ -2145,3 +2145,37 @@ test("a pending contact defaults to the requesting child and explicit groups",as
   assert.deepEqual(calls[0],["directory",{action:"save",child:"Demo",request:"abc",family:false,
     name:"Sample",number:"+1"+"2025550188",address:"Example Street",groups:["Friends"],expectedRevision:9}]);
 });
+
+test("texting rule editor saves explicit directions, scope and fallback in order",async()=>{
+  const {calls,click,input,root}=await render({
+    revision:11,rights:["contacts","profiles","location"],devices:{},family:[],profiles:{},availableZones:["zone.campus"],
+    children:{Demo:{profile:"Primary",numbers:[],textZones:["zone.campus"],textPlan:null}},
+    directory:{groups:["Parents","Friends"],entries:[]},suggestions:{}
+  });
+  await click("Texting policies");
+  await click("New texting policy");
+  input("Policy name").value="School";
+  input("Location").value="zone.campus";
+  await click("Use in preview");
+  await click("Save texting policies");
+  const [op,args]=calls[0];
+  assert.equal(op,"text_plan");
+  assert.equal(args.child,"Demo");
+  assert.equal(args.expectedRevision,11);
+  assert.equal(args.rules[0].zone,"zone.campus");
+  assert.deepEqual(args.rules[0].send.groups,["Parents"]);
+  assert.deepEqual(args.rules[0].receive.groups,["Parents","Friends"]);
+  assert.equal(args.rules[1].send,"all");
+});
+
+test("family contacts open inside the guided view and return to the overview",async t=>{
+  const {root,click}=await render({...enrollmentData,children:{One:enrollmentData.children.Demo,Two:enrollmentData.children.Demo},
+    directory:{groups:["Friends"],entries:[]},suggestions:{}});
+  t.after(()=>root.ownerDocument.defaultView.close());
+  await click("Contacts");
+  const book=root.querySelector(".guided .directory");
+  assert.ok(book);
+  assert.equal(book.ownerDocument.defaultView.getComputedStyle(book).display,"block");
+  await click("← Family overview");
+  assert.equal(root.querySelectorAll("article.member").length,2);
+});

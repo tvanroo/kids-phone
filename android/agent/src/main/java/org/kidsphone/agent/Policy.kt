@@ -115,6 +115,20 @@ class PolicyProvider:ContentProvider(){
             c.attachSchedule(current)
             c.attachApp(current)
             if(!getBoolean("parent")) c.attachPause(current)
+            if(current.has("textPlan")) {
+                val access=c.textAccess(current)
+                current.remove("textPlan")
+                current.put("localTextAccess",access)
+            }
+            if(!getBoolean("parent") && current.optBoolean("localDirectory")){
+                val names=JSONObject()
+                val rows=JSONArray(c.prefs().getString("addressBook","[]"))
+                for(i in 0 until rows.length()){
+                    val row=rows.getJSONObject(i)
+                    if(!row.optBoolean("pending"))names.put(row.getString("number"),row.getString("name"))
+                }
+                current.put("localNames",names)
+            }
             putString("policy",current.toString())
             putString("periods",c.smsPeriods().toString())
             // A concurrent policy change must not pair old send permissions with new grants.
@@ -177,6 +191,7 @@ private fun Context.receiveCapabilityChange(old:JSONObject, next:JSONObject):Boo
     val visiblePeriods=if(p.textingMode().read) periods else JSONObject()
     val edit=prefs().edit().putString("policy",p.toString()).putString("periods",visiblePeriods.toString())
         .putString("boundary",boundary?.toString())
+    if(response!=null)edit.putString("textBoundaries",response.optJSONObject("textBoundaries")?.toString())
     if(response!=null)edit.putString("addressBook",response.optJSONArray("addressBook")?.toString())
     if(!p.textingMode().send)edit.remove("contactState")
     if(response!=null) stageTime(edit,p,response,started)
@@ -295,6 +310,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     val features=runCatching {
         packageManager.getApplicationInfo(launcher,android.content.pm.PackageManager.GET_META_DATA).metaData
     }.getOrNull()
+    report.put("textPlans",features?.getBoolean("org.kidsphone.textPlans")==true)
     report.put("scheduleBreaks",features?.getBoolean("org.kidsphone.scheduleBreaks")==true)
     report.put("timeReward",features?.getBoolean("org.kidsphone.timeReward")==true)
     activeReward()?.let { report.put("activeReward",it) }

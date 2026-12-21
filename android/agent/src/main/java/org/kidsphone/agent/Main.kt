@@ -262,7 +262,9 @@ class Main:ComponentActivity(){
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(26.dp),
                     verticalArrangement=Arrangement.spacedBy(14.dp)){
                     if(intent.getBooleanExtra("showContacts",false) && pref.contains("policy") && !active()){
-                        AddressBook(pref.getString("addressBook",null),pref.getString("outgoingContact",null),busy,
+                        val current=policy()
+                        val access=if(current.has("textPlan"))runCatching { textAccess(current) }.getOrDefault(org.json.JSONObject()) else null
+                        AddressBook(access,pref.getString("addressBook",null),pref.getString("outgoingContact",null),busy,
                             onBack={ finish() }, onSync={ task { sync() } }, onSave={ contact ->
                                 task {
                                     synchronized(transportLock) {
@@ -465,9 +467,12 @@ class Main:ComponentActivity(){
                                 status="In Android Settings, open Special app access, then Alarms & reminders and choose Kids Phone Agent."
                             }
                         }) { Text("Open Alarms & reminders") }
-                        if(policy().optJSONObject("school")?.optString("zone").orEmpty().isNotEmpty()) {
-                            Text("School zone · Checks the last available location while optional apps run. No location history is saved by Kids Phone. Missing or uncertain location uses the normal schedule.")
-                            if(!pref.contains("boundary"))Text("No school boundary received. Check the zone in Home Assistant and sync.")
+                        val usesSchool=policy().optJSONObject("school")?.optString("zone").orEmpty().isNotEmpty()
+                        val zones=policy().optJSONObject("textPlan")?.optJSONArray("rules")
+                        val usesTextZone=zones!=null && (0 until zones.length()).any { zones.getJSONObject(it).optString("zone").isNotEmpty() }
+                        if(usesSchool || usesTextZone) {
+                            Text("Location rules · Checks the last available location when needed. No location history is saved by Kids Phone. Missing or uncertain location uses the normal schedule.")
+                            if(usesSchool && !pref.contains("boundary"))Text("No school boundary received. Check the zone in Home Assistant and sync.")
                             if(!schoolAccess(background=true)){
                                 Text("For checks outside the launcher, open Permissions, choose Location, enable precise location and allow all the time. Give the launcher precise access while in use separately.")
                                 OutlinedButton(onClick={

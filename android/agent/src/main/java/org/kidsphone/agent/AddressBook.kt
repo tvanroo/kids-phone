@@ -8,9 +8,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 @Composable
-internal fun AddressBook(raw:String?, queued:String?, busy:Boolean, onBack:()->Unit,
+internal fun AddressBook(access:JSONObject?, raw:String?, queued:String?, busy:Boolean, onBack:()->Unit,
                          onSync:()->Unit, onSave:(JSONObject)->Unit, onCancel:()->Unit) {
     Text("My contacts",style=MaterialTheme.typography.headlineLarge)
+    if(access!=null)Text("Texting · "+access.optString("name","Unavailable"))
     TextButton(onClick=onBack) { Text("Back home") }
     val rows=remember(raw) {
         val data=JSONArray(raw ?: "[]")
@@ -44,6 +45,17 @@ internal fun AddressBook(raw:String?, queued:String?, busy:Boolean, onBack:()->U
         HorizontalDivider()
         Text(c.getString("name"),style=MaterialTheme.typography.titleMedium)
         if(c.optBoolean("pending")) Text("Waiting for a parent")
+        else if(access!=null){
+            val n=c.getString("number")
+            val send=access.optJSONObject("send")?.has(n)==true
+            val read=access.optJSONObject("receive")?.has(n)==true
+            Text(when {
+                send && read -> "Can send and receive"
+                send -> "Can send only"
+                read -> "Read only · No replies"
+                else -> "Texting paused"
+            })
+        }
         if(c.getString("number")!=c.getString("name")) Text(c.getString("number"))
         if(c.getString("address").isNotEmpty()) Text(c.getString("address"))
     }

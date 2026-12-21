@@ -35,6 +35,11 @@ internal fun Context.schoolApplies(policy:JSONObject, now:ZonedDateTime, backgro
     if(id.isEmpty() || !schoolWindow(now,LocalTime.parse(school.getString("start")),
         LocalTime.parse(school.getString("end"))))return false
     val zone=policy.optJSONObject("boundary") ?: return false
+    zoneMatches(id, zone, policy.getInt("staleMinutes"), observation)
+}.getOrDefault(false)
+
+internal fun Context.zoneMatches(id:String, zone:JSONObject, staleMinutes:Int,
+                                 observation:()->Location?={schoolFix(true)}):Boolean = runCatching {
     if(zone.getString("id")!=id)return false
     val latitude=zone.getDouble("latitude")
     val longitude=zone.getDouble("longitude")
@@ -47,5 +52,5 @@ internal fun Context.schoolApplies(policy:JSONObject, now:ZonedDateTime, backgro
     val distance=FloatArray(1)
     Location.distanceBetween(fix.latitude,fix.longitude,latitude,longitude,distance)
     insideZone(distance[0].toDouble(),fix.accuracy.toDouble(),zone.getDouble("radius"),
-        age/1000000,policy.getInt("staleMinutes"))
+        age/1000000,staleMinutes)
 }.getOrDefault(false)

@@ -20,9 +20,14 @@ data class Snapshot(val parent:Boolean=false,val settings:JSONObject=JSONObject(
                     val parentStart:Long=0,val parentDeadline:Long=0,val parentUsage:LongArray=longArrayOf(),
                     val usageCheckpoint:String?=null) {
     val texting = if(parent) TextingMode.APPROVED else TextingMode.fromWire(settings.opt("texting"))
-    fun allows(number:String) = number.isNotBlank() && (parent || (texting.send && periods.optLong(number,0)>0))
+    private val access=settings.optJSONObject("localTextAccess")
+    fun grant(number:String, outgoing:Boolean):Long {
+        if(access==null)return periods.optLong(number,0)
+        return access.optJSONObject(if(outgoing)"send" else "receive")?.optLong(number,0) ?: 0L
+    }
+    fun allows(number:String) = number.isNotBlank() && (parent || (texting.send && grant(number,true)>0))
     fun sameMessageAccess(other:Snapshot) = parent==other.parent &&
-        parentStart==other.parentStart && parentDeadline==other.parentDeadline && texting==other.texting &&
+        parentStart==other.parentStart && parentDeadline==other.parentDeadline && texting==other.texting && access?.toString()==other.access?.toString() &&
         periods.toString()==other.periods.toString() && settings.optLong("revision")==other.settings.optLong("revision")
 }
 fun Context.snapshot():Snapshot = runCatching {
@@ -48,7 +53,7 @@ private val Context.history get() = getSharedPreferences("sms-bindings-v2", Cont
 
 private fun Context.record(address:String,body:String,outgoing:Boolean,policy:Snapshot,date:Long=System.currentTimeMillis()):Long {
     val canonical=number(address)
-    val period=if(policy.parent || !policy.texting.read || canonical.isEmpty()) 0L else policy.periods.optLong(canonical,0)
+    val period=if(policy.parent || !policy.texting.read || canonical.isEmpty()) 0L else policy.grant(canonical,outgoing)
     val values=ContentValues().apply{
         put("address",address);put("body",body);put("date",date)
         put("read",1);put("seen",1)
@@ -104,7 +109,7 @@ fun Context.messages(expected:Snapshot?=null):List<String>{
                     val canonical=number(sender)
                     if(canonical.isEmpty()) continue
                     val fingerprint=smsFingerprint(id,cursor.getLong(4),sender,canonical,body,type!=Sms.MESSAGE_TYPE_INBOX)
-                    if(!matchesGrant(binding,p.periods.optLong(canonical,0),fingerprint))continue
+                    if(!matchesGrant(binding,p.grant(canonical,type!=Sms.MESSAGE_TYPE_INBOX),fingerprint))continue
                 }
                 val prefix=when(type){
                     Sms.MESSAGE_TYPE_INBOX -> "From "

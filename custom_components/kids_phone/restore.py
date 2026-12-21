@@ -39,6 +39,9 @@ def quarantine(previous):
     state.pop("ownerGrant", None)
     for field in ("revision", "profiles", "children", "family"):
         state[field] = deepcopy(previous[field])
+    if "textPlans" in previous:
+        state["textPlans"] = {child: {"rules": deepcopy(plan["rules"])}
+                              for child, plan in previous["textPlans"].items()}
     if "directory" in previous:
         state["directory"] = deepcopy(previous["directory"])
     for profile in state["profiles"].values():
