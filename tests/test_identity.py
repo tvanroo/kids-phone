@@ -104,3 +104,24 @@ def test_link_revoked_on_recovery_and_expiry(api):
     assert first != second
     replacement, _ = api("recover",name="primary",code=owner["recovery"],phrase=secrets.token_urlsafe(24),at=302)
     assert replacement["linkStatus"] == "off"
+
+
+def test_delete_requires_owner_and_completed_cancellation(api):
+    phrase = secrets.token_urlsafe(24)
+    owner, key = api("register",name="primary",phrase=phrase)
+    _, other = register(api,"other")
+    code = api("invite",key,name="guest",role="parent")[0]["invitation"]
+    _,guest = api("join",name="guest",code=code,phrase=secrets.token_urlsafe(24))
+    paid = api("subscribe",key,period=owner["plan"]["id"],acceptAnnual=True)[0]
+    period = paid["plan"]["id"]
+    with pytest.raises(ValueError):
+        api("erase",key,period=period,phrase=phrase)
+    api("cancel",key,period=period,quote=1999)
+    for session, candidate in ((guest,phrase),(key,secrets.token_urlsafe(24))):
+        with pytest.raises(ValueError):
+            api("erase",session,period=period,phrase=candidate)
+    assert api("erase",key,period=period,phrase=phrase)[0]["signedOut"]
+    assert api("read",guest)[0]["signedOut"]
+    assert api("read",other)[0]["role"]=="owner"
+    with pytest.raises(ValueError):
+        api("login",name="primary",phrase=phrase)

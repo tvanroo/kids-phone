@@ -29,7 +29,7 @@ H2 has a local staging implementation. Production gates remain open for H2–H6.
 
 From the repository root, run `python3 -m hosted.preview` and open the printed loopback address. Use fictional data only. Create a synthetic parent username and a disposable passphrase of at least 15 characters. Store the recovery code privately. A reset rotates it and ends previous sessions. In Parents, invite a second username with a 24-hour single-use code. Use a separate browser context to join. Viewers can read family and contacts. Parents can also edit both. The owner controls billing and access. Sessions last 12 hours. Stopping the process deletes the temporary database.
 
-The preview uses simulated payments and reminder entries. It cannot charge, send email, enroll devices or connect to a real household. Local export contains only children and contact data in plain JSON. It is unsuitable for real data or cloud deployment. The existing HA distribution is unchanged.
+The preview uses simulated payments and reminder entries. The browser-only preview cannot charge, send email, enroll devices or connect to a real household. The encrypted backup covers staged child settings and approved contacts. It is unsuitable for real data or cloud deployment. The existing HA distribution is unchanged.
 
 Run `python3 -m pytest -q tests/test_hosted.py tests/test_identity.py`. With Playwright and Chromium available run `PYTHONPATH=. python3 tests/hosted_browser.py`. Set CHROME_BIN to a local Chrome executable when needed. Tests advance the clock on the server only.
 
@@ -48,3 +48,11 @@ The local connector test exercises aggregate read-only counts (paired devices, r
 The browser continues to simulate payments. The separate manual sandbox script exercises annual Checkout creation and an independent subscription using a synthetic test clock. Use an isolated Stripe test environment with card payments, subscription cancellation, refunds and test-clock access. Inject the test credential only into the test process. The script creates and attempts to clean up its own test fixtures. Its temporary job database is discarded after the run. Never use it for customer payments.
 
 The cancellation queue preserves the first timestamp across retries. A lost response requires reconciliation with the provider before marking a refund complete. Local tests simulate a payment accepted immediately before a timeout. Provider checkout, portal binding, durable production workers, webhooks, email delivery and end-to-end sandbox settlement still require validation.
+
+### H6 exit rehearsal
+
+In Subscription, enter a unique backup passphrase and download the encrypted archive. A cancelled owner retains export access until deletion. Restore only into an empty active household. The portable format contains child names, profile selections, supported overrides, approved contacts and their family or child scope. The server handles plaintext during export and import. Keep the backup phrase separate. No accounts, payment records, pending contact requests, hardware credentials, messages or device pairings move with the archive.
+
+Run `PYTHONPATH=. python tests/migrate_home.py` with test dependencies to replay a validated synthetic archive through the packaged integration in an isolated empty HA. This proves a subset of one-way migration. A user-facing HA importer, complete group and policy migration and recovery on hardware remain open.
+
+The owner can delete a trial or inactive staging family after re-entering their passphrase. Active paid plans must complete simulated cancellation first. Deletion drops household records, routes, links, invitations and parent sessions. The separate financial journal is retained. This test does not cover production retention, backups or payment-provider records.

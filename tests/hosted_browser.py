@@ -27,7 +27,7 @@ def run(browser, server, width):
     page.goto(origin)
     def credentials():
         page.get_by_label("Parent username").fill("demo"+str(width))
-        page.get_by_label("Passphrase (15").fill(phrase)
+        page.get_by_label("Passphrase (15 or more").fill(phrase)
     phrase=secrets.token_urlsafe(24)
     credentials()
     click("Start free trial")
@@ -78,9 +78,10 @@ def run(browser, server, width):
     page.reload()
     click("Subscription")
     expect(page.locator("#history")).to_contain_text("refund")
+    page.get_by_label("Backup passphrase").fill(secrets.token_urlsafe(24))
     with page.expect_download() as download:
-        click("Download family data")
-    assert "Example" in download.value.path().read_text()
+        click("Download encrypted backup")
+    assert download.value.path().stat().st_size > 60 and "Example" not in download.value.path().read_text()
     click("Family")
     expect(page.locator("#people")).to_contain_text("Demo")
     expect(page.locator("#child")).to_be_hidden()

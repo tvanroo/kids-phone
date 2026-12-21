@@ -73,6 +73,9 @@ def transact(con, tenant, data, now, hosts=()):
         require(plan is None)
         plan = period("trial", now)
         record("trial")
+    elif op == "export":
+        from .portable import seal
+        action = {"archive":seal(home,data["archivePhrase"])}
     elif op == "read":
         pass
     else:
@@ -111,7 +114,12 @@ def transact(con, tenant, data, now, hosts=()):
             else:
                 require(data["revision"] == home["revision"])
                 engine = Household(home)
-                if op in ("pair","confirm","revoke"):
+                if op == "import":
+                    from .portable import open_settings
+                    require(not home["children"] and not home["devices"] and not state.get("tickets"))
+                    home,_ = open_settings(data["archive"],data["archivePhrase"])
+                    state["home"] = home
+                elif op in ("pair","confirm","revoke"):
                     action = phones.manage(con,tenant,state,data,hosts)
                 elif op == "rules":
                     child = home["children"][data["child"]]

@@ -2,7 +2,7 @@
 
 **Development preview.** This checklist covers the development preview, including packaged integration and kiosk recovery tests. The numbered rows match the product requirements. Each open row includes the next acceptance condition. A working subfeature does not close a whole requirement. Update this record alongside [test evidence](TEST_MATRIX.md) when behavior changes.
 
-**Hosted console** · [H1 local preview](docs/hosted.md) includes the standalone family and contact workflows and simulated billing lifecycle. H2 adds local credentials, expiring sessions, recovery, parent invitations and revocation. Production identity, phone connectivity, HA linking, payment processing and migration remain open.
+**Hosted console** · [H1 local preview](docs/hosted.md) includes the standalone family and contact workflows and simulated billing lifecycle. H2 adds local credentials, expiring sessions, recovery, parent invitations and revocation. H3–H6 include two-emulator TLS enrollment, a read-only HA connector experiment, sandbox billing adapters, encrypted settings portability and staging household deletion. Production identity, remote connectivity, full policy parity, payment settlement and complete migration remain open.
 
 | ID | Requirement | Available at baseline | Remaining acceptance |
 | --- | --- | --- | --- |

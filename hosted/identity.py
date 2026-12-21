@@ -25,9 +25,9 @@ def digest(value):
     return hashlib.sha256(value.encode()).digest()
 
 
-def derive(value, salt):
+def derive(value, salt, length=64):
     require(type(value) is str and 15 <= len(value) <= 256 and value.strip())
-    return hashlib.scrypt(value.encode(), salt=salt, n=2**17, r=8, p=1, maxmem=192*1024**2)
+    return hashlib.scrypt(value.encode(), salt=salt, dklen=length, n=2**17, r=8, p=1, maxmem=192*1024**2)
 
 
 def username(data):
@@ -102,6 +102,21 @@ def dispatch(db, cookie, data, now, hosts=()):
             name,tenant,role = who
         require(op != "tick")
         require(role == "owner" or op == "read" or role == "parent" and op in ("child","contact","review","rules"))
+        if op == "erase":
+            # A paid household must finish cancellation before closing the account.
+            current = transact(con,tenant,{"op":"read"},now)
+            require(not current["available"] or current["plan"]["kind"]=="trial")
+            require(data["period"] == current["plan"]["id"])
+            salt,verifier = con.execute("SELECT salt,verifier FROM parents WHERE name=?", (name,)).fetchone()
+            require(secrets.compare_digest(derive(data["phrase"],salt),verifier))
+            from .phones import routes
+            routes(con)
+            con.execute("DELETE FROM sessions WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
+            con.execute("DELETE FROM failures WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
+            for table in ("invites","links","routes","parents","homes"):
+                con.execute(f"DELETE FROM {table} WHERE tenant=?",(tenant,))
+            con.commit()
+            return {"signedOut":True}, ""
         if op in ("link","unlink"):
             data = {"op":"read"}
         if op in ("invite","remove"):

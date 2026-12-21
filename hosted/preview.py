@@ -77,13 +77,13 @@ class Preview(BaseHTTPRequestHandler):
             return self.send_error(403)
         try:
             size = int(self.headers["Content-Length"])
-            if not 0 < size <= 8192:
+            if not 0 < size <= 1500000:
                 raise ValueError
             data = json.loads(self.rfile.read(size))
             if data["op"] == "tick":
                 raise ValueError
             result, cookie = dispatch(self.server.db, key, data, self.server.clock(), self.server.hosts)
-        except (KeyError, ValueError, TypeError, AttributeError, PermissionError, AssertionError):
+        except (KeyError, ValueError, TypeError, AttributeError, PermissionError, AssertionError, RecursionError):
             return self.send_error(400)
         self.send(json.dumps(result).encode(), "application/json", cookie)
 

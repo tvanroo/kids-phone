@@ -56,6 +56,7 @@ function render(s) {
     (p.renew ? "Renews for " + money(s.price) + " on " : "Renewal off. Access ends ") + end + ".";
   el("status").textContent = el("term").textContent = summary;
   if(owner){
+  el("deleteFamily").hidden=s.available && !trial;
   el("subscribe").hidden = !trial;
   el("stop").hidden = !s.available || !p.renew;
   el("cancel").hidden = !s.available || trial;
@@ -63,6 +64,7 @@ function render(s) {
     trial ? "No card on file." : s.available ? "Refund if you cancel now · " + money(s.quote) : "";
   }
   const kids = Object.keys(s.children);
+  el("restore").hidden = !owner || !s.available || !!kids.length;
   el("child").hidden = !s.available || s.role==="viewer";
   el("contact").hidden = !s.available || s.role==="viewer" || !kids.length;
   el("empty").hidden = !!kids.length || !s.available;
@@ -142,13 +144,25 @@ el("cancel").onclick=async()=>{
       }
     });
 };
-el("export").onclick=()=>{
-  const {children,contacts}=state;
+el("export").onclick=async()=>{
+  if(!await send("export",{archivePhrase:el("archivePhrase").value}) || !state.action?.archive)return;
+  el("archivePhrase").value="";
+  const archive=state.action.archive;
+  delete state.action.archive;
   const link=document.createElement("a");
-  link.href=URL.createObjectURL(new Blob([JSON.stringify({children,contacts},null,2)],{type:"application/json"}));
-  link.download="family.json";
+  link.href=URL.createObjectURL(new Blob([archive],{type:"application/octet-stream"}));
+  link.download="family.kpf";
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
+el("import").onclick=async()=>{
+  const file=el("archive").files[0];
+  if(!file || file.size>1450000){el("error").textContent="Choose a Kids Phone backup under 1.45 MB.";return;}
+  if(await send("import",{archive:await file.text(),archivePhrase:el("archivePhrase").value})){
+    el("archivePhrase").value="";
+    el("archive").value="";
+    tab("family");
+  }
 };
 tab("family");
 send("read");
@@ -230,3 +244,8 @@ function familyControls(s,kids){
 
 el("link").onclick=()=>send("link");
 el("unlink").onclick=()=>send("unlink");
+
+el("erase").onclick=()=>confirmAction("Delete this staging household?","This permanently removes access for all parents.","Delete permanently",()=>{
+  send("erase",{phrase:el("verifyOwner").value});
+  el("verifyOwner").value="";
+});
