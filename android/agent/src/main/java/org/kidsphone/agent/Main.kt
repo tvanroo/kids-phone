@@ -47,6 +47,10 @@ class Main:ComponentActivity(){
     override fun onResume() {
         super.onResume()
         foreground=true
+        if(intent.getBooleanExtra("showContacts",false) && prefs().contains("policy") && !active()){
+            ContactUpdates.screen(this,true)
+            io.execute { runCatching { if(!active())sync() } }
+        }
         io.execute { runCatching { reconcilePlatform() } }
         KioskSupervisor(this).reconcile()
     }
@@ -65,6 +69,7 @@ class Main:ComponentActivity(){
     }
     override fun onPause() {
         foreground=false
+        if(intent.getBooleanExtra("showContacts",false)) ContactUpdates.screen(this,false)
         invalidatePin()
         visibilityEpoch++
         if(status.startsWith("Confirm "))status="Sync or unlock for a replacement code"

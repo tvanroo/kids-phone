@@ -17,6 +17,10 @@ class KidsPanel extends HTMLElement {
     if(this.root&&!this.root.querySelector("main"))this.refresh();
     this.resume=()=>{
       if(document.hidden)return this.hideDashboard();
+      if(this.resumeContacts){
+        this.resumeContacts=false;
+        if(this.h?.connected!==false)return this.refresh();
+      }
       if(!this.stamp)return;
       if(Date.now()-this.checked>10000)this.lock();
       else this.checkAccess();
@@ -28,6 +32,7 @@ class KidsPanel extends HTMLElement {
     window.addEventListener("pagehide",this.offline);
   }
   hideDashboard(){
+    this.resumeContacts=Boolean(this.contactStamp);
     this.lock("Dashboard hidden. Refresh to verify access again.");
   }
   disconnectedCallback(){
@@ -44,6 +49,8 @@ class KidsPanel extends HTMLElement {
     clearTimeout(this.deadline);
     this.stamp=null;
     this.reportStamp=null;
+    this.contactStamp=null;
+    this.updateRequests=null;
     this.checking=false;
   }
   lock(message="Access could not be verified. Reconnect to Home Assistant and refresh."){
@@ -61,7 +68,7 @@ class KidsPanel extends HTMLElement {
   }
   watch(){
     this.checked=Date.now();
-    this.timer=setTimeout(()=>this.checkAccess(),5000);
+    this.timer=setTimeout(()=>this.checkAccess(),this.contactStamp?2000:5000);
   }
   async checkAccess(){
     if(!this.stamp || this.checking)return;
@@ -70,13 +77,20 @@ class KidsPanel extends HTMLElement {
     clearTimeout(this.timer);
     this.deadline=setTimeout(()=>{if(generation===this.generation)this.lock()},5000);
     try{
-      const result=await this.call("access",this.reportStamp?{reports:true}:{});
+      const args=this.reportStamp?{reports:true}:{};
+      if(this.contactStamp)args.contactStamp=this.contactStamp;
+      const result=await this.call("access",args);
       if(generation!==this.generation)return;
       clearTimeout(this.deadline);
       this.checking=false;
       if(result?.accessStamp!==this.stamp){
         this.lock("Access changed. Refresh to load the current permissions.");
         return;
+      }
+      if(result.contactStamp && result.suggestions && this.updateRequests){
+        this.contactStamp=result.contactStamp;
+        this.updateRequests(result.suggestions,result.revision);
+        if(generation!==this.generation)return;
       }
       if(this.reportStamp && result.reportStamp!==this.reportStamp){
         for(const notice of this.root.querySelectorAll(".report-change"))notice.hidden=false;
@@ -224,6 +238,9 @@ class KidsPanel extends HTMLElement {
     .directory h4{font-size:13px;color:var(--secondary-text-color);margin:18px 0 8px}
     .directory p,.directory small{margin:5px 0;color:var(--secondary-text-color)}
     .directory [role=alert]{color:var(--error-color)}
+    .addressMatches:not(:empty){border:1px solid var(--divider-color);border-radius:12px;padding:6px;max-height:280px;overflow:auto}
+    .addressMatches button.quiet{display:block;text-align:left;width:100%;white-space:normal;padding:10px 12px}
+    .addressMatches button:focus-visible{outline:2px solid var(--accent-color);outline-offset:-3px}
     .directory input,.directory select{font-size:16px;font-weight:400;margin-right:0}
     .directory label{font-size:14px;font-weight:600;margin:8px 0}
     .directory button,.directory .tools button{font-size:14px;min-height:44px}
@@ -565,6 +582,7 @@ class KidsPanel extends HTMLElement {
       if(d.accessStamp){
         this.stamp=d.accessStamp;
         this.reportStamp=d.reportStamp;
+        this.contactStamp=d.contactStamp;
         this.watch();
       }
       if(d.restoreHold){
@@ -1713,7 +1731,8 @@ class KidsPanel extends HTMLElement {
                 entries.push({existing:true,number,child:owner,name:"",address:"",memberships:{}});
             }
           }
-          const pending=Object.entries(d.suggestions||{});
+          let pending=Object.entries(d.suggestions||{});
+          let editingContact=false;
           const header=el(b,"div");header.className="directoryTitle";
           const title=el(header,"h2","Contacts");
           const child=select(b,"Viewing contacts for",Object.fromEntries(children.map(k=>[k,k])),
@@ -1783,6 +1802,7 @@ class KidsPanel extends HTMLElement {
           };
           const go=page=>{if(discardDraft())openDirectory(page)};
           const start=(page,label)=>{
+            editingContact=false;
             this.directoryPage=page;
             if(page!=="policies")this.bookPage=page;
             discardDraft=()=>true;
@@ -1991,6 +2011,7 @@ class KidsPanel extends HTMLElement {
           const editor=(c={},request)=>{
             header.querySelector("button")?.remove();
             stage.replaceChildren();
+            editingContact=true;
             const previous=this.directoryPage;
             const familyView=previous==="familyBook";
             let modified=false;
@@ -2011,21 +2032,53 @@ class KidsPanel extends HTMLElement {
             number.readOnly=!!request||!!c.existing;
             const address=field(stageForm,"Postal address (optional)",c.address);
             name.maxLength=64; address.maxLength=160; number.maxLength=32;
-            address.autocomplete="street-address";
+            address.autocomplete="off";
+            const options=el(stageForm,"div");
+            const suggest=field(options,"Suggest addresses as I type","","checkbox");
+            suggest.checked=true;
+            el(options,"small","Suggestions send the address to Photon by komoot. Turn off for private entry.");
+            stageForm.insertBefore(options,address.parentElement);
             const lookup=el(stageForm,"div");
-            el(lookup,"small","Find address sends only the address you enter to Photon by komoot. You can also type it manually.");
+
             const credit=el(lookup,"a","© OpenStreetMap contributors");
             credit.href="https://www.openstreetmap.org/copyright";
             credit.target="_blank";credit.rel="noopener noreferrer";
             const matches=el(stageForm,"div");matches.setAttribute("aria-live","polite");
-            let sequence=0;
-            address.oninput=()=>{sequence++;matches.replaceChildren()};
-            quick(lookup,"Find address",async()=>{
-              const query=address.value.trim();
+            matches.className="addressMatches";
+            stageForm.insertBefore(matches,lookup);
+            let sequence=0,debounce,active;
+            const clearMatches=()=>{
+              sequence++;
+              clearTimeout(debounce);
+              active?.abort();
+              matches.replaceChildren();
+            };
+            address.oninput=e=>{
+              clearMatches();
+              if(suggest.checked && !e.isComposing && address.value.trim().length>=6)
+                debounce=setTimeout(findAddress,850);
+            };
+            suggest.onchange=clearMatches;
+            const navigate=e=>{
+              const buttons=[...matches.querySelectorAll("button")];
+              if(e.key==="Escape"){clearMatches();address.focus()}
+              if(!buttons.length||!["ArrowDown","ArrowUp"].includes(e.key))return;
+              e.preventDefault();
+              const next=buttons.indexOf(e.target)+(e.key==="ArrowDown"?1:-1);
+              (buttons[next]||address).focus();
+            };
+            address.onkeydown=matches.onkeydown=navigate;
+            const findAddress=async()=>{
+              if(!stage.contains(matches)||!this.root.contains(matches)||document.hidden)return;
+              clearMatches();
+              const ordinal={first:"1st",second:"2nd",third:"3rd",fourth:"4th",fifth:"5th",sixth:"6th",seventh:"7th",eighth:"8th",ninth:"9th",tenth:"10th"};
+              const numericStreets=text=>text.replace(/\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)(?=\s+(?:ave(?:nue)?|st(?:reet)?|rd|road|dr(?:ive)?|blvd|boulevard)\b)/gi,
+                word=>ordinal[word.toLowerCase()]);
+              const query=numericStreets(address.value.trim());
               matches.replaceChildren();
               if(query.length<4){el(matches,"small","Enter a street and town first.");return}
               const token=++sequence;
-              const controller=new AbortController();
+              const controller=active=new AbortController();
               const timer=setTimeout(()=>controller.abort(),7000);
               el(matches,"small","Finding addresses…");
               try{
@@ -2036,29 +2089,40 @@ class KidsPanel extends HTMLElement {
                 if(!response.ok)throw Error();
                 const data=await response.json();
                 if(token!==sequence||!stage.contains(matches))return;
-                const choices=new Set();
+                const choices=new Map();
+                const house=query.match(/^(\d+[a-z]?(?:-\d+)?)\s+/i)?.[1];
+                const unit=query.match(/(?:^|[ ,])((?:apt\.?|unit|suite|ste\.?|#)\s*[\w-]+)/i)?.[1];
+                const words=text=>text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim().split(" ");
+                const streetKey=house?words(query.slice(house.length)).find(w=>w.length>=3 &&
+                  !["north","south","east","west","northeast","northwest","southeast","southwest"].includes(w)):null;
                 for(const feature of data.features.slice(0,5)){
                   const a=feature?.properties;
                   if(!a)continue;
                   const part=v=>typeof v==="string"?v.replace(/\s+/g," ").trim():"";
                   const street=part(a.street)||(a.type==="street"?part(a.name):"");
                   if(!street)continue;
-                  const line=[part(a.housenumber),street].filter(Boolean).join(" ");
+                  const returned=part(a.housenumber);
+                  if(house && returned && house.toLowerCase()!==returned.toLowerCase())continue;
+                  if(streetKey && !words(numericStreets(street)).some(w=>w.startsWith(streetKey)))continue;
+                  const line=[returned||house,street,unit].filter(Boolean).join(" ");
                   const region=[part(a.state),part(a.postcode)].filter(Boolean).join(" ");
                   const value=[line,part(a.city)||part(a.district),region,part(a.country)].filter(Boolean).join(", ");
-                  if(value.length<=address.maxLength)choices.add(value);
+                  if(value.length<=address.maxLength)choices.set(value,Boolean(house&&!returned));
                 }
                 matches.replaceChildren();
                 el(matches,"small",choices.size?"Choose a match, then check the house and unit number.":"No street matches. Add a town or enter the address manually.");
-                for(const value of choices)quick(matches,value,()=>{
+                for(const [value,partial] of choices)quick(matches,value+(partial?" · Street match only, check house number and ZIP":""),()=>{
+                  clearMatches();
+                  modified=true;
                   address.value=value;
-                  address.dispatchEvent(new Event("input",{bubbles:true}));
+
                   address.focus();
                 });
               }catch{
                 if(token===sequence)matches.textContent="Address lookup unavailable. You can still save a typed address.";
               }finally{clearTimeout(timer)}
-            });
+            };
+            quick(lookup,"Find address",findAddress);
             const scope=select(stageForm,"Share name, number and address with",
               {child:child.value+" only",family:"Family list · All children"},familyView||c.child===null?"family":"child");
             scope.disabled=familyView||!!c.existing;
@@ -2123,7 +2187,7 @@ class KidsPanel extends HTMLElement {
             const shared=page==="familyBook";
             tabs.hidden=shared;
             if(!shared)for(const [key,label] of [["book","Address book"],["requests","Requests ("+waiting.length+")"],["groups","Groups"]])
-              pick(tabs,label,()=>go(key),page===key);
+              pick(tabs,label,()=>go(key),page===key).dataset.tab=key;
             if(!shared&&d.children[who].textZones)quick(tabs,"Texting policies",()=>go("policies"),"policyLink");
             const body=el(stage,"div");body.className="sheet";
             const person=(target,c,index)=>{
@@ -2220,6 +2284,39 @@ class KidsPanel extends HTMLElement {
           child.onchange=()=>{
             if(!discardDraft()){child.value=this.directoryChild;return}
             openDirectory(this.directoryPage==="familyBook"?"book":this.directoryPage);
+          };
+          this.updateRequests=(items,revision)=>{
+            if(revision!==d.revision){
+              if(this.contactsOpen && this.directoryPage==="requests" && !editingContact){
+                this.refresh();
+                return;
+              }
+              // Never rebase an open editor onto a different household revision.
+            }
+            d.suggestions=items;
+            pending=Object.entries(items);
+            const tab=main.querySelector('.primaryNav [data-page="contacts"]');
+            if(tab)tab.lastChild.textContent="Contacts"+(pending.length?" · "+pending.length+" pending":"");
+            const requestTab=stage.querySelector('[data-tab="requests"]');
+            if(requestTab)requestTab.textContent="Requests ("+requestsFor(child.value).length+")";
+            if(this.contactsOpen && !editingContact && this.directoryPage==="requests")show("requests");
+            else renderChild();
+            const banner=main.querySelector(".incomingContacts");
+            if(banner){
+              banner.replaceChildren();
+              banner.hidden=!pending.length;
+              for(const k of children){
+                const count=requestsFor(k).length;
+                if(count)quick(banner,"Review "+k+"’s contact requests ("+count+")",()=>{
+                  if(this.contactsOpen&&!discardDraft())return;
+                  child.value=k;
+                  this.directoryChild=k;
+                  this.directoryPage="requests";
+                  this.contactsOpen=true;
+                  return this.refresh();
+                });
+              }
+            }
           };
           openDirectory(this.contactsOpen?this.directoryPage:null);
         }
@@ -2719,6 +2816,9 @@ class KidsPanel extends HTMLElement {
           path.setAttribute("d",icon);glyph.append(path);item.prepend(glyph);
         };
         tab("family","Family","M3 10 12 3l9 7v11h-6v-7H9v7H3Z",()=>{if(!this.contactsOpen||discardDraft())view(false)});
+        const incoming=el(tools,"div");incoming.className="incomingContacts";
+        incoming.setAttribute("aria-live","polite");
+        incoming.hidden=true;
         const count=Object.keys(d.suggestions||{}).length;
         tab("contacts","Contacts"+(count?" · "+count+" pending":""),"M5 3h15v18H5zM3 7h4M3 12h4M3 17h4M11 9a2 2 0 1 0 4 0 2 2 0 1 0-4 0M9 17q4-7 8 0",()=>openContacts());
         if(Object.values(d.children).some(c=>c.textZones))
@@ -2870,6 +2970,7 @@ class KidsPanel extends HTMLElement {
       const resumeContacts=this.contactsOpen;
       view(Boolean(this.advanced));
       if(resumeContacts && openDirectory && !this.advanced)openContacts(this.directoryPage);
+      if(this.updateRequests && Object.keys(d.suggestions||{}).length)this.updateRequests(d.suggestions,d.revision);
     }catch{err()}
   }
 }

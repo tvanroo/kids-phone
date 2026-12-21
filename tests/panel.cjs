@@ -2304,3 +2304,61 @@ test("home country persists independently of travel and international numbers ov
     assert.equal(calls[0][1].country,country?undefined:"US");
   }
 });
+
+test("requests arrive in the open list and preserve contact drafts",async t=>{
+  const {panel,data}=await sessionPanel(t);
+  Object.assign(data,enrollmentData,{directory:{entries:[],groups:[]},suggestions:{},contactStamp:"a"});
+  const root=panel.shadowRoot;
+  const click=text=>[...root.querySelectorAll("button")].find(b=>b.textContent.startsWith(text)).onclick();
+  await panel.refresh();
+  await click("Contacts");
+  await root.querySelectorAll(".switcher button")[1].onclick();
+  await click("Requests (0)");
+  const item={name:"Sample",child:"Demo",number:"+1"+"2025550199",address:""};
+  panel.h.callWS=async({args})=>{
+    assert.equal(args.contactStamp,"a");
+    return {accessStamp:"first",contactStamp:"b",revision:1,suggestions:{abc:item}};
+  };
+  await panel.checkAccess();
+  assert.match(root.querySelector(".sheet").textContent,/Review contact/);
+  assert.match(root.querySelector(".primaryNav").textContent,/1 pending/);
+  await click("Review contact");
+  const name=root.querySelector(".stage input");
+  name.value="Draft";
+  panel.h.callWS=async()=>({accessStamp:"first",contactStamp:"c",revision:1,
+    suggestions:{abc:item,def:{...item,name:"Second"}}});
+  await panel.checkAccess();
+  assert.equal(root.querySelector(".stage input").value,"Draft");
+  assert.match(root.querySelector(".primaryNav").textContent,/2 pending/);
+  await click("Cancel");
+  assert.match(root.querySelector(".sheet").textContent,/Second/);
+});
+
+test("typed suggestions retain house and unit, filter unrelated streets and can be disabled",async t=>{
+  const {root,click,input}=await render({...enrollmentData,directory:{entries:[],groups:[]}});
+  const win=root.ownerDocument.defaultView;
+  t.after(()=>win.close());
+  let calls=0;
+  win.fetch=async()=>{
+    calls++;
+    return {ok:true,json:async()=>({features:[
+      {properties:{type:"street",name:"Sample Drive Southwest",city:"Demo"}},
+      {properties:{street:"Other Road",housenumber:"42"}},
+      {properties:{street:"Sample Drive",housenumber:"43"}}]})};
+  };
+  await click("Contacts");
+  await click("Add contact");
+  const address=input("Postal address");
+  address.value="42 Sample Dr SW Apt 7";
+  address.dispatchEvent(new win.Event("input",{bubbles:true}));
+  assert.equal(calls,0);
+  await new Promise(resolve=>setTimeout(resolve,950));
+  assert.equal(calls,1);
+  assert.equal(root.querySelectorAll(".addressMatches button").length,1);
+  await click("42 Sample Drive Southwest Apt 7");
+  assert.equal(address.value,"42 Sample Drive Southwest Apt 7, Demo");
+  input("Suggest addresses").click();
+  address.dispatchEvent(new win.Event("input",{bubbles:true}));
+  await new Promise(resolve=>setTimeout(resolve,950));
+  assert.equal(calls,1);
+});

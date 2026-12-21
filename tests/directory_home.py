@@ -44,7 +44,15 @@ async def run(root):
                     return await response.json()
             await call("confirm", device=device, confirmation=(await sync(ticket=ticket))["confirmation"])
             person = dict(name="Example", number="+1"+"2025550101", address="Example Street")
+            before = (await call("read"))["contactStamp"]
+            assert "suggestions" not in await call("access", contactStamp=before)
             result = await sync(addressBook=True, suggestContact=person)
+            live = await call("access", contactStamp=before)
+            assert list(live["suggestions"].values()) == [dict(person, child="Demo")]
+            await call("access", denied=True, contactStamp=before)
+            wait = asyncio.create_task(sync(contactWait=result["contactStamp"]))
+            await asyncio.sleep(0.1)
+            assert not wait.done()
             assert result["contactCountry"] == "GB"
             assert result["addressBook"] == [dict(person, pending=True)]
             assert not result["policy"]["numbers"]
@@ -54,6 +62,9 @@ async def run(root):
                           expectedRevision=state["revision"], groups=["Friends"], **person)
             await call("directory", denied=True, **change)
             await call("directory", **change)
+            assert await asyncio.wait_for(wait, 3) == {"changed": True}
+            assert await sync(contactWait=result["contactStamp"]) == {"changed": True}
+            assert (await call("access", contactStamp=live["contactStamp"]))["suggestions"] == {}
             result = await sync(addressBook=True)
             assert result["addressBook"] == [person]
             assert result["policy"]["numbers"] == [person["number"]]

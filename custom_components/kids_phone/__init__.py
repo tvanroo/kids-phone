@@ -79,6 +79,36 @@ async def async_setup_entry(hass, entry):
             await backup.consume(hass, archived)
     household=Household(state)
     lock=asyncio.Lock()
+    contact_event = asyncio.Event()
+
+    def contact_stamp(state, child=None):
+        requests = sorted(key for key, entry in state.get("suggestions", {}).items()
+                          if child is None or entry["child"] == child)
+        return digest(json.dumps([session_salt, child, state["revision"], requests]))
+
+    async def contact_wait(device, proof, stamp):
+        # Never hold the household lock across a network wait. Only a normal
+        # authenticated sync can supply new contacts or change texting rights.
+        if not isinstance(stamp, str) or len(stamp) != 64:
+            raise PermissionError
+        deadline = asyncio.get_running_loop().time() + 20
+        while True:
+            async with lock:
+                await reconcile()
+                state = household.state
+                record = (state or {}).get("devices", {}).get(device)
+                if (not record or not record["confirmed"] or record.get("rollbackDetected")
+                        or "restoreHold" in state or device in state.get("restorePending", {})
+                        or not secrets.compare_digest(record["keyHash"], digest(proof))):
+                    raise PermissionError
+                if stamp != contact_stamp(state, record["child"]):
+                    return {"changed": True}
+                event = contact_event
+            try:
+                await asyncio.wait_for(event.wait(), deadline - asyncio.get_running_loop().time())
+            except TimeoutError:
+                return {"changed": False}
+
     errors=(KeyError,TypeError,ValueError,AttributeError,PermissionError,IndexError)
 
     def pending_event(previous, state, reply):
@@ -138,7 +168,7 @@ async def async_setup_entry(hass, entry):
             return
 
     async def reconcile():
-        nonlocal pending_write, persisted
+        nonlocal pending_write, persisted, contact_event
         if pending_write is None:
             return True
         writer, candidate, notify = pending_write
@@ -154,6 +184,11 @@ async def async_setup_entry(hass, entry):
                 raise StorageError
             pending_write = None
             return False
+        previous = household.state or {}
+        if (previous.get("revision") != saved.get("revision")
+                or previous.get("suggestions") != saved.get("suggestions")):
+            contact_event.set()
+            contact_event = asyncio.Event()
         persisted = saved
         household.state = candidate.state
         household.tickets = candidate.tickets
@@ -189,6 +224,8 @@ async def async_setup_entry(hass, entry):
             if phone:
                 if "addressBook" in response:
                     # Formatting metadata only. Keep the signed-in phone's policy revision unchanged.
+                    child = candidate.state["devices"][request_device]["child"]
+                    response["contactStamp"] = contact_stamp(candidate.state, child)
                     country = directory.book(candidate.state).get("country") or hass.config.country
                     if country and country.upper() in directory.REGIONS:
                         response["contactCountry"] = country.upper()
@@ -312,10 +349,18 @@ async def async_setup_entry(hass, entry):
             grants=h.state["permissions"]
             if op=="access":
                 args=msg["args"]
-                if not grants.get(uid) or (args and (set(args)!={"reports"} or args["reports"] is not True)):
+                if (not grants.get(uid) or set(args) - {"reports", "contactStamp"}
+                        or args.get("reports", True) is not True):
                     raise PermissionError
                 result={"accessStamp":access_stamp(current,grants[uid],h.state)}
-                if args:
+                if "contactStamp" in args:
+                    if "contacts" not in grants[uid] or not isinstance(args["contactStamp"], str):
+                        raise PermissionError
+                    stamp = contact_stamp(h.state)
+                    if stamp != args["contactStamp"]:
+                        result.update(contactStamp=stamp, suggestions=h.state.get("suggestions", {}),
+                                      revision=h.state["revision"])
+                if args.get("reports"):
                     result["reportStamp"]=report_stamp(current,grants[uid],h.state)
                 return result
             can_notify={"manage","unlock"}.issubset(grants.get(uid,()))
@@ -415,6 +460,8 @@ async def async_setup_entry(hass, entry):
                 await pauses.project(h.state,data,hass.auth)
                 # Bind reviews after invalid activations have been cleared.
                 await switches.project(h.state,data,current,hass)
+            if op=="read" and "contacts" in data.get("rights", []):
+                data["contactStamp"] = contact_stamp(h.state)
             if op=="read" and can_notify:
                 data["requestEvents"]=h.state.get("requestEvents",False)
             return data
@@ -478,7 +525,9 @@ async def async_setup_entry(hass, entry):
                 body=await request.json()
                 device=request.headers["X-Device"]
                 proof=request.headers["X-Device-Proof"]
-                if type(body) is dict and ("repairTicket" in body or "repairProbe" in body):
+                if type(body) is dict and set(body) == {"contactWait"}:
+                    reply = await contact_wait(device, proof, body["contactWait"])
+                elif type(body) is dict and ("repairTicket" in body or "repairProbe" in body):
                     reply=await change(lambda h:repair.phone(h.state,device,proof,body,hass))
                     if reply.get("repairRejected"):
                         return web.Response(status=403)

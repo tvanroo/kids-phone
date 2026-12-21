@@ -404,6 +404,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
                 if((0 until contacts.length()).any { contacts.getJSONObject(it).getString("number")==number })
                     check(pref.edit().remove("outgoingContact").commit())
             }
+            ContactUpdates.received(this,data,i)
             updatePlatformApproval(data,started)
             updateInstall(data,started)
             updateApkApproval(data,started)
