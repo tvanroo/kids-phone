@@ -14,7 +14,7 @@ os.environ["AIOHTTP_NOSENDFILE"] = "1"
 
 from playwright.async_api import async_playwright
 from live_home import COMPONENT, ROOT, ZipFile, instance, integration, io
-from restore_home import worker
+from restore_home import synthetic_household, worker
 
 
 def prepare(root):
@@ -37,7 +37,7 @@ def prepare(root):
     child.close()
     try:
         with parent:
-            parent.send({"keys": {secrets.token_hex(16): secrets.token_hex(32) for _ in range(2)}, "rules": {}})
+            parent.send(synthetic_household())
             if not parent.poll(120):
                 raise TimeoutError("Backup preparation timed out")
             fixture = parent.recv()

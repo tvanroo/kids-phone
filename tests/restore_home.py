@@ -18,6 +18,11 @@ from households import issue_ticket
 from live_home import COMPONENT, ROOT, instance, integration
 
 
+def synthetic_household(*, core=False):
+    return {"keys": {secrets.token_hex(16): secrets.token_hex(32) for _ in range(2)},
+            "rules": {}, "core": core}
+
+
 def saved_identity(root):
     """Read the persisted owner and entry without exposing auth records to the caller."""
     auth = json.loads((root / ".storage" / "auth").read_bytes())["data"]
@@ -250,9 +255,7 @@ def rehearse(directory):
         assert Path(os.environ["KIDS_PHONE_ZIP"]).read_bytes() == archive
     with ZipFile(BytesIO(archive)) as bundle:
         bundle.extractall(root / COMPONENT)
-    fixture = {"keys": {secrets.token_hex(16): secrets.token_hex(32) for _ in range(2)}, "rules": {}}
-
-    fixture["core"] = os.getenv("KIDS_PHONE_CORE_BACKUP") == "1"
+    fixture = synthetic_household(core=os.getenv("KIDS_PHONE_CORE_BACKUP") == "1")
 
     def launch(phase):
         nonlocal fixture
