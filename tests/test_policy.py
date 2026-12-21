@@ -168,10 +168,13 @@ def test_companion_reports_independent_freshness_without_location_values(home):
     assert home.admin("parent","read",{})["devices"][device]["freshness"]=="stale"
 
 
-def test_pending_replacement_preserves_deadline_attempts_and_device(home):
+def test_pending_replacement_preserves_deadline_attempts_and_device(home,monkeypatch):
     device,key=token_hex(16),token_hex(32)
     ticket=home.admin("parent","pair",dict(child="Demo",hosts=["https://example.org"]))
+    values=iter((12,345,678))
+    monkeypatch.setattr("secrets.randbelow",lambda limit:next(values))
     original=home.phone(device,key,ticket)["confirmation"]
+    assert original=="00000012"
     record=home.state["devices"][device]
     deadline=record["expires"]
     challenge=record["challenge"]
@@ -186,6 +189,7 @@ def test_pending_replacement_preserves_deadline_attempts_and_device(home):
         return home.admin("parent","confirm",dict(device=device,confirmation=value))["ok"]
     assert not confirm("wrong")
     replacement=home.phone(device,key,renew)["confirmation"]
+    assert replacement=="00000345"
     assert record["expires"]==deadline and record["attempts"]==1
     assert home.phone(device,key,{})=={"pending":True}
     assert not confirm(original)

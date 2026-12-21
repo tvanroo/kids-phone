@@ -40,14 +40,23 @@ internal class PinResult(private var action:(()->String)?) {
 
 private val attempts=Any()
 
-internal fun Context.preparePin(pin:String,confirm:String):PinResult {
-    if(!pin.matches(Regex("[0-9]{8,16}")))return PinResult { "Use 8 to 16 digits." }
+internal fun validRecovery(value:String,password:Boolean):Boolean =
+    if(password) value.length in 4..64 && value.any { it.isLetter() } &&
+        value.none { it.isISOControl() || it.isSurrogate() }
+    else value.length in 4..16 && value.all { it in '0'..'9' }
+
+internal fun Context.preparePin(pin:String,confirm:String,password:Boolean=false,replacement:String?=null):PinResult {
     val p=prefs()
+    val verifier=p.getString("verifier",null)
+    val saved=verifier!=null
+    val currentPassword=if(saved)p.getBoolean("recoveryPassword",false) else password
+    if(!validRecovery(pin,currentPassword))return PinResult { "Check the recovery PIN or password." }
+    if(replacement!=null && (!saved || !validRecovery(replacement,password) || replacement!=confirm))
+        return PinResult { "Check the new entry and confirmation." }
     val currentBoot=boot()
     check(currentBoot>=0 && !active())
     val started=SystemClock.elapsedRealtime()
     val sessionStart=p.getLong("start",-1)
-    val verifier=p.getString("verifier",null)
     val salt:String
     val count:Int
     val deadline:Long
@@ -55,7 +64,7 @@ internal fun Context.preparePin(pin:String,confirm:String):PinResult {
         check(p.getString("verifier",null)==verifier)
         if(verifier==null) {
             check(!p.contains("hosts") && !p.contains("policy") && !p.contains("salt"))
-            if(pin!=confirm)return PinResult { "The two PINs must match." }
+            if(pin!=confirm)return PinResult { "The entries must match." }
             salt=randomHex(16)
             count=0
             deadline=0L
@@ -77,19 +86,35 @@ internal fun Context.preparePin(pin:String,confirm:String):PinResult {
         }
         return PinResult { "Access denied" }
     }
+    val newSalt=replacement?.let { randomHex(16) }
+    val newHash=replacement?.let { derive(it,requireNotNull(newSalt)) }
     return PinResult {
         synchronized(attempts) {
             check(currentBoot==boot() && SystemClock.elapsedRealtime()-started in 0L..30000L)
             check(p.getString("verifier",null)==verifier && p.getLong("start",-1)==sessionStart && !active())
             if(verifier==null) {
                 check(!p.contains("hosts") && !p.contains("policy") && !p.contains("salt"))
-                check(p.edit().putString("salt",salt).putString("verifier",hash).commit())
-                "Recovery PIN saved. Unlock to pair before handoff."
+                check(p.edit().putString("salt",salt).putString("verifier",hash)
+                    .putBoolean("recoveryPassword",password).commit())
+                if(password)"Password saved. Enter it again to unlock." else "PIN saved. Enter it again to unlock."
             } else {
                 check(p.getString("salt",null)==salt && p.getInt("fails",0)==count &&
                     p.getLong("retryElapsed",-1)==deadline && p.getInt("retryBoot",-1)==currentBoot)
-                openOfflineSession(sessionStart)
-                "Parent session active"
+                if(newHash!=null) {
+                    if(!p.edit().putString("salt",newSalt).putString("verifier",newHash)
+                        .putBoolean("recoveryPassword",password).remove("fails")
+                        .remove("retryElapsed").remove("retryBoot").commit()){
+                        // A failed commit can still have changed the in-memory values.
+                        p.edit().putString("salt",salt).putString("verifier",verifier)
+                            .putBoolean("recoveryPassword",currentPassword).putInt("fails",count)
+                            .putLong("retryElapsed",deadline).putInt("retryBoot",currentBoot).commit()
+                        error("Recovery change failed")
+                    }
+                    "Saved. Unlock with your new "+if(password)"password." else "PIN."
+                } else {
+                    openOfflineSession(sessionStart)
+                    "Parent session active"
+                }
             }
         }
     }

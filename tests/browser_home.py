@@ -278,10 +278,11 @@ async def exercise(root):
                         return await response.json()
                     ticket,=tickets
                     code=(await phone({"ticket":ticket}))["confirmation"]
-                    await page.get_by_role("button",name="Refresh status").click()
+                    assert len(code)==8 and code.isascii() and code.isdigit()
                     field=page.get_by_label("Confirmation code",exact=True)
                     submit=page.get_by_role("button",name="Confirm phone")
-                    await field.fill("short")
+                    assert await field.get_attribute("inputmode")=="numeric"
+                    await field.fill("abcdef12")
                     await submit.click()
                     await page.get_by_text("No attempt was used.",exact=False).wait_for()
                     await field.fill(("1" if code[0]=="0" else "0")+code[1:])
@@ -290,8 +291,8 @@ async def exercise(root):
                     assert await field.input_value()==""
                     assert not await page.get_by_text("Saved in Home Assistant.",exact=False).count()
                     assert (await phone({}))=={"pending":True}
-                    await field.fill(code.upper())
-                    await submit.click()
+                    await field.fill(code[:4]+" "+code[4:])
+                    await field.press("Enter")
                     await page.get_by_text("Phone confirmed.",exact=False).wait_for()
                     await page.get_by_role("heading",name="Your family").wait_for()
                     await page.get_by_role("button",name="Phone details",exact=True).click()

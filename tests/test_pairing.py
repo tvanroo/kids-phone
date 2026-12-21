@@ -41,6 +41,9 @@ async def test_pair(tmp_path):
     with tempfile.TemporaryDirectory(dir=tmp_path) as directory:
         source = Path(directory) / "source"
         source.mkdir()
+        if os.getenv("KIDS_PHONE_AUTO_PAIR")=="1":
+            await run_phase(source,"android")
+            return
         for phase in ("android","android-resume"):
             await run_phase(source,phase)
         if os.getenv("KIDS_PHONE_RESTORE_TEST")=="1":
@@ -252,6 +255,25 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
             from aiohttp import web
             from unittest.mock import patch
             original=web.json_response
+            if os.getenv("KIDS_PHONE_AUTO_PAIR")=="1":
+                # Approve only after a pending check. No further action on the phone.
+                ready=asyncio.Event()
+                def observe_pair(data=None, **kwargs):
+                    nonlocal proof
+                    if isinstance(data,dict) and "confirmation" in data:
+                        proof=data["confirmation"]
+                    elif data=={"pending":True} and proof:
+                        ready.set()
+                    return original(data,**kwargs)
+                proof=None
+                async def approve():
+                    await asyncio.wait_for(ready.wait(),45)
+                    assert len(proof)==8 and proof.isascii() and proof.isdigit()
+                    phone_id,=(await admin("read"))["devices"]
+                    await admin("confirm",device=phone_id,confirmation=proof)
+                with patch.object(web,"json_response",observe_pair):
+                    await asyncio.gather(step(a,"autoPair",png=first),approve())
+                return
             interrupted=False
             def interrupt(data=None, **kwargs):
                 nonlocal interrupted

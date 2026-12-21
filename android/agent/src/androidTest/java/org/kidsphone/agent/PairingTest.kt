@@ -215,6 +215,43 @@ class PairingTest {
                     mapOf(DecodeHintType.PURE_BARCODE to true)).text
             }
             when (op) {
+                "autoPair" -> {
+                    val inst=InstrumentationRegistry.getInstrumentation()
+                    check(!target.owner() && target.prefs().all.isEmpty())
+                    check(android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                        inst.uiAutomation.executeShellCommand("getprop ro.boot.qemu.avd_name")
+                    ).bufferedReader().use { it.readText().trim() }=="KidsPair")
+                    val raw=decodeQr()
+                    val hosts=JSONObject(raw).getJSONArray("hosts")
+                    check(hosts.length()==2 && hosts.getString(0)=="https://127.0.0.1:18463" &&
+                        hosts.getString(1)=="https://127.0.0.1:18464")
+                    val pin=randomHex(12)+"A"
+                    target.preparePin(pin,pin,true).finish()
+                    target.session(2)
+                    val screen=inst.startActivitySync(android.content.Intent(target,Main::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) as Main
+                    try {
+                        inst.runOnMainSync { screen.scanned(raw) }
+                        val until=android.os.SystemClock.elapsedRealtime()+45000L
+                        fun await(condition:()->Boolean){
+                            while(!condition()){
+                                check(android.os.SystemClock.elapsedRealtime()<until)
+                                Thread.sleep(200)
+                            }
+                        }
+                        fun visible(text:String,node:android.view.accessibility.AccessibilityNodeInfo?=inst.uiAutomation.rootInActiveWindow):Boolean {
+                            if(node==null)return false
+                            return node.text?.contains(text)==true || (0 until node.childCount).any { visible(text,node.getChild(it)) }
+                        }
+                        await { visible("Pairing code") || target.prefs().contains("policy") }
+                        check(!target.prefs().contains("policy"))
+                        await { target.prefs().contains("policy") && visible("Phone connected") }
+                        check(!visible("Pairing code") && target.policy().getLong("revision")>0)
+                    } finally {
+                        inst.runOnMainSync { screen.finish() }
+                        target.session(0)
+                    }
+                }
                 "repairStage", "repairLost", "repairRestage", "repairWait", "repairInterrupted", "repairStop", "repairRetry", "repairResumed", "fallbackResumed" -> {
                     check(c!==target && !target.prefs().contains("hosts"))
                     check(prefs.getBoolean("pairFixture",false) && !c.active())

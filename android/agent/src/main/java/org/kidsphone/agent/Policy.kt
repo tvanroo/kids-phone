@@ -218,6 +218,13 @@ internal fun Context.claimPlatform(id:String):Boolean =
 internal fun Context.claimApk(grant:ApprovedApk):Boolean =
     exchange(null,null,null,grant.id)=="Approval claimed"
 
+// A status check must never issue a new code or follow a restarted enrollment.
+internal fun Context.checkPairing(start:Long):String = synchronized(transportLock) {
+    check(active() && prefs().getLong("start",0)==start &&
+        prefs().contains("hosts") && !prefs().contains("policy"))
+    exchange(null,null,null)
+}
+
 internal fun Context.renewConfirmation():String {
     val start=prefs().getLong("start",0)
     check(active())
@@ -372,7 +379,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             }
             if(data.optBoolean("pending")) {
                 if((qr!=null || renew) && active() && pref.getLong("start",0)==sessionStart && data.has("confirmation"))
-                    return "Confirm "+data.getString("confirmation")+" for phone "+id.takeLast(8)+" in Home Assistant, then sync."
+                    return "Confirm "+data.getString("confirmation").also { require(it.matches(Regex("[0-9a-f]{8}"))) }
                 return "Waiting for confirmation. Unlock parent mode for a replacement code."
             }
             if(message.optJSONObject("status")?.optBoolean("timeReward")!=true) data.remove("timeReward")

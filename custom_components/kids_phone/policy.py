@@ -828,7 +828,7 @@ class Household:
             require(device not in s["devices"])
             child,expiry,issuer=self.tickets.pop(digest(body["ticket"]))
             require(expiry>now)
-            confirmation=secrets.token_hex(4)
+            confirmation=f"{secrets.randbelow(100_000_000):08d}"
             s["devices"][device]={"child":child,"keyHash":digest(key),"confirmed":False,"expires":expiry,
                                   "issuer":issuer,"attempts":0,"challenge":digest(confirmation)}
             return {"pending":True,"confirmation":confirmation}
@@ -839,7 +839,7 @@ class Household:
             if "renewConfirmation" in body:
                 require("challenge" in d and d["attempts"]<3)
                 # Keep the original enrollment deadline, attempt counter and issuer.
-                confirmation=secrets.token_hex(4)
+                confirmation=f"{secrets.randbelow(100_000_000):08d}"
                 d["challenge"]=digest(confirmation)
                 return {"pending":True,"confirmation":confirmation}
             return {"pending":True}

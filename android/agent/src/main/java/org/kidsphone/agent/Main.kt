@@ -20,6 +20,10 @@ import java.util.concurrent.Executors
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 
+internal fun pairingCode(status:String):String? =
+    Regex("Confirm ([0-9a-f]{8})")
+        .matchEntire(status)?.groupValues?.get(1)
+
 class Main:ComponentActivity(){
     private val io=Executors.newSingleThreadExecutor()
     private var status by mutableStateOf("Test devices only")
@@ -37,6 +41,9 @@ class Main:ComponentActivity(){
         private set
     internal var pin by mutableStateOf("")
     internal var confirm by mutableStateOf("")
+    private var changing by mutableStateOf(false)
+    private var usePassword by mutableStateOf(false)
+    private var replacement by mutableStateOf("")
     private var version by mutableIntStateOf(0)
     override fun onResume() {
         super.onResume()
@@ -48,6 +55,8 @@ class Main:ComponentActivity(){
     private var pinEpoch=0L
     private fun invalidatePin(){
         pinEpoch++
+        replacement=""
+        changing=false
         pin=""
         confirm=""
     }
@@ -134,24 +143,30 @@ class Main:ComponentActivity(){
         if(busy || !pinScreenReady() || active())return
         val entered=pin
         val repeated=confirm
+        val next=if(changing)replacement else null
+        val password=usePassword
+        replacement=""
         pin=""
         confirm=""
         val epoch=pinEpoch
         busy=true
-        status="Checking PIN…"
+        status="Checking…"
         io.execute {
-            val result=runCatching { preparePin(entered,repeated) }.getOrNull()
+            val result=runCatching { preparePin(entered,repeated,password,next) }.getOrNull()
             runOnUiThread {
                 status=when {
-                    epoch!=pinEpoch || !pinScreenReady() -> "PIN check interrupted. Enter it again."
-                    result==null -> "Could not check the PIN. Keep the phone with a parent."
-                    else -> runCatching { result.finish() }.getOrDefault("PIN check expired. Try again.")
+                    epoch!=pinEpoch || !pinScreenReady() -> "Check interrupted. Enter it again."
+                    result==null -> "Could not check parent access. Keep the phone with a parent."
+                    else -> runCatching { result.finish() }.getOrDefault("Check expired. Try again.")
                 }
+                if(next!=null)changing=false
                 busy=false
                 version++
             }
         }
     }
+
+    internal fun scanned(raw:String)=task { check(active()); sync(raw) }
 
     private fun task(work:()->String){
         if(busy)return
@@ -184,7 +199,7 @@ class Main:ComponentActivity(){
         getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(72,ComponentName(this,SyncJob::class.java))
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(15*60*1000L).build())
         setContent {
-            val scanner=rememberLauncherForActivityResult(ScanContract()){r->r.contents?.let { task { check(active()); sync(it) } }}
+            val scanner=rememberLauncherForActivityResult(ScanContract()){r->r.contents?.let { scanned(it) }}
             var repairSession by remember { mutableLongStateOf(-1L) }
             val repairScanner=rememberLauncherForActivityResult(ScanContract()){ result ->
                 val start=repairSession
@@ -196,6 +211,7 @@ class Main:ComponentActivity(){
                     }
                 }
             }
+            version
             val setup=!pref.contains("verifier")
             LaunchedEffect(Unit){
                 while(true){
@@ -212,38 +228,126 @@ class Main:ComponentActivity(){
                         status="Unlock for a replacement code"
                 }
             }
+            val code=pairingCode(status)?.takeIf { confirmationVisible() }
+            if(code!=null){
+                LaunchedEffect(code,confirmationStart){
+                    val original=status
+                    val start=confirmationStart
+                    val epoch=visibilityEpoch
+                    val until=SystemClock.elapsedRealtime()+180_000L
+                    fun waiting()=epoch==visibilityEpoch && confirmationVisible() && status==original
+                    while(waiting()){
+                        kotlinx.coroutines.delay(2500)
+                        if(!waiting())break
+                        if(pref.contains("policy")){
+                            status="Phone connected. Settings received."
+                            break
+                        }
+                        if(SystemClock.elapsedRealtime()>=until){
+                            status="Still waiting. Check your connection and tap Sync now. If the code expired, restart pairing."
+                            break
+                        }
+                        if(busy)continue
+                        val response=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                            runCatching { checkPairing(start) }.getOrNull()
+                        }
+                        if(!waiting())break
+                        if(pref.contains("policy"))status="Phone connected. Settings received."
+                        else if(response?.startsWith("Pairing rejected")==true)
+                            status="Code expired or rejected. Restart pairing and scan a new QR code."
+                    }
+                }
+            }
             version
             MaterialTheme {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(26.dp),
                     verticalArrangement=Arrangement.spacedBy(14.dp)){
                     Text("Kids Phone",style=MaterialTheme.typography.headlineLarge)
                     Text(if(owner())"Device Owner · experimental" else "Ordinary install · limited protection")
-                    Text(if(active()) "Parent mode" else "Kids mode")
-                    if(!status.startsWith("Confirm ") || confirmationVisible())Text(status)
+                    val paired=pref.contains("policy")
+                    val connected=pref.contains("hosts")
+                    val parent=active()
+                    val savedPassword=pref.getBoolean("recoveryPassword",false)
+                    val kind=if(savedPassword)"password" else "PIN"
+                    if(!paired && !changing){
+                        val step=when {
+                            setup -> "1 of 4 · Set parent access"
+                            !parent -> "2 of 4 · Unlock to pair"
+                            !connected -> "3 of 4 · Scan the QR code"
+                            else -> "4 of 4 · Confirm this phone"
+                        }
+                        Text(step,style=MaterialTheme.typography.titleLarge)
+                        Text(when {
+                            setup -> "Save a private PIN or password. Enter it once more to unlock the QR scanner."
+                            !parent -> "Enter your recovery $kind and tap Unlock offline to continue pairing."
+                            !connected -> "In Home Assistant, open Kids Phone, choose the child and tap Pair phone."
+                            code!=null -> "Enter this code in Home Assistant and select Confirm phone."
+                            else -> "Already confirmed? Tap Sync now. Otherwise get a replacement code."
+                        })
+                    } else if(!changing)Text(if(parent) "Parent mode" else "Kids mode")
+                    if(code!=null){
+                        Card(Modifier.fillMaxWidth()){
+                            Column(Modifier.padding(16.dp)){
+                                Text("Pairing code",style=MaterialTheme.typography.titleMedium)
+                                Text(code.chunked(4).joinToString(" "),style=MaterialTheme.typography.headlineLarge)
+                                Text("Waiting for Home Assistant…")
+                            }
+                        }
+                        Text("Keep this screen open. Setup finishes automatically.")
+                        var details by remember(code){mutableStateOf(false)}
+                        TextButton(onClick={details=!details}){Text("Phone details")}
+                        if(details)Text("Phone ID ending in "+pref.getString("id","")!!.takeLast(8))
+                    } else if(!status.startsWith("Confirm ") || confirmationVisible())Text(status)
                     KioskSupervisor(this@Main).warning()?.let { Text(it) }
                     if(!active()){
                         val retry=pinRetrySeconds()
-                        val keyboard=KeyboardOptions(keyboardType=KeyboardType.NumberPassword)
                         val ready=!busy && retry==0L
                         if(retry>0 && !busy)Text("Try again in $retry seconds")
-                        OutlinedTextField(pin,{pin=it.filter { ch->ch in '0'..'9' }},
-                            enabled=ready,label={Text(if(setup)"Set recovery PIN (8–16 digits)" else "Recovery PIN")},
-                            visualTransformation=PasswordVisualTransformation(),keyboardOptions=keyboard,singleLine=true)
-                        if(setup) OutlinedTextField(confirm,{confirm=it.filter { ch->ch in '0'..'9' }},
-                            enabled=ready,label={Text("Confirm PIN")},visualTransformation=PasswordVisualTransformation(),
-                            keyboardOptions=keyboard,singleLine=true)
-                        val valid=pin.length in 8..16 && (!setup || confirm==pin)
-                        if(pin.length>16)Text("Use 8 to 16 digits.")
-                        else if(setup && confirm.isNotEmpty() && pin!=confirm)Text("The two PINs must match.")
-                        Button(enabled=ready && valid,onClick={submitPin()}){
-                            Text(if(setup)"Save PIN" else "Unlock offline")
+                        val currentPassword=if(setup)usePassword else savedPassword
+                        if(changing)Text("Change recovery access",style=MaterialTheme.typography.titleLarge)
+                        if(!setup) RecoveryField(if(changing)"Current $kind" else "Recovery $kind",pin,savedPassword,ready){pin=it}
+                        if(setup || changing){
+                            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                                for(option in listOf(false,true)){
+                                    FilterChip(selected=option==usePassword,enabled=ready,onClick={
+                                        pin="";confirm="";replacement="";usePassword=option
+                                    },label={Text(if(option)"Password" else "PIN")})
+                                }
+                            }
+                            val label=if(usePassword)"password" else "PIN"
+                            Text(if(usePassword)"Use 4–64 characters with at least one letter. Longer passwords are stronger."
+                                else "Use 4–16 digits. A longer PIN is harder to guess. Avoid birthdays.")
+                            RecoveryField(if(setup)"Set recovery $label" else "New $label",
+                                if(setup)pin else replacement,usePassword,ready){if(setup)pin=it else replacement=it}
+                            RecoveryField("Confirm $label",confirm,usePassword,ready){confirm=it}
+                            val chosen=if(setup)pin else replacement
+                            if(confirm.isNotEmpty() && chosen!=confirm)Text("The entries must match.")
                         }
+                        val valid=validRecovery(pin,currentPassword) && when{
+                            changing -> validRecovery(replacement,usePassword) && replacement==confirm
+                            setup -> confirm==pin
+                            else -> true
+                        }
+                        Button(enabled=ready && valid,onClick={submitPin()}){
+                            Text(when {
+                                changing -> "Save change"
+                                !setup -> "Unlock offline"
+                                usePassword -> "Save password"
+                                else -> "Save PIN"
+                            })
+                        }
+                        if(!setup) TextButton(enabled=ready,onClick={
+                            val begin=!changing
+                            invalidatePin()
+                            usePassword=savedPassword
+                            changing=begin
+                        }){Text(if(changing)"Cancel change" else "Change PIN or password")}
                     } else {
-                        ParentWorkspace(this@Main,busy)
+                        if(!setup && !connected){
+                            Button(enabled=!busy,onClick={scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))}){Text("Scan Home Assistant QR")}
+                        }
+                        if(paired)ParentWorkspace(this@Main,busy)
                         Button(onClick={ session(0);version++;status="Session ended" }) { Text("Return to kids mode") }
-                    }
-                    if(!setup && active() && !pref.contains("hosts")){
-                        Button(enabled=!busy,onClick={scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))}){Text("Scan Home Assistant QR")}
                     }
                     if(pref.contains("hosts")){
                         if(active() && !pref.contains("policy")){
@@ -251,7 +355,7 @@ class Main:ComponentActivity(){
                             OutlinedButton(enabled=!busy,onClick={task{renewConfirmation()}}){Text("Get replacement code")}
                             OutlinedButton(enabled=!busy,onClick={task{restartPairing()}}){Text("Restart pairing")}
                         }
-                        Button(enabled=!busy,onClick={task{sync()}}){Text("Sync now")}
+                        if(code==null)Button(enabled=!busy,onClick={task{sync()}}){Text("Sync now")}
                         if(active() && pref.contains("policy")){
                             Text("If the phone credential stays unavailable after unlocking Android and retrying sync, scan the owner’s repair QR for this phone. Confirm the code in Home Assistant, then sync again.")
                             OutlinedButton(enabled=!busy,onClick={
@@ -394,9 +498,20 @@ class Main:ComponentActivity(){
                             status=runCatching { KioskSupervisor(this@Main).configure(false) }.getOrDefault("Check test kiosk configuration")
                         }){Text("Release test kiosk")}
                     }
-                    OutlinedButton(onClick={packageManager.getLaunchIntentForPackage("org.kidsphone.launcher")?.let{startActivity(it)}}){Text("Open launcher")}
+                    if(paired)OutlinedButton(onClick={packageManager.getLaunchIntentForPackage("org.kidsphone.launcher")?.let{startActivity(it)}}){Text("Open launcher")}
                 }
             }
         }
     }
+}
+
+
+@Composable
+private fun RecoveryField(label:String,value:String,password:Boolean,ready:Boolean,update:(String)->Unit) {
+    OutlinedTextField(value,{updated->
+        if(password || updated.all { it in '0'..'9' })update(updated)
+    },modifier=Modifier.fillMaxWidth(),enabled=ready,label={Text(label)},
+        visualTransformation=PasswordVisualTransformation(),
+        keyboardOptions=KeyboardOptions(keyboardType=if(password)KeyboardType.Password else KeyboardType.NumberPassword),
+        singleLine=true)
 }

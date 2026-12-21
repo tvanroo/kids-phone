@@ -28,6 +28,8 @@ Companion links require device and location permissions plus read access to the 
 
 ## Local PIN handling
 
+Four-digit PINs are easy to guess. Prefer a longer unique password. Local delays slow attempts through the app. They cannot protect a short PIN if someone copies the verifier. A credential change requires the current PIN or password and leaves the phone locked. The separate eight-digit enrollment code expires with the QR and allows three failed attempts.
+
 The agent clears PIN fields on pause, loss of window focus and parent session transitions. An interrupted setup or verification cannot finish on another screen. Verification runs off the UI thread. Its result is single use, expires after 30 seconds and is checked against the original boot, session and local verifier before a grant. The agent charges attempts before verification and uses elapsed time for the [retry interval](DEPLOYMENT.md#unlock-offline). A successful offline grant and the retry reset share a preference write. A reported write failure triggers a best-effort local return to kids mode. Storage damage and compromised keyboards remain risks. Use a trusted keyboard and keep PINs out of support reports.
 
 ## Music and third-party content

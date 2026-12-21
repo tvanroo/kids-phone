@@ -10,7 +10,7 @@ After pairing and syncing both current apps, test the [optional automation examp
 2. To share management, open **Parents** from a Home Assistant administrator account with full Kids Phone rights. Check the account name before granting full access. Use **Advanced settings** for individual permissions. A second parent can use their regular Home Assistant account.
 3. Enter a nickname or a comma-separated list of siblings. Choose a starting profile and select **Add child** or **Add children**. Each addition is saved separately. If interrupted, refresh and add only the missing names.
 4. Select **Connect phone** for the intended child. For a single child, the pairing page opens automatically. Check the suggested HTTPS server address before creating the QR. One working HTTPS address is enough. If the same address appears twice, the phone tries it once. Check it from Wi-Fi and mobile data. A shared address does not provide a second independent route. Never add a dashboard path or sign-in details.
-5. Scan with **Kids Phone Agent**, select **I scanned the code**, then enter the eight characters from the phone. Choose **Sync now** in the agent. Refresh the dashboard to see what the phone has actually reported.
+5. Scan with **Kids Phone Agent**. Keep the agent open. The dashboard switches to confirmation automatically. Check the child, enter the eight digits under **Pairing code** and select **Confirm phone**. Wait for **Phone connected** on the phone. If the form does not appear, choose **Check for phone**. Older agents need **Sync now** after confirmation. Refresh the dashboard to see what the phone has actually reported.
 6. **Advanced settings** contains the original editors, with a section selector for faster navigation. Choose **Family overview** to return. A current report alone cannot verify kiosk enforcement.
 
 ## Build a matched local bundle
@@ -163,8 +163,8 @@ To back out, authenticate locally, release the test kiosk and verify the origina
 
 ## Unlock offline
 
-1. During initial setup, enter the same unique 8–16 digit recovery PIN twice and choose **Save PIN**. Keep the PIN private. Saving it does not open parent mode.
-2. Keep the phone unlocked and the agent in front. Enter the PIN and choose **Unlock offline**. If another window interrupts the check, return to the agent and enter the PIN again. A countdown means the phone is delaying the next attempt. Wait for it to finish.
+1. During initial setup, choose **PIN** (4–16 digits) or **Password** (4–64 characters including a letter). Enter it twice, save it and keep it private. Use a long, unique value. To change it later, use **Change PIN or password** while locked and enter the current credential. Saving it does not open parent mode.
+2. Keep the phone unlocked and the agent in front. Enter the saved PIN or password and choose **Unlock offline**. If another window interrupts the check, return to the agent and enter the PIN again. A countdown means the phone is delaying the next attempt. Wait for it to finish.
 3. Verify **Parent mode** before changing settings. The last saved offline duration applies, including a child override. The default is 15 minutes. Choose **Return to kids mode** and verify the launcher is locked again on a managed phone.
 
 A wrong or interrupted verification can start a delay. It starts at two seconds and doubles up to 1,024 seconds. Restarting the phone ends parent access and restarts the charged delay from boot. Elapsed time during startup counts. A successful local unlock resets the failure counter.
@@ -175,7 +175,7 @@ If the PIN is lost and the phone can reach Home Assistant, use **Request parent 
 
 If the phone closes or loses its connection during setup, reopen the agent and choose **Sync now**. Check the selected child and pending phone in Home Assistant. If the parent already confirmed the device, sync retrieves the policy.
 
-If a phone is still awaiting confirmation and the code is gone, unlock parent mode on that phone and choose **Get replacement code**. Match the phone suffix shown in the agent with the device row in Home Assistant. Enter the latest eight-character code and sync again. Each replacement invalidates the previous code. The three-minute window starts at QR creation and allows three failed confirmation attempts in total. Ordinary sync never shows or replaces the code.
+If a phone is still awaiting confirmation and the code is gone, unlock parent mode on that phone and choose **Get replacement code**. For multiple pending phones under one child, match the ID under **Phone details** to the dashboard. Enter the latest eight digits, confirm and keep the agent open while it syncs. Each replacement invalidates the previous code. The three-minute window starts at QR creation and allows three failed confirmation attempts in total. Ordinary sync never shows or replaces the code.
 
 If the window expired, the QR never reached the server, or the issuer lost access, revoke any abandoned pending entry, choose **Restart pairing** while unlocked and generate a fresh QR. Only use restart on a phone with no saved policy. The phone retains pending setup after a rejected request because the other endpoint may have accepted enrollment. Check both addresses before starting over. Never paste a QR, confirmation code or recovery PIN into a support ticket.
 

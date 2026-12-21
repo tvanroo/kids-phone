@@ -1423,16 +1423,19 @@ class KidsPanel extends HTMLElement {
         if(enroll&&!v.confirmed&&!d.children[v.child]?.zoneRestricted&&!d.children[v.child]?.zoneMissing){
           const form=el(b,"div");
           confirmations.set(id,form);
+          el(form,"p","Enter the 8 digits under Pairing code on the phone. Keep the app open.");
           const entry=field(form,"Confirmation code","", "password");
           entry.autocomplete="one-time-code";
+          entry.inputMode="numeric";
+          entry.onkeydown=event=>{if(event.key==="Enter")form.querySelector("button").click()};
           entry.spellcheck=false;
           entry.autocapitalize="none";
           const message=el(form,"p","");
           message.setAttribute("role","alert");
           btn(form,"Confirm phone",async()=>{
-            const confirmation=entry.value.trim().toLowerCase();
-            if(!/^[0-9a-f]{8}$/.test(confirmation)){
-              message.textContent="Enter eight characters using 0–9 and A–F. No attempt was used.";
+            const confirmation=entry.value.replace(/\s/g,"");
+            if(!/^[0-9]{8}$/.test(confirmation)){
+              message.textContent="Enter all 8 digits from the phone. No attempt was used.";
               entry.focus();
               return;
             }
@@ -1449,7 +1452,7 @@ class KidsPanel extends HTMLElement {
             await this.refresh();
             const confirmed=result.ok===true;
             const notice=el(root.querySelector("main"),"p",confirmed?
-              "Phone confirmed. Choose Sync now on the phone to receive its settings.":
+              "Phone confirmed. Keep Kids Phone Agent open until it says Phone connected. Older versions need Sync now.":
               "Pairing stopped after three incorrect codes. Restart pairing on the phone and generate a new QR.");
             notice.setAttribute("role",confirmed?"status":"alert");
             root.querySelector("#error").after(notice);
@@ -1767,9 +1770,26 @@ class KidsPanel extends HTMLElement {
             if(version!==edit)return;
             const img=el(code,"img");
             img.src=qr;
-            img.alt="Single-use pairing code. Refresh status after scanning.";
-            const guide=el(code,"small","Scan privately in Kids Phone Agent within three minutes. Refresh status here to confirm the phone.");
-            setTimeout(()=>{img.remove();guide.remove()},180000);
+            img.alt="Single-use pairing code. Scan with Kids Phone Agent.";
+            const guide=el(code,"small","Scan within three minutes. Waiting for the phone…");
+            const waiting=()=>generation===this.generation && version===edit && img.isConnected;
+            const checkScan=async()=>{
+              if(!waiting())return;
+              try{
+                const latest=await call("read");
+                if(!waiting())return;
+                if(Object.entries(latest.devices).some(([id,v])=>!d.devices[id] && v.child===name && !v.confirmed)){
+                  await this.refresh();
+                  return;
+                }
+              }catch{
+                if(!waiting())return;
+                guide.textContent="Still waiting. Check your connection or choose Refresh status.";
+              }
+              setTimeout(checkScan,2500);
+            };
+            setTimeout(checkScan,2000);
+            setTimeout(()=>{if(waiting()){clear();notice.textContent="QR expired. Choose Pair phone for a new code."}},180000);
           });
         }
       }
@@ -2066,11 +2086,11 @@ class KidsPanel extends HTMLElement {
       const connect=(name,automatic=false)=>{
         const task=screen(3,"Connect "+name+"’s phone","Keep the phone nearby. You’ll need Kids Phone Agent and Kids Phone installed on it.");
         const steps=el(task,"ol");
-        el(steps,"li","Open Kids Phone Agent. Set a private parent PIN and check that you can unlock offline.");
+        el(steps,"li","Open Kids Phone Agent. Set a private parent PIN or password and check that you can unlock offline.");
         el(steps,"li","Choose Pair phone below. In the agent, tap Scan Home Assistant QR.");
-        el(steps,"li","Once the phone shows a code, refresh here to enter it.");
+        el(steps,"li","This page will ask for the 8 digits shown on the phone.");
         borrow(pairing.get(name),task);
-        secondary(task,"I scanned the code",()=>this.refresh());
+        secondary(task,"Check for phone",()=>this.refresh());
         if(!automatic){back(task);goto(guide)}
       };
       const newChild=()=>{
@@ -2126,11 +2146,12 @@ class KidsPanel extends HTMLElement {
         reset();
         if(!names.length && addForm){newChild();return}
         if(pending.length){
-          intro(guide,4,"Confirm the phone","Match the child and the phone before entering the eight characters shown in Kids Phone Agent.");
+          intro(guide,4,"Confirm the phone","Check the child’s name, then enter the pairing code and choose Confirm phone.");
           for(const [id,v] of pending){
             const task=el(guide,"div");
             task.className="task";
-            el(task,"h3",v.child+" · "+id.slice(-8));
+            el(task,"h3",v.child);
+            if(pending.filter(([,other])=>other.child===v.child).length>1)el(task,"small","Phone ID ending in "+id.slice(-8));
             borrow(confirmations.get(id),task);
             secondary(task,"Trouble pairing?",()=>openSettings(devicePanels.get(id)));
           }
