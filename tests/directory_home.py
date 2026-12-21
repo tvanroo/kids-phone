@@ -22,6 +22,8 @@ async def run(root):
         bundle.extractall(root / COMPONENT)
     async with instance(root) as (_, call, ca, port):
         await call("child", name="Demo", profile="Young Kids")
+        await call("directory", action="country", country="GB", expectedRevision=(await call("read"))["revision"])
+        assert (await call("read"))["directory"]["country"] == "GB"
         origin = f"https://127.0.0.1:{port}"
         with patch.object(segno, "make", wraps=segno.make) as encoder:
             await call("pair", child="Demo", hosts=[origin])

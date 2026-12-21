@@ -147,3 +147,17 @@ def test_text_boundary_scoped_to_configured_zones(home):
     result = sync(home)
     attach_boundary(result, lambda _: pytest.fail("removed zone queried"))
     assert result["textBoundaries"] == {}
+
+
+def test_home_country_is_shared_static_and_does_not_rewrite_numbers(home):
+    edit(home, action="save", child="First", family=True, country="US", **person)
+    assert home.admin("parent", "read", {})["directory"]["country"] == "US"
+    with pytest.raises(PermissionError):
+        home.admin("other", "directory", dict(action="country", country="GB",
+                                               expectedRevision=home.state["revision"]))
+    for invalid in ["ZZ", "us", 1, None]:
+        with pytest.raises(ValueError):
+            edit(home, action="country", country=invalid)
+    edit(home, action="country", country="GB")
+    assert home.admin("parent", "read", {})["directory"]["country"] == "GB"
+    assert sync(home, "Second")["policy"]["numbers"] == [person["number"]]

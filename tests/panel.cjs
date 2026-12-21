@@ -2152,6 +2152,7 @@ test("texting rule editor saves explicit directions, scope and fallback in order
     children:{Demo:{profile:"Primary",numbers:[],textZones:["zone.campus"],textPlan:null}},
     directory:{groups:["Parents","Friends"],entries:[]},suggestions:{}
   });
+  await root.querySelector(".switcher button:nth-child(2)").onclick();
   await click("Texting policies");
   await click("New texting policy");
   input("Policy name").value="School";
@@ -2190,7 +2191,7 @@ test("primary navigation retains the child and preview when changing priorities"
   t.after(()=>root.ownerDocument.defaultView.close());
   assert.deepEqual([...root.querySelectorAll(".primaryNav button")].map(b=>b.textContent),["Family","Contacts","Policies"]);
   await click("Contacts");
-  await root.querySelectorAll(".switcher button")[1].onclick();
+  await root.querySelectorAll(".switcher button")[2].onclick();
   await click("Policies");
   assert.match(root.querySelector(".directory h3").textContent,/for Two/);
   const time=input("Preview time");
@@ -2213,8 +2214,93 @@ test("contacts-only access hides policy controls and keeps the personal address 
       number:"+1"+"2025550191",address:"Demo Road",memberships:{Two:["Friends"]}}]}});
   t.after(()=>root.ownerDocument.defaultView.close());
   assert.doesNotMatch(root.querySelector(".directory").textContent,/Texting policies|Demo Road/);
-  await root.querySelectorAll(".switcher button")[1].onclick();
+  await root.querySelectorAll(".switcher button")[2].onclick();
   assert.match(root.querySelector(".directory .person").textContent,/Demo Road/);
   await click("Groups");
   assert.match(root.querySelector(".groupRow").textContent,/Person Two/);
+});
+
+test("Family list is shared and each child adds only their own contacts",async t=>{
+  const entries=[null,"One","Two"].map((child,i)=>({child,id:String(i),name:child||"Shared",
+    number:"+1"+"202555019"+i,address:"",memberships:{One:["Friends"]}}));
+  const record=i=>({...enrollmentData.children.Demo,numbers:[entries[i].number]});
+  const {root,click,input,calls}=await render({...enrollmentData,family:[entries[0].number],
+    children:{One:record(1),Two:record(2)},directory:{groups:["Friends"],entries}});
+  t.after(()=>root.ownerDocument.defaultView.close());
+  await click("Contacts");
+  const names=()=>[...root.querySelectorAll(".person strong")].map(n=>n.textContent);
+  assert.deepEqual(names(),["Shared"]);
+  await click("Add contact");
+  assert.equal(input("Share name").value,"family");
+  await click("Cancel");
+  await root.querySelectorAll(".switcher button")[1].onclick();
+  assert.deepEqual(names(),["One","Shared"]);
+  await click("Add contact");
+  assert.equal(input("Share name").value,"child");
+  await click("Cancel");
+  await root.querySelectorAll(".switcher button")[2].onclick();
+  assert.deepEqual(names(),["Two","Shared"]);
+  await click("Family list");
+  await click("Edit contact");
+  await click("Save contact");
+  assert.equal(calls[0][1].family,true);
+  assert.deepEqual(calls[0][1].groups,[]);
+});
+
+test("address lookup is explicit, fills only on selection and supports offline edits",async t=>{
+  const {root,click,input,calls}=await render({...enrollmentData,directory:{entries:[],groups:[]}});
+  const win=root.ownerDocument.defaultView;
+  t.after(()=>win.close());
+  let sent;
+  win.fetch=async(url,opts)=>{
+    sent=[url,opts];
+    return {ok:true,json:async()=>({features:[{properties:{housenumber:"12",street:"Demo  Road",
+      city:"Example",state:"CA",postcode:"12345",country:"USA"}}]})};
+  };
+  await click("Contacts");
+  await click("Add contact");
+  const address=input("Postal address");
+  input("Contact name").value="Private";
+  address.value="12 demo example";
+  address.dispatchEvent(new win.Event("input",{bubbles:true}));
+  assert.equal(sent,undefined);
+  await click("Find address");
+  assert.equal(sent[0].searchParams.get("q"),address.value);
+  assert.equal(sent[1].credentials,"omit");
+  assert.equal(sent[1].referrerPolicy,"no-referrer");
+  assert.equal(address.value,"12 demo example");
+  await click("12 Demo Road");
+  assert.equal(address.value,"12 Demo Road, Example, CA 12345, USA");
+  win.fetch=async()=>{throw Error()};
+  await click("Find address");
+  assert.match(root.textContent,/lookup unavailable/);
+  assert.equal(calls.length,0);
+  input("Phone number").value="+1"+"2025550190";
+  await click("Save contact");
+  assert.equal(calls[0][1].address,address.value);
+  assert.equal(calls[0][1].family,true);
+});
+
+test("home country persists independently of travel and international numbers override it",async t=>{
+  for(const [country,raw,expected] of [
+    [undefined,"(202) 555-0191","1"+"2025550191"],
+    ["GB","020 7946 0123","44"+"2079460123"],
+    ["GB","+1 (202) 555-0191","1"+"2025550191"],
+    ["US","00 44 20 7946 0123","44"+"2079460123"]
+  ]){
+    const {root,click,input,calls}=await render({...enrollmentData,
+      directory:{entries:[],groups:[],country}},null,{country:"US"});
+    t.after(()=>root.ownerDocument.defaultView.close());
+    await click("Contacts");
+    assert.equal(input("Family home country").value,country||"US");
+    await click("Add contact");
+    input("Contact name").value="Example";
+    const field=input("Phone number");
+    field.value=raw;
+    field.onblur();
+    assert.match(field.value,/^\+\d+ /);
+    await click("Save contact");
+    assert.equal(calls[0][1].number,"+"+expected);
+    assert.equal(calls[0][1].country,country?undefined:"US");
+  }
 });
