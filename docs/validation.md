@@ -588,4 +588,16 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w -e budgetTest parent \
   org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-Allow about three minutes. The fixture runs through a one-minute parent timeout. Raw usage should leave under 15 seconds while adjusted usage leaves at least 55 seconds. The test then opens the same fixture in locked kids mode. It checks that the child cutoff occurs between 54 and 80 seconds after launch, both budgets are exhausted, lock task stays active and the dialer remains permitted. It releases the test kiosk afterward.
+Allow about three minutes. The fixture runs through a one-minute parent timeout. Raw usage should leave under 15 seconds while adjusted usage leaves at least 55 seconds. The test then opens the same fixture in locked kids mode, replays a late timeout callback and verifies that the fixture remains in front. It checks that the child cutoff occurs between 54 and 80 seconds after launch, both budgets are exhausted, lock task stays active and the dialer remains permitted. It releases the test kiosk afterward.
+
+### Managed screen-off cutoff
+
+Use another fresh, account-free KidsPair Device Owner emulator with the same fixture, APKs, Usage access and alarm grant as the [parent time test](#parent-time-and-foreground-budgets). Leave the emulator without a secure keyguard and avoid local midnight. The test turns off the emulator display and wakes it again.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e budgetTest sleep \
+  -e class org.kidsphone.agent.LiveBudgetTest \
+  org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Expect a single passing test. The fixture starts with a one-minute allowance. After eight seconds the test turns the display off across the original cutoff. It samples the noninteractive state, lock task and app and dialer permissions. After waking, the same app must still be foregrounded with its remaining time largely intact. The test waits for actual removal from the allowlist and a return to locked Home. It checks a total elapsed time of 118 to 150 seconds including screen-off time. This does not exercise a secure keyguard, real audio playback or deep sleep on physical hardware.

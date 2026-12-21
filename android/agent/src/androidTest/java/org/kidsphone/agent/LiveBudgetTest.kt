@@ -20,7 +20,7 @@ import java.time.ZonedDateTime
 class LiveBudgetTest {
     @Test fun foregroundCutoff() {
         val mode=InstrumentationRegistry.getArguments().getString("budgetTest")
-        val external=mode=="parent" || mode=="package" || mode=="pause" || mode=="reward"
+        val external=mode=="sleep" || mode=="parent" || mode=="package" || mode=="pause" || mode=="reward"
         assumeTrue(mode=="allow" || mode=="deny" || mode=="break" || external)
         val i=InstrumentationRegistry.getInstrumentation()
         val c=i.targetContext
@@ -42,7 +42,7 @@ class LiveBudgetTest {
             .put("apps",JSONObject().put(app,"allow"))
             .put("weekdayStart","00:00").put("weekendStart","00:00").put("end","23:59:59")
             .put("weekday",1440).put("weekend",1440).put("individual",0)
-        if(mode=="parent") {
+        if(mode=="parent" || mode=="sleep") {
             check(prefs.getBoolean("fixture",false) && !prefs.contains("usageOrigin"))
             policy.put("weekday",1).put("weekend",1).put("individual",1)
             check(c.budgetSeconds(policy,ZonedDateTime.now(),false).getValue(app)==60L)
@@ -97,6 +97,12 @@ class LiveBudgetTest {
                 check(c.budgetSeconds(policy,now,false,c.parentUsage()).getValue(app)>=55)
                 awaitForeground("org.kidsphone.launcher")
             } else c.session(0)
+            if(mode=="sleep") {
+                val ready=SystemClock.elapsedRealtime()+20000
+                while(i.uiAutomation.rootInActiveWindow?.packageName?.toString()!="org.kidsphone.launcher" &&
+                    SystemClock.elapsedRealtime()<ready)SystemClock.sleep(100)
+                check(i.uiAutomation.rootInActiveWindow?.packageName?.toString()=="org.kidsphone.launcher")
+            }
             SystemClock.sleep(1500)
             check(dialer in dpm.getLockTaskPackages(admin))
             if(mode!="deny") {
@@ -109,13 +115,58 @@ class LiveBudgetTest {
                 }
                 val childStart=SystemClock.elapsedRealtime()
                 openFixture()
-                val deadline=SystemClock.elapsedRealtime()+90000L
+                val deadline=childStart+(if(mode=="sleep")160000L else 90000L)
                 if(mode=="break" || external) {
                     val opened=SystemClock.elapsedRealtime()+8000
                     while(i.uiAutomation.rootInActiveWindow?.packageName?.toString()!=app &&
                           SystemClock.elapsedRealtime()<opened) SystemClock.sleep(100)
                     check(i.uiAutomation.rootInActiveWindow?.packageName?.toString()==app)
                     if(mode=="break") check(ZonedDateTime.now()<start)
+                }
+                if(mode=="parent") {
+                    // Replay a late backup alarm with the child already using the app.
+                    kiosk.reconcileReturn()
+                    SystemClock.sleep(1500)
+                    check(i.uiAutomation.rootInActiveWindow?.packageName?.toString()==app)
+                }
+                if(mode=="sleep") {
+                    val power=c.getSystemService(android.os.PowerManager::class.java)
+                    val am=c.getSystemService(ActivityManager::class.java)
+                    fun command(cmd:String) {
+                        android.os.ParcelFileDescriptor.AutoCloseInputStream(i.uiAutomation.executeShellCommand(cmd))
+                            .use { it.readBytes() }
+                    }
+                    fun confined() {
+                        check(!c.active() && am.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED)
+                        val allowed=dpm.getLockTaskPackages(admin)
+                        check(app in allowed && dialer in allowed)
+                    }
+                    fun left()=c.budgetSeconds(policy,ZonedDateTime.now(),false,c.parentUsage()).getValue(app)
+                    SystemClock.sleep(8000)
+                    confined()
+                    val before=left()
+                    check(before in 43..54)
+                    try {
+                        command("input keyevent KEYCODE_SLEEP")
+                        SystemClock.sleep(1800)
+                        // Cross the original one-minute alarm while the display is off.
+                        val wake=SystemClock.elapsedRealtime()+63000
+                        while(SystemClock.elapsedRealtime()<wake) {
+                            check(!power.isInteractive)
+                            confined()
+                            SystemClock.sleep(500)
+                        }
+                        check(left() in (before-4)..before)
+                    } finally {
+                        command("input keyevent KEYCODE_WAKEUP")
+                        command("wm dismiss-keyguard")
+                    }
+                    val until=SystemClock.elapsedRealtime()+10000
+                    while(i.uiAutomation.rootInActiveWindow?.packageName?.toString()!=app &&
+                        SystemClock.elapsedRealtime()<until)SystemClock.sleep(100)
+                    check(power.isInteractive && i.uiAutomation.rootInActiveWindow?.packageName?.toString()==app)
+                    confined()
+                    check(left() in (before-8)..before)
                 }
                 if(mode=="pause") {
                     val pause=JSONObject().put("id",randomHex(16)).put("revision",policy.getLong("revision"))
@@ -125,6 +176,14 @@ class LiveBudgetTest {
                 }
                 while(app in dpm.getLockTaskPackages(admin) && SystemClock.elapsedRealtime()<deadline)
                     SystemClock.sleep(500)
+                if(mode=="sleep") {
+                    val duration=SystemClock.elapsedRealtime()-childStart
+                    check(duration in 118000..150000) { "Unexpected cutoff across sleep at $duration ms" }
+                    val until=SystemClock.elapsedRealtime()+8000
+                    while(i.uiAutomation.rootInActiveWindow?.packageName?.toString()!="org.kidsphone.launcher" &&
+                        SystemClock.elapsedRealtime()<until)SystemClock.sleep(100)
+                    check(i.uiAutomation.rootInActiveWindow?.packageName?.toString()=="org.kidsphone.launcher")
+                }
                 if(mode=="parent") {
                     val duration=SystemClock.elapsedRealtime()-childStart
                     check(duration in 54000..80000) { "Unexpected child cutoff at $duration ms" }

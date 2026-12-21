@@ -116,6 +116,10 @@ The parent must explicitly choose Ask for a package. The owner stores its prepar
 
 Workspace shortcuts require the same active session at selection and launch. The agent targets an explicit enabled activity in a known preinstalled or updated system package. It passes no account, message or record. Normal editors use their own privileges and may retain drafts, notifications and recent task previews. The launcher and agent reserve supported native contact and calendar editors from child shortcuts. This does not cover every vendor editor or paths through the dialer. Test these separately. A timer cannot enforce confinement on an ordinary installation.
 
+## Repeat timeout delivery
+
+The elapsed timer, backup alarm and a delayed boot broadcast can all request a return to kids mode. After a successful return, the agent records the session start on the phone. A repeat callback for that start in the same boot rechecks policy and lock state. It can leave the current locked task in front when the guard baseline is present and the previous enforcement checks reported no kiosk or guard error. An unlocked phone still enters the recovery path. A new session clears the marker. The marker never grants parent access.
+
 ## Local parent time
 
 Only the agent records parent intervals. It saves the session start and duration with the boot identifier and a clock reference. At a session change it closes the prior interval at the earlier of return or timeout. The launcher receives the applicable intervals through the signature-protected policy provider. These timestamps stay on the phone and contain no app identifiers. No remote policy field can supply a time exclusion.

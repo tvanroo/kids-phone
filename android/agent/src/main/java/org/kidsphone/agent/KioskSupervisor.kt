@@ -94,7 +94,7 @@ class KioskSupervisor internal constructor(
         val deadline = prefs.getLong("start",0) + prefs.getInt("minutes",0)*60000L
         val app = c.applicationContext
         callback?.let { timer.removeCallbacks(it) }
-        val task = Runnable { KioskSupervisor(app).reconcile(forceHome=true) }
+        val task = Runnable { KioskSupervisor(app).reconcileReturn() }
         callback = task
         timer.postDelayed(task, (deadline-SystemClock.elapsedRealtime()).coerceAtLeast(0))
         val exact = runCatching {
@@ -208,10 +208,22 @@ class KioskSupervisor internal constructor(
         reconcile()
     }
 
+    // The timer, backup alarm and boot broadcast can arrive seconds apart. Once the
+    // timed return succeeded, still reconcile policy but preserve the locked
+    // foreground task. An unlocked phone always takes the normal recovery path.
+    internal fun reconcileReturn() = synchronized(monitor) {
+        val start=prefs.getLong("start",-1)
+        val completed=start>=0 && prefs.getLong("returnedStart",-2)==start &&
+            prefs.getInt("boot",-1)==c.boot() && prefs.contains("guardBaseline") &&
+            !prefs.getBoolean(FAILED,false) && !prefs.getBoolean(GUARD_FAILED,false)
+        reconcile(forceHome=!completed)
+    }
+
     /** Re-read session state for every delivery, including late alarms from an older session. */
     fun reconcile(forceHome:Boolean=false) = synchronized(monitor) {
         runCatching { c.expireInstall() }
         if (!prefs.getBoolean(ENABLED,false)) return@synchronized
+        val sessionStart=prefs.getLong("start",-1)
         val result = runCatching {
             check(c.owner())
             val parent=c.active()
@@ -265,6 +277,8 @@ class KioskSupervisor internal constructor(
                 val intent=route.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 val options = ActivityOptions.makeBasic().apply { setLockTaskEnabled(true) }
                 c.startActivity(intent,options.toBundle())
+                if(!parent && guarded && sessionStart>=0 && sessionStart==prefs.getLong("start",-1))
+                    prefs.edit().putLong("returnedStart",sessionStart).apply()
             }
         }
         prefs.edit().putBoolean(FAILED,result.isFailure).apply()
@@ -321,6 +335,8 @@ class KioskReceiver : BroadcastReceiver() {
                     "org.kidsphone.agent.END_SESSION")
                 if(intent.action==Intent.ACTION_MY_PACKAGE_REPLACED && context.active()) {
                     context.session(0)
+                } else if(intent.action=="org.kidsphone.agent.END_SESSION" || intent.action==Intent.ACTION_BOOT_COMPLETED) {
+                    KioskSupervisor(context.applicationContext).reconcileReturn()
                 } else KioskSupervisor(context.applicationContext).reconcile(forceHome=home)
                 if(home)runCatching { context.reconcilePlatform() }
             } finally {

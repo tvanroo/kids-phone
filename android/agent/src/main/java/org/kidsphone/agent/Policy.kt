@@ -74,7 +74,7 @@ private fun Context.saveSession(minutes:Int,offline:Boolean) {
     // Adjacent sessions must use the same wall-clock mapping. Resampling
     // between them can overlap their endpoints by a millisecond.
     val origin=if(history.isEmpty())wall-elapsed else prefs().getLong("usageOrigin",0)
-    val edit=prefs().edit().putLong("start",elapsed).putInt("boot",currentBoot)
+    val edit=prefs().edit().putLong("start",elapsed).putInt("boot",currentBoot).remove("returnedStart")
         .putLong("usageOrigin",origin).putString("parentUsage",history.joinToString(","))
         .putInt("minutes",minutes).remove("request").remove("requestStart").remove("requestBoot")
     if(offline)edit.remove("fails").remove("retry").remove("retryBoot").remove("retryElapsed")
