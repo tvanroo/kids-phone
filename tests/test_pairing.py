@@ -342,7 +342,16 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
                     await adb(b,"shell","pm","revoke",launcher,"android.permission."+permission)
                     try:
                         await check_access(key)
-                        assert (await sms_report())[key] is False
+                        observed=[]
+                        def capture(instance,device,proof,body):
+                            if device==devices["B"]:
+                                observed.append(body["status"].get(key))
+                            return phone(instance,device,proof,body)
+                        with patch.object(household,"phone",capture):
+                            delivered=await sms_report()
+                        await check_access(key)
+                        assert observed==[False]
+                        assert delivered[key] is False
                     finally:
                         await adb(b,"shell","pm","grant",launcher,"android.permission."+permission)
                     await check_access("ready")

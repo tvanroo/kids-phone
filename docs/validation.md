@@ -486,10 +486,12 @@ With the clean package on Android 16, the timer rehearsal waited for both the ex
 Add `KIDS_PHONE_ROLE_TEST=1` to the paired Android test on two fresh disposable KidsPair emulators. Install the agent instrumentation APK built with the matching apps. The ordinary emulator must start with the stock Pixel or AOSP launcher, no Kids Phone SMS role and no accounts. No SMS is sent. The test changes the ordinary emulator’s defaults and grants, so discard it afterward.
 
 * Compare the resolved Home package with the phone report before switching to Kids Phone, after the switch and after restoring the original launcher.
-* Assign the SMS role and check all three permission flags. Withdraw and restore each permission individually. Before syncing, compare the launcher's flags to Android’s package manager in a separate instrumentation run.
+* Assign the SMS role and check all three permission flags. Withdraw and restore each permission individually. Compare the access flags with Android’s package manager in separate instrumentation runs before and after syncing. Verify the denied flag in the HTTPS request as well as the dashboard response.
 * Require the isolated Home Assistant household to reflect the withdrawn permission and its restoration. Remove the role and confirm the report changes. Disable the launcher, check that the new report omits all four SMS fields and re-enable it. The other phone must keep its own status.
 * In the browser rehearsal, check that an Off policy still warns about missing receive access. Confirm the prompt clears on a current report and that a user without contact rights receives no permission details.
 
 These are permission and role observations. Use the separate SMS role rehearsal to exercise the inbox and the physical checklist for real delivery, app operations and notification surfaces.
 
 The paired SMS permission run passed on Android 12 and 16, including loss of the entire launcher report. Android 16 also passed the Home default transition. Direct calls from the shell to the SMS status provider were denied on both versions. The mobile browser rehearsal used synthetic reports and passed the missing receive permission warning and recovery workflow.
+
+During a fresh Android 12 run, the send grant appeared missing before sync but present in the dashboard response. The initial check did not sample the grant after sync, so the reason for the discrepancy is unresolved. The agent now checks grants on both sides of its launcher query. The paired test independently checks Android before and after each withdrawal report. When changing roles or permissions, wait for Android to settle, sync again and check the device directly.
