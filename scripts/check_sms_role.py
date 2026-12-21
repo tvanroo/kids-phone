@@ -67,6 +67,18 @@ def open_messages():
     adb("shell","input","tap",str((x+right)//2),str((y+bottom)//2))
 
 
+def type_draft(marker):
+    # Enter only a body. Leave the recipient empty and never press Send.
+    nodes=screen("Text message")
+    fields=[n for n in nodes if n.get("class")=="android.widget.EditText"]
+    if len(fields)!=2:
+        raise RuntimeError("Expected the address and message fields")
+    x,y,right,bottom=map(int,re.findall(r"\d+",fields[1].get("bounds")))
+    adb("shell","input","tap",str((x+right)//2),str((y+bottom)//2))
+    adb("shell","input","text",marker)
+    screen(marker)
+
+
 def main():
     if adb("emu","avd","name").splitlines()[0]!="KidsPair":
         raise RuntimeError("Expected disposable KidsPair AVD")
@@ -88,15 +100,17 @@ def main():
     adb("emu","sms","send",second,private)
     open_messages()
     screen("KIDS PHONE",visible,forbidden=(private,))
+    draft="Unsent"+suffix
+    type_draft(draft)
     print("Stage role withdrawal",flush=True)
     role(False)
     try:
         time.sleep(2)
         # Android may terminate the launcher on permission loss.
         if LAUNCHER in adb("shell","dumpsys","activity","top").split("ACTIVITY ")[-1][:120]:
-            screen("KIDS PHONE",forbidden=(private,visible,"Text message"))
+            screen("KIDS PHONE",forbidden=(private,visible,draft,"Text message"))
         open_messages()
-        screen("Ask a parent to finish setup",forbidden=(private,visible,"Text message"))
+        screen("Ask a parent to finish setup",forbidden=(private,visible,draft,"Text message"))
         access("withdrawn")
     finally:
         role(True)
@@ -131,23 +145,28 @@ def main():
     open_messages()
     screen("KIDS PHONE",visible,later,forbidden=(private,temporary))
     print("Stage receive-only with existing approved history",flush=True)
+    type_draft(draft)
     fixture("InboxFixture","-e","demoStep","receive")
     time.sleep(2)
-    screen("KIDS PHONE","Messages",forbidden=("Text message","Phone number","Send",private,temporary))
+    screen("KIDS PHONE","Messages",forbidden=("Text message","Phone number","Send",private,temporary,draft))
     access("receive")
     readonly="ReadOnly"+suffix
     adb("emu","sms","send",first,readonly)
     open_messages()
     screen("KIDS PHONE","Read only",readonly,later,
-           forbidden=("Text message","Phone number","Send",private,temporary))
+           forbidden=("Text message","Phone number","Send",private,temporary,draft))
     print("Stage texting disabled with silent retention",flush=True)
     fixture("InboxFixture","-e","demoStep","off")
     time.sleep(2)
-    history=(private,temporary,visible,later,readonly)
+    history=(private,temporary,visible,later,readonly,draft)
     screen("KIDS PHONE","Contacts",forbidden=("Messages","Text message","Send",*history))
     access("off")
     retained="Retained"+suffix
     adb("emu","sms","send",first,retained)
+    adb("shell","am","start","-W","-n",LAUNCHER+"/.Home")
+    screen("KIDS PHONE","Contacts",forbidden=("Messages","Text message","Send",retained,*history))
+    print("Stage cold start with texting disabled",flush=True)
+    adb("shell","am","force-stop",LAUNCHER)
     adb("shell","am","start","-W","-n",LAUNCHER+"/.Home")
     screen("KIDS PHONE","Contacts",forbidden=("Messages","Text message","Send",retained,*history))
     print("Stage unrestricted parent review while texting disabled",flush=True)
@@ -155,7 +174,7 @@ def main():
     try:
         access("parentOff")
         open_messages()
-        screen("PARENT MODE","Send",retained)
+        screen("PARENT MODE","Send",retained,forbidden=(draft,))
     finally:
         fixture("InboxFixture","-e","demoStep","resume")
     print("Stage restored texting with new approval periods",flush=True)

@@ -55,10 +55,17 @@ class ContactPrivacyTest {
                     check(input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,Bundle().apply {
                         putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,number)
                     }))
-                    val ready=awaitScreen { list -> list.any { it.isEditable && it.text?.contains(number)==true } }
-                    var button=ready.single { it.text?.toString()==label }
-                    while(!button.isClickable)button=requireNotNull(button.parent)
-                    check(button.isEnabled && button.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                    // Compose can expose the updated text before it enables the button.
+                    fun enabledButton(nodes:List<AccessibilityNodeInfo>):AccessibilityNodeInfo? {
+                        var node=nodes.singleOrNull { it.text?.toString()==label } ?: return null
+                        while(!node.isClickable)node=node.parent ?: return null
+                        return node.takeIf { it.isEnabled }
+                    }
+                    val ready=awaitScreen { list ->
+                        list.any { it.isEditable && it.text?.contains(number)==true } &&
+                            enabledButton(list)!=null
+                    }
+                    check(requireNotNull(enabledButton(ready)).performAction(AccessibilityNodeInfo.ACTION_CLICK))
                     val pending=awaitScreen { list ->
                         list.any { it.text?.contains("Requested texting with "+number)==true } &&
                             list.any { it.text?.contains("Unavailable")==true }
