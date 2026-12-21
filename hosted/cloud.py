@@ -129,9 +129,15 @@ def application(store, origin, front, networks):
                 counts[(source,"account")]+=1
                 if counts[(source,"account")]>15:
                     raise web.HTTPTooManyRequests()
-            async with lock:
-                result,key = await asyncio.to_thread(process,path,request.cookies.get("kp_stage",""),data,
-                    request.headers.get("X-Device"),request.headers.get("X-Device-Proof"))
+            async def execute():
+                async with lock:
+                    return await asyncio.to_thread(process,path,request.cookies.get("kp_stage",""),data,
+                        request.headers.get("X-Device"),request.headers.get("X-Device-Proof"))
+            result,key = await execute()
+            if path==SYNC and result=={"changed":False}:
+                # Sleep outside the write lock. Never deliver policy via the wait endpoint.
+                await asyncio.sleep(4)
+                result,key = await execute()
         except (TypeError,AttributeError,KeyError,ValueError,RecursionError,PermissionError,sqlite3.IntegrityError):
             raise web.HTTPForbidden() if path==SYNC else web.HTTPBadRequest()
         except web.HTTPException:

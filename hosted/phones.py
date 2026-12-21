@@ -1,6 +1,7 @@
 """Android transport adapter. Only the isolated TLS harness enables enrollment."""
 from contextlib import closing
 import json
+import secrets
 import sqlite3
 
 from custom_components.kids_phone.policy import Household, digest, require
@@ -50,7 +51,22 @@ def sync(db, device, proof, body, now):
         require(active(state["plan"],now))
         engine = Household(state["home"])
         engine.tickets = state.get("tickets",{})
+        def stamp():
+            record = state["home"]["devices"][device]
+            child = record["child"]
+            pending = sorted(k for k,v in state["home"].get("suggestions",{}).items() if v["child"]==child)
+            return digest(json.dumps([record["keyHash"],child,state["home"]["revision"],pending]))
+
+        if "contactWait" in body:
+            record = state["home"]["devices"][device]
+            require(set(body)=={"contactWait"} and type(body["contactWait"]) is str
+                    and len(body["contactWait"])==64 and record["confirmed"]
+                    and not record.get("rollbackDetected")
+                    and secrets.compare_digest(digest(proof),record["keyHash"]))
+            return {"changed":body["contactWait"] != stamp()}
         reply = engine.phone(device, proof, body)
+        if "addressBook" in reply:
+            reply["contactStamp"] = stamp()
         if lookup[0] == "ticket":
             state["tickets"] = engine.tickets
             update_routes(con,tenant,state)

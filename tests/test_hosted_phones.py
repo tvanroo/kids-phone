@@ -45,8 +45,13 @@ def test_phone_lifecycle(tmp_path):
     incoming = sync(db,*second,dict(addressBook=True,suggestContact=item),now)
     assert incoming["addressBook"][0]["pending"] and not incoming["policy"]["numbers"]
     state = admin("read")
+    wait = dict(contactWait=incoming["contactStamp"])
+    assert sync(db,*second,wait,now)=={"changed":False}
+    with pytest.raises(ValueError):
+        sync(db,second[0],first[1],wait,now)
     rid, = state["suggestions"]
     state = admin("review",request=rid,choice="child")
+    assert sync(db,*second,wait,now)=={"changed":True}
     assert state["contacts"][0]["child"] == "Demo"
     assert not sync(db,*first,dict(addressBook=True),now)["addressBook"]
     state = admin("rules",child="Demo",changes=dict(texting="approved",end="20:30",apps={"org.example.reader":"allow"}))
