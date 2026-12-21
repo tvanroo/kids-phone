@@ -47,6 +47,10 @@ async def instance(root,claim=True,with_reminder=False,installer=None):
             assert bedtime["initial_state"] is False
             bedtime["actions"][0]["data"]["rule"]=(root/".pause-test").read_text()
             examples.append(bedtime)
+            reward=yaml.safe_load(guide.split("```yaml",3)[3].split("```",1)[0])
+            assert reward["initial_state"] is False
+            reward["actions"][0]["data"]["rule"]=(root/".reward-test").read_text()
+            examples.append(reward)
         with (root/"configuration.yaml").open("a") as config:
             config.write(yaml.safe_dump({"automation":examples}))
     tls=ssl.create_default_context()
@@ -154,7 +158,33 @@ async def run(root,second=False,android=False):
         elif not second:
             await reminder(hass)
             await call("child",name="Test",profile="Young Kids")
-            qr=await call("pair",child="Test",hosts=[f"https://127.0.0.1:{port}"])
+            import json
+            import secrets
+            import segno
+            from unittest.mock import patch
+            make=segno.make
+            tickets=[]
+            def encode(payload,*args,**kwargs):
+                tickets.append(json.loads(payload)["ticket"])
+                return make(payload,*args,**kwargs)
+            origin=f"https://127.0.0.1:{port}"
+            with patch.object(segno,"make",encode):
+                qr=await call("pair",child="Test",hosts=[origin])
+            tls=await asyncio.to_thread(ssl.create_default_context)
+            ca.configure_trust(tls)
+            device=secrets.token_hex(16)
+            headers={"X-Device":device,"X-Device-Proof":secrets.token_hex(32)}
+            async with aiohttp.ClientSession(headers=headers,connector=aiohttp.TCPConnector(ssl=tls)) as client:
+                endpoint=origin+"/api/kids_phone/sync"
+                async with client.post(endpoint,json={"ticket":tickets[0]}) as response:
+                    proof=(await response.json())["confirmation"]
+                await call("confirm",device=device,confirmation=proof)
+                revision=(await call("read"))["revision"]
+                async with client.post(endpoint,json={"status":{"revision":revision,"timeReward":True}}) as response:
+                    assert response.status==200
+            await call("reward_arm",child="Test",device=device,minutes=5,expectedId="",expectedRevision=revision)
+            reward=(await call("read"))["children"]["Test"]["rewardRule"]
+            await asyncio.to_thread((root/".reward-test").write_text,reward["id"])
             assert qr["qr"].startswith("data:image/png")
             state=await call("read")
             await call("pause_rule",child="Test",package="*",minutes=15,expectedId="",
@@ -171,6 +201,15 @@ async def run(root,second=False,android=False):
             state=await call("read")
             assert state["children"]["Test"]["pauseRule"]["until"]>0
             assert sum(e["operation"]=="pause_start" for e in state["events"])==1
+            reward_entity="automation.kids_phone_shared_time_reward"
+            assert hass.states.get(reward_entity).state=="off"
+            for _ in range(2):
+                await hass.services.async_call("automation","trigger",{"entity_id":reward_entity},blocking=True)
+                await hass.async_block_till_done()
+            state=await call("read")
+            assert state["children"]["Test"]["rewardRule"]["until"]>0
+            assert sum(e["operation"]=="reward_start" for e in state["events"])==1
+            print("PASS documented single-use reward after restart",flush=True)
             print("PASS documented bedtime automation and duplicate suppression after restart",flush=True)
         if not android: assert (await call("read"))["children"]["Test"]["profile"]=="Young Kids"
     print("PASS live Home Assistant",flush=True)

@@ -370,6 +370,66 @@ class KidsPanel extends HTMLElement {
         clearing:"Waiting for the phone to report that the pause has cleared.",
         idle:"No pause requested."
       };
+      const canReward=canPause && can("unlock");
+      const rewardReports={
+        unsupported:"Update both Android apps and sync to check reward support.",
+        pending:"Waiting for the phone to report this reward.",
+        reported:"The phone reported this reward. Check the shared time balance on the phone.",
+        clearing:"Waiting for the phone to report that the reward has cleared.",
+        idle:"No active reward."
+      };
+      const rewardEditor=(parent,name,child)=>{
+        const rule=child.rewardRule;
+        if(!canReward || !rule || child.zoneRestricted)return;
+        const area=el(parent,"details");
+        const now=Date.now()/1000;
+        const format=seconds=>new Date(seconds*1000).toLocaleString();
+        const state=!rule.id?"Off":rule.stale?"Review required":rule.until>now?"Active":
+          !rule.until && rule.expires>now?"Armed":"Expired";
+        el(area,"summary","Automation reward · "+state);
+        el(area,"small","Authorize a single grant of extra shared time on one phone. Schedules and individual app limits still apply. Rewards cannot start during a pending or active extra-time request or the waiting period after a denial.");
+        el(area,"small","The action must run within 24 hours. The timer starts when it runs, even if the phone is offline. Changes reach the phone on sync. Refresh status to check for changes.");
+        if(rule.id){
+          el(area,"p","Phone · "+rule.device.slice(-8)+" · "+rule.minutes+" min");
+          if(rule.stale)el(area,"p","Review the saved policy and arm a new reward to continue.");
+          if(state==="Armed"){
+            el(area,"p","Use by "+format(rule.expires));
+            el(area,"small","Copy this action into a trusted automation. Each new reward needs its own rule ID.");
+            const code=el(area,"code","action: kids_phone.grant_reward\ndata:\n  rule: \""+rule.id+"\"");
+            code.style.whiteSpace="pre-wrap";
+            code.style.display="block";
+          }
+          if(state==="Active")el(area,"p","Reward ends "+format(rule.until));
+          if(["Armed","Active"].includes(state)){
+            btn(area,"Cancel reward",async()=>{
+              if(confirm("Cancel this reward for "+name+"? The phone may keep extra time until its next sync or the deadline."))
+                await save("reward_cancel",{child:name,expectedId:rule.id,until:rule.until});
+            });
+          }
+        }
+        if(rule.next>now)el(area,"p","Next reward available · "+format(rule.next));
+        if(rule.next>now || state==="Active" || state==="Armed")return;
+        if(!rule.maxMinutes){
+          el(area,"p","Enable extra-time requests and save the policy to allow rewards.");
+          return;
+        }
+        const devices=Object.entries(d.devices).filter(([,v])=>v.child===name && v.confirmed && v.status?.timeReward===true && v.status.revision===d.revision);
+        if(!devices.length){
+          el(area,"p","Confirm a phone for this child, update both Kids Phone apps and sync the latest policy to enable rewards.");
+          return;
+        }
+        const choices=Object.fromEntries(devices.map(([id])=>[id,"Phone · "+id.slice(-8)]));
+        const phone=select(area,"Reward phone",choices,devices[0][0]);
+        phone.required=true;
+        const minutes=field(area,"Reward minutes",Math.min(rule.minutes || 5,rule.maxMinutes),"number");
+        minutes.min=1;minutes.max=rule.maxMinutes;minutes.step=1;minutes.required=true;
+        el(area,"small","Choose 1–"+rule.maxMinutes+" minutes. Save policy changes first. Any unattended automation with the rule ID can trigger this reward without further approval. Only share it with trusted editors. Each trigger starts a 24-hour wait for this child.");
+        btn(area,"Arm reward",async()=>{
+          if(!phone.reportValidity() || !minutes.reportValidity())return;
+          if(confirm("Allow Home Assistant to grant "+minutes.value+" extra minutes once to "+name+" on "+choices[phone.value]+" within 24 hours without asking again?"))
+            await save("reward_arm",{child:name,expectedRevision:d.revision,expectedId:rule.id,device:phone.value,minutes:Number(minutes.value)});
+        });
+      };
       const pauseEditor=(parent,name,child)=>{
         const rule=child.pauseRule;
         if(!canPause || !rule)return;
@@ -429,6 +489,8 @@ class KidsPanel extends HTMLElement {
         const b=block(v.child+" · "+id.slice(-8));
         el(b,"p",v.confirmed?"Last report "+(v.last?new Date(v.last*1000).toLocaleString():"pending"):"Enter the latest code from the phone. If it disappeared, unlock parent mode on the phone and choose Get replacement code. The original three-minute deadline still applies.");
         if(v.confirmed)el(b,"p","Agent report · "+v.freshness+" (stale after "+v.staleMinutes+" min)");
+        if(canReward && v.confirmed && d.children[v.child]?.rewardRule && !d.children[v.child].zoneRestricted && Object.hasOwn(rewardReports,v.rewardStatus))
+          el(b,"p","Automation reward · "+rewardReports[v.rewardStatus]);
         if(canPause && v.confirmed && Object.hasOwn(pauseReports,v.pauseStatus))
           el(b,"p","Automation pause · "+pauseReports[v.pauseStatus]);
         if(v.confirmed && v.appMinutesConfigured===true && v.status?.appMinutes!==true)
@@ -978,6 +1040,7 @@ class KidsPanel extends HTMLElement {
           });
         }
         pauseEditor(b,name,c);
+        rewardEditor(b,name,c);
         if(c.zoneMissing)el(b,"p","A configured zone is missing. Restore it in Home Assistant or update the school zone before pairing.");
         else if(enroll){
           const l=field(b,"Local HTTPS address",location.origin);

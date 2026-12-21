@@ -233,6 +233,19 @@ async def exercise(hass,admin,ca,server_port,run,resume):
         await step(a,"pause",paused=False)
         await step(a,"pause",paused=False)
         assert (await admin("read"))["devices"][devices["A"]]["pauseStatus"]=="idle"
+        await admin("reward_arm",child="B",device=devices["B"],expectedId="",
+                    expectedRevision=before["revision"],minutes=5)
+        reward=(await admin("read"))["children"]["B"]["rewardRule"]["id"]
+        for _ in range(2):
+            await hass.services.async_call("kids_phone","grant_reward",{"rule":reward},blocking=True)
+            await step(b,"reward",minutes=5)
+        await step(a,"reward",minutes=0)
+        snapshot=await admin("read")
+        assert snapshot["devices"][devices["B"]]["rewardStatus"]=="reported"
+        await admin("reward_cancel",child="B",expectedId=reward,until=snapshot["children"]["B"]["rewardRule"]["until"])
+        await step(b,"reward",minutes=0)
+        await step(b,"reward",minutes=0)
+        assert (await admin("read"))["devices"][devices["B"]]["rewardStatus"]=="idle"
         await step(a, "request")
         rid, = (await admin("read"))["requests"]
         await admin("decision", id=rid, approve=True, minutes=1)

@@ -109,7 +109,8 @@ async def test_pending_request_events(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_pause_service_authority_retries_and_delivery(tmp_path, monkeypatch):
+@pytest.mark.parametrize("service", ["pause_apps", "grant_reward"])
+async def test_service_authority_retries_and_delivery(tmp_path, monkeypatch, service):
     pytest.importorskip("homeassistant")
     import voluptuous as vol
     from homeassistant.core import HomeAssistant, Context
@@ -154,15 +155,91 @@ async def test_pause_service_authority_retries_and_delivery(tmp_path, monkeypatc
                 return conn.send_result.call_args.args[1]
 
         async def trigger(rule, actor=None, **extra):
-            await hass.services.async_call("kids_phone", "pause_apps", {"rule":rule, **extra},
+            await hass.services.async_call("kids_phone", service, {"rule":rule, **extra},
                                            blocking=True, context=Context(user_id=actor))
 
-        async def phone(index=0, **status):
+        async def phone(index=0, body=None, **status):
             req = MagicMock(content_length=128, headers={"X-Device":devices[index], "X-Device-Proof":key},
-                            json=AsyncMock(return_value={"status":{"revision":revision, **status}}))
+                            json=AsyncMock(return_value={"status":{"revision":revision, **status}, **(body or {})}))
             response = await view.post(req)
             assert response.status == 200
             return json.loads(response.body)
+
+        if service == "grant_reward":
+            args = dict(child="One", device=devices[0], minutes=10, expectedId="", expectedRevision=revision)
+            await manage("reward_arm", denied=True, **args)
+            await phone(timeReward=True)
+            await phone(1, timeReward=True)
+            assert "rewardRule" not in (await manage(actor="guardian"))["children"]["One"]
+            await manage("reward_arm", "guardian", True, **args)
+            for change in ({"minutes":16}, {"minutes":True}, {"minutes":0}, {"device":devices[1]},
+                           {"expectedRevision":revision-1}, {"until":123}):
+                await manage("reward_arm", denied=True, **(args | change))
+            await manage("reward_arm", **args)
+            rule = (await manage())["children"]["One"]["rewardRule"]["id"]
+            with pytest.raises(vol.Invalid):
+                await trigger(rule, minutes=60)
+            with pytest.raises(HomeAssistantError):
+                await trigger(rule, "guardian")
+            with pytest.raises(HomeAssistantError):
+                await trigger(token_hex(16))
+            with patch.object(Store, "async_save", side_effect=OSError):
+                with pytest.raises(HomeAssistantError):
+                    await trigger(rule)
+            assert "nextReward" not in home.state
+            await asyncio.gather(trigger(rule), trigger(rule, "parent"))
+            assert sum(e["operation"]=="reward_start" for e in home.state["events"]) == 1
+            assert "timeReward" not in await phone(1, timeReward=True)
+            reward = (await phone(timeReward=True))["timeReward"]
+            assert reward["minutes"] == 10 and reward["until"] == clock[0]+600 and reward["id"] != rule
+            assert (await manage())["devices"][devices[0]]["rewardStatus"] == "pending"
+            clock[0] += 30
+            await trigger(rule)
+            ask = {"kind":"time", "request":token_hex(16)}
+            reply = await phone(timeReward=True, activeReward=reward["id"], body=ask)
+            assert reply["timeReward"] == reward and reply["decision"]["state"] == "busy"
+            assert not home.state["requests"]
+            snapshot = await manage()
+            assert snapshot["devices"][devices[0]]["rewardStatus"] == "reported"
+            assert reward["id"] not in json.dumps(snapshot)
+            await manage("reward_cancel", denied=True, child="One", expectedId=rule, until=0)
+            await manage("reward_cancel", child="One", expectedId=rule, until=reward["until"])
+            assert (await manage())["devices"][devices[0]]["rewardStatus"] == "clearing"
+            assert "timeReward" not in await phone(timeReward=True)
+            await manage("reward_arm", denied=True, **args)
+            clock[0] += 86400
+            await manage("reward_arm", **args)
+            new = (await manage())["children"]["One"]["rewardRule"]["id"]
+            with pytest.raises(HomeAssistantError):
+                await trigger(rule)
+            assert (await phone(timeReward=True, body=ask))["decision"]["state"] == "pending"
+            with pytest.raises(HomeAssistantError):
+                await trigger(new)
+            await manage("decision", id=ask["request"], approve=False)
+            with pytest.raises(HomeAssistantError):
+                await trigger(new)
+            clock[0] += 1801
+            await trigger(new)
+            users["parent"].is_active = False
+            with pytest.raises(HomeAssistantError):
+                await trigger(new)
+            users["parent"].is_active = True
+            assert "timeReward" not in await phone(timeReward=True)
+            clock[0] += 86400
+            args["expectedId"] = new
+            await manage("reward_arm", **args)
+            armed = (await manage())["children"]["One"]["rewardRule"]["id"]
+            clock[0] += 86400
+            with pytest.raises(HomeAssistantError):
+                await trigger(armed)
+            clock[0] -= 60
+            with pytest.raises(HomeAssistantError):
+                await trigger(armed)
+            await manage("family", numbers=[])
+            assert (await manage())["children"]["One"]["rewardRule"]["stale"]
+            await manage("revoke", device=devices[0])
+            assert not (await manage())["children"]["One"]["rewardRule"]["id"]
+            return
 
         args = dict(child="One", package=app, minutes=15, expectedRevision=revision, expectedId="", expectedUntil=0)
         assert not (await manage())["children"]["One"]["pauseRule"]["id"]

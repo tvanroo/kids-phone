@@ -161,6 +161,12 @@ class PairingTest {
                         check(boundary.getString("id")=="zone.test" && boundary.getInt("radius")==125)
                     } else check(!prefs.contains("boundary"))
                 }
+                "reward" -> {
+                    check(c.sync().startsWith("Received policy"))
+                    val minutes=fixture.getInt("minutes")
+                    check(c.extraMinutes()==minutes && (c.activeReward()!=null)==(minutes>0))
+                    check(!c.active())
+                }
                 "pause" -> {
                     check(c.sync().startsWith("Received policy"))
                     val p=c.policy()

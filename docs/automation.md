@@ -57,3 +57,26 @@ mode: single
 An approved automation can start one pause per child every 24 hours. Duplicate triggers, restarts, stopping, disabling and replacing a rule do not reset that wait. The timer starts on Home Assistant. A phone that stays offline can miss it entirely. Once received, a pause expires locally. Calls and approved texting remain available. Ordinary installations limit launcher shortcuts. Update both Android packages before testing.
 
 The rule ID selects one saved action. It can appear in Home Assistant configuration, logs or traces. Any unattended automation with this ID can invoke that action. Protect automation editing and triggering accordingly. Calls with a user identity also require current parental access. No service accepts an arbitrary package, duration, unlock, profile change or request decision. Saving a new rule rotates the ID. A household policy revision makes existing rules stale, so review each one and replace its ID in YAML. The example starts disabled after every restart.
+
+## Grant one screen time reward
+
+Rewards start off. A parent with **manage**, **profiles**, **devices** and **unlock** can preapprove one reward. Zone access is required for children with school zones. Enable extra-time requests, save and sync the latest policy to both updated Kids Phone apps. In **Automation reward**, select a confirmed phone and choose **Arm reward**. The default is 15 minutes or the profile maximum if lower. The upper limit is 60 minutes or the profile maximum if lower.
+
+Replace the action below with the action shown in the panel. Pick a trusted trigger. This example runs at a fixed time on the Home Assistant server and starts disabled. Anyone able to trigger an unattended automation with this ID can use the reward. Keep access to configuration, traces and automation editing limited to trusted people.
+
+```yaml
+alias: Kids Phone shared time reward
+initial_state: false
+triggers:
+  - trigger: time
+    at: "16:00:00"
+actions:
+  - action: kids_phone.grant_reward
+    data:
+      rule: "replace_with_rule_id_from_panel"
+mode: single
+```
+
+Run within 24 hours of arming. Each approval works once. A pending or active extra-time request or denial cooldown for this child blocks activation. Activation starts a 24-hour wait for another reward for that child, even if cancelled. Every new approval needs a fresh ID in the automation. A policy revision requires a new approval too.
+
+The shared budget increases during the reward window. The clock starts at activation even when the phone is offline. School, bedtime, pauses and individual app limits still apply. Sync twice and choose **Refresh status** to check the phone's report. An offline phone may miss the reward or retain it after cancellation until the local deadline. Reboot or a new local day ends a received reward early. Use **Cancel reward** and sync to withdraw it early. Confirm actual access on the handset.

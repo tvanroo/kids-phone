@@ -19,7 +19,7 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = Path("custom_components/kids_phone")
 FILES = ("__init__.py", "config_flow.py", "manifest.json", "panel.js",
-         "policy.py", "pauses.py", "services.yaml", "strings.json", "translations/en.json")
+         "policy.py", "rewards.py", "pauses.py", "services.yaml", "strings.json", "translations/en.json")
 ICON = "brand/icon.png"
 MODULES = ("agent", "launcher")
 CHECKSUMS = "SHA256SUMS"

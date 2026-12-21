@@ -14,6 +14,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- Parents can arm one extra shared time reward for one phone and trigger it through Home Assistant. The panel shows the selected phone, local report and cancellation controls. Repeated triggers cannot extend the window.
+
 - Let an authorized parent preselect a child, optional app and duration for one Home Assistant pause per 24 hours. Show pending delivery separately from a phone report and expire received pauses offline.
 
 - Set separate daily foreground limits per package, with independent child overrides and warnings for phones that have not reported support.

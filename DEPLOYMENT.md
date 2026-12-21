@@ -2,6 +2,8 @@
 
 Use a disposable emulator with no SIM or personal account and a separate, disposable Home Assistant instance. Never expose this build publicly or depend on it for a child's safety. Production deployment, enrollment of a real device and distribution of a production release require separate approval.
 
+After pairing and syncing both current apps, test the [optional automation examples](docs/automation.md) in the disposable instance. Keep the examples disabled during upgrades and rollback. Cancel outstanding rewards, disable pause rules and sync each phone before changing versions.
+
 ## Build a matched local bundle
 
 Start from a reviewed clean checkout of one commit. Use Python 3.13, JDK 21 and Gradle 9.5.1. Set ANDROID_HOME to an Android SDK with platform 37.0, build tools 37.0.0 and platform tools. Add adb to PATH. Keep both apps on one development signing identity. Never distribute its private key.

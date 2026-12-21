@@ -129,8 +129,10 @@ class PolicyProvider:ContentProvider(){
             else emptyMap()
         JSONObject(approvalPeriods(previous,next,rev))
     }
-    commitWithPause(prefs().edit().putString("policy",p.toString()).putString("periods",periods.toString())
-        .putString("boundary",boundary?.toString()),p,response,started)
+    val edit=prefs().edit().putString("policy",p.toString()).putString("periods",periods.toString())
+        .putString("boundary",boundary?.toString())
+    if(response!=null) stageTime(edit,p,response,started)
+    commitWithPause(edit,p,response,started)
     KioskSupervisor(this).reconcile()
 }
 
@@ -223,6 +225,8 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
         packageManager.getApplicationInfo(launcher,android.content.pm.PackageManager.GET_META_DATA).metaData
     }.getOrNull()
     report.put("scheduleBreaks",features?.getBoolean("org.kidsphone.scheduleBreaks")==true)
+    report.put("timeReward",features?.getBoolean("org.kidsphone.timeReward")==true)
+    activeReward()?.let { report.put("activeReward",it) }
     report.put("appPause",features?.getBoolean("org.kidsphone.appPause")==true)
     appPause()?.let { report.put("activePause",it.id) }
     report.put("appMinutes",features?.getBoolean("org.kidsphone.appMinutes")==true)
@@ -280,11 +284,11 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
                     return "Confirm "+data.getString("confirmation")+" for phone "+id.takeLast(8)+" in Home Assistant, then sync."
                 return "Waiting for confirmation. Unlock parent mode for a replacement code."
             }
+            if(message.optJSONObject("status")?.optBoolean("timeReward")!=true) data.remove("timeReward")
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"),data,started)
             updatePlatformApproval(data,started)
             updateInstall(data,started)
             updateApkApproval(data,started)
-            updateTime(data,started)
             updateSchedule(data,started)
             updateContact(data,started)
             updateApp(data,started)
@@ -358,7 +362,8 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
                     "pending" -> "Waiting for a parent"
                     "denied" -> "Extra time declined"
                     "cooldown" -> "Please wait before asking again"
-                    "busy" -> "An earlier request is still pending"
+                    "busy" -> if(data.has("timeReward")) "Reward started. Sync again for extra time."
+                        else "An earlier request is still pending"
                     "disabled" -> "Time requests are off"
                     else -> "Time request expired"
                 }

@@ -235,11 +235,30 @@ async def exercise(root):
                     await page.get_by_text("Phone confirmed.",exact=False).wait_for()
                     stage="network settings report"
                     revision=(await call("read"))["revision"]
-                    fresh={"owner":True,"dns":True,"vpn":False,"vpnConfigured":False,
+                    fresh={"timeReward":True,"owner":True,"dns":True,"vpn":False,"vpnConfigured":False,
                            "networkJournal":True,"revision":revision}
                     await phone({"status":fresh})
                     await page.get_by_role("button",name="Refresh status").click()
                     await page.get_by_text("No managed VPN requested · Always-on VPN configured no",exact=False).wait_for()
+                    stage="mobile reward"
+                    await child.get_by_text("Automation reward · Off",exact=True).click()
+                    await child.get_by_label("Reward minutes").fill("6")
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await child.get_by_role("button",name="Arm reward").click()
+                    await child.get_by_text("Automation reward · Armed",exact=True).click()
+                    reward=(await call("read"))["children"]["Demo"]["rewardRule"]
+                    assert reward["device"]==device and reward["minutes"]==6
+                    assert reward["id"] in await child.locator("code").text_content()
+                    await hass.services.async_call("kids_phone","grant_reward",{"rule":reward["id"]},blocking=True)
+                    assert (await phone({"status":fresh}))["timeReward"]["minutes"]==6
+                    await page.get_by_role("button",name="Refresh status").click()
+                    await child.get_by_text("Automation reward · Active",exact=True).click()
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await child.get_by_role("button",name="Cancel reward").click()
+                    await child.get_by_text("Automation reward · Off",exact=True).wait_for()
+                    assert "timeReward" not in await phone({"status":fresh})
+                    print("PASS mobile reward approval, delivery and cancellation",flush=True)
+                    stage="network settings report"
                     await phone({"status":dict(fresh,dns=False)})
                     await page.get_by_role("button",name="Refresh status").click()
                     await page.get_by_text("Network settings need attention.",exact=False).wait_for()

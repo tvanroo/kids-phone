@@ -197,7 +197,7 @@ APP_STATES = frozenset({
 
 BOOLEAN_REPORTS = frozenset({
     "owner", "sms", "home", "kiosk", "dns", "vpn", "networkJournal", "vpnConfigured", "usage",
-    "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "appMinutes", "appPause", "scheduleExceptions", "contactRequests", "appRequests", "installRequests",
+    "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "appMinutes", "appPause", "timeReward", "scheduleExceptions", "contactRequests", "appRequests", "installRequests",
 })
 
 
@@ -346,7 +346,12 @@ def timed_response(state, device, body, policy, now, reply, kind):
         decision["revision"] = policy["revision"]
         if existing and existing[0] == rid:
             require(existing[1][field] == target)
-    if not rule["enabled"]:
+    reward = state.get("rewardRules", {}).get(record["child"], {})
+    start = reward.get("start", 0)
+    if (kind == "time" and start and not reward.get("stale") and not reward.get("expired")
+            and reward["revision"] == state["revision"] and start <= now < start + 60 * reward["minutes"]):
+        decision.update(state="busy", until=start + 60 * reward["minutes"])
+    elif not rule["enabled"]:
         decision["state"] = "disabled"
     elif existing and existing[0] == rid:
         decision.update(existing[1])
@@ -704,6 +709,9 @@ class Household:
             for field in ("challenge","attempts","issuer","expires"): del d[field]
             d["confirmed"]=True
         elif op=="revoke":
+            child=s["devices"][args["device"]]["child"]
+            if s.get("rewardRules",{}).get(child,{}).get("device")==args["device"]:
+                del s["rewardRules"][child]
             del s["devices"][args["device"]]
             s["requests"]={k:v for k,v in s["requests"].items() if v["device"]!=args["device"]}
         elif op=="decision":
@@ -792,6 +800,11 @@ class Household:
         status=body.get("status",{})
         require(type(status) is dict)
         d["status"]=reported_settings(status)
+        reward=status.get("activeReward")
+        if isinstance(reward,str) and re.fullmatch("[0-9a-f]{32}",reward):
+            d["rewardReceipt"]=reward
+        else:
+            d.pop("rewardReceipt",None)
         receipt=status.get("activePause")
         if isinstance(receipt,str) and re.fullmatch("[0-9a-f]{32}",receipt):
             d["pauseReceipt"]=receipt

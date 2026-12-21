@@ -1198,3 +1198,98 @@ test("automation pause delivery and controls require all three permissions",asyn
     assert.match((await render(data)).root.textContent,text);
   }
 });
+
+function rewardData(){
+  const data=pauseData();
+  data.rights.push("unlock");
+  data.children.Demo.rewardRule={id:"",device:"",minutes:5,maxMinutes:10,expires:0,until:0,next:0,stale:false};
+  data.devices.first={child:"Demo",confirmed:true,status:{timeReward:true,revision:data.revision}};
+  return data;
+}
+
+test("reward requires one confirmed capable phone for the selected child and a bounded duration",async()=>{
+  const data=rewardData();
+  data.devices.second={...data.devices.first};
+  data.devices.other={...data.devices.first,child:"Other"};
+  data.children.Other={profile:"Family"};
+  data.devices.unconfirmed={...data.devices.first,confirmed:false};
+  data.devices.stale={...data.devices.first,status:{timeReward:true,revision:data.revision-1}};
+  data.devices.old={...data.devices.first,status:{timeReward:false,revision:data.revision}};
+  const {root,input,click,calls}=await render(data);
+  assert.match(root.textContent,/Automation reward · Off/);
+  const phone=input("Reward phone"),minutes=input("Reward minutes");
+  assert.deepEqual(Array.from(phone.options,x=>x.value),["first","second"]);
+  assert.equal(minutes.value,"5");
+  root.ownerDocument.defaultView.confirm=()=>true;
+  for(const value of ["","0","1.5","11"]){
+    minutes.value=value;
+    await click("Arm reward");
+  }
+  phone.value="second";
+  minutes.value="10";
+  root.ownerDocument.defaultView.confirm=()=>false;
+  await click("Arm reward");
+  assert.equal(calls.length,0);
+  root.ownerDocument.defaultView.confirm=()=>true;
+  await click("Arm reward");
+  assert.deepEqual(calls,[["reward_arm",{child:"Demo",device:"second",minutes:10,expectedId:"",expectedRevision:8}]]);
+});
+
+test("only an armed reward exposes an action and cancellation binds to the displayed deadline",async()=>{
+  const data=rewardData();
+  const now=Math.floor(Date.now()/1000);
+  const rule=data.children.Demo.rewardRule;
+  Object.assign(rule,{id:"c".repeat(32),device:"first",expires:now+60});
+  for(const until of [0,now+300]){
+    rule.until=until;
+    if(until)Object.assign(rule,{expires:now-10,next:now+86000});
+    const {root,click,calls}=await render(data);
+    assert.equal(root.querySelector("code")?.textContent,until?undefined:'action: kids_phone.grant_reward\ndata:\n  rule: "'+rule.id+'"');
+    assert.doesNotMatch(root.textContent,/Arm reward/);
+    root.ownerDocument.defaultView.confirm=()=>false;
+    await click("Cancel reward");
+    assert.equal(calls.length,0);
+    root.ownerDocument.defaultView.confirm=()=>true;
+    await click("Cancel reward");
+    assert.deepEqual(calls,[["reward_cancel",{child:"Demo",expectedId:rule.id,until}]]);
+  }
+  rule.until=now-1;
+  rule.expires=now+60;
+  const cooldown=(await render(data)).root.textContent;
+  assert.match(cooldown,/Next reward available/);
+  assert.doesNotMatch(cooldown,/Arm reward|grant_reward|Cancel reward/);
+  rule.next=0;
+  for(const stale of [false,true]){
+    Object.assign(rule,{stale,until:0,expires:stale?now+60:now-60});
+    const {root,click,calls}=await render(data);
+    assert.doesNotMatch(root.textContent,/grant_reward|Cancel reward/);
+    root.ownerDocument.defaultView.confirm=()=>true;
+    await click("Arm reward");
+    assert.equal(calls[0][1].expectedId,rule.id);
+  }
+});
+
+test("reward reports and controls require explicit rights, current policy and phone support",async()=>{
+  const data=rewardData();
+  const phone=data.devices.first;
+  const child=data.children.Demo;
+  phone.rewardStatus="reported";
+  for(const right of data.rights){
+    const {root}=await render({...data,rights:data.rights.filter(r=>r!==right)});
+    assert.doesNotMatch(root.textContent,/Automation reward|Arm reward|reported this reward/);
+    assert.equal(root.querySelector("#error").textContent,"");
+  }
+  for(const [status,message] of Object.entries({reported:/reported this reward/,pending:/report this reward/,
+    idle:/No active reward/,clearing:/reward has cleared/,unsupported:/check reward support/})){
+    phone.rewardStatus=status;
+    assert.match((await render(data)).root.textContent,message);
+  }
+  child.zoneRestricted=true;
+  assert.doesNotMatch((await render(data)).root.textContent,/Automation reward|Arm reward/);
+  child.zoneRestricted=false;
+  phone.status={};
+  assert.doesNotMatch((await render(data)).root.textContent,/Arm reward/);
+  phone.status={timeReward:true,revision:data.revision};
+  child.rewardRule.maxMinutes=0;
+  assert.doesNotMatch((await render(data)).root.textContent,/Arm reward/);
+});

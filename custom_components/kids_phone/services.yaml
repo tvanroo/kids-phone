@@ -8,3 +8,13 @@ pause_apps:
       required: true
       selector:
         text:
+grant_reward:
+  name: Use a preapproved screen time reward
+  description: Activate one parent-approved reward on its selected phone. Repeating the action never adds more time.
+  fields:
+    rule:
+      name: Rule ID
+      description: Copy the single-use ID from Automation reward in Kids Phone.
+      required: true
+      selector:
+        text:
