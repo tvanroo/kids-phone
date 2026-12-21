@@ -767,6 +767,8 @@ async def exercise(root):
                     await separate.close()
                     print("PASS restricted guardian login, approval and automatic lock after permission withdrawal",flush=True)
                     stage="mobile profile switch preview"
+                    for sibling in ("Second","Third"):
+                        await call("child",name=sibling,profile="Young Kids")
                     overrides={"weekday":23,"offlineMinutes":7}
                     contacts=["+1"+"2025550119"]
                     await call("child",name="Demo",profile="Young Kids",numbers=contacts,overrides=overrides)
@@ -797,6 +799,25 @@ async def exercise(root):
                     await refresh.click()
                     await child.get_by_text("Profile automation · Pending approval",exact=True).click()
                     assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
+                    stage="mobile stale profile switch after sibling pauses"
+                    for sibling in ("Second","Third"):
+                        await call("pause_rule",child=sibling,expectedRevision=before["revision"],
+                                   expectedId="",expectedUntil=0,package="*",minutes=5)
+                    siblings=await call("read")
+                    pause=siblings["children"]["Third"]["pauseRule"]["id"]
+                    await hass.services.async_call("kids_phone","pause_apps",{"rule":pause},blocking=True)
+                    page.once("dialog",lambda dialog: dialog.accept())
+                    await child.get_by_role("button",name="Approve switch",exact=True).click()
+                    await child.get_by_text("Switch declined.",exact=False).wait_for()
+                    safe=await call("read")
+                    assert safe["revision"]==before["revision"]
+                    assert safe["children"]["Third"]["pauseRule"]["until"]>0
+                    assert safe["children"]["Demo"]["profile"]=="Young Kids"
+                    await refresh.click()
+                    await child.get_by_text("Profile automation · Pending approval",exact=True).click()
+                    await child.get_by_text("Pause rules · 2 / Running pauses · 1",exact=False).wait_for()
+                    assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
+                    print("PASS mobile three-child switch rejects stale review and preserves sibling pause",flush=True)
                     stage="mobile profile switch approval and delivery"
                     page.once("dialog",lambda dialog: dialog.accept())
                     await child.get_by_role("button",name="Approve switch",exact=True).click()

@@ -754,6 +754,9 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
             await admin("child",name="B",profile="Young Kids",overrides=overrides)
             await step(b,"music",mode="block",limit=15)
         # Keep the sibling's override, app cap, zone and message approvals through the switch.
+        siblings = os.getenv("KIDS_PHONE_SIBLING_TEST") == "1"
+        if siblings:
+            await admin("child",name="C",profile="Young Kids")
         await admin("profile",name="Holiday",source="Young Kids",settings={"weekend":135})
         revision=(await admin("read"))["revision"]
         await admin("switch_arm",child="B",target="Holiday",expectedId="",expectedRevision=revision,
@@ -764,6 +767,26 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         snapshot=await admin("read")
         review=snapshot["children"]["B"]["switchRule"]
         assert review["state"]=="pending" and snapshot["revision"]==revision
+        if siblings:
+            await admin("pause_rule",child="C",expectedId="",expectedUntil=0,
+                        expectedRevision=revision,package="*",minutes=5)
+            await admin("switch_arm",child="A",target="Holiday",expectedId="",
+                        expectedRevision=revision,expectedAutomatic=False)
+            for running in (False, True):
+                await admin("switch_approve",owner_denied=True,child="B",expectedId=rule,
+                            expectedRevision=revision,reviewId=review["reviewId"])
+                snapshot=await admin("read")
+                assert snapshot["revision"]==revision
+                children=snapshot["children"]
+                assert children["A"]["switchRule"]["state"]=="armed"
+                review=children["B"]["switchRule"]
+                assert review["state"]=="pending"
+                assert review["impact"]["pauses"]==review["impact"]["switches"]==1
+                assert review["impact"]["activePauses"]==int(running)
+                pause=children["C"]["pauseRule"]
+                assert bool(pause["until"])==running
+                if not running:
+                    await hass.services.async_call("kids_phone","pause_apps",{"rule":pause["id"]},blocking=True)
         archive_password = None
         if os.getenv("KIDS_PHONE_RESTORE_TEST")=="1":
             root=Path(hass.config.config_dir)
@@ -783,6 +806,9 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         snapshot=await admin("read")
         assert snapshot["devices"][devices["B"]]["switchStatus"]=="reported"
         assert snapshot["children"]["A"]["profile"]=="Young Kids"
+        if siblings:
+            assert snapshot["children"]["A"]["switchRule"]["state"]=="stale"
+            assert snapshot["children"]["C"]["pauseRule"]["stale"]
         await admin("revoke", device=devices["A"])
         await step(a, "revoked")
         await step(b, "sync", expected=20)

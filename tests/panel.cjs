@@ -2011,3 +2011,21 @@ test("kiosk app observations distinguish configured lists from current lock evid
   }
   assert.doesNotMatch(await view({revision:7}),/On kiosk allowlist|Off kiosk allowlist|Phone reported a locked kiosk/);
 });
+
+test("profile review includes household effects without private rule details",async()=>{
+  const data=switchData("pending");
+  const rule=data.children.Demo.switchRule;
+  rule.impact={pauses:2,activePauses:1,installs:1,switches:0,rewards:0,requests:3};
+  const {root,click}=await render(data);
+  assert.match(root.textContent,/Pause rules · 2 \/ Running pauses · 1/);
+  let prompt;
+  root.ownerDocument.defaultView.confirm=text=>{prompt=text;return false};
+  await click("Approve switch");
+  assert.match(prompt,/Installation approvals · 1 \/ Request records · 3/);
+  assert.doesNotMatch(prompt,/Reward rules|Other profile switches/);
+  rule.impact=null;
+  const limited=await render(data);
+  assert.match(limited.root.textContent,/Some household rules are restricted/);
+  assert.doesNotMatch(limited.root.textContent,/Pause rules · 2|Approve switch/);
+  assert.match(limited.root.textContent,/Cancel switch/);
+});

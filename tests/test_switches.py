@@ -267,3 +267,98 @@ async def test_texting_change_requires_review_even_with_stricter_hours(family):
     await f.manage("switch_approve", actor="guest", denied=True, **args)
     await f.manage("switch_approve", actor="guardian", **args)
     assert effective(f.home.state, "One")["texting"] == "off"
+
+
+async def test_three_children_require_a_fresh_review_after_sibling_activity(family):
+    f = family
+    await f.manage("child", name="Three", profile="Young Kids")
+    f.rev = f.home.state["revision"]
+    await f.manage("switch_arm", child="One", target="Holiday", expectedId="",
+                   expectedRevision=f.rev, expectedAutomatic=False)
+    rule = (await f.read())["id"]
+    await f.trigger(rule)
+    pending = await f.read()
+    args = dict(child="One", expectedId=rule, expectedRevision=f.rev, reviewId=pending["reviewId"])
+    for child in ("Two", "Three"):
+        await f.manage("pause_rule", child=child, expectedRevision=f.rev, package="*",
+                       minutes=5, expectedId="", expectedUntil=0)
+    # No intervening dashboard read. Reject the stale click in the transaction itself.
+    await f.manage("switch_approve", denied=True, **args)
+    current = await f.read()
+    assert current["expires"] == pending["expires"] and current["reviewId"] != pending["reviewId"]
+    assert current["impact"]["pauses"] == 2
+    assert f.home.state["revision"] == f.rev
+    assert f.home.state["children"]["One"]["profile"] == "Young Kids"
+    args["reviewId"] = current["reviewId"]
+    pause = (await f.manage())["children"]["Three"]["pauseRule"]["id"]
+    await f.hass.services.async_call("kids_phone", "pause_apps", {"rule":pause}, blocking=True)
+    # Same number of rules, but one is now running. A different parent's refresh
+    # must invalidate the original approval without extending its deadline.
+    changed = (await f.manage(actor="guardian"))["children"]["One"]["switchRule"]
+    assert changed["reviewId"] != current["reviewId"]
+    assert changed["expires"] == pending["expires"]
+    assert changed["impact"]["activePauses"] == 1
+    await f.manage("switch_approve", denied=True, **args)
+    assert (await f.manage())["children"]["Three"]["pauseRule"]["until"] > f.clock[0]
+    args["reviewId"] = changed["reviewId"]
+    await f.manage("switch_approve", **args)
+    assert f.home.state["revision"] == f.rev + 1
+    assert f.home.state["children"]["One"]["profile"] == "Holiday"
+    assert (await f.manage())["children"]["Three"]["pauseRule"]["stale"]
+
+
+async def test_parallel_reviews_stabilize_without_exposing_sibling_identifiers(family):
+    f = family
+    first = await f.arm("Holiday", automatic=False)
+    await f.trigger(first)
+    before = await f.read()
+    await f.manage("switch_arm", child="Two", target="Study", expectedRevision=f.rev,
+                   expectedAutomatic=False, expectedId="")
+    other = (await f.manage())["children"]["Two"]["switchRule"]["id"]
+    armed = await f.read()
+    assert armed["reviewId"] != before["reviewId"] and armed["impact"]["switches"] == 1
+    await f.trigger(other)
+    pending = await f.read()
+    assert pending["reviewId"] != armed["reviewId"]
+    assert pending["impact"] == armed["impact"]
+    assert other not in str(pending) and "reviewScope" not in pending
+    assert pending == await f.read()
+    await f.manage("switch_approve", denied=True, child="One", expectedId=first,
+                   expectedRevision=f.rev, reviewId=armed["reviewId"])
+    assert (await f.manage())["children"]["Two"]["switchRule"]["state"] == "pending"
+
+
+async def test_restricted_sibling_does_not_expose_rule_counts(family):
+    f = family
+    zone = "zone.synthetic"
+    f.hass.states.async_set(zone, "0", {"latitude":0, "longitude":0, "radius":50})
+    f.home.state["children"]["Two"]["overrides"]["zones"] = [zone]
+    f.users["guardian"].permissions.check_entity.return_value = False
+    await f.manage("pause_rule", child="Two", expectedRevision=f.rev, package="*", minutes=5,
+                   expectedId="", expectedUntil=0)
+    args = dict(child="One", target="Study", expectedRevision=f.rev)
+    assert (await f.manage("switch_preview", **args))["impact"]["pauses"] == 1
+    preview = await f.manage("switch_preview", actor="guardian", **args)
+    assert preview["impact"] is None and preview["automatic"] is False
+    rule = await f.arm("Study", automatic=False)
+    await f.trigger(rule)
+    pending = await f.read()
+    args = dict(child="One", expectedId=rule, expectedRevision=f.rev, reviewId=pending["reviewId"])
+    await f.manage("switch_approve", actor="guardian", denied=True, **args)
+    assert f.home.state["revision"] == f.rev
+    await f.manage("switch_approve", **args)
+    assert f.home.state["revision"] == f.rev + 1
+
+
+async def test_pre_upgrade_review_requires_refresh_without_extending_deadline(family):
+    f = family
+    first = await f.arm("Holiday", automatic=False)
+    await f.trigger(first)
+    before = await f.read()
+    f.home.state["switchRules"]["One"].pop("reviewScope")
+    await f.manage("switch_approve", denied=True, child="One", expectedId=first,
+                   expectedRevision=f.rev, reviewId=before["reviewId"])
+    after = await f.read()
+    assert after["reviewId"] != before["reviewId"]
+    assert after["expires"] == before["expires"]
+    assert after["state"] == "pending"

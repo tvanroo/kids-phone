@@ -631,3 +631,7 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w -e budgetTest sleep \
 ```
 
 Expect a single passing test. The fixture starts with a one-minute allowance. After eight seconds the test turns the display off across the original cutoff. It samples the noninteractive state, lock task and app and dialer permissions. After waking, the same app must still be foregrounded with its remaining time largely intact. The test waits for actual removal from the allowlist and a return to locked Home. It checks a total elapsed time of 118 to 150 seconds including screen-off time. This does not exercise a secure keyguard, real audio playback or deep sleep on physical hardware.
+
+## Three-child switch review
+
+Add `KIDS_PHONE_SIBLING_TEST=1` to the two-emulator pairing test with `KIDS_PHONE_PAIR_TEST=1`. A and B have phones. C has a profile only. With B awaiting a switch, arm another switch for A and a pause for C. Verify rejection of the original approval, start C's pause and verify rejection again. B must still report 90 weekend minutes. Only the refreshed approval can change B to 135 minutes and retire the sibling rules. Verify that A keeps its original profile.

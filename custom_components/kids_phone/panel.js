@@ -555,6 +555,14 @@ class KidsPanel extends HTMLElement {
         const area=el(parent,"details");
         el(area,"summary","Profile automation · "+labels[rule.state]);
         const warning="Switching keeps child overrides and lasts until changed. A new policy revision invalidates other automation rules, temporary app, contact and schedule approvals, and pending package updates across the household.";
+        const impactText=impact=>{
+          if(impact===null)return "Some household rules are restricted. Ask a parent with access to all zones to review the impact.";
+          const labels={pauses:"Pause rules",activePauses:"Running pauses",rewards:"Reward rules",
+            switches:"Other profile switches",installs:"Installation approvals",requests:"Request records"};
+          const rows=Object.entries(labels).filter(([key])=>Number.isInteger(impact?.[key]) && impact[key]>0)
+            .map(([key,label])=>label+" · "+impact[key]);
+          return rows.length?"Household items to review before switching. "+rows.join(" / "):"";
+        };
         const compare=(box,target,preview)=>{
           el(box,"strong",child.profile+" → "+target);
           el(box,"small","Effective settings after saved overrides");
@@ -580,6 +588,8 @@ class KidsPanel extends HTMLElement {
           if(rule.state!=="pending")el(box,"p",preview.automatic?
             "Can switch automatically. Active rules or approvals may still require review when triggered.":
             "A parent must approve the whole switch after the automation runs.");
+          const impact=impactText(preview.impact);
+          if(impact)el(box,"p",impact);
           el(box,"small",warning);
         };
         const expected={child:name,expectedRevision:d.revision,expectedId:rule.id};
@@ -594,9 +604,15 @@ class KidsPanel extends HTMLElement {
             code.style.display="block";
           }else{
             el(area,"p","The current profile stays in place until a parent approves. Approval applies the new profile to all of this child’s phones on sync.");
-            btn(area,"Approve switch",async()=>{
-              if(confirm("Switch "+name+" to "+rule.target+" now? "+warning))
+            if(rule.impact!==null)btn(area,"Approve switch",async()=>{
+              if(!confirm("Switch "+name+" to "+rule.target+" now? "+impactText(rule.impact)+" "+warning))return;
+              try{
                 await save("switch_approve",{...expected,reviewId:rule.reviewId});
+              }catch(error){
+                if(error?.code!=="invalid_request" || generation!==this.generation)throw error;
+                area.querySelector("[role=alert]")?.remove();
+                el(area,"p","Switch declined. The review expired or household settings changed. Refresh status and review the switch again.").setAttribute("role","alert");
+              }
             });
           }
           btn(area,"Cancel switch",async()=>{

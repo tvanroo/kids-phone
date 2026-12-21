@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Show household conflicts before approving a profile switch. Require a fresh review when rules change and block approval if affected zones are restricted.
+
 * Remove abandoned single APK copies after agent restart and keep files being verified by the active installer.
 * Check available space while preparing single APKs and paired updates. Stop before claiming approval when space is low and show recovery steps for storage failures.
 
