@@ -2,7 +2,8 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <queries><package android:name="org.kidsphone.agent"/></queries>
     <application>
-        <receiver android:name="org.kidsphone.launcher.OutageProbe"
+        <service android:name="org.kidsphone.launcher.OutageProbe"
+                 android:permission="org.kidsphone.POLICY"
                   android:exported="true"/>
         <!-- A separate launchable test APK lets the owner exercise suspension without user data. -->
         <activity android:name="android.app.Activity" android:exported="true" android:label="Test application">

@@ -10,6 +10,14 @@ class Loopback(socketserver.TCPServer):
     connections = 0
 
 
+class DatagramMarker(socketserver.BaseRequestHandler):
+    def handle(self):
+        data, sock = self.request
+        self.server.packets.append(data)
+        if data in (b"A", b"B"):
+            sock.sendto(b"K", self.client_address)
+
+
 class Marker(socketserver.BaseRequestHandler):
     def handle(self):
         self.server.connections += 1
@@ -27,7 +35,10 @@ def main():
     accounts = adb("shell", "dumpsys", "account").splitlines()
     if [line.strip() for line in accounts if line.strip().startswith("Accounts:")] != ["Accounts: 0"]:
         raise SystemExit("Expected no accounts")
-    with Loopback(("127.0.0.1", 18468), Marker) as server:
+    address = ("127.0.0.1", 18468)
+    with Loopback(address, Marker) as server, socketserver.UDPServer(address, DatagramMarker) as udp:
+        udp.packets = []
+        threading.Thread(target=udp.serve_forever, daemon=True).start()
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             result = adb("shell", "am", "instrument", "-w", "-e", "class",
@@ -38,14 +49,17 @@ def main():
                 raise SystemExit("Outage instrumentation failed. Review the isolated test runner locally.")
         finally:
             server.shutdown()
+            udp.shutdown()
         # Both UIDs before and after, plus three agent connections during the outage.
         if server.connections != 7:
             raise SystemExit("Unexpected connection count at the local endpoint")
-    print("PASS ordinary and management connectivity before, during and after VPN outage")
+        if udp.packets != [b"A", b"B", b"A", b"A", b"A", b"A", b"B"]:
+            raise SystemExit("Unexpected datagram sequence at the local endpoint")
+    print("PASS ordinary and management TCP and UDP before, during and after VPN outage")
 
 
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port",type=int,choices=(5586,5590),default=5590)
+    parser.add_argument("--port",type=int,choices=(5586,5588,5590),default=5590)
     SERIAL=f"emulator-{parser.parse_args().port}"
     main()

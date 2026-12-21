@@ -3,10 +3,15 @@ package org.kidsphone.agent
 import android.app.admin.DevicePolicyManager
 import android.content.*
 import android.os.Build
+import android.os.IBinder
+import android.os.Parcel
+import android.content.pm.PackageManager
 import androidx.test.platform.app.InstrumentationRegistry
 // Android Emulator host loopback alias. Use raw IPv4 bytes to keep DNS out of the test.
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
@@ -15,20 +20,45 @@ import org.junit.Test
 
 class OutageTest {
     private fun probe(c:Context):Int {
-        val results=ArrayBlockingQueue<Int>(1)
-        val intent=Intent("org.kidsphone.TEST_PROBE").setClassName("org.kidsphone.launcher.test","org.kidsphone.launcher.OutageProbe")
-            .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
-        check(Build.VERSION.SDK_INT>=34)
-        val options=android.app.BroadcastOptions.makeBasic().setShareIdentityEnabled(true)
-        c.sendOrderedBroadcast(intent,null,options.toBundle(),object:BroadcastReceiver(){
-            override fun onReceive(context:Context,intent:Intent) { results.offer(resultCode) }
-        },null,0,null,null)
-        return checkNotNull(results.poll(6,TimeUnit.SECONDS))
+        val target="org.kidsphone.launcher.test"
+        val component=ComponentName(target,"org.kidsphone.launcher.OutageProbe")
+        check(c.packageManager.checkSignatures(c.packageName,target)==PackageManager.SIGNATURE_MATCH)
+        val queue=ArrayBlockingQueue<IBinder>(1)
+        val connection=object:ServiceConnection {
+            override fun onServiceConnected(name:ComponentName,service:IBinder){
+                if(name==component)queue.offer(service)
+            }
+            override fun onServiceDisconnected(name:ComponentName){}
+        }
+        check(c.bindService(Intent().setComponent(component),connection,Context.BIND_AUTO_CREATE))
+        try {
+            val remote=checkNotNull(queue.poll(6,TimeUnit.SECONDS))
+            val data=Parcel.obtain()
+            val reply=Parcel.obtain()
+            try {
+                data.writeInterfaceToken(component.className)
+                check(remote.transact(IBinder.FIRST_CALL_TRANSACTION,data,reply,0))
+                reply.readException()
+                return reply.readInt()
+            } finally {
+                reply.recycle()
+                data.recycle()
+            }
+        } finally { c.unbindService(connection) }
     }
 
     private fun agentConnection() {
+        val endpoint=InetSocketAddress(java.net.InetAddress.getByAddress(byteArrayOf(10, 0, 2, 2)),18468)
+        DatagramSocket().use {
+            it.connect(endpoint)
+            it.soTimeout=2000
+            it.send(DatagramPacket(byteArrayOf(65),1))
+            val response=DatagramPacket(ByteArray(2),2)
+            it.receive(response)
+            check(response.length==1 && response.data[0].toInt()==75)
+        }
         Socket().use {
-            it.connect(InetSocketAddress(java.net.InetAddress.getByAddress(byteArrayOf(10, 0, 2, 2)),18468),2000)
+            it.connect(endpoint,2000)
             it.soTimeout=2000
             check(it.getInputStream().read()==75)
         }

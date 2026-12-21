@@ -1,37 +1,80 @@
 package org.kidsphone.launcher;
 
-import android.content.BroadcastReceiver;
-import android.content.Context;
+import android.app.Service;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.os.Binder;
 import android.os.Build;
+import android.os.IBinder;
+import android.os.Parcel;
 import android.os.Process;
+import android.os.RemoteException;
 import java.io.IOException;
-// Android Emulator host loopback alias. Use raw IPv4 bytes to keep DNS out of the test.
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 
 /** Separate test UID with no access to the target application's Kotlin runtime. */
-public final class OutageProbe extends BroadcastReceiver {
-    @Override public void onReceive(Context context, Intent intent) {
-        if (Build.VERSION.SDK_INT < 34 || !Build.MODEL.contains("sdk") ||
-                !"org.kidsphone.launcher.test".equals(context.getPackageName()) ||
-                !"org.kidsphone.agent".equals(getSentFromPackage()) ||
-                context.getPackageManager().checkSignatures(getSentFromUid(), Process.myUid())
-                        != PackageManager.SIGNATURE_MATCH) return;
-        PendingResult pending = goAsync();
-        new Thread(() -> {
-            boolean connected = false;
-            try (Socket socket = new Socket()) {
-                socket.connect(new InetSocketAddress(java.net.InetAddress.getByAddress(new byte[]{10, 0, 2, 2}), 18468), 1500);
-                connected = true;
-                socket.setSoTimeout(1500);
-                pending.setResultCode(socket.getInputStream().read() == 75 ? 1 : 3);
-            } catch (IOException failure) {
-                pending.setResultCode(connected ? 3 : 2);
-            } finally {
-                pending.finish();
+public final class OutageProbe extends Service {
+    @Override public IBinder onBind(Intent intent) {
+        if (!Build.MODEL.contains("sdk") || !"org.kidsphone.launcher.test".equals(getPackageName()))
+            return null;
+        return new Binder() {
+            @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
+                    throws RemoteException {
+                if (code != FIRST_CALL_TRANSACTION || reply == null)
+                    return super.onTransact(code, data, reply, flags);
+                data.enforceInterface(OutageProbe.class.getName());
+                // Check every transaction, even if the original caller passed its binder on.
+                int caller = Binder.getCallingUid();
+                PackageManager pm = getPackageManager();
+                try {
+                    if (caller == Process.myUid() || caller != pm.getPackageUid("org.kidsphone.agent", 0)
+                            || pm.checkSignatures(caller, Process.myUid()) != PackageManager.SIGNATURE_MATCH)
+                        throw new SecurityException();
+                } catch (PackageManager.NameNotFoundException e) {
+                    throw new SecurityException();
+                }
+                long identity = Binder.clearCallingIdentity();
+                try {
+                    int result = probe();
+                    if (datagram() != result) result = 3;
+                    reply.writeNoException();
+                    reply.writeInt(result);
+                    return true;
+                } finally {
+                    Binder.restoreCallingIdentity(identity);
+                }
             }
-        }).start();
+        };
+    }
+
+    private static int datagram() {
+        try (DatagramSocket socket = new DatagramSocket()) {
+            socket.connect(new InetSocketAddress(InetAddress.getByAddress(new byte[]{10, 0, 2, 2}), 18468));
+            socket.setSoTimeout(1500);
+            socket.send(new DatagramPacket(new byte[]{66}, 1));
+            DatagramPacket response = new DatagramPacket(new byte[2], 2);
+            socket.receive(response);
+            return response.getLength() == 1 && response.getData()[0] == 75 ? 1 : 3;
+        } catch (IOException failure) {
+            // The host also counts inbound packets to distinguish a dropped reply from a blocked send.
+            return 2;
+        }
+    }
+
+    private static int probe() {
+        boolean connected = false;
+        try (Socket socket = new Socket()) {
+            // Fixed emulator host loopback alias. No DNS or caller-supplied endpoint.
+            socket.connect(new InetSocketAddress(InetAddress.getByAddress(new byte[]{10, 0, 2, 2}), 18468), 1500);
+            connected = true;
+            socket.setSoTimeout(1500);
+            return socket.getInputStream().read() == 75 ? 1 : 3;
+        } catch (IOException failure) {
+            return connected ? 3 : 2;
+        }
     }
 }

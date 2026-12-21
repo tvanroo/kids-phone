@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Verify both TCP and UDP during a simulated VPN outage on Android 12 and 16. The separate test app checks the management caller on each request.
 * Clear household details when the dashboard goes into the background. Warn about changed reports without interrupting edits and identify app rules that need a parent to check the phone.
 * Added owner-approved repair for an unreadable phone credential. The agent retains the phone’s identity, saved policy and server addresses while waiting for approval.
 
