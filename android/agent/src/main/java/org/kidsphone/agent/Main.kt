@@ -79,6 +79,31 @@ class Main:ComponentActivity(){
         super.onPause()
     }
 
+    @Composable private fun AppRequests() {
+        version // Reload persisted grants and the countdown on each UI tick.
+        val state=appState()
+        var choices by remember { mutableStateOf(emptyList<Pair<String,String>>()) }
+        LaunchedEffect(policy().optLong("revision"),state?.id) {
+            choices=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                requestableApps().sorted().map { pkg ->
+                    val name=runCatching { packageManager.getApplicationLabel(
+                        packageManager.getApplicationInfo(pkg,0)).toString() }.getOrDefault(pkg)
+                    pkg to name
+                }
+            }
+        }
+        if(choices.isNotEmpty()) Text("Temporary apps · School hours and screen time limits still apply")
+        for((pkg,name) in choices) {
+            if(state!=null && state.pkg!=pkg)continue
+            if(state?.granted==true) {
+                val seconds=(state.deadline-SystemClock.elapsedRealtime()).coerceAtLeast(0)/1000
+                Text("$name approved · $seconds seconds left")
+            } else Button(enabled=!busy,onClick={task{askForApp(pkg)}}) {
+                Text(if(state==null)"Ask to use $name" else "Check request for $name")
+            }
+        }
+    }
+
     private fun task(work:()->String){
         if(busy)return
         busy=true
@@ -140,6 +165,7 @@ class Main:ComponentActivity(){
                         }
                         Button(enabled=!busy,onClick={task{sync()}}){Text("Sync now")}
                         if(!active() && pref.contains("policy")){
+                            if(policy().appRule()!=null) AppRequests()
                             policy().contactRule()?.let { rule ->
                                 val state=contactState()
                                 var number by remember(state?.id) { mutableStateOf("") }

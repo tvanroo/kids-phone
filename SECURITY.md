@@ -37,6 +37,10 @@ The local hooks scan staged blobs and outgoing Git history. They reject several 
 
 Keep production credentials outside the repository. Never include signing material, recovery PINs, private fixtures or household configuration in builds, logs, tests or pull requests. Use separate signing infrastructure with human approval. Keep host-side secret scanning and push protection enabled. Before a stable release verify private reporting, protected branches, required checks and review of workflow changes. Do not automatically publish artifacts or execute untrusted contributions with credentials.
 
+## Temporary apps
+
+The parent must explicitly choose Ask for a package. The owner stores its prepared Ask packages separately so a later switch to Allow cannot silently confer permanent kiosk access. Grants bind the phone, request, package, policy revision, local day and boot. The agent and launcher evaluate existing restrictions on each use. A local expiry timer requests withdrawal from lock task. Android can delay delivery and ordinary installation cannot force an open activity to close. Recheck package provenance and permissions after every app change. Approval covers a package name, without independently authenticating a particular installed build.
+
 ## Temporary SMS contacts
 
 The agent accepts a manually entered international number. It does not query the inbox or suggest recipients. The number travels to Home Assistant and can remain in private storage and backups. Protect those backups. Request events contain only the kind. Viewing and deciding a contact request requires manage, profiles, unlock and contacts permissions. Home Assistant rechecks the issuer before grant delivery.

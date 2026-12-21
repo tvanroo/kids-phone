@@ -22,6 +22,7 @@
         <intent><action android:name="android.settings.SETTINGS"/></intent>
     </queries>
     <application android:allowBackup="false" android:label="Kids Phone" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <meta-data android:name="org.kidsphone.appRequests" android:value="true"/>
         <meta-data android:name="org.kidsphone.scheduleExceptions" android:value="true"/>
         <meta-data android:name="org.kidsphone.scheduleBreaks" android:value="true"/>
         <activity android:name=".KioskBase" android:directBootAware="true" android:process=":kiosk" android:taskAffinity="org.kidsphone.launcher.kiosk"

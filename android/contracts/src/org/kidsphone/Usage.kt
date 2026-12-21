@@ -14,9 +14,15 @@ fun Context.hasBudgetAccess() = getSystemService(AppOpsManager::class.java)
     .unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(),packageName) ==
     AppOpsManager.MODE_ALLOWED
 
+fun JSONObject.permitsApp(pkg:String):Boolean = when(optJSONObject("apps")?.optString(pkg)) {
+    "allow" -> true
+    "ask" -> opt("localApp")==pkg && optJSONObject("requests")?.optJSONObject("app")?.opt("enabled")==true
+    else -> false
+}
+
 fun Context.budgetSeconds(p:JSONObject, now:ZonedDateTime, school:Boolean):Map<String,Long> {
     val rules=p.optJSONObject("apps") ?: return emptyMap()
-    val apps=rules.keys().asSequence().filter { rules.optString(it)=="allow" }.toSet()
+    val apps=rules.keys().asSequence().filter { rules.optString(it) in setOf("allow","ask") }.toSet()
     if(apps.isEmpty() || !hasBudgetAccess())return emptyMap()
     if(school || p.schedulePause(now)!=null)return apps.associateWith { 0L }
     val day=if(now.dayOfWeek.value>=6)"weekend" else "weekday"
@@ -45,5 +51,6 @@ fun Context.budgetSeconds(p:JSONObject, now:ZonedDateTime, school:Boolean):Map<S
     }
     val times=foregroundMillis(start,end,apps,events)
     val shared=times.values.sum()/1000
-    return apps.associateWith{budget.remaining(now.toLocalTime(),shared,times.getOrDefault(it,0L)/1000,bonus=p.optInt("extraMinutes",0),school=school,exception=p.optString("localException"))}
+    // Expired ask-only apps still consume their share of today's budget.
+    return apps.filter { p.permitsApp(it) }.associateWith{budget.remaining(now.toLocalTime(),shared,times.getOrDefault(it,0L)/1000,bonus=p.optInt("extraMinutes",0),school=school,exception=p.optString("localException"))}
 }

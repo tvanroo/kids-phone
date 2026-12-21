@@ -17,6 +17,8 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
 import org.json.JSONObject
 import org.kidsphone.schedulePause
+import org.kidsphone.permitsApp
+import org.kidsphone.budgetSeconds
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -341,12 +343,40 @@ class PairingTest {
                         check(!prefs.contains("scheduleState"))
                     }
                 }
-                "offlineSchedule" -> {
+                "askApp" -> {
+                    check(live && !c.active() && c.sync().startsWith("Received policy"))
+                    val app="org.example.kidsfixture"
+                    check(app !in c.requestableApps())
+                    check(!c.policy().permitsApp(app))
+                    c.session(2)
+                    KioskSupervisor(c).configure(true)
+                    c.session(0)
+                    check(c.requestableApps()==setOf(app))
+                    check(runCatching { c.askForApp("com.android.settings") }.isFailure)
+                    check(c.askForApp(app)=="App request pending")
+                    check(c.appState()?.granted==false)
+                    check(!c.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+                        .isLockTaskPermitted(app))
+                }
+                "grantApp" -> {
+                    val app="org.example.kidsfixture"
+                    check(live && c.askForApp(app)=="App approved")
+                    val deadline=requireNotNull(c.appState()).deadline
+                    check(c.sync().startsWith("Received policy"))
+                    check(requireNotNull(c.appState()).deadline<=deadline)
+                    val p=c.policy()
+                    check(!p.has("localApp") && !p.permitsApp(app))
+                    check(c.attachApp(p) in 1..60000 && p.permitsApp(app))
+                    check(c.budgetSeconds(p,java.time.ZonedDateTime.now(),school=true)[app]==0L)
+                    check(!c.active())
+                }
+                "offlineSchedule","offlineApp" -> {
                     check(live && !c.active() && c.sync().startsWith("Unavailable"))
                     val app="org.example.kidsfixture"
                     val dpm=c.getSystemService(android.app.admin.DevicePolicyManager::class.java)
                     check(dpm.isLockTaskPermitted(app))
-                    val deadline=requireNotNull(c.scheduleState()).deadline
+                    val deadline=if(op=="offlineApp") requireNotNull(c.appState()).deadline
+                        else requireNotNull(c.scheduleState()).deadline
                     val am=c.getSystemService(android.app.ActivityManager::class.java)
                     val locked=android.app.ActivityManager.LOCK_TASK_MODE_LOCKED
                     check(am.lockTaskModeState==locked)
@@ -355,9 +385,16 @@ class PairingTest {
                     c.startActivity(activity,android.app.ActivityOptions.makeBasic().setLockTaskEnabled(true).toBundle())
                     while(dpm.isLockTaskPermitted(app) && android.os.SystemClock.elapsedRealtime()<deadline+10000)
                         Thread.sleep(200)
-                    check(c.scheduleState()==null && !dpm.isLockTaskPermitted(app))
+                    check(c.scheduleState()==null && c.appState()==null && !dpm.isLockTaskPermitted(app))
                     check(dpm.isLockTaskPermitted(c.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage!!))
                     check(am.lockTaskModeState==locked && !c.active())
+                }
+                "withdrawAsk" -> {
+                    check(live && !c.active() && c.sync().startsWith("Received policy"))
+                    // Even a permanent remote allow may not promote an ask-only preparation.
+                    check(!c.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+                        .isLockTaskPermitted("org.example.kidsfixture"))
+                    check(c.requestableApps().isEmpty())
                 }
                 "releaseSchedule" -> {
                     check(live && !c.active() && c.scheduleState()==null)

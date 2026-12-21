@@ -262,8 +262,26 @@ async def exercise(hass,admin,ca,server_port,run,resume):
             await asyncio.gather(step(a,"offlineSchedule"),
                                  locked_foreground(b"org.example.kidsfixture/",20))
             await locked_foreground(b"org.kidsphone.launcher/.Home",5)
-            await step(a,"releaseSchedule")
             await forward(a,"tcp:18463")
+            app="org.example.kidsfixture"
+            settings={"weekdayStart":"00:00","weekendStart":"00:00","end":"23:59",
+                      "apps":{app:"ask"},"requests":{"app":{"enabled":True,"minutes":5}}}
+            await admin("child",name="A",profile="Young Kids",overrides=settings)
+            await step(a,"askApp")
+            await locked_foreground(b"org.kidsphone.launcher/.Home",10)
+            pending=(await admin("read"))["requests"]
+            rid,=(key for key,r in pending.items() if r["kind"]=="app" and r["state"]=="pending")
+            assert pending[rid]["package"]==app
+            await admin("decision",id=rid,approve=True,minutes=1)
+            await step(a,"grantApp")
+            await disconnect(a,"tcp:18463")
+            await asyncio.gather(step(a,"offlineApp"),
+                                 locked_foreground(b"org.example.kidsfixture/",20))
+            await locked_foreground(b"org.kidsphone.launcher/.Home",5)
+            await forward(a,"tcp:18463")
+            await admin("child",name="A",profile="Young Kids",overrides=dict(settings,apps={app:"allow"}))
+            await step(a,"withdrawAsk")
+            await step(a,"releaseSchedule")
         await admin("child",name="A",profile="Young Kids",overrides={})
         if os.environ.get("KIDS_PHONE_INSTALL_FIXTURE")=="1":
             import base64

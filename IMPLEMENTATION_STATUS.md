@@ -31,7 +31,7 @@
 | 25 | Budgets | Shared daily minutes and individual cap on allowed apps | Verify per-app exceptions, duplicate grants, warnings and overlapping caps. |
 | 26 | Schedules | Weekday and weekend hours plus up to 14 local weekly breaks with child inheritance or replacement. Active pause and resumption on a disposable kiosk. | Validate time changes during use, holidays, schedule exceptions and delayed alarms. |
 | 27 | Zones | Selected school boundary checked at launch and in the owner kiosk, with permission reporting and tested synthetic fallback | Verify physical arrival, departure, background fix availability, permission loss and overlapping zone rules. |
-| 28 | Child requests | Parent unlock, shared time, temporary texting and single-interval schedule requests with approval, expiry and denial cooldown | Add app and installation requests and routing. |
+| 28 | Child requests | Parent unlock, shared time, temporary app access, temporary texting and single-interval schedule requests with approval, expiry and denial cooldown | Add installation requests and routing. |
 | 29 | Private DNS | Manual strict hostname, Android readback and recovery | Verify resolver behavior and drift on Wi-Fi, cellular, IPv4 and IPv6. |
 | 30 | VPN | Optional installed VPN lockdown with agent exception and an emulator outage and rollback test | Test live tunnel loss, system exemptions, Companion policy, IPv6 and reconnect. |
 | 31 | Device safeguards | Lock task, persistent Home, reserved handlers, activity launch guard, reversible Android user restrictions and dashboard readback | Verify user profiles, settings, external intents, accessibility, app stores and notification isolation. |

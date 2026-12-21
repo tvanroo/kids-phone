@@ -2,6 +2,7 @@ package org.kidsphone.launcher
 
 import android.app.admin.DevicePolicyManager
 import org.kidsphone.parentOnly
+import org.kidsphone.permitsApp
 import org.kidsphone.schedulePause
 import java.time.ZonedDateTime
 import android.app.role.RoleManager
@@ -32,7 +33,7 @@ class Home:ComponentActivity(){
     private var state by mutableStateOf(Snapshot())
     private var lines by mutableStateOf(emptyList<String>())
     private fun permittedShortcut(current:Snapshot,pkg:String):Boolean {
-        if(current.settings.optJSONObject("apps")?.optString(pkg)!="allow")return false
+        if(!current.settings.permitsApp(pkg))return false
         if(current.parent)return true
         return runCatching {
             val manager=getSystemService(DevicePolicyManager::class.java)
@@ -106,7 +107,7 @@ class Home:ComponentActivity(){
                 mutableStateOf(emptyMap<String,Long>())
             }
             var pause by remember(state.parent,state.settings.optLong("revision")) { mutableStateOf<String?>(null) }
-            LaunchedEffect(state.parent,state.settings.optLong("revision"),page) {
+            LaunchedEffect(state.parent,state.settings.optLong("revision"),state.settings.optString("localApp"),page) {
                 while(page=="Home" && !state.parent) {
                     if(hasWindowFocus()) {
                         val (times,reason)=withContext(Dispatchers.IO) {
@@ -114,7 +115,7 @@ class Home:ComponentActivity(){
                             val now=ZonedDateTime.now()
                             runCatching {
                                 val message=when {
-                                    current.parent || current.settings.optJSONObject("apps")?.let { apps -> apps.keys().asSequence().none { apps.optString(it)=="allow" } }!=false -> null
+                                    current.parent || current.settings.optJSONObject("apps")?.let { apps -> apps.keys().asSequence().none { current.settings.permitsApp(it) } }!=false -> null
                                     schoolApplies(current,now) -> "School time"
                                     else -> current.settings.schedulePause(now)
                                 }
@@ -180,7 +181,12 @@ class Home:ComponentActivity(){
                             if(!state.parent) pause?.let { Text("Optional apps paused · $it") }
                             visible.forEach{pkg->
                                 val app=packageManager.getLaunchIntentForPackage(pkg)
-                                val seconds=remaining[pkg]
+                                val seconds=remaining[pkg]?.let { budget ->
+                                    if(state.settings.optString("localApp")==pkg) {
+                                        val left=state.settings.optLong("localAppDeadline")-android.os.SystemClock.elapsedRealtime()
+                                        minOf(budget,left.coerceAtLeast(0L)/1000L)
+                                    } else budget
+                                }
                                 val detail=when {
                                     state.parent -> ""
                                     seconds==null -> " · Ask a parent to check usage access"

@@ -6,6 +6,8 @@ These changes describe development builds. No family deployment or production re
 
 ### Added
 
+- Parents can mark individual apps Ask a parent. A time-limited grant keeps schedule and usage controls in effect and applies to one phone.
+
 - A child can request temporary SMS access to one number. The parent panel supports profile defaults, individual overrides and time-limited approval on the requesting phone. Earlier texts stay private.
 
 ### Fixed

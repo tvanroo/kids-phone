@@ -64,6 +64,7 @@ Enter the Android package name under Apps in kids mode for a profile or App over
 | --- | --- | --- |
 | Hide | Omit the shortcut | Also withdraw the optional lock task entry. The app can still run in the background. |
 | Block | Omit the shortcut | Also request [Android package suspension](https://developer.android.com/work/dpc/security) for eligible installed apps in kids mode. |
+| Ask a parent | Offer a shortcut during a temporary grant. Other Android entry points remain possible. | Prepare eligible apps locally. Only approved minutes within the normal schedule and budget are available. |
 | Allow | Offer a shortcut subject to launch limits | A parent must prepare the kiosk again to add an app to lock task. Usage and schedule checks still apply. |
 
 In parent mode select **Manage configured apps** in the agent. For eligible entries, **Open in Google Play** asks the system Play Store to show the listing. Confirm the publisher, permissions and price yourself. The option is unavailable when there is no supported system store. **Open Android app details** leads to Android’s removal controls. Back up any needed data before choosing Uninstall. Opening a settings page or listing never confirms installation or removal. Return to the agent, refresh installed status and sync. Keep Companion hidden so background reporting remains possible.
@@ -93,6 +94,15 @@ Update both packages together. The Device Owner test kiosk puts a restricted act
 In **Starter profiles**, open the child's profile and expand **Weekly breaks**. Each profile starts with no extra pauses. **Add break** starts with Monday through Friday from 16:00 to 17:00. Change the days and times, then choose **Review changes**. Add up to 14 same-day intervals. Two breaks can touch but cannot overlap on the same day. For a dinner break, for example, select all seven days and set 18:00 to 18:30. Optional apps pause at 18:00 and become eligible again at 18:30 if the rest of the schedule and the remaining budget permit.
 
 In the child's **Weekly breaks** section, choose **Replace for this child** to edit a copy of the profile schedule. An empty replacement skips profile breaks. Choose **Follow profile** to resume inheritance. Save the child, sync the phone and refresh the dashboard. Update both apps if the dashboard warns about missing support. A received policy alone does not demonstrate enforcement. The normal opening hours, bedtime, school zone and time budgets still apply.
+
+### Temporary app access
+
+1. Verify the publisher and install a test app. Choose **Ask a parent** for its package. Under **Temporary app access**, turn on **Allow app requests**. New Older Kids and Teens profiles start enabled with 15 and 30 minutes respectively. Young Kids starts disabled. All three start with a 30-minute request window and a 30-minute wait after a decline.
+2. Save and sync. On Device Owner, unlock the agent, grant usage access for both apps, and prepare the test kiosk again. Only installed, launchable, eligible third-party apps can be requested. System apps, protected roles and parent-only apps are excluded.
+3. In kids mode, open the agent and tap **Ask to use** beside an app name. A parent with Manage, Profiles and Unlock should refresh the panel and verify the child, phone suffix and exact package. Select the minutes and **Approve temporary app access**, or decline.
+4. Check the request on the phone. The timer starts at approval and runs even while the screen is off. Foreground use counts against the existing daily and individual limits. School restrictions and scheduled pauses still apply. The maximum is 60 minutes or local midnight, whichever comes first.
+
+Only one app request can be active per phone. A reboot or received policy revision ends the grant. Changing Ask to Allow requires local kiosk preparation again. A delayed Android timer can leave an app running past its deadline. Ordinary installation controls the shortcut only.
 
 ### Temporary texting with a new number
 

@@ -713,3 +713,67 @@ test("contact settings support bounded profile defaults, inheritance and support
   await child.click("Save child");
   assert.deepEqual(child.calls[0][1].overrides.requests,{contact:{minutes:10},schedule:{enabled:true}});
 });
+
+function appRequestData(){
+  const data=exceptionData();
+  data.profiles.Family.requests.app={enabled:true,minutes:15,expires:30,cooldown:30};
+  data.profiles.Family.apps={"org.example.reader":"ask"};
+  data.devices.phone12345678.requestedApps={...data.profiles.Family.apps};
+  data.requests.one={state:"pending",kind:"app",device:"phone12345678",
+    package:"org.example.reader",minutes:15,revision:8,until:1800000000};
+  return data;
+}
+
+test("temporary app access requires an eligible package, current revision and all permissions",async()=>{
+  const data=appRequestData();
+  for(const missing of data.rights){
+    const limited=await render({...data,rights:data.rights.filter(right=>right!==missing)});
+    assert.doesNotMatch(limited.root.textContent,/requests temporary app access|Approve temporary app access|Decline app request/);
+  }
+  for(const invalid of [{package:"org.example.other"},{revision:7},{minutes:61},{state:"approved"}]){
+    const {root}=await render({...data,requests:{one:{...data.requests.one,...invalid}}});
+    assert.doesNotMatch(root.textContent,/Approve temporary app access/);
+  }
+  const {root,input,click,calls}=await render(data);
+  assert.match(root.textContent,/Demo requests temporary app access · 12345678org.example.reader/);
+  for(const invalid of ["","0","1.5","16"]){
+    input("App minutes").value=invalid;
+    await click("Approve temporary app access");
+    assert.equal(calls.length,0);
+  }
+  input("App minutes").value=7;
+  await click("Approve temporary app access");
+  assert.deepEqual(calls,[["decision",{id:"one",minutes:7,approve:true}]]);
+  const decline=await render(data);
+  await decline.click("Decline app request");
+  assert.deepEqual(decline.calls,[["decision",{id:"one",approve:false}]]);
+  for(const mode of ["hide","block","allow"]){
+    data.devices.phone12345678.requestedApps["org.example.reader"]=mode;
+    assert.doesNotMatch((await render(data)).root.textContent,/Approve temporary app access/);
+  }
+});
+
+test("app settings preserve explicit Ask a parent mode, profile limits and child overrides",async()=>{
+  const data=appRequestData();
+  const phone=data.devices.phone12345678;
+  phone.appRequestsConfigured=true;
+  const {root,input,click,calls}=await render(data);
+  assert.match(root.textContent,/App requests are enabled/);
+  phone.status={appRequests:true};
+  assert.doesNotMatch((await render(data)).root.textContent,/App requests are enabled/);
+  root.ownerDocument.defaultView.confirm=()=>true;
+  input("Allow app requests").value="no";
+  input("Maximum app minutes").value=61;
+  await click("Review changes");
+  assert.equal(calls.length,0);
+  input("Maximum app minutes").value=20;
+  await click("Review changes");
+  assert.deepEqual(calls[0][1].settings.requests.app,{enabled:false,minutes:20,expires:30,cooldown:30});
+  assert.deepEqual(calls[0][1].settings.apps,{"org.example.reader":"ask"});
+  data.children.Demo.overrides.requests.app={enabled:false,minutes:10};
+  const child=await render(data);
+  assert.equal(child.input("App requests").value,"no");
+  child.input("App requests").value="";
+  await child.click("Save child");
+  assert.deepEqual(child.calls[0][1].overrides.requests,{app:{minutes:10},schedule:{enabled:true}});
+});

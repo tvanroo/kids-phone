@@ -14,6 +14,7 @@ PACKAGE = re.compile(r"[A-Za-z]\w*(?:\.[A-Za-z]\w*)+")
 NUMBER = re.compile(r"\+[1-9][0-9]{7,14}")
 
 def preset(i):
+    minutes = {"time": [15,30,30][i], "app": [15,15,30][i]}
     enabled = (("time",), ("time","app","contact"), REQUESTS)[i]
     return {
         "weekday": [60,90,120][i], "weekend": [90,120,180][i],
@@ -21,7 +22,7 @@ def preset(i):
         "end": ["19:30","20:30","22:00"][i], "warnings": [5,1], "breaks": [],
         "offlineMinutes": 15, "onlineMinutes": 15, "bonus": [15,30,30][i],
         "requests": {key: {"enabled": key in enabled, "cooldown": 30, "expires": 30,
-            "permanent": False, "minutes": [15,30,30][i] if key=="time" else 15}
+            "permanent": False, "minutes": minutes.get(key,15)}
             for key in REQUESTS},
         "media": {key:False for key in ("pictures","video","files","groups","links","delete")},
         "apps": {}, "dns": "family.cloudflare-dns.com", "vpn": "",
@@ -74,6 +75,11 @@ def validate_breaks(breaks):
             intervals[day].append((start,end))
 
 
+def valid_app_package(pkg):
+    return (type(pkg) is str and len(pkg)<=255 and pkg.isascii()
+            and PACKAGE.fullmatch(pkg) is not None and not pkg.startswith("org.kidsphone."))
+
+
 def validate(p):
     validate_breaks(p.get("breaks",[]))
     for k in ("weekday","weekend","individual","bonus","onlineMinutes","offlineMinutes","staleMinutes"):
@@ -87,8 +93,8 @@ def validate(p):
     require(not p["vpn"] or PACKAGE.fullmatch(p["vpn"]))
     require(len(p["apps"])<=200)
     for pkg,mode in p["apps"].items():
-        require(len(pkg)<=255 and pkg.isascii() and PACKAGE.fullmatch(pkg) and not pkg.startswith("org.kidsphone."))
-        require(mode in ("allow","hide","block"))
+        require(valid_app_package(pkg))
+        require(mode in ("allow","hide","block","ask"))
     for rule in p["requests"].values():
         require(all(1<=rule[k]<=1440 for k in ("cooldown","expires","minutes")))
     require(len(p["zones"])<=100)
@@ -185,7 +191,7 @@ APP_STATES = frozenset({
 
 BOOLEAN_REPORTS = frozenset({
     "owner", "sms", "home", "kiosk", "dns", "vpn", "usage",
-    "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "scheduleExceptions", "contactRequests",
+    "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "scheduleExceptions", "contactRequests", "appRequests",
 })
 
 
@@ -211,8 +217,10 @@ def app_report(status, policy):
     return result
 
 
-SCHEDULE_RIGHTS = frozenset({"manage", "profiles", "unlock"})
-SCOPED_RIGHTS = {"schedule": SCHEDULE_RIGHTS, "contact": SCHEDULE_RIGHTS | {"contacts"}}
+REVIEW_RIGHTS = frozenset({"manage", "profiles", "unlock"})
+SCOPED_RIGHTS = {"schedule": REVIEW_RIGHTS, "app": REVIEW_RIGHTS, "contact": REVIEW_RIGHTS | {"contacts"}}
+REQUEST_TARGET = {"schedule": "scope", "contact": "number", "app": "package"}
+REQUEST_SUPPORT = {"schedule": "scheduleExceptions", "contact": "contactRequests", "app": "appRequests"}
 TIMED_REQUESTS = ("time", *SCOPED_RIGHTS)
 
 
@@ -237,6 +245,10 @@ def reconcile_time_requests(state, now):
         if kind in SCOPED_RIGHTS and (
             req.get("revision") != policy["revision"]
             or (kind == "schedule" and not schedule_scope(policy, req.get("scope")))
+            or (kind == "app" and (
+                not valid_app_package(req.get("package"))
+                or policy["apps"].get(req["package"]) != "ask"
+            ))
             or (kind == "contact" and (
                 type(req.get("number")) is not str or not NUMBER.fullmatch(req["number"])
                 or req["number"] in policy["numbers"]
@@ -275,10 +287,8 @@ def timed_response(state, device, body, policy, now, reply, kind):
     if existing and existing[1]["state"] == "approved":
         key, grant = existing
         fields = ("minutes", "until")
-        if kind == "schedule":
-            fields += ("scope", "revision")
-        elif kind == "contact":
-            fields += ("number", "revision")
+        if kind in SCOPED_RIGHTS:
+            fields += (REQUEST_TARGET[kind], "revision")
         reply[kind + "Grant"] = dict(id=key, **{field:grant[field] for field in fields})
     if "request" not in body or body.get("kind") != kind:
         return
@@ -286,18 +296,19 @@ def timed_response(state, device, body, policy, now, reply, kind):
     require(isinstance(rid, str) and re.fullmatch("[a-f0-9]{32}", rid))
     rule = policy["requests"][kind]
     decision = dict(id=rid, device=device, kind=kind, minutes=0, until=now)
-    if kind == "schedule":
-        scope = body.get("scope")
-        require(type(scope) is str and re.fullmatch(r"early|late|break:(?:[0-9]|1[0-3])", scope))
-        decision.update(scope=scope, revision=policy["revision"])
+    if kind in SCOPED_RIGHTS:
+        field = REQUEST_TARGET[kind]
+        target = body.get(field)
+        if kind == "schedule":
+            require(type(target) is str and re.fullmatch(r"early|late|break:(?:[0-9]|1[0-3])", target))
+        elif kind == "contact":
+            require(type(target) is str and NUMBER.fullmatch(target))
+        elif kind == "app":
+            require(valid_app_package(target))
+        decision[field] = target
+        decision["revision"] = policy["revision"]
         if existing and existing[0] == rid:
-            require(existing[1]["scope"] == scope)
-    elif kind == "contact":
-        number = body.get("number")
-        require(type(number) is str and NUMBER.fullmatch(number))
-        decision.update(number=number, revision=policy["revision"])
-        if existing and existing[0] == rid:
-            require(existing[1]["number"] == number)
+            require(existing[1][field] == target)
     if not rule["enabled"]:
         decision["state"] = "disabled"
     elif existing and existing[0] == rid:
@@ -313,14 +324,16 @@ def timed_response(state, device, body, policy, now, reply, kind):
         minutes = rule["minutes"]
         if kind in SCOPED_RIGHTS:
             status = body.get("status", {})
-            feature = "scheduleExceptions" if kind == "schedule" else "contactRequests"
+            feature = REQUEST_SUPPORT[kind]
             require(status.get(feature) is True
                     and type(status.get("revision")) is int
                     and status["revision"] == policy["revision"])
             if kind == "schedule":
-                require(schedule_scope(policy, scope))
-            else:
-                require(number not in policy["numbers"])
+                require(schedule_scope(policy, target))
+            elif kind == "contact":
+                require(target not in policy["numbers"])
+            elif kind == "app":
+                require(policy["apps"].get(target) == "ask")
             minutes = min(minutes, 60)
         decision.update(state="pending", created=now, minutes=minutes,
                         until=now + 60 * rule["expires"])
@@ -446,6 +459,8 @@ class Household:
                         info["requestedApps"]=policy["apps"]
                         info["breaksConfigured"]=bool(policy.get("breaks"))
                         info["scheduleRequestsConfigured"]=policy["requests"]["schedule"]["enabled"]
+                        info["appRequestsConfigured"]=(policy["requests"]["app"]["enabled"]
+                                                       and "ask" in policy["apps"].values())
                         info["contactRequestsConfigured"]=policy["requests"]["contact"]["enabled"]
                         if status and (observed:=app_report(status,policy)):
                             info["status"]["apps"]=observed

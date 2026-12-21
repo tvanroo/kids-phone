@@ -81,6 +81,13 @@ async def exercise(root):
                     stage="profile schedule"
                     await page.set_viewport_size({"width":375,"height":812})
                     profile=page.locator("section").filter(has=page.locator("summary").filter(has_text="Young Kids ·"))
+                    package="org.demo.reader"
+                    await profile.get_by_text("Apps in kids mode",exact=True).click()
+                    await profile.get_by_label("Android package name").fill(package)
+                    await profile.get_by_role("button",name="Add app",exact=True).click()
+                    await profile.get_by_label(package).select_option("ask")
+                    await profile.get_by_label("Allow app requests").select_option("yes")
+                    await profile.get_by_label("Maximum app minutes").fill("13")
                     await profile.get_by_label("Allow contact requests").select_option("yes")
                     await profile.get_by_label("Maximum contact minutes").fill("11")
                     await profile.get_by_label("Allow schedule requests").select_option("yes")
@@ -104,6 +111,9 @@ async def exercise(root):
                     expected={"days":[1,2,3,4,5],"start":"16:00","end":"16:30"}
                     saved=(await call("read"))["profiles"]["Young Kids"]
                     assert saved["breaks"]==[expected]
+                    assert saved["apps"][package]=="ask"
+                    app_rule=saved["requests"]["app"]
+                    assert app_rule["enabled"] and app_rule["minutes"]==13 and not app_rule["permanent"]
                     contact_rule=saved["requests"]["contact"]
                     assert contact_rule["enabled"] and contact_rule["minutes"]==11 and not contact_rule["permanent"]
                     assert saved["requests"]["schedule"]==dict(enabled=True,minutes=14,expires=20,cooldown=22,permanent=False)
@@ -111,6 +121,7 @@ async def exercise(root):
                     await child.get_by_text("Weekly breaks · Follow profile · 1",exact=True).click()
                     await child.get_by_label("Break schedule").select_option("replace")
                     await child.get_by_label("Break ends").fill("17:00")
+                    await child.get_by_label("App requests").select_option("no")
                     await child.get_by_label("Contact requests").select_option("no")
                     await child.get_by_label("Schedule requests").select_option("no")
                     await child.get_by_role("button",name="Save child").click()
@@ -119,7 +130,9 @@ async def exercise(root):
                     assert edited["children"]["Demo"]["overrides"]["breaks"]==[dict(expected,end="17:00")]
                     assert edited["profiles"]["Young Kids"]["breaks"]==[expected]
                     assert edited["children"]["Demo"]["overrides"]["requests"]["schedule"]["enabled"] is False
+                    assert edited["children"]["Demo"]["overrides"]["requests"]["app"]["enabled"] is False
                     assert edited["children"]["Demo"]["overrides"]["requests"]["contact"]["enabled"] is False
+                    await child.get_by_label("App requests").select_option("")
                     await child.get_by_label("Contact requests").select_option("")
                     await child.get_by_label("Schedule requests").select_option("")
                     await child.get_by_text("Weekly breaks · 1",exact=True).click()
@@ -127,6 +140,7 @@ async def exercise(root):
                     await child.get_by_role("button",name="Save child").click()
                     await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
                     overrides=(await call("read"))["children"]["Demo"]["overrides"]
+                    assert "app" not in overrides.get("requests",{})
                     assert "contact" not in overrides.get("requests",{})
                     assert "breaks" not in overrides and "schedule" not in overrides.get("requests",{})
                     print("PASS mobile weekly break, child replacement and inheritance",flush=True)
@@ -256,6 +270,29 @@ async def exercise(root):
                     assert grant["id"]==contact["request"] and grant["number"]==number and grant["minutes"]==5
                     assert number not in response["policy"]["numbers"]
                     print("PASS mobile temporary texting approval without changing permanent numbers",flush=True)
+                    stage="mobile temporary app approval"
+                    async def app_request():
+                        status=dict(report["status"],revision=(await call("read"))["revision"],appRequests=True)
+                        body={"request":secrets.token_hex(16),"kind":"app","package":package,"status":status}
+                        result=await phone(body)
+                        assert "appGrant" not in result and result["decision"]["state"]=="pending"
+                        return body
+                    app=await app_request()
+                    await refresh.click()
+                    heading="Demo requests temporary app access · "+device[-8:]
+                    request=page.locator("section").filter(has_text=heading)
+                    await request.get_by_text(package,exact=False).wait_for()
+                    duration=request.get_by_label("App minutes",exact=True)
+                    assert await duration.input_value()=="13" and await duration.get_attribute("max")=="13"
+                    await duration.fill("7")
+                    assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
+                    await request.get_by_role("button",name="Approve temporary app access").click()
+                    await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
+                    response=await phone(app)
+                    grant=response["appGrant"]
+                    assert grant["id"]==app["request"] and grant["package"]==package and grant["minutes"]==7
+                    assert response["policy"]["apps"][package]=="ask"
+                    print("PASS mobile temporary app access without changing permanent app rules",flush=True)
                     stage="concurrent policy edits"
                     other=await context.new_page()
                     other.set_default_timeout(15000)
@@ -297,7 +334,8 @@ async def exercise(root):
                         assert (await phone(body))["decision"]["state"]=="pending"
                         return body
                     restricted=await schedule_request()
-                    assert "contactGrant" not in await phone(report)
+                    assert not {"appGrant","contactGrant"}.intersection(await phone(report))
+                    private_app=await app_request()
                     private_contact=await contact_request()
                     first=await ask()
                     stage="limited guardian login"
@@ -313,20 +351,21 @@ async def exercise(root):
                     await approve.wait_for()
                     for text in ("Parent permissions","Shared family contacts","Update agent and launcher together",
                                  "Pair phone","Save child","Configured apps","Last paired approval consumed",
+                                 "requests temporary app access","Approve temporary app access","Decline app request",
                                  "requests a schedule exception","Approve exception","Decline exception"):
                         assert not await guardian.get_by_text(text,exact=False).count()
                     for text in (number,"requests temporary texting","Approve temporary texting","Decline contact request"):
                         assert not await guardian.get_by_text(text,exact=False).count()
                     stage="limited guardian request privacy"
                     panel=guardian.locator("kids-phone-panel")
-                    assert await panel.evaluate("""async (panel,[unlock,schedule,contact,number])=>{
+                    assert await panel.evaluate("""async (panel,[unlock,schedule,contact,number,app])=>{
                         const data=await panel.call("read");
                         const {requests}=data;
                         return unlock in requests && !(schedule in requests) && !(contact in requests) &&
-                               !JSON.stringify(data).includes(number);
-                    }""",[first["request"],restricted["request"],private_contact["request"],number])
+                               !(app in requests) && !JSON.stringify(data).includes(number);
+                    }""",[first["request"],restricted["request"],private_contact["request"],number,private_app["request"]])
                     # Verify the server rejects both decisions even when bypassing the hidden buttons.
-                    for pending in (restricted,private_contact):
+                    for pending in (restricted,private_contact,private_app):
                         for approve_action in (True,False):
                             args={"id":pending["request"],"approve":approve_action}
                             if approve_action: args["minutes"]=1
@@ -338,7 +377,7 @@ async def exercise(root):
                             }""",args)
                             assert denied
                         assert (await phone(pending))["decision"]["state"]=="pending"
-                    print("PASS unlock-only guardian cannot read or decide schedule and contact requests",flush=True)
+                    print("PASS unlock-only guardian cannot read or decide schedule, app and contact requests",flush=True)
                     stage="limited guardian decision"
                     await guardian.get_by_label("Minutes",exact=True).fill("1")
                     await approve.click()

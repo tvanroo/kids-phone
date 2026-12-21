@@ -4,6 +4,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.json.JSONArray
 import org.kidsphone.budgetSeconds
+import org.kidsphone.permitsApp
 import org.kidsphone.scheduleBreaks
 import java.time.ZonedDateTime
 import org.junit.Assume.assumeTrue
@@ -19,7 +20,21 @@ class TimeLimitsTest {
             .put("weekday",60).put("weekend",90).put("individual",20)
             .put("weekdayStart","00:00").put("weekendStart","00:00").put("end","23:59:59.999999999")
         val snapshot=Snapshot(settings=settings)
+        val temporary=JSONObject(settings.toString())
+            .put("requests",JSONObject().put("app",JSONObject().put("enabled",true)))
+        temporary.getJSONObject("apps").put(app,"ask")
+        check(!temporary.permitsApp(app))
+        temporary.put("localApp","org.example.other")
+        check(!temporary.permitsApp(app))
+        temporary.put("localApp",app)
+        check(temporary.permitsApp(app))
+        for(modeName in listOf("hide","block","unknown")) {
+            temporary.getJSONObject("apps").put(app,modeName)
+            check(!temporary.permitsApp(app))
+        }
+        temporary.getJSONObject("apps").put(app,"ask")
         if(mode=="deny") {
+            check(c.remainingTime(Snapshot(settings=temporary)).isEmpty())
             check(!c.hasUsageAccess())
             check(c.remainingTime(snapshot).isEmpty())
             return
@@ -28,6 +43,12 @@ class TimeLimitsTest {
         check(c.remainingTime(snapshot)[app]==1200L)
         val sample=ZonedDateTime.now(java.time.ZoneOffset.UTC).minusDays(2).withHour(16).withMinute(0).withSecond(0).withNano(0)
         val rule=JSONObject().put("days",JSONArray().put(sample.dayOfWeek.value)).put("start","16:00").put("end","16:30")
+        check(c.budgetSeconds(temporary,sample,false)[app]==1200L)
+        check(c.budgetSeconds(temporary,sample,true)[app]==0L)
+        temporary.put("breaks",JSONArray().put(rule))
+        check(c.budgetSeconds(temporary,sample,false)[app]==0L)
+        temporary.remove("localApp")
+        check(app !in c.budgetSeconds(temporary,sample.plusMinutes(30),false))
         settings.put("breaks",JSONArray().put(rule)).put("extraMinutes",10)
         check(c.budgetSeconds(settings,sample,false)[app]==0L)
         settings.put("localException","break:1")

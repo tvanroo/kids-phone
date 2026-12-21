@@ -72,7 +72,7 @@ internal class AppBlocks(private val c:Context) {
             val action=rules.optString(pkg)
             result.put(pkg,runCatching {
                 when {
-                    action=="allow" && c.parentOnly(pkg) -> "reserved"
+                    action in setOf("allow","ask") && c.parentOnly(pkg) -> "reserved"
                     !installed(pkg) -> "missing"
                     suspended(pkg) -> if(pkg in mine)"suspended" else "external"
                     parent -> "parent"

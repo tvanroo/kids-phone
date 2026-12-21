@@ -42,7 +42,7 @@ async def async_setup_entry(hass, entry):
         if not rid or rid in previous["requests"]:
             return None
         req=state["requests"].get(rid)
-        if not req or req["state"]!="pending" or req["kind"] not in ("time","unlock","schedule","contact"):
+        if not req or req["state"]!="pending" or req["kind"] not in ("time","unlock","schedule","contact","app"):
             return None
         now=int(time.time())
         if req["until"]<=now:
@@ -75,7 +75,7 @@ async def async_setup_entry(hass, entry):
             if phone and response.get("pending"):
                 await check_issuer(candidate.state["devices"][request_device])
             if phone:
-                for field in ("scheduleGrant","contactGrant"):
+                for field in ("scheduleGrant","contactGrant","appGrant"):
                     if field not in response:
                         continue
                     grant=response[field]

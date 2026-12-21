@@ -25,7 +25,7 @@ private fun Context.configuredApps(): Map<String,String> {
     val apps = policy().optJSONObject("apps") ?: return emptyMap()
     return apps.keys().asSequence().filter { appId.matches(it) && it.length <= 255 }
         .associateWith { apps.optString(it) }
-        .filterValues { it in setOf("allow","hide","block") }
+        .filterValues { it in setOf("allow","hide","block","ask") }
         .toSortedMap()
 }
 

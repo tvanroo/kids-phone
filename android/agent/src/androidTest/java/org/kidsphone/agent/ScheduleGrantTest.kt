@@ -22,6 +22,49 @@ class ScheduleGrantTest {
         return c
     }
 
+    @Test fun temporaryAppMustMatchTheLocalRequest() {
+        val c=fixture()
+        val app="org.example.reader"
+        val rule=JSONObject().put("enabled",true).put("expires",30).put("minutes",5)
+        val p=JSONObject().put("revision",1).put("schema",1).put("numbers",JSONArray())
+            .put("apps",JSONObject().put(app,"ask")).put("requests",JSONObject().put("app",rule))
+        check(runCatching { c.applyPolicy(JSONObject(p.toString()).put("localApp",app)) }.isFailure)
+        c.applyPolicy(p)
+        val id=randomHex(16)
+        val now=ZonedDateTime.now()
+        val end=SystemClock.elapsedRealtime()+300000L
+        val saved=JSONObject().put("id",id).put("package",app).put("revision",1)
+            .put("boot",c.boot()).put("day",now.toLocalDate().toString()).put("zone",now.zone.id)
+            .put("deadline",end).put("end",end).put("granted",false)
+        val grant=JSONObject().put("id",id).put("package",app).put("revision",1).put("minutes",5).put("until",1300)
+        fun save(record:JSONObject=saved)=check(c.prefs().edit().putString("appState",record.toString()).commit())
+        fun deliver(value:JSONObject=grant) {
+            c.updateApp(JSONObject().put("serverTime",1000).put("appGrant",value),SystemClock.elapsedRealtime())
+        }
+        deliver()
+        check(c.appState()==null)
+        for((key,value) in listOf("id" to randomHex(16),"package" to "org.example.other","revision" to 2,
+            "until" to 1301,"minutes" to 6,"minutes" to "5","minutes" to 4.5)) {
+            save()
+            deliver(JSONObject(grant.toString()).put(key,value))
+            check(c.appState()==null)
+        }
+        for(key in listOf("boot","deadline","revision")) {
+            save(JSONObject(saved.toString()).put(key,-1))
+            deliver()
+            check(c.appState()==null)
+        }
+        save()
+        c.updateApp(JSONObject(),SystemClock.elapsedRealtime())
+        check(c.appState()?.granted==false)
+        deliver()
+        check(c.appState()?.granted==true && c.attachApp(p) in 1..300000)
+        check(p.getString("localApp")==app && !c.policy().has("localApp"))
+        c.updateApp(JSONObject(),SystemClock.elapsedRealtime())
+        deliver()
+        check(c.appState()==null && c.attachApp(p)==Long.MAX_VALUE && !p.has("localApp"))
+    }
+
     @Test fun extraMinutesNeedALiveRequestOnFirstDelivery() {
         val c=fixture()
         val pref=c.prefs()

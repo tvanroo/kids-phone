@@ -19,6 +19,23 @@ import org.kidsphone.parentOnly
 import java.time.ZonedDateTime
 import java.util.concurrent.Executors
 
+private const val PREPARED_ASK="preparedAskApps"
+
+private fun Context.askCandidates():Set<String> {
+    val p=policy()
+    val apps=p.optJSONObject("apps") ?: return emptySet()
+    if(p.appRule()==null || !supportsAppRequests()) return emptySet()
+    return apps.keys().asSequence().filter {
+        apps.optString(it)=="ask" && !parentOnly(it) && !protectedPackage(it)
+    }.toSet()
+}
+
+internal fun Context.requestableApps():Set<String> {
+    val candidates=askCandidates()
+    return if(owner()) candidates.intersect(prefs().getStringSet(PREPARED_ASK,emptySet()).orEmpty())
+        else candidates
+}
+
 /** Manage only a kiosk explicitly enabled on this phone. Never silently enable new apps. */
 class KioskSupervisor internal constructor(
     private val c: Context,
@@ -132,13 +149,14 @@ class KioskSupervisor internal constructor(
                 runCatching { JSONObject(raw) }.getOrNull()?.let { policy.put("boundary",it) }
             }
             val untilException=c.attachSchedule(policy)
+            val untilApp=c.attachApp(policy)
             val times=c.budgetSeconds(policy,now,school=schoolCheck(policy,now))
             val allowed=retained.filter { (times[it] ?: 0L)>0L }.toSet()
             val untilBoundary=org.kidsphone.nextScheduleCheckMillis(policy,now)
             val untilUsage=allowed.minOfOrNull { times.getValue(it)*1000L } ?: 60000L
             val untilBonus=if(c.extraMinutes()>0)
                 prefs.getLong("bonusDeadline",0)-SystemClock.elapsedRealtime() else 60000L
-            checkAgain(minOf(untilBoundary,untilUsage,untilBonus,untilException))
+            checkAgain(minOf(untilBoundary,untilUsage,untilBonus,untilException,untilApp))
             allowed
         }.getOrElse {
             runCatching { checkAgain(60000L) }
@@ -154,7 +172,7 @@ class KioskSupervisor internal constructor(
             dpm.clearPackagePersistentPreferredActivities(admin,LAUNCHER)
             dpm.setLockTaskPackages(admin,emptyArray())
             check(dpm.getLockTaskPackages(admin).isEmpty())
-            check(prefs.edit().remove(ENABLED).remove(APPROVED).remove(EXACT).remove(LOST).remove(BLOCK_FAILED).remove(GUARD_FAILED).remove(FAILED).commit())
+            check(prefs.edit().remove(ENABLED).remove(APPROVED).remove(PREPARED_ASK).remove(EXACT).remove(LOST).remove(BLOCK_FAILED).remove(GUARD_FAILED).remove(FAILED).commit())
             cancel()
             cancelBudget()
             return@synchronized "Test restrictions released. Check the default home app."
@@ -164,6 +182,7 @@ class KioskSupervisor internal constructor(
             addCategory(Intent.CATEGORY_DEFAULT)
         }
         val selected = packages()
+        val ask = c.askCandidates()
         val desired = base() + selected
         val original = dpm.getLockTaskPackages(admin)
         val existing = prefs.getBoolean(ENABLED,false)
@@ -171,7 +190,7 @@ class KioskSupervisor internal constructor(
             dpm.setLockTaskPackages(admin,desired.toTypedArray())
             check(dpm.getLockTaskPackages(admin).toSet()==desired)
             dpm.addPersistentPreferredActivity(admin,filter,home)
-            check(prefs.edit().putBoolean(ENABLED,true).putStringSet(APPROVED,selected).commit())
+            check(prefs.edit().putBoolean(ENABLED,true).putStringSet(APPROVED,selected).putStringSet(PREPARED_ASK,ask).commit())
         } catch (failure: Exception) {
             if (!existing) runCatching { dpm.clearPackagePersistentPreferredActivities(admin,LAUNCHER) }
             dpm.setLockTaskPackages(admin,original)
@@ -214,7 +233,11 @@ class KioskSupervisor internal constructor(
             val retained = old.intersect(packages())
             if (retained != old) check(prefs.edit().putStringSet(APPROVED,retained).commit())
             val essential=base()
-            val optional=eligible(retained-essential)
+            // Keep both preparations separate. Changing ask to allow requires a fresh parent setup.
+            val previousAsk=prefs.getStringSet(PREPARED_ASK,emptySet()).orEmpty()
+            val ask=previousAsk.intersect(c.askCandidates())
+            if(ask!=previousAsk) check(prefs.edit().putStringSet(PREPARED_ASK,ask).commit())
+            val optional=eligible((retained+ask)-essential)
             val desired=if(guarded) essential+optional else essential
             if(!guarded && !parent)checkAgain(15000L)
             val actual = dpm.getLockTaskPackages(admin).toSet()
@@ -252,7 +275,8 @@ class KioskSupervisor internal constructor(
         prefs.getBoolean(BLOCK_FAILED,false) -> "Some app blocks could not be applied or restored. Check app status after sync."
         prefs.getBoolean(LOST,false) -> "Kiosk lock was interrupted. Keep the phone with a parent and review the restrictions."
         c.active() && !prefs.getBoolean(EXACT,false) -> "Android may delay automatic return. End the session before handoff."
-        !prefs.getStringSet(APPROVED,emptySet()).isNullOrEmpty() && !c.hasBudgetAccess() ->
+        (!prefs.getStringSet(APPROVED,emptySet()).isNullOrEmpty() ||
+            !prefs.getStringSet(PREPARED_ASK,emptySet()).isNullOrEmpty()) && !c.hasBudgetAccess() ->
             "Optional apps pause in kids mode until usage access is enabled for the agent."
         else -> null
     }
@@ -260,7 +284,7 @@ class KioskSupervisor internal constructor(
     fun report(status:JSONObject) = synchronized(monitor) {
         runCatching {
             AppBlocks(c).report(status,prefs.getBoolean(ENABLED,false) && c.owner(),
-                prefs.getStringSet(APPROVED,emptySet()).orEmpty())
+                prefs.getStringSet(APPROVED,emptySet()).orEmpty()+prefs.getStringSet(PREPARED_ASK,emptySet()).orEmpty())
         }
         if(c.owner()) status.put("exactAlarms",exactAccess())
         status.put("parent",c.active())
