@@ -31,8 +31,7 @@ internal fun Home.ChildTools(policy:JSONObject){
             else {
                 TextButton(onClick={
                     result=runCatching {
-                        val reply=contentResolver.call(android.net.Uri.parse("content://org.kidsphone.policy"),
-                            "requestOptional",pkg,null)
+                        val reply=callAgent("requestOptional",pkg,null)
                         check(reply?.getBoolean("queued")==true)
                         "Saved. Waiting for sync."
                     }.getOrDefault("Unavailable. Check with a parent.")
@@ -84,8 +83,7 @@ internal fun Home.ChildTools(policy:JSONObject){
             for(seconds in listOf(30,60,120))TextButton(onClick={
                 feedback=runCatching {
                     check(allowed("timeout"))
-                    val reply=contentResolver.call(android.net.Uri.parse("content://org.kidsphone.policy"),
-                        "childTimeout",(seconds*1000).toString(),null)
+                    val reply=callAgent("childTimeout",(seconds*1000).toString(),null)
                     check(reply?.getBoolean("saved")==true)
                     "Saved"
                 }.getOrDefault("Change unavailable")
@@ -97,8 +95,7 @@ internal fun Home.ChildTools(policy:JSONObject){
         var lit by remember(token){mutableStateOf(false)}
         var failed by remember(token){mutableStateOf(false)}
         fun light(on:Boolean)=runCatching {
-            val result=contentResolver.call(android.net.Uri.parse("content://org.kidsphone.policy"),
-                "flashlight",if(on)"on" else "off",null)
+            val result=callAgent("flashlight",if(on)"on" else "off",null)
             check(result?.getBoolean("saved")==true)
         }.isSuccess
         DisposableEffect(token){onDispose { if(lit)light(false) }}

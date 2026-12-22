@@ -2,6 +2,12 @@
 
 The baseline includes the current emulator and packaged integration runs. Requirement IDs refer to [implementation status](IMPLEMENTATION_STATUS.md). **Observed** means a specific behavior was seen in the indicated environment. **Partial** means the result leaves a material part of the scenario open. **Open** means no qualifying evidence is recorded here. Neither a test file nor a successful build proves runtime behavior.
 
+## Launcher and Agent identity
+
+On a disposable emulator, install the standard Launcher and its instrumentation APK first. Run `org.kidsphone.launcher.AgentAccessTest` with `-e agentState missing`, then with `mismatch` after installing an Agent built with an independent debug signer. Replace only that disposable Agent with the matching build and run with `matched`. Use an empty emulator because switching signing keys requires removing the first Agent.
+
+All three runs passed. Android reported each expected signature result. Missing and mismatched Agents produced an empty restricted snapshot and could not receive the parent launch intent or policy call. The matching Agent returned a policy. This leaves package replacement during an active call and signing key rotation unverified.
+
 ## Shared policies in self-hosted Home Assistant
 
 HACS 2.0.5 installed the component from public commit `d4c08a7` in a clean test configuration. The repository client matched every installed file to the local integration ZIP, completed setup and retained both a child and their policy assignments after restart. Interactive HACS sign-in and point-and-click repository setup remain open. The separate historical upgrade test loaded the original component, saved shared policies after upgrading, retained them across restart and restored the original matched code and household snapshot.

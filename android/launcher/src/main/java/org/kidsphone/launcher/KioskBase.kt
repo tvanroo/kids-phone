@@ -27,7 +27,7 @@ class KioskBase:Activity() {
         window.decorView.postDelayed({
             if(!isFinishing && !isDestroyed) {
                 if(snapshot().parent)runCatching {
-                    startActivity(Intent().setClassName("org.kidsphone.agent","org.kidsphone.agent.Main")
+                    startActivity(agentIntent()
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
                             Intent.FLAG_ACTIVITY_SINGLE_TOP))
                 }
@@ -69,7 +69,7 @@ class KioskBase:Activity() {
             addView(Button(context).apply {
                 text="Parent access"
                 setOnClickListener {
-                    runCatching { startActivity(Intent().setClassName("org.kidsphone.agent","org.kidsphone.agent.Main")
+                    runCatching { startActivity(agentIntent()
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) }
                 }
             })

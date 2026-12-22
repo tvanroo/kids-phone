@@ -233,7 +233,7 @@ class Home:ComponentActivity(){
                                         }
                                         if(item!="Messages" && !state.sameWorkspace(snapshot(),item))refresh()
                                         else if(item=="Contacts" && !state.parent && state.settings.optBoolean("localDirectory")){
-                                            runCatching { startActivity(Intent().setClassName("org.kidsphone.agent","org.kidsphone.agent.Main")
+                                            runCatching { startActivity(agentIntent()
                                                 .putExtra("showContacts",true)) }.onFailure { notice="Contacts unavailable" }
                                         }else if(item=="Messages" && !state.sameMessageAccess(snapshot()))refresh()
                                         else if(granted)page=item
@@ -285,7 +285,7 @@ class Home:ComponentActivity(){
                                         android.Manifest.permission.ACCESS_FINE_LOCATION))
                                 }){Text("Enable local school zone check")}
                             if(state.parent && !roles.isRoleHeld(RoleManager.ROLE_HOME))TextButton(onClick={role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))}){Text("Set home app")}
-                            TextButton(onClick={runCatching{startActivity(Intent().setClassName("org.kidsphone.agent","org.kidsphone.agent.Main")
+                            TextButton(onClick={runCatching{startActivity(agentIntent()
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))}.onFailure{notice="Install Kids Phone Agent to manage this phone"}}){Text("Parent access")}
                             Text(notice)
                         }else{

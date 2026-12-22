@@ -16,6 +16,7 @@ class SmsStatusProvider:ContentProvider() {
         val c=requireNotNull(context)
         c.enforceCallingPermission("org.kidsphone.POLICY","Restricted")
         check(callingPackage=="org.kidsphone.agent" && method=="smsStatus" && arg==null && extras==null)
+        c.requireAgent()
         val identity=Binder.clearCallingIdentity()
         try {
             fun granted(permission:String)=c.checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED

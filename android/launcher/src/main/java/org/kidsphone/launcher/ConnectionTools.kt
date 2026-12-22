@@ -2,7 +2,6 @@ package org.kidsphone.launcher
 
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.net.Uri
 import android.os.Bundle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,7 +20,7 @@ import kotlinx.coroutines.*
             val reply=withContext(Dispatchers.IO){
                 runCatching {
                     check(childCan(kind))
-                    contentResolver.call(Uri.parse("content://org.kidsphone.policy"),kind,null,choice)
+                    callAgent(kind,null,choice)
                 }.getOrNull()
             }
             busy=false
