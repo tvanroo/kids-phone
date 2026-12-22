@@ -149,7 +149,7 @@ These lists stay read-only in the launcher. Unlock **Parent access** and choose 
 | Receive only | Read approved texts from the current approval period. The composer and temporary texting are unavailable. |
 | Off | Messages is hidden. The launcher retains incoming SMS for parent review. Temporary texting is unavailable. |
 
-**Off resets history for the child.** When texting resumes, each approved number starts a new period. Earlier messages stay private, including those received while texting was off. Switching directly between two-way and receive-only access preserves uninterrupted approvals. Calls and parent-mode SMS remain available in all three modes. Ordinary installation cannot lock down other messaging apps.
+**Off resets history for the child.** This includes changing Everyday Messages to Off and back between syncs. Scheduled quiet periods alone do not reset existing approvals. When texting resumes, each approved number starts a new period. Earlier messages stay private, including those received while texting was off. Switching directly between two-way and receive-only access preserves uninterrupted approvals. Calls and parent-mode SMS remain available in all three modes. Ordinary installation cannot lock down other messaging apps.
 
 **Unsent drafts are temporary.** Leaving Messages, opening another text link or changing access clears the draft. A timed parent session ending or being replaced closes the inbox. Before handing the phone back, reopen Messages in kids mode and check that private messages and unfinished text are gone.
 

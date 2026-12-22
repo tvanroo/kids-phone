@@ -144,6 +144,24 @@ async def run(db, server, ca):
                 result=command("read")
                 assert set(result["phones"])=={device}
             print("PASS custom contact group grant, removal and reapproval with receive-only messaging")
+            if os.getenv("KIDS_PHONE_OFFLINE_TEST")=="1":
+                await step(port,"historySave")
+                routes=[local for target,local in forwarded if target==port]
+                assert len(routes)==2
+                for local in routes:
+                    await adb(port,"reverse","--remove",local)
+                    forwarded.remove((port,local))
+                # Both phones miss two revisions. Only one loses read access.
+                interrupted=port==5586
+                for mode in ("2" if interrupted else "0","1"):
+                    result=command("assign",child="Demo",rows={"everyday":{"contacts":policy,"messages":mode}})
+                    await step(port,"historyOffline")
+                # Reconnect through the secondary address alone.
+                await adb(port,"reverse","--no-rebind",routes[1],f"tcp:{server.server_port}")
+                forwarded.append((port,routes[1]))
+                await step(port,"historyResume",revision=result["revision"],interrupted=interrupted)
+                print("PASS offline cache and secondary reconnect with",
+                      "fresh history" if interrupted else "continuous history")
             accounts.append(device)
         if migration:
             return await migrated_siblings(db,hosts,step)

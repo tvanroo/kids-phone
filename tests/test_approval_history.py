@@ -35,3 +35,31 @@ def test_legacy_store_first_edit_starts_new_history():
     after = effective(h.state, "Demo")
     assert after["revision"] == before["revision"] + 1
     assert after["approvalPeriods"][NUMBER] > before["revision"]
+
+
+def test_everyday_off_breaks_history_even_when_phone_misses_both_edits():
+    h=Household(initial("parent"))
+    h.admin("parent","family",{"numbers":[NUMBER]})
+    for child in ("First","Second"):
+        h.admin("parent","child",dict(name=child,profile="Young Kids"))
+    def edit(op,**args):
+        h.admin("parent","studio",dict(op=op,expectedRevision=h.state["revision"],**args))
+    def epoch(child):
+        return effective(h.state,child)["approvalPeriods"][NUMBER]
+    original=epoch("First")
+    sibling=epoch("Second")
+    edit("assign",child="First",rows={"everyday":{"messages":"1"}})
+    assert epoch("First")==original
+    edit("assign",child="First",rows={"everyday":{"messages":"2"}})
+    h=Household(json.loads(json.dumps(h.state)))
+    edit("assign",child="First",rows={"everyday":{"messages":"1"}})
+    resumed=epoch("First")
+    assert resumed!=original and epoch("Second")==sibling
+
+    # A shared policy can be edited in place without changing assignment IDs.
+    edit("policy",kind="messages",id="1",item=dict(name="Quiet",value="off"))
+    edit("policy",kind="messages",id="1",item=dict(name="Quiet",value="approved"))
+    assert epoch("First")!=resumed and epoch("Second")==sibling
+    continuous=epoch("First")
+    edit("assign",child="First",rows={})
+    assert epoch("First")==continuous

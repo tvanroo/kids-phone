@@ -2,6 +2,10 @@
 
 The baseline includes the current emulator and packaged integration runs. Requirement IDs refer to [implementation status](IMPLEMENTATION_STATUS.md). **Observed** means a specific behavior was seen in the indicated environment. **Partial** means the result leaves a material part of the scenario open. **Open** means no qualifying evidence is recorded here. Neither a test file nor a successful build proves runtime behavior.
 
+## Missed Everyday Messages changes
+
+Two ordinary Android emulators lost both management routes during two policy revisions. After separate Agent launches and failed sync attempts, the saved settings, directory, approved SMS period and child mode were unchanged. Reconnecting through the secondary address alone picked up the latest revision. Receive only → Off → Receive only started new SMS history. Receive only → Send and receive → Receive only retained the original period. A repeated sync preserved the result. This was a short interruption with explicit sync and no carrier traffic.
+
 ## Home Assistant backup into hosted
 
 Observed in isolated Chromium at 375 pixels. The owner downloaded an encrypted file from the packaged HA panel. The hosted service restored that file into a new local trial and retained the scheduled contact policy, membership and message mode. A changed offline parent duration prevented export. The HTTP test rejected a guest and a stale revision. Service tests compared everyday and school audiences for siblings with different Parents membership and verified raw approved numbers were preserved.

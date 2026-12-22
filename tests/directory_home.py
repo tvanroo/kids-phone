@@ -97,6 +97,16 @@ async def run(root):
             assert wire["textPlan"]["members"][person["number"]] == ["Friends"]
             assert wire["textPlan"]["rules"] == [rule]
             print("PASS loopback request, access check, approval and rule sync")
+            previous=wire["textPlan"]["periods"][person["number"]]
+            for mode in ("2","1"):
+                await call("studio",op="assign",child="Demo",rows={"everyday":{"messages":mode}},
+                           expectedRevision=(await call("read"))["revision"])
+            resumed=await sync(addressBook=True)
+            assert resumed["studio"]["policies"]["messages"]["1"]=="receive"
+            current=resumed["policy"]["textPlan"]["periods"][person["number"]]
+            assert previous!=current
+            assert (await sync())["policy"]["textPlan"]["periods"][person["number"]]==current
+            print("PASS Everyday Off reset directional SMS history after missed revisions")
 
 
 if __name__ == "__main__":

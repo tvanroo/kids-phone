@@ -916,6 +916,30 @@ class PairingTest {
                     check(saved==c.policy().toString() && original==prefs.getString("id",null))
                     check(prefs.contains("proof") && !c.active())
                 }
+                "historySave","historyOffline","historyResume" -> {
+                    fun grant():Long {
+                        val current=c.policy()
+                        check(current.getString("texting")=="receive" && !c.active())
+                        val number=current.getJSONArray("numbers").getString(0)
+                        return c.smsPeriods(current).getLong(number)
+                    }
+                    val before=grant()
+                    fun verify(saved:Boolean)=checkpoint("offline-policy",saved,
+                        prefs.getString("policy",null)!!,prefs.getString("studio",null)!!,
+                        prefs.getString("addressBook",null)!!,grant().toString())
+                    verify(op=="historySave")
+                    if(op=="historyOffline"){
+                        check(c.sync().startsWith("Unavailable"))
+                        verify(false)
+                    }
+                    if(op=="historyResume"){
+                        check(c.sync().startsWith("Received policy"))
+                        check(c.policy().getLong("revision")==fixture.getLong("revision"))
+                        val resumed=grant()
+                        check((resumed!=before)==fixture.getBoolean("interrupted"))
+                        check(c.sync().startsWith("Received policy") && grant()==resumed)
+                    }
+                }
                 "hostedGroup" -> {
                     check(c.sync().startsWith("Received policy"))
                     val policy=c.policy()

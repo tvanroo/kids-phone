@@ -39,6 +39,8 @@ Use Edit rules to change a child's texting mode, opening hours, bedtime and app 
 
 The browser-only preview deliberately disables enrollment. The TLS harness enables it with isolated addresses. With two disposable KidsPair AVDs running on 5586 and 5588, install the debug Agent, Launcher and Agent instrumentation packages. Run `PYTHONPATH=. python tests/hosted_android.py` with the test dependencies and adb available. The test starts its own short-lived TLS endpoint, pairs separate households, confirms each challenge and checks the Agent's applied revision. No HA process or real device is required.
 
+For an offline test use `PYTHONPATH=. KIDS_PHONE_OFFLINE_TEST=1 python tests/hosted_android.py` with two disposable ordinary emulators. The harness removes both of its own forwarded routes, changes Everyday Messages twice while disconnected and restores only the second route. It checks cached access, new history after Off, uninterrupted history when read access remains and stable grants on a repeat sync.
+
 For a separate migration run use `PYTHONPATH=. KIDS_PHONE_MIGRATION_TEST=1 python tests/hosted_android.py` with both disposable emulators in ordinary mode and the network test disabled. This exports a synthetic HA household, restores it to the local hosted service, pairs one phone per sibling, swaps their Parents memberships and checks contact visibility and receive-only SMS permissions after explicit sync.
 
 ### Network protection

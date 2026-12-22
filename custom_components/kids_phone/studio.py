@@ -93,8 +93,16 @@ def validate(studio, home):
                 require(type(key) is str and key in policies[kind])
 
 
+def _everyday_off(studio):
+    policies=studio["policies"]["messages"]
+    return {child for child,rows in studio["assignments"].items()
+            if (key:=rows.get("everyday",{}).get("messages")) is not None
+            and policies[key]["value"]=="off"}
+
+
 def change(home,data):
     studio=deepcopy(home.get("studio") or defaults())
+    previous_off=_everyday_off(studio)
     op=data["op"]
     if op=="assign":
         child=data["child"]
@@ -126,6 +134,10 @@ def change(home,data):
     validate(studio,home)
     home["studio"]=studio
     home["revision"]+=1
+    # A phone may reconnect only after Off was already lifted. End both the
+    # earlier grant and any grants used by scheduled exceptions during Off.
+    for child in previous_off ^ _everyday_off(studio):
+        home.get("approvalPeriods",{}).pop(child,None)
     refresh_approval_periods(home)
 
 
