@@ -7,6 +7,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from custom_components.kids_phone.policy import Household, initial, require
 from .identity import derive
+from . import family
 
 FORMAT = b"KidsPhone.family.v1"
 FIELDS = {"apps","weekdayStart","weekendStart","end","texting"}
@@ -15,9 +16,14 @@ FIELDS = {"apps","weekdayStart","weekendStart","end","texting"}
 def seal(home, phrase):
     children = [{"name":name,"profile":child["profile"],"overrides":child["overrides"]}
                 for name,child in home["children"].items()]
+    cards = home.get("cards", {})
+    linked = {card["id"] for card in cards.values() if card.get("id")}
+    people = [dict(child=key[6:] if key.startswith("child:") else None,
+                   **{field:card[field] for field in ("name","number","email","address")})
+              for key,card in cards.items()]
     entries = [{k:contact[k] for k in ("name","number","address","child")}
-               for contact in home.get("directory",{}).get("entries",[])]
-    raw = json.dumps({"children":children,"contacts":entries}).encode()
+               for contact in home.get("directory",{}).get("entries",[]) if contact["id"] not in linked]
+    raw = json.dumps({"children":children,"contacts":entries,"people":people}).encode()
     require(len(raw)<=1024*1024)
     salt, nonce = secrets.token_bytes(16), secrets.token_bytes(12)
     data = AESGCM(derive(phrase,FORMAT+salt,32,minimum=15)).encrypt(nonce,raw,FORMAT)
@@ -32,6 +38,8 @@ def open_settings(blob, phrase):
     except InvalidTag as exc:
         raise ValueError("Invalid archive") from exc
     data = json.loads(plain)
+    people = data.pop("people", [])
+    require(type(people) is list)
     require(set(data)=={"children","contacts"})
     children, contacts = data["children"], data["contacts"]
     require(type(children) is list and type(contacts) is list)
@@ -44,6 +52,17 @@ def open_settings(blob, phrase):
         require(set(child)=={"name","profile","overrides"} and type(child["overrides"]) is dict)
         require(set(child["overrides"])<=FIELDS and child["name"].strip() not in engine.state["children"])
         apply("child",child)
+    for card in people:
+        require(set(card)=={"child","name","number","email","address"})
+        target = card["child"]
+        if target is None:
+            # Never attach an imported contact to a login in the destination household.
+            key = "saved:"+secrets.token_hex(16)
+        else:
+            require(target in engine.state["children"] and card["name"]==target)
+            key = "child:"+target
+        require(key not in engine.state.get("cards", {}))
+        family.save(engine.state, key, card)
     for contact in contacts:
         require(set(contact)=={"name","number","address","child"} and children)
         target = contact["child"]

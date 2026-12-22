@@ -2,7 +2,7 @@
 from calendar import isleap
 from datetime import datetime, timezone
 import json
-from . import phones
+from . import phones, family
 import secrets
 import sqlite3
 from contextlib import closing
@@ -55,7 +55,7 @@ def request(db, tenant, data, now):
         return result
 
 
-def transact(con, tenant, data, now, hosts=()):
+def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None):
     action = {}
     con.execute("CREATE TABLE IF NOT EXISTS homes (tenant TEXT PRIMARY KEY, state TEXT)")
     con.execute("CREATE TABLE IF NOT EXISTS journal (tenant TEXT, period TEXT, event TEXT, cents INTEGER, "
@@ -64,6 +64,9 @@ def transact(con, tenant, data, now, hosts=()):
     state = json.loads(row[0]) if row else dict(home=initial("owner"), plan=None)
     plan, home = state["plan"], state["home"]
     op = data["op"]
+
+    if removed and "parent:"+removed in home.get("cards", {}):
+        family.save(home, "parent:"+removed, None)
 
     def record(event, cents=0):
         con.execute("INSERT OR IGNORE INTO journal VALUES(?,?,?,?,?)",
@@ -117,6 +120,7 @@ def transact(con, tenant, data, now, hosts=()):
                 if op == "import":
                     from .portable import open_settings
                     require(not home["children"] and not home["devices"] and not state.get("tickets"))
+                    require(not home.get("cards") and not home.get("family"))
                     home,_ = open_settings(data["archive"],data["archivePhrase"])
                     state["home"] = home
                 elif op in ("pair","confirm","revoke"):
@@ -136,9 +140,15 @@ def transact(con, tenant, data, now, hosts=()):
                     engine.admin("owner","directory",dict(**item, request=data["request"],
                         action="decline" if choice=="decline" else "save",family=choice=="family",
                         expectedRevision=home["revision"]))
-                elif op == "child":
-                    require(data["name"].strip() not in home["children"])
-                    engine.admin("owner", "child", dict(name=data["name"], profile=data["profile"]))
+                elif op in ("child","editChild","deleteChild"):
+                    family.child(con, tenant, state, data)
+                elif op in ("editSaved","removeSaved"):
+                    key = "saved:"+data["saved"]
+                    require(key in home.get("cards",{}))
+                    family.save(home, key, data if op=="editSaved" else None)
+                elif op == "parentContact":
+                    require(data["parent"] in parents)
+                    family.save(home, "parent:"+data["parent"], data)
                 elif op == "contact":
                     require(type(data["family"]) is bool)
                     engine.admin("owner", "directory", dict(action="save", child=data["child"],
@@ -147,13 +157,14 @@ def transact(con, tenant, data, now, hosts=()):
                 else:
                     raise ValueError("Unknown command")
     state["plan"] = plan
-    if op not in ("read","export"):
+    if removed or op not in ("read","export"):
         con.execute("INSERT OR REPLACE INTO homes VALUES(?,?)", (tenant, json.dumps(state)))
     events = con.execute("SELECT event,cents,at FROM journal WHERE tenant=? ORDER BY rowid", (tenant,)).fetchall()
     rules = {child:{field:values.get("overrides",{}).get(field,home["profiles"][values["profile"]][field])
                     for field in ("apps","texting","weekdayStart","weekendStart","end")}
              for child,values in home["children"].items()}
-    return dict(rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
+    can_restore = not (home["children"] or home["devices"] or state.get("tickets") or home.get("cards") or home.get("family"))
+    return dict(canRestore=can_restore, familyCards=family.roster(home, parents), rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
                 suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
                 price=ANNUAL, profiles=PRESETS, events=events, revision=home["revision"],
                 children=home["children"], contacts=home.get("directory", {}).get("entries", []))

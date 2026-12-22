@@ -28,11 +28,16 @@
 <label>New app rule<select id="mode"><option value="allow">Allow</option><option value="hide">Hide</option><option value="block">Block</option><option value="ask">Ask a parent</option></select></label>
 <button>Save rules</button><button type="button" class="quiet" id="closeRules">Close</button></form>
 <form id="child"><h2>Add a child</h2><label>First name<input name="name" required maxlength="64"></label>
-<label>Starting profile<select name="profile" id="profiles"></select></label><button>Add child</button></form>
+<label>Starting profile<select name="profile" id="profiles"></select></label><details><summary>Phone, email and address (optional)</summary><label>Phone (optional)<input name="number" type="tel" maxlength="32" placeholder="+1 202 555 0100"></label>
+<label>Email (optional)<input name="email" type="email" maxlength="254"></label>
+<label>Address (optional)<input name="address" maxlength="160"></label>
+<p>Adding a number approves it for family texting when rules allow. The name and address go to paired phones with the number. Email stays in the console.</p></details><button>Add child</button></form>
 <details id="integrations"><summary>Integrations</summary><h2 id="linkStatus"></h2>
 <p>Optional, read-only counts of paired phones, current reports and contact requests. Requires the isolated connector test harness. A code expires in five minutes.</p>
 <button id="link">Create test link</button><code id="linkCode"></code><button id="unlink">Disconnect Home Assistant</button></details></section>
-<section id="contacts" hidden><h1>Contacts</h1><div id="book"></div><p id="empty">Add a child first.</p>
+<section id="contacts" hidden><h1>Contacts</h1><h2>Family</h2>
+<p>Children and parents appear here automatically when they join the family. Editing a child here also updates their profile.</p>
+<div id="familyBook"></div><h2>Other contacts</h2><div id="book"></div><p id="empty">Add a child to start adding other contacts.</p>
 <form id="contact"><h2>Add an approved contact</h2><label>Name<input required name="name" maxlength="64"></label>
 <label>International number<input name="number" type="tel" placeholder="+1 202 555 0100" required></label>
 <label>Postal address (optional)<input name="address" maxlength="160"></label>
@@ -55,5 +60,15 @@
 <label>Current owner passphrase<input id="verifyOwner" type="password" autocomplete="current-password"></label>
 <button class="quiet" id="erase">Delete household</button></details></section>
 </section>
+<dialog id="editor" aria-labelledby="editorTitle"><form id="person">
+<h2 id="editorTitle">Edit contact</h2><label>Name<input name="name" required maxlength="64"></label>
+<label id="profileLabel">Profile<select name="profile"></select></label>
+<p id="keepOverrides">Custom rules stay in place when you change profiles.</p>
+<label>Phone (optional)<input name="number" type="tel" maxlength="32" placeholder="+1 202 555 0100"></label>
+<label>Email (optional)<input name="email" type="email" maxlength="254"></label>
+<label>Address (optional)<input name="address" maxlength="160"></label>
+<p>Adding a number approves it for family texting when rules allow. The name and address go to paired phones with the number. Email stays in the console.</p>
+<p role="alert" id="editError"></p><button>Save changes</button><button type="button" class="quiet" id="cancelEdit">Cancel</button>
+</form></dialog>
 <dialog id="confirm"><h2 id="title"></h2><p id="detail"></p><button id="yes"></button><button class="quiet" id="no">Go back</button></dialog>
 <footer>Use fictional data only. Staging uses synthetic data only. No real payments or messages.</footer></main></body></html>

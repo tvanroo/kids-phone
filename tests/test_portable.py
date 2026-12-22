@@ -39,3 +39,26 @@ def test_portable_after_cancellation(tmp_path):
     assert [r[0] for r in state["events"]]==["trial"]
     with pytest.raises(ValueError):
         run("import",archive=archive,archivePhrase=phrase)
+
+
+def test_linked_contact_restore(tmp_path):
+    db = tmp_path/"family.sqlite"
+    initialize(db)
+    now = 1800000000
+    state, key = dispatch(db,"",dict(op="register",name="source",phrase=token_urlsafe(24)),now)
+    def run(op, **fields):
+        return dispatch(db,key,dict(op=op,period=state["plan"]["id"],revision=state["revision"],**fields),now)[0]
+    state = run("child",name="Example",profile="Young Kids",email="kid@example.org",number="+1"+"2025550102")
+    state = run("parentContact",parent="source",name="Parent",address="Test Road")
+    phrase = token_urlsafe(24)
+    archive = run("export",archivePhrase=phrase)["action"]["archive"]
+    state, key = dispatch(db,"",dict(op="register",name="destination",phrase=token_urlsafe(24)),now)
+    state = run("import",archive=archive,archivePhrase=phrase)
+    cards = state["familyCards"]
+    assert cards["child:Example"]["email"] == "kid@example.org"
+    assert cards["parent:destination"]["address"] == ""
+    assert "parent:source" not in cards
+    saved, = [k for k in cards if k.startswith("saved:")]
+    assert cards[saved]["address"] == "Test Road"
+    state = run("editChild",child="Example",name="Renamed",profile="Young Kids")
+    assert len(state["contacts"]) == 1 and state["contacts"][0]["name"] == "Renamed"

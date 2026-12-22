@@ -63,6 +63,8 @@ def test_roles_invites_revocation_and_household_boundaries(api,role):
         join(code,at=DAY)
     newcode = invite()
     guest, session = join(newcode)
+    assert ("parent:extra" in guest["familyCards"]) == (role=="parent")
+    assert "parent:another" not in guest["familyCards"]
     assert guest["role"] == role and "events" not in guest and "members" not in guest
     assert guest["plan"]["id"] == a["plan"]["id"] != b["plan"]["id"]
     with pytest.raises(ValueError):
@@ -127,3 +129,22 @@ def test_delete_requires_owner_and_completed_cancellation(api):
     assert api("read",other)[0]["role"]=="owner"
     with pytest.raises(ValueError):
         api("login",name="primary",phrase=phrase)
+
+
+def test_parent_card_permissions_and_removal(api):
+    state, key = register(api)
+    invite = api("invite", key, name="guest", role="parent")[0]
+    assert "parent:guest" not in invite["familyCards"]
+    _, guest = api("join", name="guest", code=invite["invitation"], phrase=secrets.token_urlsafe(24))
+    def change(op, **fields):
+        return api(op, guest, period=state["plan"]["id"], revision=state["revision"], **fields)[0]
+    state = change("child", name="Sample", profile="Young Kids")
+    with pytest.raises(ValueError):
+        change("deleteChild", child="Sample")
+    with pytest.raises(ValueError):
+        change("parentContact", parent="primary", name="Other")
+    state = change("parentContact", parent="guest", name="Example", number="+1"+"2025550106")
+    assert state["contacts"][0]["name"] == "Example"
+    removed = api("remove", key, name="guest")[0]
+    assert "parent:guest" not in removed["familyCards"]
+    assert not removed["contacts"] and not api("read",key)[0]["contacts"]

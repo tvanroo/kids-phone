@@ -20,13 +20,13 @@ async function refreshIfChanged(){
       location.reload();
       return;
     }
-    const changed=["revision","available","phones","members","suggestions","plan","linkStatus"]
+    const changed=["familyCards","revision","available","phones","members","suggestions","plan","linkStatus"]
       .some(field=>JSON.stringify(next[field])!==JSON.stringify(state[field]));
     el("activity").textContent="";
     if(!changed)return;
     const awaitingScan=state.action?.qr && !Object.entries(next.phones).some(([id,d])=>
       !state.phones[id] && !d.confirmed && d.child===state.action.child);
-    if(dirty || el("confirm").open || !el("notice").hidden || !el("rules").hidden ||
+    if(dirty || el("editor").open || el("confirm").open || !el("notice").hidden || !el("rules").hidden ||
        el("linkCode").textContent || awaitingScan){
       el("activity").textContent="Family activity changed. Refresh status after saving your work.";
       return;
@@ -78,10 +78,12 @@ function render(s) {
   for (const [name,role,expires] of s.members || []) {
     const row=document.createElement("article");
     row.textContent=name+" · "+role+(expires?" · invitation pending ":" ");
+    if(!expires && role!=="viewer" && s.available)
+      control(row,"Edit contact",()=>editPerson("parent:"+name));
     if(role!=="owner"){
       const remove=document.createElement("button");
       remove.textContent=expires?"Revoke invitation":"Remove access";
-      remove.onclick=()=>confirmAction("Remove "+name+"?","This ends access immediately.","Remove",()=>send("remove",{name}));
+      remove.onclick=()=>confirmAction("Remove "+name+"?","This ends access immediately and removes their linked family contact and number.","Remove",()=>send("remove",{name}));
       row.append(remove);
     }
     el("members").append(row);
@@ -101,7 +103,7 @@ function render(s) {
     trial ? "No card on file." : s.available ? "Refund if you cancel now · " + money(s.quote) : "";
   }
   const kids = Object.keys(s.children);
-  el("restore").hidden = !owner || !s.available || !!kids.length;
+  el("restore").hidden = !owner || !s.available || !s.canRestore;
   el("child").hidden = !s.available || s.role==="viewer";
   el("contact").hidden = !s.available || s.role==="viewer" || !kids.length;
   el("empty").hidden = !!kids.length || !s.available;
@@ -117,7 +119,22 @@ function render(s) {
     }));
   }
   familyControls(s,kids);
-  cards("book",s.contacts.map(c=>[c.name,c.number,c.address,c.child || "Whole family"].filter(Boolean).join(" · ")));
+  const linked=new Set();
+  el("familyBook").replaceChildren();
+  for(const [key,c] of Object.entries(s.familyCards)){
+    if(c.id)linked.add(c.id);
+    const child=key.startsWith("child:");
+    const row=append(el("familyBook"),"article","");
+    append(row,"small",child?"CHILD":key.startsWith("saved:")?"RESTORED CONTACT":"PARENT");
+    append(row,"h2",c.name);
+    append(row,"p",[c.number,c.email,c.address].filter(Boolean).join(" · ") || "No contact details yet");
+    if(s.available && (owner || s.role==="parent" && (child || key==="parent:"+s.user)))
+      control(row,"Edit contact",()=>editPerson(key));
+    if(owner && s.available && key.startsWith("saved:"))
+      control(row,"Remove contact",()=>confirmAction("Remove "+c.name+"?",
+        "This also removes family texting approval for this number.","Remove",()=>send("removeSaved",{saved:key.slice(6)})));
+  }
+  cards("book",s.contacts.filter(c=>!linked.has(c.id)).map(c=>[c.name,c.number,c.address,c.child || "Whole family"].filter(Boolean).join(" · ")));
   cards("history",(s.events||[]).slice().reverse().map(([event,cents,when])=>
     date(when)+" · "+event+(cents ? " · "+money(cents) : "")));
 }
@@ -137,7 +154,7 @@ async function send(op, fields={}) {
     return true;
   } catch {
     el("error").textContent = ["register","join","login","recover"].includes(op) ?
-      "Check your username, passphrase and any code. After five failed attempts, wait five minutes." : op==="contact" ? "Check the number, including country code, and look for an existing contact." :
+      "Check your username, passphrase and any code. After five failed attempts, wait five minutes." : ["child","editChild","parentContact","contact"].includes(op) ? "Check for a duplicate name or number. Use a valid email and include the country code with the phone number." :
       "Couldn’t confirm this change. Refresh to check the latest status before trying again.";
     return false;
   } finally {busy = false;}
@@ -282,8 +299,17 @@ function familyControls(s,kids){
       }
       control(card,"Disconnect",()=>confirmAction("Disconnect phone?","Locally saved settings will remain.","Disconnect",()=>send("revoke",{device})));
     }
+    if(edit)control(card,"Edit child",()=>editPerson("child:"+child));
     if(edit)control(card,"Edit rules",()=>editRules(child,s.rules[child]));
     if(owner && s.enrollment) control(card,"Pair test phone",()=>send("pair",{child}));
+    if(owner){
+      const remove=append(card,"button","Delete child");
+      remove.className="danger";
+      remove.onclick=()=>confirmAction("Delete "+child+"?",
+        "This permanently removes their profile, family contact, private contacts and requests. "+
+        "Other family contacts stay. Paired phones ("+phones.length+") will disconnect and keep their last saved settings. This does not wipe a phone.",
+        "Delete permanently",()=>send("deleteChild",{child}));
+    }
   }
 }
 
@@ -294,3 +320,27 @@ el("erase").onclick=()=>confirmAction("Delete this staging household?","This per
   send("erase",{phrase:el("verifyOwner").value});
   el("verifyOwner").value="";
 });
+
+function editPerson(key){
+  const dialog=el("editor"), form=el("person"), card=state.familyCards[key];
+  const child=key.startsWith("child:"), original=key.slice(key.indexOf(":")+1);
+  el("editError").textContent="";
+  const saved=key.startsWith("saved:");
+  el("editorTitle").textContent=child?"Edit child":saved?"Edit restored contact":"Edit parent contact";
+  for(const field of ["name","number","email","address"])form.elements[field].value=card[field];
+  el("profileLabel").hidden=el("keepOverrides").hidden=!child;
+  const profile=form.elements.profile;
+  profile.disabled=!child;
+  profile.replaceChildren(...state.profiles.map(name=>new Option(name,name)));
+  if(child)profile.value=state.children[original].profile;
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const data=Object.fromEntries(new FormData(form));
+    const op=child?"editChild":saved?"editSaved":"parentContact";
+    if(await send(op,{...data,[child?"child":saved?"saved":"parent"]:original})){
+      dialog.close();
+    }else el("editError").textContent=el("error").textContent;
+  };
+  el("cancelEdit").onclick=()=>dialog.close();
+  dialog.showModal();
+}

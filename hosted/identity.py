@@ -104,7 +104,10 @@ def dispatch(db, cookie, data, now, hosts=()):
             current = transact(con,tenant,{"op":"read"},now)
             require(data["period"] == current["plan"]["id"])
         require(op != "tick")
-        require(role == "owner" or op == "read" or role == "parent" and op in ("child","contact","review","rules"))
+        require(role == "owner" or op == "read" or role == "parent" and op in ("child","editChild","contact","review","rules","parentContact"))
+        if op == "parentContact":
+            require(role == "owner" or data["parent"] == name)
+        removed = None
         if op == "erase":
             # A paid household must finish cancellation before closing the account.
             current = transact(con,tenant,{"op":"read"},now)
@@ -135,9 +138,12 @@ def dispatch(db, cookie, data, now, hosts=()):
                 con.execute("DELETE FROM invites WHERE tenant=? AND name=?",(tenant,target))
                 if con.execute("DELETE FROM parents WHERE name=? AND tenant=? AND role!='owner'",
                                (target,tenant)).rowcount:
+                    removed = target
                     con.execute("DELETE FROM sessions WHERE name=?",(target,))
             data = {"op":"read"}
-        result = transact(con,tenant,data,now,hosts)
+        parents = [row[0] for row in con.execute(
+            "SELECT name FROM parents WHERE tenant=? AND role IN ('owner','parent') ORDER BY name", (tenant,))]
+        result = transact(con,tenant,data,now,hosts,parents=parents,removed=removed)
         result.update(user=name,role=role)
         if role=="viewer":
             result.pop("suggestions",None)

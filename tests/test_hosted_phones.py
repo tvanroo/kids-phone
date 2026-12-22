@@ -65,3 +65,54 @@ def test_phone_lifecycle(tmp_path):
     with pytest.raises(ValueError):
         sync(db,*second,{},now)
     assert "policy" in sync(db,*first,{},now)
+
+
+def test_linked_family_and_delete(tmp_path):
+    db = tmp_path/"family.sqlite"
+    initialize(db)
+    now = int(time.time())
+    state, key = dispatch(db,"",dict(op="register",name="owner",phrase=secrets.token_urlsafe(24)),now)
+
+    def admin(op, **fields):
+        nonlocal state
+        state = dispatch(db,key,dict(op=op,period=state["plan"]["id"],revision=state["revision"],
+                                     **fields),now,["https://example.org"])[0]
+        return state
+
+    assert set(state["familyCards"]) == {"parent:owner"}
+    parent = "+1"+"2025550101"
+    kid = "+1"+"2025550102"
+    admin("parentContact",parent="owner",name="Parent",number=parent)
+    admin("child",name="Demo",profile="Young Kids",number=kid,email="demo@example.org")
+    admin("child",name="Sibling",profile="Young Kids")
+    admin("rules",child="Demo",changes={"end":"20:30"})
+    admin("contact",child="Demo",family=False,name="Friend",number="+1"+"2025550103")
+    with patch("segno.make") as encode:
+        admin("pair",child="Demo")
+        ticket = json.loads(encode.call_args.args[0])["ticket"]
+    phone = secrets.token_hex(16), secrets.token_hex(32)
+    pending = sync(db,*phone,dict(ticket=ticket),now)
+    admin("confirm",device=phone[0],confirmation=pending["confirmation"])
+    sync(db,*phone,dict(addressBook=True,suggestContact=dict(name="New",number="+1"+"2025550104")),now)
+    with patch("segno.make") as encode:
+        admin("pair",child="Demo")
+        ticket = json.loads(encode.call_args.args[0])["ticket"]
+    for changes in (dict(name="Sibling"),dict(name="Renamed",number=parent),dict(name="Demo",email="bad")):
+        with pytest.raises(ValueError):
+            admin("editChild",child="Demo",profile="Young Kids",**changes)
+    admin("editChild",child="Demo",name="Renamed",profile="Young Kids",address="Example Street")
+    assert state["rules"]["Renamed"]["end"] == "20:30"
+    assert state["phones"][phone[0]]["child"] == "Renamed"
+    assert next(iter(state["suggestions"].values()))["child"] == "Renamed"
+    assert state["familyCards"]["child:Renamed"]["email"] == "demo@example.org"
+    response = sync(db,*phone,dict(addressBook=True),now)
+    assert {c["name"] for c in response["addressBook"]} == {"Parent","Renamed","Friend","New"}
+    assert any(c.get("address")=="Example Street" for c in response["addressBook"])
+    admin("deleteChild",child="Renamed")
+    assert set(state["children"]) == {"Sibling"}
+    assert not state["phones"] and not state["suggestions"]
+    assert [c["number"] for c in state["contacts"]] == [parent]
+    with pytest.raises(ValueError):
+        sync(db,*phone,{},now)
+    with pytest.raises(ValueError):
+        sync(db,*phone,dict(ticket=ticket),now)

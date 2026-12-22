@@ -64,3 +64,11 @@ The optional `hosted.cloud` entry point is for synthetic end-to-end testing behi
 Pin the Python runtime and source revision, validate every packaged file against the deployment manifest, and install the hashed Linux wheels in `hosted/staging.lock`. Use an isolated managed identity with access to only the staging checkpoint container. A single bounded SQLite checkpoint is saved to Cosmos DB with conditional writes. It is designed for a small disposable test group. A stale write must fail without declaring success. Production needs partitioned storage, robust rate controls, backup and recovery operations, a durable scheduler and independent review.
 
 Run `python3 scripts/staging_android.py NEW_DIRECTORY` from a clean checkout to generate separate Android sources. Build both debug APKs in that directory and verify their signing identities. The staging package IDs, providers and application labels are distinct. These copies omit the Home and messaging intent handlers, admin receiver and selected sensitive permissions. They exercise ordinary-mode pairing, contact approvals and policy delivery. They cannot validate kiosk enforcement, location or SMS filtering. Never install instrumentation on a real phone.
+
+### Family contacts
+
+Children and active parent accounts appear under Contacts → Family. Pending invitations and viewers do not appear. Edit a child from Family or Contacts. Profile changes preserve individual overrides. Parents can change their own display name without changing their sign-in username. The owner can edit all parent contacts.
+
+Phone, email and postal address are optional. Enter a unique international number including the country code. Saving a number approves it for the family under their texting rules. Paired phones receive the name, number and address on sync. Email and contacts without numbers stay in the console. Encrypted backups restore child details with their profiles and parent details as separate contacts without granting account access.
+
+Only the owner can confirm Delete child. This removes the profile, its linked number, private contacts, requests and pairing routes. Other children and independently saved family contacts remain. Disconnected phones retain local data and their last policy. Deletion does not remotely erase a phone.
