@@ -1329,6 +1329,15 @@ class PairingTest {
                         check(c.sync().startsWith("Received policy") && grant()==resumed)
                     }
                 }
+                "hostedRemoved" -> {
+                    check(c.sync().startsWith("Received policy"))
+                    val policy=c.policy()
+                    val number=fixture.getString("number")
+                    check(policy.getJSONArray("numbers").length()==0)
+                    check(!policy.getJSONObject("contactAudience").has(number))
+                    check(!c.smsPeriods(policy).has(number))
+                    check(org.json.JSONArray(requireNotNull(c.visibleDirectory(policy))).length()==0)
+                }
                 "hostedGroup" -> {
                     check(c.sync().startsWith("Received policy"))
                     if(fixture.has("homeCountry")) {
@@ -1343,6 +1352,11 @@ class PairingTest {
                     val directory=org.json.JSONArray(requireNotNull(c.visibleDirectory(policy)))
                     check(directory.length()==if(included) 1 else 0)
                     if(included)check(directory.getJSONObject(0).getString("number")==number)
+                    if(fixture.has("expectedName")){
+                        val entry=directory.getJSONObject(0)
+                        check(entry.getString("name")==fixture.getString("expectedName"))
+                        check(entry.getString("address")==fixture.getString("expectedAddress"))
+                    }
                     check(!policy.textingMode().send)
                     check(policy.getString("texting")=="receive")
                     check(policy.getString("currentPeriod")=="Everyday")

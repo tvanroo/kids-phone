@@ -32,7 +32,7 @@ function contactFields(form){
   if(!input.reportValidity())return null;
   return {...Object.fromEntries(new FormData(form)),...fields};
 }
-for(const form of ["child","person","contact"].map(el)){
+for(const form of ["child","person","contact","editContact"].map(el)){
   const input=form.elements.number;
   const hint=document.createElement("small");
   hint.id=form.id+"NumberHint";
@@ -49,7 +49,7 @@ el("countryForm").onsubmit=async e=>{
 function renderCountry(s){
   const next=s.contactCountry || countrySuggestion(s.contacts);
   if(homeCountry && homeCountry!==next){
-    for(const id of ["child","contact","person"]){
+    for(const id of ["child","contact","person","editContact"]){
       const input=el(id).elements.number;
       // Preserve the destination of a national number already in progress.
       if(input.value && !input.value.trim().startsWith("+"))input.value=numberPreview(input).number;
@@ -87,7 +87,7 @@ async function refreshIfChanged(){
     if(!changed)return;
     const awaitingScan=state.action?.qr && !Object.entries(next.phones).some(([id,d])=>
       !state.phones[id] && !d.confirmed && d.child===state.action.child);
-    if(dirty || el("unlock").open || el("network").open || el("builder").open || el("editor").open || el("confirm").open || !el("notice").hidden || !el("rules").hidden ||
+    if(dirty || el("unlock").open || el("network").open || el("builder").open || el("editor").open || el("contactEditor").open || el("confirm").open || !el("notice").hidden || !el("rules").hidden ||
        el("linkCode").textContent || awaitingScan){
       el("activity").textContent="Family activity changed. Refresh status after saving your work.";
       return;
@@ -198,7 +198,20 @@ function render(s) {
       control(row,"Remove contact",()=>confirmAction("Remove "+c.name+"?",
         "This also removes family texting approval for this number.","Remove",()=>send("removeSaved",{saved:key.slice(6)})));
   }
-  cards("book",s.contacts.filter(c=>!linked.has(c.id)).map(c=>[c.name,displayNumber(c.number),c.address,c.child || "Whole family"].filter(Boolean).join(" · ")));
+  el("book").replaceChildren();
+  for(const c of s.contacts){
+    if(linked.has(c.id))continue;
+    const row=append(el("book"),"article","");
+    const scope=c.child?c.child+" only":"Whole family";
+    append(row,"small",scope);
+    append(row,"h2",c.name);
+    append(row,"p",[displayNumber(c.number),c.address].filter(Boolean).join(" · "));
+    if(!s.available || s.role==="viewer")continue;
+    control(row,"Edit contact",()=>editContact(c,s.revision));
+    control(row,"Remove contact",()=>confirmAction("Remove "+c.name+"?",
+      scope+" · "+displayNumber(c.number)+". This removes the contact and texting approval from this list after phones sync.",
+      "Remove",()=>send("removeContact",{id:c.id,revision:s.revision})));
+  }
   cards("history",(s.events||[]).slice().reverse().map(([event,cents,when])=>
     date(when)+" · "+event+(cents ? " · "+money(cents) : "")));
 }
@@ -558,5 +571,38 @@ function editPerson(key){
     }else el("editError").textContent=el("error").textContent;
   };
   el("cancelEdit").onclick=()=>dialog.close();
+  dialog.showModal();
+}
+
+function editContact(contact,revision){
+  const dialog=el("contactEditor"), form=el("editContact"), error=el("contactError");
+  error.textContent="";
+  const scope=form.elements.scope;
+  const children=contact.child?[contact.child]:Object.keys(state.children);
+  scope.replaceChildren(new Option("Whole family",""),...children.map(name=>new Option(name+" only",name)));
+  scope.value=contact.child || "";
+  form.elements.name.value=contact.name;
+  form.elements.number.value=displayNumber(contact.number);
+  form.elements.address.value=contact.address;
+  numberPreview(form.elements.number);
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const fields=contactFields(form);
+    if(!fields)return;
+    fields.scope=fields.scope || null;
+    const save=async()=>{
+      if(await send("editContact",{...fields,id:contact.id,revision}))dialog.close();
+      else error.textContent="Check for a duplicate number. If someone else made changes, refresh and try again.";
+    };
+    const changes=[];
+    if(fields.number!==contact.number)
+      changes.push("Replace "+displayNumber(contact.number)+" with "+displayNumber(fields.number)+". The new number is approved without any groups.");
+    if(fields.scope!==contact.child)
+      changes.push(fields.scope?"Only "+fields.scope+" will keep this contact. Other children lose access after sync.":
+        "All children will see the name, number and address. Policies allowing family contacts may now allow texting.");
+    if(changes.length)confirmAction("Update access for "+fields.name+"?",changes.join(" "),"Update access",save);
+    else await save();
+  };
+  el("cancelContact").onclick=()=>dialog.close();
   dialog.showModal();
 }

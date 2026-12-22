@@ -64,7 +64,7 @@ On network loss a paired Agent queues one persistent Android job that waits for 
 
 For an offline test use `PYTHONPATH=. KIDS_PHONE_OFFLINE_TEST=1 python tests/hosted_android.py` with two disposable ordinary emulators. The harness removes both of its own forwarded routes, changes Everyday Messages twice while disconnected and restores only the second route. It checks cached access, new history after Off, uninterrupted history when read access remains and stable grants on a repeat sync.
 
-For a separate migration run use `PYTHONPATH=. KIDS_PHONE_MIGRATION_TEST=1 python tests/hosted_android.py` with both disposable emulators in ordinary mode and the network test disabled. This exports a synthetic HA household, restores it to the local hosted service, pairs one phone per sibling, swaps their Parents memberships and checks contact visibility and receive-only SMS permissions after explicit sync.
+For a separate migration run use `PYTHONPATH=. KIDS_PHONE_MIGRATION_TEST=1 python tests/hosted_android.py` with both disposable emulators in ordinary mode and the network test disabled. This exports a synthetic HA household, restores it to the local hosted service, pairs one phone per sibling, swaps their Parents memberships and checks contact visibility and receive-only SMS permissions after explicit sync. It then narrows the imported contact to one child, shares the updated details again and removes the contact. Set `KIDS_PHONE_PAIR_PORTS=5590,5588` to use a different dedicated pair when 5586 is occupied.
 
 ### Network protection
 

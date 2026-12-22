@@ -121,6 +121,17 @@ def test_phone_lifecycle(tmp_path):
     assert reply["studio"]["appNames"]=={music:"Apple Music",companion:"Home Assistant"}
     report([], {})
     assert admin("read")["phones"][device]["studioStatus"]["apps"]=={companion:"locationLimited"}
+    cid = state["contacts"][0]["id"]
+    before = sync(db,*second,dict(addressBook=True),now)
+    state = admin("editContact",id=cid,scope=None,address="Updated Road",**item)
+    assert sync(db,*second,dict(contactWait=before["contactStamp"]),now)=={"changed":True}
+    edited = sync(db,*second,dict(addressBook=True),now)
+    assert edited["addressBook"] == [dict(item,address="Updated Road")]
+    assert edited["policy"]["approvalPeriods"] == before["policy"]["approvalPeriods"]
+    state = admin("removeContact",id=cid)
+    removed = sync(db,*second,dict(addressBook=True),now)
+    assert not removed["addressBook"] and not removed["policy"]["numbers"]
+    assert item["number"] not in removed["policy"]["approvalPeriods"]
     state = admin("revoke",device=device)
     with pytest.raises(ValueError):
         sync(db,*second,{},now)

@@ -14,7 +14,12 @@ import trustme
 
 from hosted.identity import dispatch
 from hosted.preview import serve
-from test_pairing import adb
+from test_pairing import adb, write_pair_fixture
+
+ports = os.getenv("KIDS_PHONE_PAIR_PORTS", "5586,5588")
+if ports not in ("5586,5588", "5590,5588", "5586,5590"):
+    raise ValueError("Use two distinct dedicated KidsPair ports")
+FIRST_PORT, SECOND_PORT = map(int, ports.split(","))
 
 
 async def migrated_siblings(db, hosts, step):
@@ -22,7 +27,7 @@ async def migrated_siblings(db, hosts, step):
     from custom_components.kids_phone.studio import change
     from custom_components.kids_phone.portable import export_family
 
-    siblings={5586:"First",5588:"Second"}
+    siblings={FIRST_PORT:"First",SECOND_PORT:"Second"}
     h=Household(initial("owner"))
     for name in siblings.values():
         h.admin("owner","child",dict(name=name,profile="Young Kids"))
@@ -60,6 +65,21 @@ async def migrated_siblings(db, hosts, step):
     assert set(state["phones"])==devices
     print("PASS swapped sibling access on both emulators without re-enrollment")
 
+    entry, = state["contacts"]
+    details = dict(id=entry["id"], name="Coach", number=entry["number"], address="Test Road")
+    command("editContact",scope="Second",**details)
+    await step(FIRST_PORT,"hostedRemoved",number=entry["number"])
+    await step(SECOND_PORT,"hostedGroup",included=True,expectedName="Coach",expectedAddress="Test Road")
+    command("editContact",scope=None,**details)
+    await step(FIRST_PORT,"hostedGroup",included=False)
+    await step(SECOND_PORT,"hostedGroup",included=True,expectedName="Coach",expectedAddress="Test Road")
+    command("removeContact",id=entry["id"])
+    for port in siblings:
+        await step(port,"hostedRemoved",number=entry["number"])
+    command("read")
+    assert not state["contacts"] and set(state["phones"]) == devices
+    print("PASS narrowed, shared and removed an imported contact on both paired phones")
+
 
 async def run(db, server, ca, cold_apks=()):
     hosts = ["https://127.0.0.1:18463","https://127.0.0.1:18464"]
@@ -95,7 +115,7 @@ async def run(db, server, ca, cold_apks=()):
         raise ValueError("Use two fresh ordinary emulators for the upgrade test")
     async def step(port, op, **kwargs):
         payload = json.dumps(dict(run=test_run,reconnect=reconnect or upgrade,upgrade=upgrade,periodReport=period_report,ca=ca.cert_pem.bytes().decode(),**kwargs)).encode()
-        await adb(port,"exec-in",f"run-as {agent} sh -c 'umask 077; mkdir -p files && cat > files/pair-test'",data=payload)
+        await write_pair_fixture(port, agent, payload)
         result = await adb(port,"shell","am","instrument","-w","-e","class",agent+".PairingTest",
                            "-e","pairStep",op,agent+".test/androidx.test.runner.AndroidJUnitRunner")
         if b"OK (1 test)" not in result:
@@ -116,10 +136,10 @@ async def run(db, server, ca, cold_apks=()):
     forwarded = []
     restore_radios=False
     try:
-        for port in (5586,5588):
+        for port in (FIRST_PORT,SECOND_PORT):
             assert (await adb(port,"emu","avd","name")).splitlines()[0] == b"KidsPair"
             assert (await adb(port,"shell","getprop","sys.boot_completed")).strip() == b"1"
-            network_test=port==5586 and os.getenv("KIDS_PHONE_NETWORK_TEST")=="1"
+            network_test=port==FIRST_PORT and os.getenv("KIDS_PHONE_NETWORK_TEST")=="1"
             if migration or reconnect or upgrade:
                 assert (await adb(port,"shell","getprop","ro.kernel.qemu")).strip()==b"1"
                 assert (await adb(port,"shell","dpm","list-owners")).strip()==b"no owners"
@@ -273,7 +293,7 @@ async def run(db, server, ca, cold_apks=()):
                         await asyncio.sleep(0.5)
                     else:
                         raise AssertionError("Emulator retained a default network")
-                    if port==5588:
+                    if port==SECOND_PORT:
                         # Neither endpoint is ready when the radios come back.
                         # Observe a failed connection before restoring only the secondary.
                         for route in ("tcp:18463","tcp:18464"):
@@ -284,7 +304,7 @@ async def run(db, server, ca, cold_apks=()):
                         forwarded.append((port,"tcp:18464"))
                     result=command("assign",child="Demo",rows={"everyday":{"messages":"2"}})
                     assert result["phones"][device]["status"].startswith("Settings pending")
-                    cold=bool(cold_apks) and port==5586
+                    cold=bool(cold_apks) and port==FIRST_PORT
                     if cold:
                         await step(port,"coldOffline",revision=result["revision"])
                         await adb(port,"shell","am","kill","org.kidsphone.agent")
@@ -386,7 +406,7 @@ async def run(db, server, ca, cold_apks=()):
                     probe.adb("shell","am","start","-W","-n",probe.LAUNCHER+"/.Home")
                     probe.screen("PARENT MODE","SMS is unavailable on this build or device.",
                                  forbidden=("Set home app","Messages"))
-                order=("agent","launcher") if port==5586 else ("launcher","agent")
+                order=("agent","launcher") if port==FIRST_PORT else ("launcher","agent")
                 for module,stage in zip(order,("upgradeCheck","upgradeEnd")):
                     apk=Path(__file__).resolve().parents[1]/"android"/module/"build/outputs/apk/debug"/f"{module}-debug.apk"
                     if sms_bundle:
@@ -404,7 +424,7 @@ async def run(db, server, ca, cold_apks=()):
                      if item["name"]=="Practice"]
             result=command("assign",child="Demo",rows={"everyday":{"contacts":policy,"messages":"1"}})
             if sms_bundle:
-                home_country="GB" if port==5586 else "US"
+                home_country="GB" if port==FIRST_PORT else "US"
                 result=command("country",country=home_country)
                 probe.role(True)
                 sender="+1"+"20255501"+str(port)[-2:]
@@ -452,7 +472,7 @@ async def run(db, server, ca, cold_apks=()):
                     await adb(port,"reverse","--remove",local)
                     forwarded.remove((port,local))
                 # Both phones miss two revisions. Only one loses read access.
-                interrupted=port==5586
+                interrupted=port==FIRST_PORT
                 for mode in ("2" if interrupted else "0","1"):
                     result=command("assign",child="Demo",rows={"everyday":{"contacts":policy,"messages":mode}})
                     await step(port,"historyOffline")
@@ -469,7 +489,7 @@ async def run(db, server, ca, cold_apks=()):
         print("PASS two hosted household QR enrollments, confirmations and policy reports over TLS")
     finally:
         if restore_radios:
-            await adb(5586,"shell","cmd","connectivity","airplane-mode","disable")
+            await adb(FIRST_PORT,"shell","cmd","connectivity","airplane-mode","disable")
         for port,local in forwarded:
             await adb(port,"reverse","--remove",local)
 

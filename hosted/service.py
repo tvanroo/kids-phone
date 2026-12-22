@@ -184,6 +184,8 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                 elif op == "parentContact":
                     require(data["parent"] in parents)
                     family.save(home, "parent:"+data["parent"], data)
+                elif op in ("editContact", "removeContact"):
+                    family.change_contact(home, data)
                 elif op == "contact":
                     require(type(data["family"]) is bool)
                     engine.admin("owner", "directory", dict(action="save", child=data["child"],
@@ -191,7 +193,7 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                         address=data.get("address",""), expectedRevision=home["revision"]))
                 else:
                     raise ValueError("Unknown command")
-                if op in {"child","editChild","parentContact","editSaved","contact"} and "suggestedCountry" in data:
+                if op in {"child","editChild","parentContact","editSaved","contact","editContact"} and "suggestedCountry" in data:
                     require(data.get("number") and not studio.book(home).get("country"))
                     engine.admin("owner","directory",dict(action="country",country=data["suggestedCountry"],
                                                           expectedRevision=home["revision"]))

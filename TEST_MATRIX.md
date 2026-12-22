@@ -75,6 +75,10 @@ Two ordinary Android emulators lost both management routes during two policy rev
 
 ## Home Assistant backup into hosted
 
+On two ordinary Android emulators, narrowing an imported family contact to one sibling removed the other sibling’s directory entry and SMS grant. The retained sibling saw the edited name and address. Returning the entry to the family preserved the selected sibling’s group membership. Final removal cleared the entry and SMS rights on both phones after explicit sync. Both registrations remained intact.
+
+Hosted browser tests at 360, 768 and 1280 pixels exercised editing, confirmation, cancellation, number replacement, sharing and removal. API checks covered stale revisions, viewer denial, linked cards, duplicate numbers, unchanged approval periods for metadata edits, group clearing for replacement numbers and cleanup after the last child is removed.
+
 Observed in isolated Chromium at 375 pixels. The owner downloaded an encrypted file from the packaged HA panel. The hosted service restored that file into a new local trial and retained the scheduled contact policy, membership and message mode. A changed offline parent duration prevented export. The HTTP test rejected a guest and a stale revision. Service tests compared everyday and school audiences for siblings with different Parents membership and verified raw approved numbers were preserved.
 
 The staging service exported one temporary trial to a clean isolated HA ZIP and accepted its encrypted return file in a second trial. Both trials were removed. In the separate [Android migration test](docs/hosted.md), two ordinary emulators paired to one restored household. Each showed the expected directory and SMS read access before and after exchanging group membership via explicit sync. This exercised policy decisions without sending a carrier message.

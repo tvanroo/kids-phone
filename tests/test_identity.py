@@ -188,3 +188,52 @@ def test_network_permissions_and_validation(api):
     assert "dns" not in visible["rules"]["Demo"]
     assert "vpn" not in visible["children"]["Demo"]["overrides"]
     assert api("read",key)[0]["rules"]["Demo"]["vpn"]=="org.example.filter"
+
+
+def test_directory_edits_scope_and_authorization(api):
+    state, owner = register(api)
+    def invite(name, role):
+        code = api("invite", owner, name=name, role=role)[0]["invitation"]
+        return api("join", name=name, code=code, phrase=secrets.token_urlsafe(24))[1]
+    parent = invite("second", "parent")
+    viewer = invite("guest", "viewer")
+    def change(op, actor=parent, **fields):
+        return api(op, actor, period=state["plan"]["id"], revision=state["revision"], **fields)[0]
+    for name in ("First", "Second"):
+        state = change("child", name=name, profile="Young Kids")
+    linked = "+1"+"2025550101"
+    state = change("parentContact", parent="second", name="Parent", number=linked)
+    card = state["contacts"][0]["id"]
+    fields = dict(name="Coach", number="+1"+"2025550102")
+    state = change("contact", family=True, child="First", **fields)
+    cid = next(c["id"] for c in state["contacts"] if c["number"] == fields["number"])
+    for child, group in (("First", "Friends"), ("Second", "School")):
+        state = change("groups", child=child, id=cid, groups=[group])
+    rev = state["revision"]
+    for op in ("removeContact", "editContact"):
+        for actor, target in ((viewer, cid), (owner, card), (parent, "missing")):
+            with pytest.raises(ValueError):
+                change(op, actor, id=target, scope=None, **fields)
+    with pytest.raises(ValueError):
+        change("editContact", id=cid, scope=None, name="Duplicate", number=linked)
+    state = change("editContact", id=cid, scope=None, address="Example Road", **fields)
+    def entry():
+        return next(c for c in state["contacts"] if c["id"] == cid)
+    assert entry()["memberships"] == {"First":["Friends"], "Second":["School"]}
+    with pytest.raises(ValueError):
+        api("removeContact", parent, period=state["plan"]["id"], revision=rev, id=cid)
+    state = change("editContact", id=cid, scope="Second", **fields)
+    assert entry()["memberships"] == {"Second":["School"]}
+    assert not state["children"]["First"]["numbers"]
+    with pytest.raises(ValueError):
+        change("editContact", id=cid, scope="First", **fields)
+    state = change("editContact", id=cid, scope=None, **fields)
+    assert entry()["memberships"] == {"Second":["School"]}
+    state = change("editContact", id=cid, scope=None, name="New", number="+1"+"2025550103")
+    assert not any(entry()["memberships"].values())
+    for name in ("First", "Second"):
+        state = change("deleteChild", owner, child=name)
+    state = change("editContact", id=cid, scope=None, **fields)
+    assert entry()["number"] == fields["number"]
+    state = change("removeContact", id=cid)
+    assert [c["id"] for c in state["contacts"]] == [card]

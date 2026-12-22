@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Edit, share, narrow or remove ordinary contacts in the hosted console. Changing a number clears its group memberships. Changing who can see an address requires confirmation.
+
 * Keep declined or removed contacts from reappearing when a phone retries after a lost confirmation. Update both the Agent and the parent service for this protection.
 
 * Keep the original country while a child types a contact or temporary texting request. Clearing the number picks up the new family setting.

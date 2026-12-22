@@ -24,6 +24,15 @@ async def adb(port, *args, data=None):
     return stdout
 
 
+async def write_pair_fixture(port, agent, payload):
+    # Wait for the shell exit status. exec-in can return while the file is empty.
+    command = (f"run-as {agent} sh -c 'umask 077; mkdir -p files && "
+               "cat > files/pair-next && wc -c < files/pair-next && mv files/pair-next files/pair-test'")
+    count = await adb(port, "shell", "-T", command, data=payload)
+    if count.strip() != str(len(payload)).encode():
+        raise RuntimeError("Incomplete Android pairing fixture")
+
+
 @pytest.mark.asyncio
 async def test_pair(tmp_path):
     if folder := os.getenv("KIDS_PHONE_REPAIR_UPGRADE_DIR"):
@@ -205,7 +214,7 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
 
     async def step(port, op, *, trust=ca, **values):
         payload = json.dumps(dict(run=run, scheduleLive=live and port==a, relock=relock and port==a, consent=consent and port==a, ca=trust.cert_pem.bytes().decode(), **values)).encode()
-        await adb(port, "exec-in", "run-as org.kidsphone.agent sh -c 'umask 077; mkdir -p files && cat > files/pair-test'", data=payload)
+        await write_pair_fixture(port, "org.kidsphone.agent", payload)
         result = await adb(port, "shell", "am", "instrument", "-w", "-e", "class",
                            "org.kidsphone.agent.PairingTest", "-e", "pairStep", op,
                            "org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner")

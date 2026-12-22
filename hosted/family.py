@@ -97,3 +97,37 @@ def move(mapping, old, new):
         value = mapping.pop(old)
         if new is not None:
             mapping[new] = value
+
+
+def change_contact(home, data):
+    """Edit an ordinary approval without changing any linked account card."""
+    entries = directory.book(home)["entries"]
+    entry = next((e for e in entries if e["id"] == data["id"]), None)
+    require(entry and all(card.get("id") != entry["id"] for card in home.get("cards", {}).values()))
+    removing = data["op"] == "removeContact"
+    source = entry["child"]
+    target = source if removing else data["scope"]
+    require(target is None or target in home["children"])
+    require(source is None or target in (source, None))
+    engine = Household(home)
+    if not home["children"]:
+        # Family contacts outlive the last child. There is no child to bind a
+        # directory edit to, so update the family number list and prune as usual.
+        require(source is None)
+        numbers = list(home["family"])
+        numbers.remove(entry["number"])
+        if not removing:
+            fields = directory.details(data)
+            require(fields["number"] not in numbers)
+            entry.update(fields)
+            numbers.append(fields["number"])
+        engine.admin("owner", "family", dict(numbers=sorted(numbers)))
+        return
+    child = source or target or next(iter(home["children"]))
+    args = dict(id=entry["id"], child=child, expectedRevision=home["revision"], action="remove")
+    if not removing:
+        fields = directory.details(data)
+        # Never transfer trusted groups to a replacement number.
+        groups = entry["memberships"].get(child, []) if fields["number"] == entry["number"] else []
+        args.update(fields, action="save", family=target is None, groups=groups)
+    engine.admin("owner", "directory", args)

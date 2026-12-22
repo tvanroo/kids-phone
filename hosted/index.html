@@ -80,6 +80,16 @@
 <p role="alert" id="networkError"></p><button>Save network settings</button>
 <button type="button" class="quiet" id="cancelNetwork">Cancel</button>
 </form></dialog>
+<dialog id="contactEditor" aria-labelledby="contactTitle"><form id="editContact">
+<h2 id="contactTitle">Edit contact</h2>
+<label>Name<input name="name" required maxlength="64"></label>
+<label>Phone<input required name="number" type="tel" maxlength="32"></label>
+<label>Address (optional)<input name="address" maxlength="160"></label>
+<label>Share with<select name="scope"></select></label>
+<p>Children in this list can see the name, number and address. Their policies decide when they can text.</p>
+<p role="alert" id="contactError"></p>
+<button>Save changes</button><button type="button" class="quiet" id="cancelContact">Cancel</button>
+</form></dialog>
 <dialog id="editor" aria-labelledby="editorTitle"><form id="person">
 <h2 id="editorTitle">Edit contact</h2><label>Name<input name="name" required maxlength="64"></label>
 <label id="profileLabel">Profile<select name="profile"></select></label>
