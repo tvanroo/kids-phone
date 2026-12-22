@@ -2,6 +2,10 @@
 
 The baseline includes the current emulator and packaged integration runs. Requirement IDs refer to [implementation status](IMPLEMENTATION_STATUS.md). **Observed** means a specific behavior was seen in the indicated environment. **Partial** means the result leaves a material part of the scenario open. **Open** means no qualifying evidence is recorded here. Neither a test file nor a successful build proves runtime behavior.
 
+## Hosted parent mode
+
+Two ordinary API 36 emulators paired to separate hosted test households over isolated TLS. Each submitted a request, collected approval, ended parent mode locally and rejected reuse. A browser test exercised cancellation, passphrase clearing and a three-minute approval at 768 pixels. Service tests cover wrong credentials, viewer and cross-household rejection, invalid durations, stale revision, expiry, denial and removal of the approving parent. These tests do not prove physical kiosk return or end a previously collected session remotely.
+
 ## Android app observations
 
 On a disposable API 36 owner emulator with exact alarms enabled, two grants expired 20 seconds apart in forced idle. With both processes initially stopped, Android removed the app requiring individual approval about 0.51 seconds after its cutoff. The foreground fixture remained allowed until the schedule exception ended, then left the allowlist about 0.18 seconds after its cutoff. Locked Home and dialer checks passed. This sample does not establish behavior across devices or repeated alarm quotas.

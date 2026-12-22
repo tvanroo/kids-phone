@@ -125,7 +125,7 @@ def application(store, origin, front, networks):
             data = json.loads(await request.read())
             if type(data) is not dict or (path!=SYNC and data.get("op")=="tick"):
                 raise ValueError
-            if data.get("op") in ("register","recover","login","join"):
+            if data.get("op") in ("register","recover","login","join","parentAccess"):
                 counts[(source,"account")]+=1
                 if counts[(source,"account")]>15:
                     raise web.HTTPTooManyRequests()

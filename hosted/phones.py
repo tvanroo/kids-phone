@@ -4,6 +4,7 @@ import json
 import secrets
 import re
 import sqlite3
+import time
 
 from custom_components.kids_phone.policy import Household, digest, require
 from custom_components.kids_phone.studio import recent_report
@@ -121,6 +122,26 @@ def network_status(home, record, now):
     if type(configured) is not bool or not all(v is True for v in checks):
         return "unknown"
     return "matched"
+
+
+def unlocks(home):
+    """Only a current, confirmed phone may request a short parent session."""
+    from custom_components.kids_phone.policy import effective
+    now = int(time.time())
+    result = {}
+    for key, request in home["requests"].items():
+        if (request["kind"] != "unlock" or request["state"] != "pending" or
+                not now < request["until"] <= now + 120):
+            continue
+        device = request["device"]
+        phone = home["devices"].get(device)
+        if not phone or not phone["confirmed"] or phone.get("rollbackDetected"):
+            continue
+        child = phone["child"]
+        if child in home["children"]:
+            result[key] = dict(device=device, child=child, until=request["until"],
+                               minutes=min(request["minutes"], effective(home,child)["onlineMinutes"]))
+    return result
 
 
 def summary(home, now):

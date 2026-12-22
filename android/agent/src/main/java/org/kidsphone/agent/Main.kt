@@ -450,11 +450,17 @@ class Main:ComponentActivity(){
                                     Text(if(state==null)"Ask for a schedule exception" else "Check schedule request")
                                 }
                             }
-                            Button(enabled=!busy,onClick={
-                                task{sync(request=beginRequest())}
-                            }){Text("Request parent access")}
-                            pendingRequest()?.let{id->
-                                Button(enabled=!busy,onClick={task{sync(request=id)}}){Text("Check approval")}
+                            val accessRequest=pendingRequest()
+                            if(accessRequest==null) {
+                                Button(enabled=!busy,onClick={
+                                    task{sync(request=beginRequest())}
+                                }){Text("Request parent access")}
+                            } else {
+                                val suffix=pref.getString("id","").orEmpty().takeLast(6)
+                                val left=pref.getLong("requestStart",0)+120000L-SystemClock.elapsedRealtime()
+                                Text("Phone ending in $suffix · ${(left.coerceAtLeast(0)+999)/1000} seconds left")
+                                Text("Have a parent hold this phone, approve the request in the family console or Home Assistant, then tap Check approval here.")
+                                Button(enabled=!busy,onClick={task{sync(request=accessRequest)}}){Text("Check approval")}
                             }
                         }
                     }

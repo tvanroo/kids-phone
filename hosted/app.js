@@ -3,7 +3,7 @@ const el = id => document.getElementById(id);
 const money = n => "$" + (n / 100).toFixed(2);
 const date = n => new Date(n * 1000).toLocaleString();
 let state, busy = false, generation = 0, polling = false, dirty = false;
-document.addEventListener("input",e=>{if(e.target.closest("#dashboard")) dirty=true;});
+document.addEventListener("input",e=>{if(e.target.closest("#dashboard") && !e.target.closest("#unlock")) dirty=true;});
 async function refreshIfChanged(){
   if(!state?.user || document.hidden || busy || polling)return;
   const current=generation;
@@ -20,13 +20,13 @@ async function refreshIfChanged(){
       location.reload();
       return;
     }
-    const changed=["familyCards","revision","available","phones","members","suggestions","plan","linkStatus"]
+    const changed=["familyCards","revision","available","phones","members","suggestions","unlocks","plan","linkStatus"]
       .some(field=>JSON.stringify(next[field])!==JSON.stringify(state[field]));
     el("activity").textContent="";
     if(!changed)return;
     const awaitingScan=state.action?.qr && !Object.entries(next.phones).some(([id,d])=>
       !state.phones[id] && !d.confirmed && d.child===state.action.child);
-    if(dirty || el("network").open || el("builder").open || el("editor").open || el("confirm").open || !el("notice").hidden || !el("rules").hidden ||
+    if(dirty || el("unlock").open || el("network").open || el("builder").open || el("editor").open || el("confirm").open || !el("notice").hidden || !el("rules").hidden ||
        el("linkCode").textContent || awaitingScan){
       el("activity").textContent="Family activity changed. Refresh status after saving your work.";
       return;
@@ -158,7 +158,9 @@ async function send(op, fields={}) {
     render(state);
     return true;
   } catch {
-    el("error").textContent = ["register","join","login","recover"].includes(op) ?
+    el("error").textContent = op==="parentAccess" ?
+      "Approval wasn’t confirmed. Refresh to check the request, then verify your passphrase. Requests expire after two minutes." :
+      ["register","join","login","recover"].includes(op) ?
       "Check your username, passphrase and any code. After five failed attempts, wait five minutes." : ["child","editChild","parentContact","contact"].includes(op) ? "Check for a duplicate name or number. Use a valid email and include the country code with the phone number." :
       "Couldn’t confirm this change. Refresh to check the latest status before trying again.";
     return false;
@@ -308,11 +310,40 @@ function editRules(child,rules){
 }
 el("closeRules").onclick=()=>el("rules").hidden=true;
 el("refresh").onclick=()=>send("read");
+el("cancelUnlock").onclick=()=>el("unlock").close();
+el("unlock").onclose=()=>{
+  el("unlockForm").reset();
+  el("unlockForm").onsubmit=null;
+};
+function accessRequest(request,item){
+  const row=append(el("pending"),"article","");
+  const phone=item.child+" · Phone "+item.device.slice(-6);
+  append(row,"h2",phone+" wants parent mode");
+  append(row,"p","Request expires at "+new Date(item.until*1000).toLocaleTimeString()+". Only approve while holding this phone.");
+  const fields={request,...item};
+  control(row,"Review parent access",()=>{
+    el("unlockDetail").textContent=phone+". Anyone holding this phone could see private messages and change settings. After approval, tap Check approval on the phone.";
+    el("unlockMinutes").max=item.minutes;
+    el("unlockMinutes").value=Math.min(item.minutes,15);
+    el("unlockForm").onsubmit=async event=>{
+      event.preventDefault();
+      const phrase=el("unlockPhrase").value;
+      const minutes=el("unlockMinutes").valueAsNumber;
+      el("unlockPhrase").value="";
+      el("unlock").close();
+      if(await send("parentAccess",{...fields,approve:true,minutes,phrase}))
+        el("activity").textContent="Approved. Tap Check approval on "+phone+" before the request expires.";
+    };
+    el("unlock").showModal();
+  });
+  control(row,"Decline parent access",()=>send("parentAccess",{...fields,approve:false}));
+}
 function familyControls(s,kids){
   el("rules").hidden=true;
   const edit=s.available && s.role!=="viewer";
   const owner=edit && s.role==="owner";
   el("pending").replaceChildren();
+  if(edit) for(const [request,item] of Object.entries(s.unlocks||{}))accessRequest(request,item);
   if(edit) for(const [request,c] of Object.entries(s.suggestions)){
     const row=append(el("pending"),"article","");
     append(row,"h2",c.child+" wants to add "+c.name);

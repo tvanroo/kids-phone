@@ -118,8 +118,9 @@ async def run(db, server, ca, cold_apks=()):
                 forwarded.append((port,local))
             if migration:
                 continue
+            phrase=secrets.token_urlsafe(24)
             result, cookie = dispatch(db,"",dict(op="register",name="demo"+str(port),
-                                      phrase=secrets.token_urlsafe(24)),int(time.time()))
+                                      phrase=phrase),int(time.time()))
             def command(op, **fields):
                 return dispatch(db,cookie,dict(op=op,period=result["plan"]["id"],revision=result["revision"],
                                               **fields),int(time.time()),hosts)[0]
@@ -339,6 +340,14 @@ async def run(db, server, ca, cold_apks=()):
                 print("PASS automatic reconnect, Messages Off and dashboard receipt",port)
                 accounts.append(device)
                 continue
+            await step(port,"request")
+            result=command("read")
+            (rid, pending),=result["unlocks"].items()
+            assert pending["device"]==device
+            result=command("parentAccess",request=rid,**dict(pending,approve=True,phrase=phrase,minutes=2))
+            assert not result["unlocks"]
+            await step(port,"accept")
+            print("PASS hosted parent approval, local exit and replay rejection")
             result=command("addGroup",name="Team")
             result=command("policy",kind="contacts",item=dict(name="Practice",value=["Team"]))
             policy,=[key for key,item in result["studio"]["policies"]["contacts"].items()

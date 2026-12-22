@@ -44,7 +44,7 @@
 <label>Share with<select id="scope"></select></label><button>Save contact</button></form></section>
 <section id="apps" hidden><h1>Apps</h1><div id="lib-apps"></div></section><section id="calendars" hidden><h1>Calendars</h1><div id="lib-calendars"></div></section><section id="messages" hidden><h1>Messages</h1><div id="lib-messages"></div></section><section id="settings" hidden><h1>Settings</h1><div id="lib-settings"></div></section><section id="schedules" hidden><h1>Schedules</h1><div id="lib-schedules"></div></section><dialog id="builder"><form id="build"></form></dialog><section id="parents" hidden><h1>Parent access</h1><div id="members"></div>
 <form id="invite"><label>Invited username<input name="name" required maxlength="40" minlength="3"></label>
-<label>Access<select name="role"><option value="viewer">View family and contacts</option><option value="parent">Manage children and contacts</option></select></label>
+<label>Access<select name="role"><option value="viewer">View family and contacts</option><option value="parent">Manage children, contacts and parent mode</option></select></label>
 <button>Create invitation</button></form></section>
 <section id="billing" hidden><h1>Subscription</h1><article><h2>Family · $19.99 per year</h2>
 <p id="term"></p><p id="value"></p><button id="subscribe">Simulate annual subscription</button>
@@ -86,6 +86,12 @@
 <label>Address (optional)<input name="address" maxlength="160"></label>
 <p>Adding a number approves it for family texting when rules allow. The name and address go to paired phones with the number. Email stays in the console.</p>
 <p role="alert" id="editError"></p><button>Save changes</button><button type="button" class="quiet" id="cancelEdit">Cancel</button>
+</form></dialog>
+<dialog id="unlock" aria-labelledby="unlockTitle"><form id="unlockForm">
+<h2 id="unlockTitle">Allow parent mode?</h2><p id="unlockDetail"></p>
+<label>Minutes<input id="unlockMinutes" type="number" min="1" step="1" required></label>
+<label>Your account passphrase<input id="unlockPhrase" type="password" required minlength="8" maxlength="256" autocomplete="current-password"></label>
+<button>Allow parent mode</button><button type="button" class="quiet" id="cancelUnlock">Go back</button>
 </form></dialog>
 <dialog id="confirm"><h2 id="title"></h2><p id="detail"></p><button id="yes"></button><button class="quiet" id="no">Go back</button></dialog>
 <footer>Use fictional data only. Staging uses synthetic data only. No real payments or messages.</footer></main></body></html>

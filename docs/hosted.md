@@ -27,7 +27,7 @@ H2 has a local staging implementation. Production gates remain open for H2–H6.
 
 ## Run the local staging console
 
-From the repository root, run `python3 -m hosted.preview` and open the printed loopback address. Use fictional data only. Create a synthetic parent username and a disposable passphrase of at least 8 characters. Store the recovery code privately. A reset rotates it and ends previous sessions. In Parents, invite a second username with a 24-hour single-use code. Use a separate browser context to join. Viewers can read family and contacts. Parents can also edit both. The owner controls billing and access. Sessions last 12 hours. Stopping the process deletes the temporary database.
+From the repository root, run `python3 -m hosted.preview` and open the printed loopback address. Use fictional data only. Create a synthetic parent username and a disposable passphrase of at least 8 characters. Store the recovery code privately. A reset rotates it and ends previous sessions. In Parents, invite a second username with a 24-hour single-use code. Use a separate browser context to join. Viewers can read family and contacts. Parents can also edit both and authorize parent mode. The owner controls billing and access. Sessions last 12 hours. Stopping the process deletes the temporary database.
 
 The preview uses simulated payments and reminder entries. The browser-only preview cannot charge, send email, enroll devices or connect to a real household. The encrypted backup covers staged child settings and approved contacts. It is unsuitable for real data or cloud deployment. The existing HA distribution is unchanged.
 
@@ -38,6 +38,15 @@ Run `python3 -m pytest -q tests/test_hosted.py tests/test_identity.py`. With Pla
 Use Edit rules to change a child's texting mode, opening hours, bedtime and app rules. Parent approval of a phone contact can grant individual or family access. Device reports distinguish pending policy from current reported kiosk state. The visible browser checks for changes every five seconds. It defers replacing content while you edit or review a one-time code. Refresh status fetches changes on demand. This is a subset of the HA controls. Native location and complete parity remain open.
 
 The browser-only preview deliberately disables enrollment. The TLS harness enables it with isolated addresses. With two disposable KidsPair AVDs running on 5586 and 5588, install the debug Agent, Launcher and Agent instrumentation packages. Run `PYTHONPATH=. python tests/hosted_android.py` with the test dependencies and adb available. The test starts its own short-lived TLS endpoint, pairs separate households, confirms each challenge and checks the Agent's applied revision. No HA process or real device is required.
+
+### Approve parent mode on a paired staging phone
+
+1. Hold the phone and select **Request parent access** in the Agent. Keep the phone with you.
+2. In **Family**, match the child and the last six characters of the phone ID. Select **Review parent access**. If the console has an unsaved form, save it first and select **Refresh status**.
+3. Choose a duration within the phone’s policy limit and enter your own account passphrase. Select **Allow parent mode**. Use **Decline parent access** if you did not initiate the request.
+4. Tap **Check approval** on that phone within two minutes of requesting. The timed parent session starts on the phone. Select **Return to kids mode** and confirm the lock before handing it back.
+
+The owner and invited parents can decide. Viewers cannot. Removing a parent invalidates their uncollected approvals. A session already started on an offline phone lasts until local expiry or manual exit. Offline recovery still uses the phone’s own recovery code.
 
 For automatic reconnect use `PYTHONPATH=. KIDS_PHONE_RECONNECT_TEST=1 python tests/hosted_android.py` on two fresh ordinary KidsPair emulators with no accounts, owners or Agent data. This test uses the actual Agent preferences, toggles airplane mode and observes the production callback. One emulator gets a temporary connection failure before the secondary endpoint recovers. Check both policy receipts and discard the disposable emulators. Run other modes separately.
 

@@ -62,7 +62,7 @@ def empty_for_restore(state):
                 or home.get("studio",studio.defaults())!=studio.defaults())
 
 
-def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None):
+def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, actor=None):
     action = {}
     con.execute("CREATE TABLE IF NOT EXISTS homes (tenant TEXT PRIMARY KEY, state TEXT)")
     con.execute("CREATE TABLE IF NOT EXISTS journal (tenant TEXT, period TEXT, event TEXT, cents INTEGER, "
@@ -72,6 +72,11 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None):
     plan, home = state["plan"], state["home"]
     op = data["op"]
 
+    if removed:
+        from custom_components.kids_phone.policy import reconcile_time_requests
+        import time
+        home["permissions"].pop("hosted:"+removed, None)
+        reconcile_time_requests(home, int(time.time()))
     if removed and "parent:"+removed in home.get("cards", {}):
         family.save(home, "parent:"+removed, None)
 
@@ -129,6 +134,16 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None):
                     require(empty_for_restore(state))
                     home,_ = open_settings(data["archive"],data["archivePhrase"])
                     state["home"] = home
+                elif op == "parentAccess":
+                    require(actor in parents and type(data["approve"]) is bool)
+                    current = phones.unlocks(home).get(data["request"])
+                    require(current and all(data[key] == current[key] for key in ("device","until","child")))
+                    minutes = data["minutes"]
+                    require(type(minutes) is int and 1 <= minutes <= current["minutes"])
+                    issuer = "hosted:" + actor
+                    home["permissions"][issuer] = ["unlock"]
+                    action = engine.admin(issuer, "decision", dict(id=data["request"],
+                                           approve=data["approve"], minutes=minutes))
                 elif op in ("pair","confirm","revoke"):
                     action = phones.manage(con,tenant,state,data,hosts)
                 elif op in ("assign","policy","period","groups"):
@@ -181,7 +196,8 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None):
                     for field in ("apps","texting","weekdayStart","weekendStart","end","dns","vpn")}
              for child,values in home["children"].items()}
     can_restore = empty_for_restore(state)
-    return dict(studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
+    pending = phones.unlocks(home) if actor in parents and plan and active(plan,now) else {}
+    return dict(unlocks=pending,studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
                 controls=studio.CONTROLS,groups=studio.book(home)["groups"],canRestore=can_restore, familyCards=family.roster(home, parents), rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
                 suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
                 price=ANNUAL, profiles=PRESETS, events=events, revision=home["revision"],

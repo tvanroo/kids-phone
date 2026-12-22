@@ -198,3 +198,76 @@ def test_alarm_warning_requires_recent_owner_report():
     assert phone()["timerAccess"] is None
     status["owner"]=False
     assert "timerAccess" not in phone()
+
+
+def test_hosted_parent_access_boundary(tmp_path):
+    db=tmp_path/"access.sqlite"
+    initialize(db)
+    now=int(time.time())
+    phrase=secrets.token_urlsafe(24)
+    state,key=dispatch(db,"",dict(op="register",name="primary",phrase=phrase),now)
+
+    def call(op, session=key, **args):
+        body=dict(op=op,period=state["plan"]["id"],revision=state["revision"])
+        return dispatch(db,session,{**body,**args},now,["https://example.org"])[0]
+
+    def join(role):
+        code=call("invite",name=role,role=role)["invitation"]
+        return dispatch(db,"",dict(op="join",name=role,phrase=phrase,code=code),now)[1]
+
+    state=call("child",name="Demo",profile="Young Kids")
+    viewer,parent=join("viewer"),join("parent")
+    with patch("segno.make") as encoder:
+        call("pair",child="Demo")
+        ticket=json.loads(encoder.call_args.args[0])["ticket"]
+    device,proof=secrets.token_hex(16),secrets.token_hex(32)
+    code=sync(db,device,proof,dict(ticket=ticket),now)["confirmation"]
+    state=call("confirm",device=device,confirmation=code)
+
+    def request(reader=parent):
+        rid=secrets.token_hex(16)
+        body=dict(kind="unlock",request=rid)
+        assert sync(db,device,proof,body,now)["decision"]["state"]=="pending"
+        item=call("read",reader)["unlocks"][rid]
+        assert item["device"]==device and item["child"]=="Demo"
+        return body,dict(item,request=rid,approve=True,phrase=phrase)
+
+    body,decision=request()
+    assert not call("read",viewer)["unlocks"]
+    with pytest.raises(ValueError):
+        call("parentAccess",viewer,**decision)
+    for change in (dict(phrase=secrets.token_urlsafe(24)),dict(minutes=0),dict(minutes=16),
+                   dict(minutes=True),dict(child="Other"),dict(device=secrets.token_hex(16)),
+                   dict(until=decision["until"]+1),dict(revision=0),dict(approve=1)):
+        with pytest.raises(ValueError):
+            call("parentAccess",parent,**{**decision,**change})
+    other,outsider=dispatch(db,"",dict(op="register",name="other",phrase=phrase),now)
+    with pytest.raises(ValueError):
+        call("parentAccess",outsider,**dict(decision,period=other["plan"]["id"],revision=other["revision"]))
+    with patch("hosted.phones.time.time",return_value=decision["until"]):
+        assert not call("read")["unlocks"]
+        with pytest.raises(ValueError):
+            call("parentAccess",**decision)
+    call("parentAccess",**dict(decision,approve=False))
+    assert sync(db,device,proof,body,now)["decision"]["state"]=="denied"
+    with pytest.raises(ValueError):
+        call("parentAccess",**decision)
+    body,decision=request()
+    result=call("parentAccess",parent,**dict(decision,minutes=2))
+    assert not result["unlocks"] and phrase not in json.dumps(result)
+    reply=sync(db,device,proof,body,now)["decision"]
+    assert reply["state"]=="approved" and reply["minutes"]==2 and "issuer" not in reply
+    with pytest.raises(ValueError):
+        call("parentAccess",parent,**decision)
+    call("remove",name="parent")
+    assert sync(db,device,proof,body,now)["decision"]["state"]=="expired"
+
+    body,decision=request(key)
+    for _ in range(5):
+        with pytest.raises(ValueError):
+            call("parentAccess",**dict(decision,phrase=secrets.token_urlsafe(24)))
+    with pytest.raises(ValueError):
+        call("parentAccess",**decision)
+    assert decision["request"] in call("read")["unlocks"]
+    now+=300  # Advance the account rate-limit clock independently of phone time.
+    assert not call("parentAccess",**decision)["unlocks"]

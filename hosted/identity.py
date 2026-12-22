@@ -105,7 +105,16 @@ def dispatch(db, cookie, data, now, hosts=()):
             current = transact(con,tenant,{"op":"read"},now)
             require(data["period"] == current["plan"]["id"])
         require(op != "tick")
-        require(role == "owner" or op == "read" or role == "parent" and op in ("child","editChild","contact","review","rules","network","parentContact","assign","policy","period","groups","addGroup","listing"))
+        require(role == "owner" or op == "read" or role == "parent" and op in ("child","editChild","contact","review","rules","network","parentContact","assign","policy","period","groups","addGroup","listing","parentAccess"))
+        if op == "parentAccess" and data.get("approve") is True:
+            con.execute("DELETE FROM failures WHERE at<=?", (now-300,))
+            require(con.execute("SELECT count(*) FROM failures WHERE name=?", (name,)).fetchone()[0] < 5)
+            salt, verifier = con.execute("SELECT salt,verifier FROM parents WHERE name=?", (name,)).fetchone()
+            if not secrets.compare_digest(derive(data["phrase"],salt),verifier):
+                con.execute("INSERT INTO failures VALUES(?,?)",(name,now))
+                con.commit()
+                raise ValueError("Invalid account")
+            data = {k:v for k,v in data.items() if k != "phrase"}
         if op == "parentContact":
             require(role == "owner" or data["parent"] == name)
         removed = None
@@ -153,7 +162,7 @@ def dispatch(db, cookie, data, now, hosts=()):
                 require(con.execute("SELECT count(*) FROM public_apps").fetchone()[0]<1000)
                 con.execute("INSERT INTO public_apps VALUES(?,?)",(pkg,catalog.verify(pkg)))
             data={"op":"read"}
-        result = transact(con,tenant,data,now,hosts,parents=parents,removed=removed)
+        result = transact(con,tenant,data,now,hosts,parents=parents,removed=removed,actor=name)
         result["catalog"]={**result["catalog"],**dict(con.execute("SELECT package,title FROM public_apps"))}
         result.update(user=name,role=role)
         if role=="viewer":

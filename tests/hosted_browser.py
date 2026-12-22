@@ -163,6 +163,21 @@ def run(browser, server, width):
             else:
                 expect(page.locator("#people")).to_contain_text("Alarms & reminders are off")
             fits()
+        access=dict(kind="unlock",request=secrets.token_hex(16))
+        sync(server.db,device,proof,access,server.clock())
+        page.get_by_role("button",name="Review parent access",exact=True).click(timeout=12000)
+        page.get_by_label("Your account passphrase").fill(phrase)
+        click("Go back")
+        expect(page.locator("#unlockPhrase")).to_have_value("")
+        click("Review parent access")
+        page.locator("#unlockMinutes").fill("3")
+        page.get_by_label("Your account passphrase").fill(phrase)
+        fits()
+        click("Allow parent mode")
+        expect(page.locator("#pending")).to_be_empty()
+        expect(page.locator("#unlockPhrase")).to_have_value("")
+        reply=sync(server.db,device,proof,access,server.clock())["decision"]
+        assert reply["state"]=="approved" and reply["minutes"]==3
         companion="io.homeassistant.companion.android"
         sync(server.db,device,proof,dict(studioStatus=dict(period="Everyday",revision=owner("read")["revision"],
              apps={companion:"installed"},checks={companion:"controlMissing"})),server.clock())
