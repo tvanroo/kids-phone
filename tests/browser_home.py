@@ -107,13 +107,13 @@ async def exercise(root):
                         stage="unsupported restriction"
                         saved=await call("read")
                         await call("child",name="Demo",profile="Young Kids",expectedRevision=saved["revision"],
-                                   overrides={"offlineMinutes":3})
+                                   overrides={"staleMinutes":3})
                         await page.get_by_role("button",name="Refresh status",exact=True).click()
                         await page.get_by_label("New backup passphrase").fill(password)
                         await repeat.fill(password)
                         await export.click()
-                        await page.get_by_text("Hosted management cannot preserve offline parent access.",exact=False).wait_for()
-                        print("PASS unsupported access setting prevented export",flush=True)
+                        await page.get_by_text("Hosted management cannot preserve report timing.",exact=False).wait_for()
+                        print("PASS unsupported report timing prevented export",flush=True)
                         return
                     stage="designate a second parent"
                     await page.get_by_role("button",name="Parents",exact=True).click()

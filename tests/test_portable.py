@@ -15,7 +15,7 @@ def test_portable_after_cancellation(tmp_path):
     def run(op,**fields):
         return dispatch(db,key,dict(op=op,period=state["plan"]["id"],revision=state["revision"],**fields),now)[0]
     state = run("child",name="Demo",profile="Young Kids")
-    state = run("rules",child="Demo",changes={"end":"20:00","apps":{"org.example.reader":"allow"}})
+    state = run("rules",child="Demo",changes={"onlineMinutes":1,"offlineMinutes":1440,"end":"20:00","apps":{"org.example.reader":"allow"}})
     state = run("network",child="Demo",dns="safe.example.org",vpn="org.example.filter")
     state = run("contact",child="Demo",name="Example",family=False,number="+1"+"2025550100")
     state = run("subscribe",acceptAnnual=True)
@@ -36,6 +36,7 @@ def test_portable_after_cancellation(tmp_path):
     assert not run("read")["children"]
     state = run("import",archive=archive,archivePhrase=phrase)
     assert state["children"]==original["children"] and state["contacts"][0]["child"]=="Demo"
+    assert state["children"]["Demo"]["overrides"]["onlineMinutes"]==1 and state["children"]["Demo"]["overrides"]["offlineMinutes"]==1440
     assert state["available"] and state["plan"]["kind"]=="trial" and not state["phones"]
     assert [r[0] for r in state["events"]]==["trial"]
     with pytest.raises(ValueError):
@@ -166,7 +167,8 @@ def test_ha_return_preserves_child_audiences_without_transferring_accounts():
         change(home,dict(op="assign",child=child,rows={"everyday":{"contacts":"2"},
                                                       period:{"contacts":"1","messages":"1"}}))
     h.admin("local","directory",dict(action="country",country="US",expectedRevision=home["revision"]))
-    home["profiles"]["Young Kids"]["end"]="18:00"
+    home["profiles"]["Young Kids"].update(end="18:00",offlineMinutes=3,onlineMinutes=25)
+    home["children"]["B"]["overrides"].update(onlineMinutes=15,offlineMinutes=8)
     home["devices"]={"private":{}}
     home["requests"]={"private":{}}
     before=deepcopy(home)
@@ -177,6 +179,8 @@ def test_ha_return_preserves_child_audiences_without_transferring_accounts():
     assert restored["directory"]["country"]=="US"
     assert not restored["requests"] and not restored["devices"] and set(restored["permissions"])=={"owner"}
     for child in ("A","B"):
+        for key in ("onlineMinutes","offlineMinutes"):
+            assert effective(restored,child)[key]==effective(home,child)[key]
         assert effective(restored,child)["end"]=="18:00"
         assert effective(restored,child)["numbers"]==sorted([number,unnamed])
         source=compile_child(home,child)
@@ -190,6 +194,23 @@ def test_ha_return_preserves_child_audiences_without_transferring_accounts():
     for field in ("textPlans","restoreHold","restorePending"):
         with pytest.raises(ValueError):
             export_family(dict(home,**{field:{"A":{}}}),phrase)
-    home["profiles"]["Young Kids"]["offlineMinutes"]=3
+    home["profiles"]["Young Kids"]["staleMinutes"]=3
     with pytest.raises(ValueError):
         export_family(home,phrase)
+
+
+@pytest.mark.parametrize("field,bad", [("onlineMinutes",True),("offlineMinutes",0),
+                                        ("onlineMinutes",1441),("offlineMinutes","5")])
+def test_invalid_parent_timers_rejected_by_both_destinations(field,bad):
+    from custom_components.kids_phone.policy import Household, initial
+    from custom_components.kids_phone.portable import prepare
+    from hosted.portable import seal
+    home=Household(initial("owner"))
+    home.admin("owner","child",dict(name="Demo",profile="Young Kids"))
+    home.state["children"]["Demo"]["overrides"][field]=bad
+    phrase=token_urlsafe(24)
+    blob=seal(home.state,phrase)
+    with pytest.raises(ValueError):
+        prepare("local",blob,phrase)
+    with pytest.raises(ValueError):
+        open_settings(blob,phrase)

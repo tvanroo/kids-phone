@@ -1,5 +1,7 @@
 # Implementation checklist
 
+Encrypted family transfers preserve online and offline parent timers. Shared profile edits become child overrides when moving to hosted management. See the [transfer checks](TEST_MATRIX.md#hosted-backup-into-home-assistant).
+
 [SMS line status](docs/hosted.md#check-texting-on-a-phone) is available with updated Agent and Launcher builds. A current report can confirm the default selection. Carrier service still needs a physical test.
 
 [Outgoing SMS](TEST_MATRIX.md#outgoing-sms-line) checks the selected subscription before creating the outbox entry and again before dispatch. Carrier sending and physical dual-SIM changes remain unverified.

@@ -15,7 +15,7 @@ def fixture():
     from custom_components.kids_phone.policy import Household, initial
     family = Household(initial("owner"))
     family.admin("owner","child",dict(name="Demo",profile="Young Kids",
-                 overrides={"end":"20:30","apps":{"org.example.reader":"allow"}}))
+                 overrides={"onlineMinutes":9,"offlineMinutes":4,"end":"20:30","apps":{"org.example.reader":"allow"}}))
     family.admin("owner","directory",dict(action="group",name="Team",expectedRevision=family.state["revision"]))
     family.admin("owner","directory",dict(child="Demo",family=True,expectedRevision=family.state["revision"],
                  action="save",name="Sample",number="+1"+"2025550103"))
@@ -47,6 +47,7 @@ def verify_return(payload):
         assert plan["policies"]["contacts"][row["contacts"]]["value"]==["Team"]
         assert row["messages"]=="1" and state["rules"]["Demo"]["end"]=="20:30"
         assert state["contacts"][0]["memberships"]=={"Demo":["Imported parents","Team"]}
+        assert state["children"]["Demo"]["overrides"]["onlineMinutes"]==9 and state["children"]["Demo"]["overrides"]["offlineMinutes"]==4
         assert not state["phones"]
         print("PASS encrypted HA download restored to a fresh hosted trial")
 
@@ -113,6 +114,8 @@ async def run(root):
         rows=plan["assignments"]["Demo"]
         assert rows["everyday"]=={"contacts":"1"} and rows[period]["messages"]=="1"
         assert plan["policies"]["contacts"][rows[period]["contacts"]]=={"name":"Practice","value":["Team"]}
+        timers=after["children"]["Demo"]["overrides"]
+        assert timers["onlineMinutes"]==9 and timers["offlineMinutes"]==4
         assert after["children"]["Demo"]["overrides"]["end"]=="20:30"
         assert after["children"]["Demo"]["overrides"]["apps"]["org.example.reader"]=="allow"
         assert after["directory"]["entries"][0]["name"]=="Sample"

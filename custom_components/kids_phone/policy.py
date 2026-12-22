@@ -8,6 +8,9 @@ import secrets
 import time
 from urllib.parse import urlsplit
 
+# Both family archive readers must accept the same child overrides.
+PORTABLE_OVERRIDES = frozenset(("apps","weekdayStart","weekendStart","end","texting","dns","vpn",
+                                "onlineMinutes","offlineMinutes"))
 PRESETS = ("Young Kids", "Older Kids", "Teens")
 RIGHTS = ("manage", "profiles", "unlock", "location", "updates", "devices", "contacts")
 STUDIO_RIGHTS = frozenset(("manage","profiles","contacts","devices"))

@@ -140,6 +140,13 @@ def run(browser, server, width):
     click("Save parent timers")
     expect(page.locator("#people")).to_contain_text("15 min online · 15 min offline")
     page.get_by_text("Advanced",exact=True).click()
+    if width==768:
+        page.get_by_text("Parent mode · 15 min online",exact=False).click()
+        online.fill("8")
+        offline.fill("6")
+        click("Save parent timers")
+        expect(page.locator("#people")).to_contain_text("8 min online · 6 min offline")
+        page.get_by_text("Advanced",exact=True).click()
     click("Edit rules")
     page.get_by_label("Bedtime").fill("20:30")
     page.get_by_label("Android package").fill("org.example.reader")
@@ -421,6 +428,7 @@ def run(browser, server, width):
             target.get_by_role("button",name="Restore settings").click()
             expect(target.locator("#people")).to_contain_text("Demo")
             expect(target.locator("#people")).to_contain_text("No phone paired")
+            expect(target.locator("#people")).to_contain_text("8 min online · 6 min offline")
             target.get_by_role("button",name="Schedules",exact=True).click()
             expect(target.locator("#lib-schedules")).to_contain_text("School · Priority 10")
             target.get_by_role("button",name="Contacts",exact=True).click()
@@ -428,7 +436,7 @@ def run(browser, server, width):
             expect(target.locator("#lib-contacts")).to_contain_text("Practice")
             target.get_by_text("Groups for Demo",exact=True).click()
             expect(target.locator("#lib-contacts .listing").filter(has_text="Friend")).to_contain_text("Team")
-            print("PASS hosted archive download and restore with custom groups and schedules")
+            print("PASS hosted archive download and restore with parent timers, custom groups and schedules")
     assert not errors, errors
     context.close()
 

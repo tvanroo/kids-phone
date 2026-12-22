@@ -17,6 +17,8 @@ Update both apps together. The current preview pauses [screen time](ROADMAP.md#d
 
 ## Import a hosted family backup
 
+Online and offline parent timers travel with the child in both directions. Update both installations before transferring a family with customized timers. Older readers may reject the file. Check each child’s two durations before pairing. Active parent sessions and recovery PINs stay on the original phones.
+
 Use a fresh isolated Home Assistant installation for this preview. In the hosted console, open **Subscription**, choose a unique backup passphrase of at least 15 characters and download the encrypted file. Keep the file and passphrase separate.
 
 1. Open Home Assistant over HTTPS as the owner. In **Kids Phone**, choose **Designate me as first parent**. Import before adding a child, another parent or any settings.

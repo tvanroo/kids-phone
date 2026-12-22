@@ -139,7 +139,7 @@ On two ordinary Android emulators, narrowing an imported family contact to one s
 
 Hosted browser tests at 360, 768 and 1280 pixels exercised editing, confirmation, cancellation, number replacement, sharing and removal. API checks covered stale revisions, viewer denial, linked cards, duplicate numbers, unchanged approval periods for metadata edits, group clearing for replacement numbers and cleanup after the last child is removed.
 
-Observed in isolated Chromium at 375 pixels. The owner downloaded an encrypted file from the packaged HA panel. The hosted service restored that file into a new local trial and retained the scheduled contact policy, membership and message mode. A changed offline parent duration prevented export. The HTTP test rejected a guest and a stale revision. Service tests compared everyday and school audiences for siblings with different Parents membership and verified raw approved numbers were preserved.
+Observed in isolated Chromium at 375 pixels. The owner downloaded an encrypted file from the packaged HA panel. The hosted service restored that file into a new local trial and retained the scheduled contact policy, membership and message mode. Custom online and offline parent durations survived the round trip. A changed report timeout prevented export. The HTTP test rejected a guest and a stale revision. Service tests compared everyday and school audiences for siblings with different Parents membership and verified raw approved numbers were preserved.
 
 The staging service exported one temporary trial to a clean isolated HA ZIP and accepted its encrypted return file in a second trial. Both trials were removed. In the separate [Android migration test](docs/hosted.md), two ordinary emulators paired to one restored household. Each showed the expected directory and SMS read access before and after exchanging group membership via explicit sync. This exercised policy decisions without sending a carrier message.
 
@@ -149,7 +149,7 @@ Observed on an isolated packaged installation. The authenticated endpoint reject
 
 ## Hosted contact groups and recovery
 
-Observed in local Chromium at 360, 768 and 1280 pixels. A parent created a group, used it in a contact policy and selected membership during approval. At 768 pixels a separate trial restored the downloaded archive after cancellation and showed the group, membership, contact policy and schedule with no phone paired. Service tests checked sibling isolation and rejection of restore over existing group, schedule or policy data.
+Observed in local Chromium at 360, 768 and 1280 pixels. A parent created a group, used it in a contact policy and selected membership during approval. At 768 pixels a separate trial restored the downloaded archive after cancellation and showed the group, membership, contact policy, parent timers and schedule with no phone paired. Service tests checked sibling isolation and rejection of restore over existing group, schedule or policy data.
 
 Observed on two disposable ordinary Android emulators paired to separate local hosted trials over TLS. After each explicit Agent sync, adding, removing and restoring membership changed both visible directory entries and SMS read access. A second unrelated group remained during removal. The receive-only setting prevented sending in the resolved policy. No carrier traffic was exercised.
 

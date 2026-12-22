@@ -10,10 +10,9 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from . import directory, studio
-from .policy import Household, initial, require, valid_app_package, child_settings
+from .policy import PORTABLE_OVERRIDES, Household, initial, require, valid_app_package, child_settings
 
 FORMAT = b"KidsPhone.family.v1"
-FIELDS = {"apps","weekdayStart","weekendStart","end","texting","dns","vpn"}
 
 
 def eligible(h, uid):
@@ -56,7 +55,7 @@ def prepare(uid, blob, phrase):
     for child in children:
         require(set(child)=={"name","profile","overrides"} and type(child["overrides"]) is dict)
         overrides=child["overrides"]
-        require(set(overrides)<=FIELDS and child["name"].strip() not in state["children"])
+        require(set(overrides)<=PORTABLE_OVERRIDES and child["name"].strip() not in state["children"])
         if "vpn" in overrides:
             require(overrides["vpn"]=="" or valid_app_package(overrides["vpn"]))
         h.admin(uid,"child",child)
@@ -134,7 +133,7 @@ def export_family(home,phrase):
         actual=child_settings(home["profiles"][profile],c["overrides"])
         # Flatten portable edits to starter profiles into each child's overrides.
         # Refuse to drop an active restriction the hosted format cannot represent.
-        overrides={k:actual[k] for k in FIELDS if k in c["overrides"] or actual[k]!=base[k]}
+        overrides={k:actual[k] for k in PORTABLE_OVERRIDES if k in c["overrides"] or actual[k]!=base[k]}
         if "vpn" in overrides or "dns" in overrides:
             overrides.update(dns=actual["dns"],vpn=actual["vpn"])
             require(not actual["vpn"] or valid_app_package(actual["vpn"]))
@@ -145,8 +144,7 @@ def export_family(home,phrase):
         inactive={"weekday","weekend","individual","appMinutes","warnings","bonus"}
         changed={k for k in actual.keys()-inactive if actual[k]!=projected.get(k)}
         if changed:
-            labels={"offlineMinutes":"offline parent access","onlineMinutes":"online parent access",
-                    "breaks":"weekly breaks","school":"school rules","zones":"location rules",
+            labels={"breaks":"weekly breaks","school":"school rules","zones":"location rules",
                     "requests":"request settings","media":"message attachments","staleMinutes":"report timing"}
             unsupported=", ".join(sorted({labels.get(k,"advanced restrictions") for k in changed}))
             raise UnsupportedSettings("Hosted management cannot preserve "+unsupported+". Keep this household in Home Assistant.")

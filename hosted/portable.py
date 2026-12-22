@@ -5,12 +5,11 @@ import secrets
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from custom_components.kids_phone.policy import Household, initial, require
+from custom_components.kids_phone.policy import PORTABLE_OVERRIDES, Household, initial, require
 from .identity import derive
 from . import family, phones, studio
 
 FORMAT = b"KidsPhone.family.v1"
-FIELDS = {"apps","weekdayStart","weekendStart","end","texting","dns","vpn"}
 
 
 def seal(home, phrase):
@@ -66,7 +65,7 @@ def open_settings(blob, phrase):
         require(set(child)=={"name","profile","overrides"} and type(child["overrides"]) is dict)
         if {"dns","vpn"} & child["overrides"].keys():
             phones.validate_network(child["overrides"].get("dns"),child["overrides"].get("vpn"))
-        require(set(child["overrides"])<=FIELDS and child["name"].strip() not in engine.state["children"])
+        require(set(child["overrides"])<=PORTABLE_OVERRIDES and child["name"].strip() not in engine.state["children"])
         apply("child",child)
     for card in people:
         require(set(card)=={"child","name","number","email","address"})
