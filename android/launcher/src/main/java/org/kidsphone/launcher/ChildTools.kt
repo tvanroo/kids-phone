@@ -109,6 +109,6 @@ internal fun Home.ChildTools(policy:JSONObject){
         if(failed)Text("Flashlight unavailable. Check camera access with a parent.")
     }
     SoundControls(controls)
-    if(controls.any { it in setOf("bluetooth","wifi") })
-        Text("Other approved controls are unavailable in this preview.")
+    if("bluetooth" in controls || "wifi" in controls)
+        key(token,controls){ ConnectionTools(controls,snapshot().owner) }
 }

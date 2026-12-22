@@ -124,6 +124,11 @@ class PolicyProvider:ContentProvider(){
         val c=requireNotNull(context)
         c.enforceCallingPermission("org.kidsphone.POLICY","Restricted")
         check(callingPackage=="org.kidsphone.launcher")
+        if(method=="wifi" || method=="bluetooth"){
+            val token=Binder.clearCallingIdentity()
+            try { return c.connectionControl(method,extras) }
+            finally { Binder.restoreCallingIdentity(token) }
+        }
         if(method=="flashlight"){
             torch(c,arg=="on")
             return Bundle().apply { putBoolean("saved",true) }

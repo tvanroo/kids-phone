@@ -5,6 +5,21 @@ import java.time.ZonedDateTime
 import org.junit.Test
 
 class StudioTest {
+    @Suppress("DEPRECATION")
+    @Test fun savedWifiFilter(){
+        val wifi=android.net.wifi.WifiConfiguration()
+        wifi.SSID="Sample"
+        wifi.networkId=7
+        check(wifi.childNetwork()==null)
+        wifi.allowedKeyManagement.set(android.net.wifi.WifiConfiguration.KeyMgmt.WPA_PSK)
+        check(wifi.childNetwork()=="Sample")
+        wifi.hiddenSSID=true
+        check(wifi.childNetwork()==null)
+        wifi.hiddenSSID=false
+        wifi.allowedKeyManagement.set(android.net.wifi.WifiConfiguration.KeyMgmt.NONE)
+        check(wifi.childNetwork()==null)
+    }
+
     @Test fun locationReport(){
         val coarse=android.Manifest.permission.ACCESS_COARSE_LOCATION
         val background=android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
@@ -15,6 +30,42 @@ class StudioTest {
         check(locationStatus(requested,requested)=="locationGranted")
     }
 
+    @Suppress("DEPRECATION")
+    @Test fun managedConnections(){
+        val args=androidx.test.platform.app.InstrumentationRegistry.getArguments()
+        org.junit.Assume.assumeTrue(args.getString("connectionTest")=="disposable")
+        val target=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        check(android.os.Build.MODEL.contains("sdk") && target.owner() && !target.prefs().contains("hosts"))
+        val c=object:android.content.ContextWrapper(target){
+            override fun getSharedPreferences(name:String,mode:Int)=target.getSharedPreferences("connection-test-"+name,mode)
+        }
+        val manager=target.getSystemService(android.net.wifi.WifiManager::class.java)
+        val config=android.net.wifi.WifiConfiguration().apply {
+            SSID="\"Example lab\""
+            allowedKeyManagement.set(android.net.wifi.WifiConfiguration.KeyMgmt.WPA_PSK)
+            preSharedKey="\""+java.util.UUID.randomUUID().toString()+"\""
+        }
+        check(manager.configuredNetworks.none { it.SSID==config.SSID })
+        val id=manager.addNetwork(config)
+        check(id>=0)
+        try {
+            check(c.prefs().edit().putString("policy","""{"childControls":["wifi","bluetooth"]}""").commit())
+            check(c.connectionControl("wifi",null).getString(id.toString())=="Example lab"){
+                val row=manager.configuredNetworks.firstOrNull { it.networkId==id }
+                "found=${row!=null}, hidden=${row?.hiddenSSID}, flags=${row?.allowedKeyManagement}, match=${row?.SSID==config.SSID}"
+            }
+            val selection=android.os.Bundle().apply { putInt("id",id);putString("name","Changed") }
+            check(runCatching { c.connectionControl("wifi",selection) }.isFailure)
+            selection.putString("name","Example lab")
+            check(c.connectionControl("wifi",selection).getBoolean("requested"))
+            check(c.prefs().edit().remove("policy").commit())
+            check(runCatching { c.connectionControl("wifi",selection) }.isFailure)
+        } finally {
+            manager.removeNetwork(id)
+            c.prefs().edit().clear().commit()
+        }
+    }
+
     @Test fun ownerProtections(){
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         org.junit.Assume.assumeTrue(androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("studioOwner")=="yes")
@@ -23,6 +74,8 @@ class StudioTest {
         val c=object:android.content.ContextWrapper(target){
             override fun getSharedPreferences(name:String,mode:Int)=target.getSharedPreferences("owner-test-"+name,mode)
         }
+        check(runCatching { c.connectionControl("wifi",null) }.isFailure)
+        check(runCatching { c.connectionControl("bluetooth",null) }.isFailure)
         val admin=android.content.ComponentName(c,Admin::class.java)
         val dpm=c.getSystemService(android.app.admin.DevicePolicyManager::class.java)
         val pkg="org.example.kidsfixture"
