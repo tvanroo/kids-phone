@@ -394,6 +394,12 @@ class PairingTest {
                     val hosts = JSONObject(raw).getJSONArray("hosts")
                     check(hosts.length()==2 && hosts.getString(0)=="https://127.0.0.1:18463" &&
                         hosts.getString(1)=="https://127.0.0.1:18464")
+                    if(fixture.optBoolean("upgrade")) {
+                        check(reconnect && op=="pair")
+                        val password=randomHex(12)+"A"
+                        c.preparePin(password,password,true).finish()
+                        check(prefs.getBoolean("recoveryPassword",false))
+                    }
                     check(prefs.edit().putBoolean("pairFixture",true).commit())
                     c.session(1)
                     val status = try { c.sync(raw) } finally { c.session(0) }
@@ -887,6 +893,24 @@ class PairingTest {
                     val id=c.beginRequest()
                     check(id!=abandoned && c.beginRequest()==id)
                     check(c.sync(request=id)=="pending" && !c.active())
+                }
+                "upgradeStart", "upgradeCheck", "upgradeEnd" -> {
+                    check(reconnect && fixture.getBoolean("upgrade") && !target.owner())
+                    val start=op=="upgradeStart"
+                    if(start) {
+                        val id=requireNotNull(c.pendingRequest())
+                        check(c.sync(request=id)=="Parent access granted")
+                    }
+                    check(c.active() && prefs.getInt("minutes",0)==2 && c.pendingRequest()==null)
+                    check(prefs.getBoolean("recoveryPassword",false))
+                    checkpoint("upgrade",start,prefs.getLong("start",-1).toString(),
+                        *listOf("verifier","salt","id","proof","hosts").map {
+                            requireNotNull(prefs.getString(it,null))
+                        }.toTypedArray())
+                    if(op=="upgradeEnd") {
+                        c.session(0)
+                        check(!c.active() && c.sync().startsWith("Received policy"))
+                    }
                 }
                 "accept" -> {
                     val id=requireNotNull(prefs.getString("request",null))

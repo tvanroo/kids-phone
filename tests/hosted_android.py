@@ -1,5 +1,6 @@
 """Exercise the standalone TLS service on two preinstalled disposable KidsPair AVDs."""
 import asyncio
+import hashlib
 import json
 import os
 import secrets
@@ -76,8 +77,12 @@ async def run(db, server, ca, cold_apks=()):
     if reconnect and any(os.getenv(name)=="1" for name in
                          ("KIDS_PHONE_MIGRATION_TEST","KIDS_PHONE_NETWORK_TEST","KIDS_PHONE_OFFLINE_TEST")):
         raise ValueError("Use fresh ordinary emulators for the reconnect test")
+    upgrade=os.getenv("KIDS_PHONE_UPGRADE_TEST")=="1"
+    if upgrade and (not __debug__ or reconnect or period_report or any(os.getenv(name)=="1" for name in
+            ("KIDS_PHONE_MIGRATION_TEST","KIDS_PHONE_NETWORK_TEST","KIDS_PHONE_OFFLINE_TEST"))):
+        raise ValueError("Use two fresh ordinary emulators for the upgrade test")
     async def step(port, op, **kwargs):
-        payload = json.dumps(dict(run=test_run,reconnect=reconnect,periodReport=period_report,ca=ca.cert_pem.bytes().decode(),**kwargs)).encode()
+        payload = json.dumps(dict(run=test_run,reconnect=reconnect or upgrade,upgrade=upgrade,periodReport=period_report,ca=ca.cert_pem.bytes().decode(),**kwargs)).encode()
         await adb(port,"exec-in","run-as org.kidsphone.agent sh -c 'umask 077; mkdir -p files && cat > files/pair-test'",data=payload)
         result = await adb(port,"shell","am","instrument","-w","-e","class","org.kidsphone.agent.PairingTest",
                            "-e","pairStep",op,"org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner")
@@ -96,10 +101,14 @@ async def run(db, server, ca, cold_apks=()):
             assert (await adb(port,"emu","avd","name")).splitlines()[0] == b"KidsPair"
             assert (await adb(port,"shell","getprop","sys.boot_completed")).strip() == b"1"
             network_test=port==5586 and os.getenv("KIDS_PHONE_NETWORK_TEST")=="1"
-            if migration or reconnect:
+            if migration or reconnect or upgrade:
                 assert (await adb(port,"shell","getprop","ro.kernel.qemu")).strip()==b"1"
                 assert (await adb(port,"shell","dpm","list-owners")).strip()==b"no owners"
-            if reconnect:
+            if upgrade:
+                for module in ("agent","launcher"):
+                    installed=await adb(port,"shell","pm","path","org.kidsphone."+module)
+                    assert installed.startswith(b"package:"), "Install both baseline debug APKs first"
+            if reconnect or upgrade:
                 accounts_on_device=await adb(port,"shell","dumpsys","account")
                 assert [v.strip() for v in accounts_on_device.splitlines() if v.strip().startswith(b"Accounts:")]==[b"Accounts: 0"]
                 assert (await adb(port,"shell","cmd","connectivity","airplane-mode")).strip()==b"disabled"
@@ -346,8 +355,22 @@ async def run(db, server, ca, cold_apks=()):
             assert pending["device"]==device
             result=command("parentAccess",request=rid,**dict(pending,approve=True,phrase=phrase,minutes=2))
             assert not result["unlocks"]
-            await step(port,"accept")
-            print("PASS hosted parent approval, local exit and replay rejection")
+            if upgrade:
+                await step(port,"upgradeStart")
+                order=("agent","launcher") if port==5586 else ("launcher","agent")
+                for module,stage in zip(order,("upgradeCheck","upgradeEnd")):
+                    apk=Path(__file__).resolve().parents[1]/"android"/module/"build/outputs/apk/debug"/f"{module}-debug.apk"
+                    assert b"Success" in await adb(port,"install","-r",str(apk))
+                    installed=await adb(port,"shell","pm","path","org.kidsphone."+module)
+                    path=installed.decode().strip().removeprefix("package:")
+                    assert path.startswith("/data/app/") and path.endswith("/base.apk")
+                    digest=await adb(port,"shell","sha256sum",path)
+                    assert digest.split()[0].decode()==hashlib.sha256(apk.read_bytes()).hexdigest()
+                    await step(port,stage)
+                print("PASS paired parent session and recovery verifier across updates", *order)
+            else:
+                await step(port,"accept")
+                print("PASS hosted parent approval, local exit and replay rejection")
             result=command("addGroup",name="Team")
             result=command("policy",kind="contacts",item=dict(name="Practice",value=["Team"]))
             policy,=[key for key,item in result["studio"]["policies"]["contacts"].items()

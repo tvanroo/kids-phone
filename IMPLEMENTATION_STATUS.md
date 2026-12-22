@@ -15,7 +15,7 @@ Temporary app, SMS and schedule requests now close on observed clock boundaries.
 | ID | Requirement | Available at baseline | Remaining acceptance |
 | --- | --- | --- | --- |
 | 01 | Device Owner | Agent, admin receiver and manual kiosk controls on API 31 and 36 emulators | Verify supported provisioning, unattended reconciliation and safe removal. |
-| 02 | Separate apps | Agent and Launcher check package identity and signing compatibility. Emulator tests cover missing, mismatched and matching Agents. | Verify partial upgrades and independent failure recovery during active sessions. |
+| 02 | Separate apps | Agent and Launcher check package identity and signing compatibility. Emulator tests cover missing, mismatched and matching Agents. | [Both replacement orders](docs/hosted.md#check-both-app-update-orders) tested during ordinary parent sessions. Verify interrupted upgrades and independent failure recovery in managed mode. |
 | 03 | Ordinary install | Launcher, limited-protection message and per-phone Home and SMS warnings | Verify default role changes, permission groups and restoration on each intended handset. |
 | 04 | Home Assistant | HACS repository client installation, browser sign-in, first parent, dashboard, storage, device endpoint and restart | Verify HACS UI setup, versioned updates and complete backup recovery. |
 | 05 | Enrollment | Short-lived QR, eight-digit phone code and automatic foreground sync, protected device proof, HTTPS and interrupted pairing recovery across restarts | Verify camera, phone replacement and device identity recovery. |

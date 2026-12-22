@@ -48,6 +48,14 @@ The browser-only preview deliberately disables enrollment. The TLS harness enabl
 
 The owner and invited parents can decide. Viewers cannot. Removing a parent invalidates their uncollected approvals. A session already started on an offline phone lasts until local expiry or manual exit. Offline recovery still uses the phone’s own recovery code.
 
+### Check both app update orders
+
+Build the candidate with `assembleDebug assembleDebugAndroidTest`. Use two fresh **ordinary** KidsPair emulators on 5586 and 5588 with no accounts or management roles. Install the earlier, compatible Agent and Launcher debug APKs on each, plus the candidate Agent instrumentation APK. Use one debug signing key for both builds. Leave the candidate APKs in the Gradle output directories.
+
+Run `PYTHONPATH=. KIDS_PHONE_UPGRADE_TEST=1 python tests/hosted_android.py` from the repo root. The test creates disposable households and recovery passwords. During an approved session it replaces the Agent first on 5586 and the Launcher first on 5588, verifies installed APK hashes and checks the original session start, duration, pairing and recovery verifier after each replacement. It exits parent mode and verifies sync and contact policy changes. Discard both AVDs. This check covers in-place debug replacements with compatible data formats. It leaves version-code migrations, failed installs and managed kiosk continuity for separate tests.
+
+### Reconnect and restart
+
 For automatic reconnect use `PYTHONPATH=. KIDS_PHONE_RECONNECT_TEST=1 python tests/hosted_android.py` on two fresh ordinary KidsPair emulators with no accounts, owners or Agent data. This test uses the actual Agent preferences, toggles airplane mode and observes the production callback. One emulator gets a temporary connection failure before the secondary endpoint recovers. Check both policy receipts and discard the disposable emulators. Run other modes separately.
 
 To exercise process eviction, start two new disposable KidsPair emulators on the same ports with **no apps preinstalled from this project**. From the repository root, run `PYTHONPATH=. KIDS_PHONE_COLD_GRADLE=/path/to/gradle python tests/hosted_android.py` with the project Gradle version and dependencies cached for offline builds. Replace `/path/to/gradle` with the absolute path of the Gradle executable. The harness compiles a temporary debug Agent that trusts the test server certificate on loopback only. It installs that build and its test package on both emulators. Set `KIDS_PHONE_IDLE_TEST=1` alongside the Gradle path to restore the network during forced deep idle and then wake the first emulator. The test waits for a receipt after wake without opening the Agent. Discard both emulators afterward. Never distribute these temporary APKs.
