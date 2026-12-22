@@ -22,7 +22,7 @@ The initial observations below cover one disposable API 36 emulator. Later secti
 
 ## Reproducing the two-phone pairing test
 
-Use two fresh, disposable Android emulators on the same API level (31 or 36) named KidsPair on ports 5586 and 5588. Install the debug agent and its Android test APK on each. Install trustme 1.2.1 in the local Python test environment. Run the following from the repository root with adb on PATH.
+Use two fresh, disposable Android emulators on the same API level (31 or 36) named KidsPair on ports 5586 and 5588. If a port is in use, choose `KIDS_PHONE_PAIR_PORTS=5590,5588` or `KIDS_PHONE_PAIR_PORTS=5586,5590`. The test checks both targets for emulator identity, zero accounts and only the expected test packages before forwarding connections. Install the debug agent and its Android test APK on each. Install trustme 1.2.1 in the local Python test environment. Run the following from the repository root with adb on PATH.
 
 ```sh
 KIDS_PHONE_PAIR_TEST=1 .venv/bin/python -m pytest -q tests/test_pairing.py
@@ -34,6 +34,14 @@ For an independent clean install and restart check, run `.venv/bin/python tests/
 
 
 The two-emulator run passed. It verified refusal of a reused QR, separate pairing, parent confirmation, family approval delivery, a profile change with a preserved sibling override, one-time application of an approved parent session, and continued access for the other phone after revocation. The disconnected device retained its cached policy.
+
+## Contact approval across two phones
+
+Use the setup above on two ordinary test emulators with the matching debug apps, Agent instrumentation and integration ZIP. Set `KIDS_PHONE_ZIP` to the archive in the verified preview bundle. Add `KIDS_PHONE_DIRECTORY_TEST=1` to the pairing command.
+
+The first phone submits a national number. Verify that the phone records a pending contact with no texting grant, the sibling has no entry and the parent sees the normalized request. After private approval through the Home Assistant WebSocket, the first Agent must receive the decision through its background contact listener without an explicit sync. The remaining checks request sync on both phones to verify a country change, sharing with the family, removal, retained rights for an unrelated number and fresh app reports on the next exchange.
+
+To check the entry screen separately, use an ordinary KidsPair emulator with no account or pairing. Run `OfflineTest` once on a fresh Agent, then run `ContactPrivacyTest#countryChangeDuringContactEntry` with `-e contactDraft yes`. The test changes the home country during entry, clears the number to pick up the new region, then changes it again before saving. It checks the queued international destination without contacting a server or sending SMS. Discard the emulator afterward.
 
 ## Shared policy delivery
 

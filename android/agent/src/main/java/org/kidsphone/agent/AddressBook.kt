@@ -63,9 +63,18 @@ internal fun AddressBook(access:JSONObject?, country:String?, raw:String?, queue
 
 @Composable
 internal fun ContactNumberField(raw:String, country:String?, change:(String)->Unit):String? {
-    val number=remember(raw,country) { ContactNumber.normalize(raw,country) }
+    // A background sync can change the family country while the child is typing.
+    // Keep the original interpretation until the child starts a new number.
+    var draftCountry by remember { mutableStateOf(country) }
+    val region=if(raw.isBlank())country else draftCountry
+    val number=remember(raw,region) { ContactNumber.normalize(raw,region) }
     var focused by remember { mutableStateOf(false) }
-    OutlinedTextField(raw,{if(it.length<=32)change(it)},singleLine=true,
+    OutlinedTextField(raw,{
+        if(it.length<=32){
+            if(raw.isBlank())draftCountry=country
+            change(it)
+        }
+    },singleLine=true,
         modifier=Modifier.onFocusChanged {
             if(focused && !it.isFocused && number!=null) change(ContactNumber.display(number))
             focused=it.isFocused
@@ -73,12 +82,15 @@ internal fun ContactNumberField(raw:String, country:String?, change:(String)->Un
         keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),
         label={Text("Phone number")},
         isError=!focused && raw.isNotBlank() && number==null,
-        supportingText={
+        supportingText={ androidx.compose.foundation.layout.Column {
             Text(when {
                 number!=null -> ContactNumber.display(number)
                 !focused && raw.isNotBlank() -> "Check the full number, including the area code"
-                else -> ContactNumber.hint(country)
+                else -> ContactNumber.hint(region)
             })
-        })
+            if(region!=country && !raw.trim().startsWith("+")){
+                Text("Home country changed. Clear this number to use the new country.")
+            }
+        }})
     return number
 }

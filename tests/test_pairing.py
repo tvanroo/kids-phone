@@ -78,7 +78,10 @@ async def run_phase(tmp_path,phase):
 
 
 async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
-    a, b = 5586, 5588
+    ports=os.getenv("KIDS_PHONE_PAIR_PORTS","5586,5588")
+    if ports not in ("5586,5588","5590,5588","5586,5590"):
+        raise ValueError("Use two distinct dedicated KidsPair ports")
+    a,b=map(int,ports.split(","))
     relock=os.getenv("KIDS_PHONE_UPDATE_RELOCK")=="1"
     reboot_update=os.getenv("KIDS_PHONE_UPDATE_REBOOT")=="1"
     if reboot_update and (not relock or not __debug__):
@@ -158,6 +161,15 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         accounts = await adb(port, "shell", "dumpsys", "account")
         if [line.strip() for line in accounts.splitlines() if line.strip().startswith(b"Accounts:")] != [b"Accounts: 0"]:
             raise RuntimeError("Expected account-free emulator")
+
+    for port in (a,b):
+        await require_disposable(port)
+        packages=set((await adb(port,"shell","pm","list","packages","-3")).splitlines())
+        expected={b"package:org.kidsphone.agent",b"package:org.kidsphone.agent.test"}
+        allowed=expected|{b"package:org.kidsphone.launcher",b"package:org.kidsphone.launcher.test",
+                          b"package:org.example.kidsfixture"}
+        if not expected<=packages<=allowed:
+            raise RuntimeError("Use dedicated KidsPair emulators with only the test packages")
 
     async def replace_pair(port):
         # The Android installer approval path has a separate test.
@@ -433,6 +445,54 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         await disconnect(a,"tcp:18464")
         await step(a,"sync",expected=40)
         await step(b, "sync", expected=20)
+        if os.getenv("KIDS_PHONE_DIRECTORY_TEST")=="1":
+            async def directory(action,**fields):
+                await admin("directory",action=action,expectedRevision=(await admin("read"))["revision"],**fields)
+
+            async def check_books(country,personal=False,shared=False):
+                await asyncio.gather(step(a,"directoryCheck",country=country,approved=personal or shared),
+                                     step(b,"directoryCheck",country=country,approved=shared))
+
+            await directory("country",country="US")
+            await check_books("US")
+            submit=asyncio.create_task(step(a,"directorySubmit"))
+            try:
+                for _ in range(80):
+                    if submit.done():
+                        await submit
+                        raise RuntimeError("Contact step finished before approval")
+                    if f"pending-{run}".encode() in (await adb(a,"shell","run-as","org.kidsphone.agent","ls","cache")).splitlines():
+                        break
+                    await asyncio.sleep(.25)
+                else:
+                    raise RuntimeError("Phone did not confirm pending contact")
+                snapshot=await admin("read")
+                request,item=next(iter(snapshot["suggestions"].items()))
+                assert item==dict(name="Example",number="+1"+"2025550191",address="Sample Street",child="A")
+                await step(b,"directoryCheck",country="US",approved=False)
+                await directory("save",request=request,family=False,groups=["Friends"],**item)
+                await submit
+            finally:
+                await asyncio.gather(submit,return_exceptions=True)
+            await check_books("US",personal=True)
+            snapshot=await admin("read")
+            assert not snapshot["suggestions"]
+            entry,=snapshot["directory"]["entries"]
+            await directory("country",country="GB")
+            await check_books("GB",personal=True)
+            await directory("save",id=entry["id"],family=True,groups=["Friends"],**item)
+            await check_books("GB",shared=True)
+            await directory("remove",child="A",id=entry["id"])
+            await check_books("GB")
+            # Each phone reports its prior revision on the request that downloads the removal.
+            pending=await admin("read")
+            for device in devices.values():
+                status=pending["devices"][device]["status"]
+                assert status["revision"]<pending["revision"] and "apps" not in status
+            await asyncio.gather(step(a,"sync",expected=40),step(b,"sync",expected=20))
+            applied=await admin("read")
+            for device in devices.values():
+                assert applied["devices"][device]["status"]["revision"]==applied["revision"]
         if os.getenv("KIDS_PHONE_ACCOUNT_TEST")=="1":
             await step(b,"sync",expected=20)
             phone=devices["B"]

@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Keep the original country while a child types a contact or temporary texting request. Clearing the number picks up the new family setting.
+
 * Restore the Messages button when Home starts before the first unlock after reboot.
 * Exercise restricted and approved SMS delivery with the child inbox open in Device Owner lock task, followed by timed parent review and sender reapproval.
 

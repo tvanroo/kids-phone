@@ -1,5 +1,11 @@
 # Acceptance matrix
 
+## Two-phone directory approval
+
+Two ordinary Android 16 emulators paired with one isolated Home Assistant instance. The first Agent submitted a local number and recorded the contact as pending without a texting grant. The sibling had no entry. The first Agent received private approval through its contact listener without another manual sync. Explicit checks on both phones then covered a home country change, promotion to the family list, removal and retention of the original unrelated approval. The next phone reports confirmed the updated policy revision.
+
+A separate offline test used the Android contact form. It preserved the original US destination through a change to the UK, picked up the UK setting after clearing the field and queued the UK number after another change to the US. This checks the local form and the [two-phone workflow](docs/validation.md#contact-approval-across-two-phones) separately. It does not measure background delivery while Android is idle.
+
 ## Locked inbox across restart
 
 On Android 12 and 16, managed Home originally lost Messages after reboot even though the SMS role and both read and seen rows survived. Recreating the activity after unlock brought it back. With the Launcher’s [post-unlock capability check](docs/validation.md#sms-delivery-while-the-child-inbox-is-locked), both emulators displayed Messages after restart. The restricted row was available for timed parent review. Removing and reapproving the other sender left the child inbox empty. A new message from that sender appeared with Reply and both old rows stayed hidden.

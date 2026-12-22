@@ -538,6 +538,51 @@ class PairingTest {
                         c.accountExchange(start,command.put("step","cancelled"))
                     } finally { c.session(0) }
                 }
+                "directoryCheck","directorySubmit" -> {
+                    // Preserve this instrumentation run's private preferences in the
+                    // background contact waiter, just as the application does on device.
+                    val app=object:ContextWrapper(c) {
+                        override fun getApplicationContext():android.content.Context=this
+                    }
+                    val original="+1"+"2025550100"
+                    val number="+1"+"2025550191"
+                    val previous=c.smsPeriods().getLong(original)
+                    fun entry():JSONObject? {
+                        val rows=org.json.JSONArray(requireNotNull(app.visibleDirectory(app.policy())))
+                        return (0 until rows.length()).map { rows.getJSONObject(it) }
+                            .singleOrNull { it.getString("number")==number }
+                    }
+                    if(op=="directorySubmit"){
+                        val country=prefs.getString("contactCountry",null)
+                        check(country=="US" && entry()==null)
+                        val normalized=org.kidsphone.ContactNumber.normalize("(202) 555-0191",country)
+                        check(normalized==number)
+                        val contact=JSONObject().put("name","Example").put("number",normalized).put("address","Sample Street")
+                        check(prefs.edit().putString("outgoingContact",contact.toString()).commit())
+                        check(app.sync().startsWith("Received policy"))
+                        check(!prefs.contains("outgoingContact") && entry()?.optBoolean("pending")==true)
+                        check(!app.smsPeriods().has(number))
+                        val marker=app.cacheDir.resolve("pending-$run")
+                        try {
+                            check(marker.createNewFile())
+                            val end=android.os.SystemClock.elapsedRealtime()+45000
+                            // No manual sync after submission. The pending-contact
+                            // waiter must observe the parent's decision over TLS.
+                            while(entry()?.optBoolean("pending")!=false || !app.smsPeriods().has(number)){
+                                check(android.os.SystemClock.elapsedRealtime()<end)
+                                Thread.sleep(200)
+                            }
+                            check(entry()?.getString("address")=="Sample Street")
+                        } finally { marker.delete() }
+                    }else{
+                        check(app.sync().startsWith("Received policy"))
+                        check(prefs.getString("contactCountry",null)==fixture.getString("country"))
+                        val approved=fixture.getBoolean("approved")
+                        check((entry()!=null)==approved && app.smsPeriods().has(number)==approved)
+                        if(approved)check(entry()?.getString("name")=="Example" && !entry()!!.optBoolean("pending"))
+                    }
+                    check(app.smsPeriods().getLong(original)==previous)
+                }
                 "sync" -> {
                     check(c.sync().startsWith("Received policy"))
                     check(c.policy().getInt("weekday")==fixture.getInt("expected"))
