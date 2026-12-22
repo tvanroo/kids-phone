@@ -29,6 +29,7 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
 
 class Home:ComponentActivity(){
+    internal var dark by mutableStateOf(false)
     private var page by mutableStateOf("Home")
     private var state by mutableStateOf(Snapshot())
     private var lines by mutableStateOf(emptyList<String>())
@@ -53,7 +54,9 @@ class Home:ComponentActivity(){
     }
     private fun refresh(){
         val next=if(getSystemService(android.os.UserManager::class.java).isUserUnlocked) snapshot() else Snapshot()
-        if(next.parent!=state.parent || next.periods.toString()!=state.periods.toString() ||
+        if(next.settings.optString("currentPeriod")!=state.settings.optString("currentPeriod") ||
+            next.settings.optLong("revision")!=state.settings.optLong("revision") ||
+            next.parent!=state.parent || next.periods.toString()!=state.periods.toString() ||
             ((page=="Contacts" || page=="Calendar") && !canRead(page)) ||
             (page=="Messages" && (!hasSmsRole() || !next.sameMessageAccess(state) || !next.texting.read))){
             closeView()
@@ -94,11 +97,12 @@ class Home:ComponentActivity(){
     private fun readView(name:String,expected:Snapshot):List<String> = when(name) {
         "Messages" -> messages(expected)
         "Contacts" -> contactRows()
-        "Calendar" -> calendarRows()
+        "Calendar" -> calendarRows(if(expected.parent)null else expected.settings.optJSONObject("calendarRules"))
         else -> emptyList()
     }
     override fun onCreate(b:Bundle?){
         super.onCreate(b)
+        dark=getSharedPreferences("appearance",0).getBoolean("dark",false)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val roles=getSystemService(RoleManager::class.java)
         setContent {
@@ -199,7 +203,7 @@ class Home:ComponentActivity(){
                     delay(if(title=="Messages")2000 else 30000)
                 }
             }
-            MaterialTheme(colorScheme=lightColorScheme(primary=Color(0xff155a51),background=Color(0xfff4f6ef))){
+            MaterialTheme(colorScheme=if(dark)darkColorScheme() else lightColorScheme(primary=Color(0xff155a51),background=Color(0xfff4f6ef))){
                 Surface(modifier=Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
                     Column(Modifier.systemBarsPadding().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement=Arrangement.spacedBy(12.dp)){
                         Text(if(state.parent)"PARENT MODE" else "KIDS PHONE",letterSpacing=2.sp)
@@ -208,6 +212,7 @@ class Home:ComponentActivity(){
                             if(state.settings.has("boundary")) Text("School rules use this phone’s location when available")
                             Button(onClick={runCatching{startActivity(Intent(Intent.ACTION_DIAL))}.onFailure{notice="Dialer unavailable"}},modifier=Modifier.fillMaxWidth().height(68.dp)){Text("Phone",fontSize=22.sp)}
                             listOf("Messages","Contacts","Calendar").forEach { item->
+                                if(item=="Calendar" && !state.parent && state.settings.optJSONObject("calendarRules")?.length()==0)return@forEach
                                 if(item=="Messages" && !state.texting.read)return@forEach
                                 OutlinedButton(modifier=Modifier.fillMaxWidth().height(58.dp),shape=RoundedCornerShape(18.dp),
                                     onClick={
@@ -235,6 +240,7 @@ class Home:ComponentActivity(){
                                 }.getOrDefault(target)
                                 if(left>0) Text("$label paused by family automation · "+((left+59999)/60000)+" min left")
                             }
+                            if(!state.parent)ChildTools(state.settings)
                             visible.forEach{pkg->
                                 if(!state.settings.permitsApp(pkg))return@forEach
                                 val app=packageManager.getLaunchIntentForPackage(pkg)

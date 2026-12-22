@@ -269,7 +269,7 @@ class Main:ComponentActivity(){
                     if(intent.getBooleanExtra("showContacts",false) && pref.contains("policy") && !active()){
                         val current=policy()
                         val access=if(current.has("textPlan"))runCatching { textAccess(current) }.getOrDefault(org.json.JSONObject()) else null
-                        AddressBook(access,pref.getString("contactCountry",null),pref.getString("addressBook",null),pref.getString("outgoingContact",null),busy,
+                        AddressBook(access,pref.getString("contactCountry",null),visibleDirectory(current),pref.getString("outgoingContact",null),busy,
                             onBack={ finish() }, onSync={ task { sync() } }, onSave={ contact ->
                                 task {
                                     synchronized(transportLock) {

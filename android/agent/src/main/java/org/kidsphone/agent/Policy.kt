@@ -83,7 +83,8 @@ private fun Context.saveSession(minutes:Int,offline:Boolean) {
     }
     if(minutes==0 && installPrefs().contains("platformSession")) runCatching { reconcilePlatform() }
 }
-fun Context.policy()=JSONObject(prefs().getString("policy","{}")!!)
+private fun Context.rawPolicy()=JSONObject(prefs().getString("policy","{}")!!)
+fun Context.policy()=rawPolicy().projectStudio(prefs().getString("studio",null)?.let { JSONObject(it) })
 fun randomHex(bytes:Int)=ByteArray(bytes).also { SecureRandom().nextBytes(it) }.joinToString(""){"%02x".format(it)}
 
 class PolicyProvider:ContentProvider(){
@@ -109,7 +110,7 @@ class PolicyProvider:ContentProvider(){
             }
             putBoolean("owner",c.owner())
             val saved=c.prefs().getString("policy","{}")
-            val current=JSONObject(requireNotNull(saved))
+            val current=c.policy()
             c.prefs().getString("boundary",null)?.let { current.put("boundary",JSONObject(it)) }
             if(c.prefs().contains("addressBook"))current.put("localDirectory",true)
             c.attachSchedule(current)
@@ -122,7 +123,7 @@ class PolicyProvider:ContentProvider(){
             }
             if(!getBoolean("parent") && current.optBoolean("localDirectory")){
                 val names=JSONObject()
-                val rows=JSONArray(c.prefs().getString("addressBook","[]"))
+                val rows=JSONArray(c.visibleDirectory(current) ?: "[]")
                 for(i in 0 until rows.length()){
                     val row=rows.getJSONObject(i)
                     if(!row.optBoolean("pending"))names.put(row.getString("number"),row.getString("name"))
@@ -169,7 +170,7 @@ private fun Context.receiveCapabilityChange(old:JSONObject, next:JSONObject):Boo
     val numbers=p.getJSONArray("numbers")
     val next=(0 until numbers.length()).map { numbers.getString(it) }.toSet()
     require(next.all { it.matches(Regex("""\+[1-9][0-9]{7,14}""")) })
-    val cached=policy()
+    val cached=rawPolicy()
     val previousRev=cached.optLong("revision",0)
     if(rev==previousRev) require(cached.toString()==p.toString() || receiveCapabilityChange(cached,p))
     val periods=if(p.has("approvalPeriods")) {
@@ -191,6 +192,11 @@ private fun Context.receiveCapabilityChange(old:JSONObject, next:JSONObject):Boo
     val visiblePeriods=if(p.textingMode().read) periods else JSONObject()
     val edit=prefs().edit().putString("policy",p.toString()).putString("periods",visiblePeriods.toString())
         .putString("boundary",boundary?.toString())
+    if(response!=null){
+        val studio=response.optJSONObject("studio")
+        if(studio!=null)JSONObject(p.toString()).projectStudio(studio)
+        if(studio!=null || rev!=previousRev)edit.putString("studio",studio?.toString())
+    }
     if(response!=null)edit.putString("textBoundaries",response.optJSONObject("textBoundaries")?.toString())
     if(response?.has("addressBook")==true) {
         val contacts=response.optJSONArray("addressBook")

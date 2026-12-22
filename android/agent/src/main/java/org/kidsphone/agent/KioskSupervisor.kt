@@ -66,8 +66,11 @@ class KioskSupervisor internal constructor(
     }
 
     private fun packages(): Set<String> {
-        val apps = c.policy().optJSONObject("apps") ?: return emptySet()
-        return apps.keys().asSequence().filter { apps.optString(it)=="allow" && !c.parentOnly(it) }.toSet()
+        val policy=c.policy()
+        val apps = policy.optJSONObject("apps") ?: return emptySet()
+        val prepared=policy.optJSONArray("scheduledApps")
+        val scheduled=if(prepared==null)emptySet() else (0 until prepared.length()).map { prepared.getString(it) }.toSet()
+        return apps.keys().asSequence().filter { (apps.optString(it)=="allow" || it in scheduled) && !c.parentOnly(it) }.toSet()
     }
 
     private fun base(): Set<String> {
@@ -254,6 +257,7 @@ class KioskSupervisor internal constructor(
                 dpm.setLockTaskPackages(admin,desired.toTypedArray())
                 check(dpm.getLockTaskPackages(admin).toSet()==desired)
             }
+            if(!parent && prefs.contains("studio"))checkAgain(15000L)
             val rules=c.policy().optJSONObject("apps") ?: JSONObject()
             val blocked=if(c.active()) emptySet() else
                 rules.keys().asSequence().filter { rules.optString(it)=="block" }.toSet()

@@ -37,9 +37,14 @@ internal fun Context.contactState():ContactState? {
 // Use a separate range above all server epochs, keyed to this phone's random request.
 @Synchronized internal fun Context.smsPeriods():JSONObject {
     // Older launchers interpret every readable period as permission to send.
-    val mode=policy().textingMode()
+    val resolved=policy()
+    val mode=resolved.textingMode()
     if(!mode.read || (!mode.send && !supportsTextingModes()))return JSONObject()
     val result=JSONObject(prefs().getString("periods","{}")!!)
+    resolved.optJSONObject("contactAudience")?.let { audience ->
+        for(number in result.keys().asSequence().toList()) if(!audience.has(number))result.remove(number)
+        return result
+    }
     val state=contactState()?.takeIf { it.granted } ?: return result
     if(!result.has(state.number)) result.put(state.number,(1L shl 52) or state.id.take(13).toLong(16))
     return result
