@@ -4,7 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
-import android.view.WindowManager
+import org.kidsphone.protectFamilyScreen
 import android.widget.Button
 import android.widget.LinearLayout
 
@@ -54,7 +54,7 @@ class KioskBase:Activity() {
         super.onCreate(saved)
         releaseParent(intent)
         if(isFinishing) return
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.protectFamilyScreen()
         setContentView(LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             gravity=Gravity.CENTER

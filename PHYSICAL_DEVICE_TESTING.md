@@ -1,5 +1,7 @@
 # Supervised phone acceptance
 
+**Floating windows.** During an authorized pilot, if a non-sensitive floating control already exists, check whether it disappears over Kids Phone and returns after leaving it. Record its type, Android version and any effect on the dialer or accessibility controls. Skip if unavailable. Never install the emulator marker on a real phone.
+
 **First unlock after a secure reboot.** In a supervised managed pilot, confirm the Android lock screen protects the phone before the first unlock. Enter the device credential privately. Require Kids Phone Home in lock task immediately after unlock, no stock launcher or Settings exposure, no parent session and the dialer available. Stop the handoff if any check fails. The [emulator observation](docs/validation.md#observe-secure-boot-before-the-first-unlock) covers the state before credential entry.
 
 **No physical phone has been accepted at this baseline.** This guide is for an adult testing a dedicated spare after the emulator and recovery gates pass. Obtain explicit permission before any real-device changes. A phone used for family communications must stay out of the pilot.

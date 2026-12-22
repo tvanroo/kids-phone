@@ -90,6 +90,9 @@ def inspect_apk(path, module, version, variant="standard"):
     require(fields.get("name") == VARIANTS[variant] + "." + module, "Unexpected Android app ID")
     require(fields.get("versionName") == version + "-dev", "Incompatible preview versions")
     require("application-debuggable" in badging.splitlines(), "Expected a debug APK")
+    permissions = set(re.findall(r"^uses-permission(?:-sdk-\d+)?: name='([^']+)'", badging, re.M))
+    require("android.permission.HIDE_OVERLAY_WINDOWS" in permissions, "Missing overlay protection")
+    require("android.permission.SYSTEM_ALERT_WINDOW" not in permissions, "Unexpected overlay access")
     if variant!="standard":
         xml = sdk_tool("aapt2","dump","xmltree",path,"--file","AndroidManifest.xml")
         # Package visibility queries can also mention HOME or SENDTO. Only inspect the app subtree.

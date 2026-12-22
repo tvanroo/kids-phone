@@ -39,3 +39,5 @@ rootProject.name = "KidsPhone"
 include(":agent", ":launcher")
 // Instrumentation input only. Never included in preview or release packages.
 if (providers.gradleProperty("withInstallFixture").isPresent) include(":fixture")
+// A non-interactive visibility marker for disposable emulators only.
+if (providers.gradleProperty("withWindowMarker").isPresent) include(":overlaytest")

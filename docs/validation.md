@@ -852,3 +852,18 @@ adb -s emulator-5586 shell am instrument -w -e suspensionUi yes -e class 'org.ki
 ```
 
 Expect one passing test. Android suspends the fixture outside the Agent's tracking while it remains on the lock task allowlist. Home must stay visible without the shortcut for three seconds. After restoration the shortcut must open the fixture in kids mode. Discard the emulator afterward.
+
+## Check floating window protection
+
+Use a fresh disposable KidsPair API 36 emulator on port 5588 with no accounts, owners, personal data or other third-party packages. Verify the target before installing anything. Build from the repository root with the project Gradle version.
+
+```sh
+gradle -p android -PwithWindowMarker assembleDebug :launcher:assembleDebugAndroidTest
+adb -s emulator-5588 install android/agent/build/outputs/apk/debug/agent-debug.apk
+adb -s emulator-5588 install android/launcher/build/outputs/apk/debug/launcher-debug.apk
+adb -s emulator-5588 install android/launcher/build/outputs/apk/androidTest/debug/launcher-debug-androidTest.apk
+adb -s emulator-5588 install android/overlaytest/build/outputs/apk/debug/overlaytest-debug.apk
+python3 scripts/check_private_windows.py --disposable
+```
+
+Keep the emulator unlocked and awake. The check temporarily allows a non-interactive marker to draw over other apps. It observes WindowManager while the signed Launcher test repeatedly returns the fallback task to the foreground until Home retries stop. Expect a visible marker, three forced-hidden observations, a visible marker again and a continuity check. A missing marker fails the check. The script resets marker access and stops the fixture on exit. Discard the disposable emulator after testing, including after an interruption. No screenshots or message content are required.

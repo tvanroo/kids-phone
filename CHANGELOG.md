@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Hide third-party floating windows over the Agent, Launcher and kiosk fallback. Verify both preview APKs request overlay protection and reject draw-over access.
+
 * Let parents withdraw a recent parent mode approval in either dashboard. Refresh Home Assistant requests during edits and respect zone permissions in live school reports.
 
 * Keep kids mode active when an online approval check loses focus or pauses. Let hosted parents set separate online and offline session timers per child and restore profile defaults.

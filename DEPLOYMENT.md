@@ -1,5 +1,7 @@
 # Deploying a Kids Phone development preview
 
+Use the two verified app packages. Neither app needs permission to draw over other apps. The optional window marker and instrumentation packages are for [emulator validation](docs/validation.md#check-floating-window-protection) only.
+
 Use a disposable emulator with no SIM or personal account and a separate, disposable Home Assistant instance. Never expose this build publicly or depend on it for a child's safety. Production deployment, enrollment of a real device and distribution of a production release require separate approval.
 
 Update both apps together. The current preview pauses [screen time](ROADMAP.md#deferred-feature--screen-time) without removing saved quotas. Older builds can still apply them. After pairing and syncing both current apps, test the [optional automation examples](docs/automation.md) in the disposable instance. Keep the examples disabled during upgrades and rollback. Cancel outstanding profile switches and rewards, disable pause rules and sync each phone before changing versions.

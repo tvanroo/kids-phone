@@ -1,5 +1,7 @@
 # Security and privacy
 
+The Agent, Home and recovery activity use secure windows and [Android overlay suppression](https://developer.android.com/privacy-and-security/risks/tapjacking) before drawing their controls. This limits third-party floating windows over these activities. Review trusted keyboards, accessibility services, system UI and other allowed apps separately. The test-only window marker has a separate package and must stay on disposable emulators.
+
 This is experimental software. Use disposable emulators and synthetic households. Keep all test services isolated. Never expose the development endpoint to the internet or depend on this build for child safety, emergency access or data retention.
 
 ## Temporary texting overrides

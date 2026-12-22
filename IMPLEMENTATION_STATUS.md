@@ -1,5 +1,7 @@
 # Implementation checklist
 
+[Floating window protection](TEST_MATRIX.md#overlay-protection) passed on an ordinary API 36 emulator. All four preview variants passed package checks. Repeat on Android 12 and supervised target devices.
+
 [Approval withdrawal](TEST_MATRIX.md#withdraw-parent-approval) blocks subsequent checks in both editions. A card represents a recent approval, not confirmation of an active session.
 
 [Foreground approval](TEST_MATRIX.md#foreground-parent-approval) and child-specific online and offline timers passed the isolated hosted checks. Verify physical interruption, handoff and timing before family use.

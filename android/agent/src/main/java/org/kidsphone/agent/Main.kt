@@ -3,7 +3,7 @@ package org.kidsphone.agent
 import org.kidsphone.schoolAccess
 import android.content.*
 import android.os.*
-import android.view.WindowManager
+import org.kidsphone.protectFamilyScreen
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.compose.foundation.*
@@ -220,7 +220,7 @@ class Main:ComponentActivity(){
     }
     override fun onCreate(b:Bundle?){
         super.onCreate(b)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.protectFamilyScreen()
         val pref=prefs()
         pref.registerOnSharedPreferenceChangeListener(sessionListener)
         ensurePeriodicSync()

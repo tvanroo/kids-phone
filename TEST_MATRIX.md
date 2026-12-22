@@ -1,5 +1,9 @@
 # Acceptance matrix
 
+## Overlay protection
+
+A disposable Android 16 emulator showed one continuous non-interactive test marker before and after the Agent, Home and kiosk fallback. WindowManager reported the secure flag, overlay suppression and a forced-hidden marker surface on each focused screen. The test restored the marker app operation. [Repeat the check](docs/validation.md#check-floating-window-protection) on other supported system images. The ordinary installation held no management roles. Manufacturer windows, keyboards and accessibility services need separate review.
+
 ## Withdraw parent approval
 
 Approve a request while holding the phone. Before checking it on the phone, withdraw from the dashboard. The next check must report expiry and leave kids mode active. Verify that a viewer cannot withdraw and that a stale action cannot affect a different child, phone, deadline or duration. A withdrawal cannot close a session that has already started.

@@ -12,7 +12,7 @@ import org.kidsphone.availableApps
 import android.os.Bundle
 import android.provider.CalendarContract
 import android.provider.ContactsContract
-import android.view.WindowManager
+import org.kidsphone.protectFamilyScreen
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts
@@ -155,7 +155,7 @@ class Home:ComponentActivity(){
     }
     override fun onCreate(b:Bundle?){
         super.onCreate(b)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.protectFamilyScreen()
         val roles=getSystemService(RoleManager::class.java)
         // Side-by-side test builds deliberately omit some role handlers.
         val homeCapable=roles.isRoleAvailable(RoleManager.ROLE_HOME) &&

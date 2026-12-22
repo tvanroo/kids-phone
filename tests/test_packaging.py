@@ -76,7 +76,7 @@ def test_reject_invalid_apks(error, monkeypatch):
         app = "org.example.other" if error == "wrong.package" else "org.kidsphone.agent"
         version = "1.1.0-dev" if error == "wrong.version" else "1.0.0-dev"
         debug = "" if error == "release" else "application-debuggable"
-        return f"package: name='{app}' versionCode='1' versionName='{version}'\n{debug}\n"
+        return f"package: name='{app}' versionCode='1' versionName='{version}'\n{debug}\nuses-permission: name='android.permission.HIDE_OVERLAY_WINDOWS'\n"
     monkeypatch.setattr(pkg, "sdk_tool", sdk)
     with pytest.raises(pkg.PackageError):
         pkg.inspect_apk(Path("agent.apk"), "agent", "1.0.0")
@@ -96,7 +96,7 @@ def test_variant_identity_and_roles(monkeypatch, variant, module):
             return "V2 Signer: certificate SHA-256 digest: " + "a"*64
         if "xmltree" in args:
             return f"E: queries {home} E: application (line=1) {marker}"
-        return f"package: name='{app_id}' versionCode='1' versionName='1.0.0-dev'\napplication-debuggable\n"
+        return f"package: name='{app_id}' versionCode='1' versionName='1.0.0-dev'\napplication-debuggable\nuses-permission: name='android.permission.HIDE_OVERLAY_WINDOWS'\n"
 
     monkeypatch.setattr(pkg,"sdk_tool",sdk)
     path=Path("test.apk")
@@ -123,7 +123,7 @@ def test_sms_requires_opt_in_and_complete_handlers(monkeypatch):
             return "Signer #1 certificate SHA-256 digest: "+"a"*64
         if "xmltree" in args:
             return "E: application (line=1) "+" ".join(f'"{t}"' for t in manifest)
-        return f"package: name='{app_id}' versionCode='1' versionName='1.0.0-dev'\napplication-debuggable\n"
+        return f"package: name='{app_id}' versionCode='1' versionName='1.0.0-dev'\napplication-debuggable\nuses-permission: name='android.permission.HIDE_OVERLAY_WINDOWS'\n"
 
     monkeypatch.setattr(pkg,"sdk_tool",sdk)
     args=(Path("test.apk"),"launcher","1.0.0")
@@ -139,3 +139,15 @@ def test_sms_requires_opt_in_and_complete_handlers(monkeypatch):
         manifest=tokens+["android.permission."+extra]
         with pytest.raises(pkg.PackageError):
             pkg.inspect_apk(*args,"stage-sms")
+
+
+@pytest.mark.parametrize("module", ["agent","launcher"])
+def test_preview_blocks_missing_protection_and_test_marker_access(monkeypatch, module):
+    header = f"package: name='org.kidsphone.{module}' versionName='1.0.0-dev'\napplication-debuggable\n"
+    monkeypatch.setattr(pkg, "sdk_tool", lambda *args: header)
+    with pytest.raises(pkg.PackageError, match="Missing overlay protection"):
+        pkg.inspect_apk(Path("test.apk"),module,"1.0.0")
+    header += "uses-permission: name='android.permission.HIDE_OVERLAY_WINDOWS'\n"
+    header += "uses-permission: name='android.permission.SYSTEM_ALERT_WINDOW'\n"
+    with pytest.raises(pkg.PackageError, match="Unexpected overlay access"):
+        pkg.inspect_apk(Path("test.apk"),module,"1.0.0")
