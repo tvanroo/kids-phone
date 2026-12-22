@@ -916,6 +916,21 @@ class PairingTest {
                     check(saved==c.policy().toString() && original==prefs.getString("id",null))
                     check(prefs.contains("proof") && !c.active())
                 }
+                "hostedGroup" -> {
+                    check(c.sync().startsWith("Received policy"))
+                    val policy=c.policy()
+                    val number=policy.getJSONArray("numbers").getString(0)
+                    val audience=policy.getJSONObject("contactAudience")
+                    val included=fixture.getBoolean("included")
+                    check(audience.has(number)==included)
+                    check(c.smsPeriods(policy).has(number)==included)
+                    val directory=org.json.JSONArray(requireNotNull(c.visibleDirectory(policy)))
+                    check(directory.length()==if(included) 1 else 0)
+                    if(included)check(directory.getJSONObject(0).getString("number")==number)
+                    check(!policy.textingMode().send)
+                    check(policy.getString("texting")=="receive")
+                    check(policy.getString("currentPeriod")=="Everyday")
+                }
                 "studioSibling" -> {
                     check(c.sync().startsWith("Received policy"))
                     check(!prefs.contains("studio") && !c.policy().has("currentPeriod"))

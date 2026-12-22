@@ -81,6 +81,17 @@ async def run(db, server, ca):
             else:
                 assert "Ordinary install" in result["phones"][device]["status"]
                 assert result["phones"][device]["network"]=="ordinary"
+            result=command("addGroup",name="Team")
+            result=command("policy",kind="contacts",item=dict(name="Practice",value=["Team"]))
+            policy,=[key for key,item in result["studio"]["policies"]["contacts"].items()
+                     if item["name"]=="Practice"]
+            result=command("assign",child="Demo",rows={"everyday":{"contacts":policy,"messages":"1"}})
+            for groups in (["Team","Friends"],["Friends"],["Team"]):
+                result=command("groups",child="Demo",id=result["contacts"][0]["id"],groups=groups)
+                await step(port,"hostedGroup",included="Team" in groups)
+                result=command("read")
+                assert set(result["phones"])=={device}
+            print("PASS custom contact group grant, removal and reapproval with receive-only messaging")
             accounts.append(device)
         assert len(set(accounts)) == 2
         print("PASS two hosted household QR enrollments, confirmations and policy reports over TLS")
