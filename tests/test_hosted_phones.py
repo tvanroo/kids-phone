@@ -336,6 +336,26 @@ def test_hosted_parent_access_boundary(tmp_path):
         call("parentAccess",parent,**decision)
     call("remove",name="parent")
     assert sync(db,device,proof,body,now)["decision"]["state"]=="expired"
+    body,decision=request(key)
+    call("parentAccess",**dict(decision,minutes=5))
+    for bad in [True,0,-1,1441,"5",2.5]:
+        with pytest.raises(ValueError):
+            call("rules",child="Demo",changes={"onlineMinutes":bad})
+    limits=dict(onlineMinutes=3,offlineMinutes=7)
+    with pytest.raises(ValueError):
+        call("rules",viewer,child="Demo",changes=limits)
+    state=call("rules",child="Demo",changes=limits)
+    view=call("read",viewer)
+    assert not set(limits).intersection(view["children"]["Demo"]["overrides"])
+    assert "parentDefaults" not in view["rules"]["Demo"]
+    wire=sync(db,device,proof,body,now)
+    assert wire["decision"]["state"]=="expired"
+    assert all(wire["policy"][k]==v for k,v in limits.items())
+    state=call("rules",child="Demo",changes=dict.fromkeys(limits))
+    assert not set(limits).intersection(state["children"]["Demo"]["overrides"])
+    wire=sync(db,device,proof,body,now)
+    assert wire["decision"]["state"]=="expired"
+    assert all(wire["policy"][k]==15 for k in limits)
 
     body,decision=request(key)
     for _ in range(5):

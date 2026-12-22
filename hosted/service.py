@@ -159,9 +159,16 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                     child = home["children"][data["child"]]
                     changes = data["changes"]
                     require(type(changes) is dict and changes and
-                            set(changes) <= {"apps","texting","weekdayStart","weekendStart","end"})
+                            set(changes) <= {"apps","texting","weekdayStart","weekendStart","end",
+                                             "onlineMinutes","offlineMinutes"})
                     require(type(changes.get("apps",{})) is dict)
                     overrides = {**child["overrides"],**changes}
+                    for key in ("onlineMinutes","offlineMinutes"):
+                        if key in changes:
+                            if changes[key] is None:
+                                overrides.pop(key)
+                            else:
+                                require(type(changes[key]) is int and 1<=changes[key]<=1440)
                     engine.admin("owner","child",dict(name=data["child"],profile=child["profile"],overrides=overrides))
                 elif op == "country":
                     engine.admin("owner","directory",dict(action="country",country=data["country"],
@@ -204,6 +211,9 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
     rules = {child:{field:values.get("overrides",{}).get(field,home["profiles"][values["profile"]][field])
                     for field in ("apps","texting","weekdayStart","weekendStart","end","dns","vpn")}
              for child,values in home["children"].items()}
+    for child, values in home["children"].items():
+        profile = home["profiles"][values["profile"]]
+        rules[child]["parentDefaults"] = {key:profile[key] for key in ("onlineMinutes","offlineMinutes")}
     can_restore = empty_for_restore(state)
     pending = phones.unlocks(home) if actor in parents and plan and active(plan,now) else {}
     return dict(unlocks=pending,studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,

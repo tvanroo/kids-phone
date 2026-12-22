@@ -44,15 +44,21 @@ The browser-only preview deliberately disables enrollment. The TLS harness enabl
 1. Hold the phone and select **Request parent access** in the Agent. Keep the phone with you.
 2. In **Family**, match the child and the last six characters of the phone ID. Select **Review parent access**. If the console has an unsaved form, save it first and select **Refresh status**.
 3. Choose a duration within the phone’s policy limit and enter your own account passphrase. Select **Allow parent mode**. Use **Decline parent access** if you did not initiate the request.
-4. Tap **Check approval** on that phone within two minutes of requesting. The timed parent session starts on the phone. Select **Return to kids mode** and confirm the lock before handing it back.
+4. Tap **Check approval** on that phone within two minutes of requesting. Stay on the approval screen until the check finishes. If the screen locks or another window interrupts it, check again while holding the phone. The timed parent session starts on the phone. Select **Return to kids mode** and confirm the lock before handing it back.
 
 The owner and invited parents can decide. Viewers cannot. Removing a parent invalidates their uncollected approvals. A session already started on an offline phone lasts until local expiry or manual exit. Offline recovery still uses the phone’s own recovery code.
+
+### Set parent session timers
+
+Under **Family → Advanced → Parent mode**, set an online maximum and an offline duration for each child. The online maximum caps the time a parent can approve. The offline duration controls access after entering the recovery PIN or password. Both start at 15 minutes on the starter profiles. Clear either field to inherit its profile value again and select **Save parent timers**. Changes apply to all phones for that child on sync.
+
+Reducing the online maximum cancels longer approvals awaiting use. Raising it again does not revive them. Sessions already open keep their original deadline. Use **Return to kids mode** before handing a phone back.
 
 ### Check both app update orders
 
 Build the candidate with `assembleDebug assembleDebugAndroidTest`. Use two fresh **ordinary** KidsPair emulators on 5586 and 5588 with no accounts or management roles. Install the earlier, compatible Agent and Launcher debug APKs on each, plus the candidate Agent instrumentation APK. Use one debug signing key for both builds. Leave the candidate APKs in the Gradle output directories.
 
-Run `PYTHONPATH=. KIDS_PHONE_UPGRADE_TEST=1 python tests/hosted_android.py` from the repo root. The test creates disposable households and recovery passwords. During an approved session it replaces the Agent first on 5586 and the Launcher first on 5588, verifies installed APK hashes and checks the pairing and recovery verifier after each replacement. Replacing only the Launcher retains the original session deadline. Replacing the Agent ends parent access immediately on the next check. It exits parent mode and verifies sync and contact policy changes. Discard both AVDs. This check covers in-place debug replacements with compatible data formats. It leaves version-code migrations, failed installs and managed kiosk continuity for separate tests.
+Run `PYTHONPATH=. KIDS_PHONE_UPGRADE_TEST=1 python tests/hosted_android.py` from the repo root. The test creates disposable households and recovery passwords. During an approved session it replaces the Agent first on 5586 and the Launcher first on 5588, verifies installed APK hashes and checks the pairing and recovery verifier after each replacement. Replacing only the Launcher retains the original session deadline. Replacing the Agent ends parent access immediately on the next check. It exits parent mode and verifies sync and contact policy changes. On the updated pair, the test interrupts an online check with window focus loss and then an activity pause. Both attempts must leave the phone locked. A new foreground check must open the approved session once. Discard both AVDs. This check covers in-place debug replacements with compatible data formats. It leaves version-code migrations, failed installs and managed kiosk continuity for separate tests.
 
 ### Reconnect and restart
 

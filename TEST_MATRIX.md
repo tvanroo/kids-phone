@@ -1,5 +1,11 @@
 # Acceptance matrix
 
+## Foreground parent approval
+
+Two ordinary KidsPair emulators upgraded from the previous preview in opposite package orders. Both kept their pairing and recovery verifier. The hosted TLS test obtained an actual approval. A request exchange alone left kids mode active. Losing and regaining focus in the submission turn and pausing and resuming the activity each discarded the check. A new uninterrupted check opened a two-minute session. Exiting prevented reuse. These deterministic callbacks do not establish behavior under a specific manufacturer's lock screen.
+
+Hosted browser tests at 360, 768 and 1280 pixels set both timers and restored the inherited values. Service tests covered viewer exclusion, invalid input, cancellation of an excessive approval after shortening the maximum, preservation of a shorter approval and no revival on a later increase.
+
 ## Live Home Assistant phone reports
 
 The isolated mobile browser received app failures, kiosk changes and an earlier policy report without a manual refresh. The expanded app list stayed open. Dashboard tests cover a missing phone, recovery hold, stale report and changed policy during an open handoff checklist. Integration tests cover permission withdrawal, filtering of SMS permissions and app observations, and independent expiry of the assigned app report after a new phone check-in.

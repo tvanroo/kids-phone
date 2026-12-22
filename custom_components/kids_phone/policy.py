@@ -307,12 +307,17 @@ def reconcile_time_requests(state, now):
     for rid, req in list(state["requests"].items()):
         kind = req["kind"]
         if kind in ("unlock", "time") and req["state"] == "approved":
-            required = {"unlock"} if kind == "unlock" else {"manage", "unlock"}
-            if not required.issubset(state["permissions"].get(req.get("issuer"), ())):
-                if kind == "unlock":
+            rights = state["permissions"].get(req.get("issuer"), ())
+            if kind == "unlock":
+                phone = state["devices"].get(req["device"])
+                if ("unlock" not in rights or not phone or not phone["confirmed"] or phone.get("rollbackDetected")
+                        or type(req.get("minutes")) is not int
+                        or not 1 <= req["minutes"] <= effective(state, phone["child"])["onlineMinutes"]):
+                    # A subsequent increase must not revive an earlier approval.
                     req.update(state="expired", minutes=0)
-                else:
-                    del state["requests"][rid]
+                continue
+            if not {"manage", "unlock"}.issubset(rights):
+                del state["requests"][rid]
                 continue
         if kind not in TIMED_REQUESTS:
             continue

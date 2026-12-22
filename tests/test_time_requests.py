@@ -146,3 +146,21 @@ def test_approval_needs_current_reviewer(household, kind, cause):
     assert "timeGrant" not in reply
     assert reply["decision"]["state"] == "expired"
     assert reply["decision"]["minutes"] == 0
+
+
+def test_shorter_parent_limit_invalidates_only_excess_approvals(household):
+    home, _, first, second = household
+    requests = []
+    for phone, minutes in ((first, 5), (second, 2)):
+        body = dict(request=token_hex(16), kind="unlock")
+        home.phone(*phone, body)
+        home.admin("parent", "decision", dict(id=body["request"], approve=True, minutes=minutes))
+        requests.append(body)
+    for limit in (2, 15):
+        home.admin("parent", "child", dict(name="Demo", profile="Young Kids",
+                                            overrides={"onlineMinutes":limit}))
+    restored = Household(json.loads(json.dumps(home.state)))
+    denied = restored.phone(*first, requests[0])["decision"]
+    assert denied["state"]=="expired" and denied["minutes"]==0
+    valid = restored.phone(*second, requests[1])["decision"]
+    assert valid["state"]=="approved" and valid["minutes"]==2

@@ -1168,14 +1168,20 @@ class PairingTest {
                     check(c.sync(request=abandoned)=="Approval request expired")
                     val id=c.beginRequest()
                     check(id!=abandoned && c.beginRequest()==id)
-                    check(c.sync(request=id)=="pending" && !c.active())
+                    val result=c.sync(request=id)
+                    check((result=="Waiting for parent approval" ||
+                        (fixture.optBoolean("upgrade") && result=="pending")) && !c.active())
                 }
                 "upgradeStart", "upgradeCheck", "upgradeEnd" -> {
                     check(reconnect && fixture.getBoolean("upgrade") && !target.owner())
                     val start=op=="upgradeStart"
                     if(start) {
                         val id=requireNotNull(c.pendingRequest())
-                        check(c.sync(request=id)=="Parent access granted")
+                        // A previous APK can accept directly. Newer builds require
+                        // a separate check. Always exercise the installed candidate below.
+                        if(c.sync(request=id)!="Parent access granted"){
+                            check(!c.active() && c.prepareParentAccess(id).invoke()=="Parent access granted")
+                        }
                     }
                     check(c.pendingRequest()==null && prefs.getBoolean("recoveryPassword",false))
                     if(start || fixture.getBoolean("beforeAgent")) {
@@ -1191,10 +1197,65 @@ class PairingTest {
                         check(!c.active() && c.sync().startsWith("Received policy"))
                     }
                 }
+                "approvalUi" -> {
+                    check(reconnect && fixture.getBoolean("upgrade") && !target.owner())
+                    val id=requireNotNull(c.pendingRequest())
+                    check(c.sync(request=id).startsWith("Approved.") && !c.active())
+                    val inst=InstrumentationRegistry.getInstrumentation()
+                    val screen=inst.startActivitySync(android.content.Intent(target,Main::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) as Main
+                    fun idle(){
+                        val deadline=android.os.SystemClock.elapsedRealtime()+30000
+                        while(true){
+                            var ready=false
+                            inst.runOnMainSync { ready=!screen.busy && screen.hasWindowFocus() }
+                            if(ready)return
+                            check(android.os.SystemClock.elapsedRealtime()<deadline)
+                            Thread.sleep(100)
+                        }
+                    }
+                    try {
+                        idle()
+                        // Interrupt in the submission turn. Even a fast TLS response
+                        // cannot finish on the main thread before the callbacks.
+                        for(action in listOf("focus","pause","accept")){
+                            var submitted=false
+                            inst.runOnMainSync {
+                                screen.checkParentAccess(id)
+                                submitted=screen.busy
+                                if(action=="focus"){
+                                    screen.onWindowFocusChanged(false)
+                                    screen.onWindowFocusChanged(true)
+                                }else if(action=="pause"){
+                                    inst.callActivityOnPause(screen)
+                                    inst.callActivityOnResume(screen)
+                                }
+                            }
+                            check(submitted)
+                            idle()
+                            check(c.active()==(action=="accept"))
+                            if(action!="accept")check(c.pendingRequest()==id)
+                        }
+                    }finally{
+                        inst.runOnMainSync { screen.finish() }
+                    }
+                    check(c.pendingRequest()==null && c.active())
+                    c.session(0)
+                    check(!c.active() && c.sync(request=id)=="Approval request expired")
+                }
+                "shortenedApproval" -> {
+                    val id=requireNotNull(c.pendingRequest())
+                    check(c.prepareParentAccess(id).invoke()=="Approval expired. Request access again.")
+                    check(!c.active() && c.pendingRequest()==null)
+                    check(c.policy().getInt("onlineMinutes")==1)
+                }
                 "accept" -> {
                     val id=requireNotNull(prefs.getString("request",null))
-                    check(c.sync(request=id)=="Parent access granted" && c.active())
+                    check(c.sync(request=id).startsWith("Approved.") && !c.active())
+                    val finish=c.prepareParentAccess(id)
+                    check(!c.active() && finish()=="Parent access granted" && c.active())
                     c.session(0)
+                    check(finish()=="Approval request expired" && !c.active())
                     check(c.sync(request=id)=="Approval request expired")
                     check(!c.active())
                 }

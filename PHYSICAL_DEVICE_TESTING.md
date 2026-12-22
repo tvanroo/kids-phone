@@ -8,6 +8,12 @@
 
 On an approved spare phone with synthetic contacts, verify the current report before disconnecting. Assign Everyday Messages Off while disconnected. Verify that the saved rules still apply offline. Restore Wi-Fi or cellular service without opening the Agent or tapping Sync. Record when the phone hides Messages and when the dashboard shows the new revision. Repeat after overnight idle and with only the secondary address reachable. Record any manual recovery separately. Keep the phone supervised until its state matches the expected policy.
 
+## Online parent access
+
+On a supervised test phone, set the online maximum to three minutes and sync. Submit a request and approve two minutes while holding the phone. Verify that a normal sync leaves kids mode active. Interrupt **Check approval** with the lock screen before the reply arrives. Unlock Android and verify kids mode is still active. Repeat with an incoming call. If the response arrived before the interruption, repeat on a slower test connection. Complete a fresh check and verify automatic return after two minutes. Confirm an old request cannot reopen parent mode.
+
+Approve a second two-minute request, reduce the maximum to one minute before checking, then check the decision. Require a new request. Restore the original limits and verify the effective policy on the phone.
+
 ## Offline parent access
 
 Keep a second authorized parent available during the test. Verify the local PIN works before activating the kiosk. After activation, unlock offline from the locked launcher. Require the agent’s Return to kids mode button without navigating the stock launcher. Press it and verify locked Home and calling access. Disconnect both management routes. Enter part of the PIN, switch apps and return. Confirm the field is empty. Submit a correct PIN and immediately interrupt it with a screen lock. If verification had not finished, returning must require a new entry. Try one incorrect PIN, confirm a countdown and verify a correct entry after the delay. Confirm the child's configured offline duration and explicit return to kids mode. Reboot during a parent session and check the first visible screen both before and after device unlock. Do not change a real phone's clock or intentionally lock out a family device.

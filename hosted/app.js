@@ -373,6 +373,30 @@ function editNetwork(child){
   el("cancelNetwork").onclick=()=>dialog.close();
   dialog.showModal();
 }
+function parentTimers(card,child,s){
+  const defaults=s.rules[child].parentDefaults;
+  const overrides=s.children[child].overrides;
+  const section=append(card,"details","");
+  const online=overrides.onlineMinutes??defaults.onlineMinutes;
+  const offline=overrides.offlineMinutes??defaults.offlineMinutes;
+  append(section,"summary","Parent mode · "+online+" min online · "+offline+" min offline");
+  const form=append(section,"form","");
+  append(form,"p","Online sets the longest session a parent can approve. Offline sets the session after a recovery PIN or password. Use 1–1440 minutes or leave blank for the profile default.");
+  for(const [key,label] of [["onlineMinutes","Online maximum"],["offlineMinutes","Offline duration"]]){
+    const field=append(form,"label",label+" (minutes)");
+    const input=append(field,"input","");
+    Object.assign(input,{name:key,type:"number",min:"1",max:"1440",step:"1",
+      placeholder:"Profile · "+defaults[key],value:overrides[key]??""});
+  }
+  append(form,"small","A shorter maximum cancels longer approvals awaiting use. Sessions already open keep their original deadline.");
+  append(form,"button","Save parent timers").type="submit";
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const changes=Object.fromEntries([...new FormData(form)].map(([key,value])=>[key,value===""?null:Number(value)]));
+    await send("rules",{child,changes,revision:s.revision});
+  };
+}
+
 function editRules(child,rules){
   const form=el("rules");
   form.hidden=false;
@@ -564,6 +588,7 @@ function familyControls(s,kids){
       append(advanced,"summary","Advanced");
       append(advanced,"p","Original app and texting rules apply where no policy replaces them.");
       control(advanced,"Edit rules",()=>editRules(child,s.rules[child]));
+      parentTimers(advanced,child,s);
     }
     if(owner && s.enrollment) control(card,"Pair test phone",()=>send("pair",{child}));
     if(owner){

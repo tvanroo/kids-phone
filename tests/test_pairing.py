@@ -729,6 +729,12 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         rid, = (await admin("read"))["requests"]
         await admin("decision", id=rid, approve=True, minutes=1)
         await step(a, "accept")
+        await step(a, "request")
+        request, = (key for key,value in (await admin("read"))["requests"].items()
+                    if value["kind"]=="unlock" and value["state"]=="pending")
+        await admin("decision", id=request, approve=True, minutes=2)
+        await admin("child",name="A",profile="Young Kids",overrides={"onlineMinutes":1})
+        await step(a, "shortenedApproval")
         assert not events
         await admin("request_events",enabled=True)
         number="+1"+"2025550102"

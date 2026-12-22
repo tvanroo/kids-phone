@@ -136,7 +136,7 @@ An offline device cannot learn of remote revocation until its next sync. Keep th
 
 ## Hosted parent mode
 
-Only the signed-in owner or an invited parent may review phone unlocks. Approval also checks that account’s passphrase and shares the failed sign-in limit. The server checks the active plan, household revision, confirmed device, child, two-minute request window and maximum duration on each decision. The Agent requires a matching local request on the same boot. Keep the phone in hand. An approved session permits access to private messages and settings. Removing a parent cannot end an already started session on an offline phone.
+Only the signed-in owner or an invited parent may review phone unlocks. Approval also checks that account’s passphrase and shares the failed sign-in limit. The server checks the active plan, household revision, confirmed device, child, two-minute request window and maximum duration on each decision. The Agent requires a matching local request on the same boot. Sending the request cannot start a session. The parent must choose **Check approval** and keep the Agent visible, focused and unlocked through completion. An interruption discards the result and another tap checks with the server again. The Agent checks the approved duration against its current policy. Lowering the online limit invalidates longer uncollected approvals on the server. Keep the phone in hand. An approved session permits access to private messages and settings. Removing a parent cannot end an already started session on an offline phone.
 
 ## Temporary apps
 

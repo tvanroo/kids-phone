@@ -322,10 +322,22 @@ fun Context.restartPairing():String = synchronized(transportLock) {
 fun Context.sync(qr:String?=null, request:String?=null, timeRequest:String?=null,schedule:String?=null,contact:String?=null,app:String?=null,install:String?=null):String =
     synchronized(transportLock) { exchange(qr,request,timeRequest,schedule=schedule,contact=contact,app=app,install=install) }
 
-@Synchronized private fun Context.consumeApproval(request:String, minutes:Int):Boolean {
-    if(active() || pendingRequest()!=request || minutes !in 1..1440) return false
+// Network workers may fetch a decision but cannot switch modes. The approval
+// screen finishes this check only while the same interaction is still visible.
+internal fun Context.prepareParentAccess(request:String):()->String = synchronized(transportLock) {
+    var approval:(()->String)?=null
+    val message=exchange(null,request,null,parentReply={ device,minutes,until ->
+        approval={ consumeApproval(request,device,minutes,until) }
+    })
+    approval ?: { message }
+}
+
+@Synchronized private fun Context.consumeApproval(request:String,device:String,minutes:Int,until:Long):String {
+    if(active() || pendingRequest()!=request || prefs().getString("id",null)!=device ||
+        until<=System.currentTimeMillis()/1000 || minutes !in 1..1440 ||
+        minutes>policy().optInt("onlineMinutes",0))return "Approval request expired"
     session(minutes)
-    return true
+    return "Parent access granted"
 }
 
 internal fun Context.claimPlatform(id:String):Boolean =
@@ -371,7 +383,8 @@ internal fun Context.accountExchange(start:Long, command:JSONObject?):JSONObject
 
 private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:String?=null, renew:Boolean=false, platform:String?=null,schedule:String?=null,contact:String?=null,app:String?=null,install:String?=null,
                              restoreStart:Long?=null,accountCommand:JSONObject?=null,
-                             accountReply:((JSONObject)->Unit)?=null):String {
+                             accountReply:((JSONObject)->Unit)?=null,
+                             parentReply:((String,Int,Long)->Unit)?=null):String {
     require(listOfNotNull(qr,request,extra,claim,platform,schedule,contact,app,install,restoreStart).size<=1)
     if(extra!=null && (extra!=timeRequest() || active())) return "Time request expired"
     val pref=prefs()
@@ -636,13 +649,23 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
                     else -> "Time request expired"
                 }
             }
-            if(request!=null && d!=null && d.getString("id")==request && d.getString("state")=="approved" &&
-                d.getLong("until")*1000L>System.currentTimeMillis() && pendingRequest()==request &&
-                d.getString("device")==id && d.getString("kind")=="unlock" && consumeApproval(request,d.getInt("minutes"))) {
-                return "Parent access granted"
+            if(request!=null) {
+                require(d!=null && d.getString("id")==request && d.getString("device")==id &&
+                    d.getString("kind")=="unlock")
+                if(pendingRequest()!=request)return "Approval request expired"
+                return when(d.getString("state")){
+                    "approved" -> {
+                        parentReply?.invoke(id,d.getInt("minutes"),d.getLong("until"))
+                        "Approved. Have a parent tap Check approval."
+                    }
+                    "pending" -> "Waiting for parent approval"
+                    "denied","expired" -> {
+                        check(pref.edit().remove("request").commit())
+                        if(d.getString("state")=="denied") "Parent access declined" else "Approval expired. Request access again."
+                    }
+                    else -> "Approval request expired"
+                }
             }
-            if(request!=null && d?.optString("state")=="denied" && pendingRequest()==request)
-                check(pref.edit().remove("request").commit())
             return d?.optString("state") ?: "Received policy "+policy().getLong("revision")
         } catch(e:java.io.IOException) {
             continue

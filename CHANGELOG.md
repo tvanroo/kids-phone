@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Keep kids mode active when an online approval check loses focus or pauses. Let hosted parents set separate online and offline session timers per child and restore profile defaults.
+
 * Update Home Assistant phone protection reports in place while preserving parent edits and expanded app lists.
 
 * Refresh phone protection reports during hosted edits. Withdraw outdated claims after a failed status check or a recovery hold.

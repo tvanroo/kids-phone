@@ -142,12 +142,12 @@ class Main:ComponentActivity(){
         }
     }
 
-    private fun pinScreenReady()=foreground && !isFinishing && !isDestroyed && hasWindowFocus() &&
+    private fun parentScreenReady()=foreground && !isFinishing && !isDestroyed && hasWindowFocus() &&
         getSystemService(PowerManager::class.java).isInteractive &&
         !getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked
 
     internal fun submitPin(){
-        if(busy || !pinScreenReady() || active())return
+        if(busy || !parentScreenReady() || active())return
         val entered=pin
         val repeated=confirm
         val next=if(changing)replacement else null
@@ -162,11 +162,31 @@ class Main:ComponentActivity(){
             val result=runCatching { preparePin(entered,repeated,password,next) }.getOrNull()
             runOnUiThread {
                 status=when {
-                    epoch!=pinEpoch || !pinScreenReady() -> "Check interrupted. Enter it again."
+                    epoch!=pinEpoch || !parentScreenReady() -> "Check interrupted. Enter it again."
                     result==null -> "Could not check parent access. Keep the phone with a parent."
                     else -> runCatching { result.finish() }.getOrDefault("Check expired. Try again.")
                 }
                 if(next!=null)changing=false
+                busy=false
+                version++
+            }
+        }
+    }
+
+    internal fun checkParentAccess(request:String){
+        if(busy || !parentScreenReady() || active() || pendingRequest()!=request)return
+        invalidatePin()
+        val epoch=pinEpoch
+        busy=true
+        status="Checking parent approval…"
+        io.execute {
+            val finish=runCatching { prepareParentAccess(request) }.getOrNull()
+            runOnUiThread {
+                status=when {
+                    epoch!=pinEpoch || !parentScreenReady() -> "Check interrupted. Have a parent tap Check approval again."
+                    finish==null -> "Could not verify approval. Keep the phone with a parent and try again."
+                    else -> runCatching { finish() }.getOrDefault("Check expired. Try again.")
+                }
                 busy=false
                 version++
             }
@@ -460,7 +480,7 @@ class Main:ComponentActivity(){
                                 val left=pref.getLong("requestStart",0)+120000L-SystemClock.elapsedRealtime()
                                 Text("Phone ending in $suffix · ${(left.coerceAtLeast(0)+999)/1000} seconds left")
                                 Text("Have a parent hold this phone, approve the request in the family console or Home Assistant, then tap Check approval here.")
-                                Button(enabled=!busy,onClick={task{sync(request=accessRequest)}}){Text("Check approval")}
+                                Button(enabled=!busy,onClick={checkParentAccess(accessRequest)}){Text("Check approval")}
                             }
                         }
                     }

@@ -533,6 +533,12 @@ async def run(db, server, ca, cold_apks=()):
                     await verify_installed(port,module,apk)
                     await step(port,stage,beforeAgent=module=="launcher" and stage=="upgradeCheck")
                 print("PASS parent access closed on Agent replacement, pairing and recovery verifier retained", *order)
+                await step(port,"request")
+                (rid, pending),=command("read")["unlocks"].items()
+                assert pending["device"]==device
+                command("parentAccess",request=rid,**dict(pending,approve=True,phrase=phrase,minutes=2))
+                await step(port,"approvalUi")
+                print("PASS interrupted approval checks stay locked, fresh foreground check opens once")
             else:
                 await step(port,"accept")
                 print("PASS hosted parent approval, local exit and replay rejection")

@@ -1,5 +1,7 @@
 # Implementation checklist
 
+[Foreground approval](TEST_MATRIX.md#foreground-parent-approval) and child-specific online and offline timers passed the isolated hosted checks. Verify physical interruption, handoff and timing before family use.
+
 [Home Assistant phone reports](TEST_MATRIX.md#live-home-assistant-phone-reports) update during edits. A changed policy revision requires a fresh comparison. Installation approvals and administrative forms still require a full refresh.
 
 [Hosted phone status](TEST_MATRIX.md#hosted-phone-status-during-edits) refreshes while parents edit. The console withdraws kiosk and SMS claims on stale reports or lost connectivity. A held phone requires recovery even if revision numbers match.

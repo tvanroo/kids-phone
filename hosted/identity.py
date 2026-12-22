@@ -168,7 +168,7 @@ def dispatch(db, cookie, data, now, hosts=()):
         if role=="viewer":
             result.pop("suggestions",None)
             for child,rule in result["rules"].items():
-                for field in ("dns","vpn"):
+                for field in ("dns","vpn","parentDefaults","onlineMinutes","offlineMinutes"):
                     rule.pop(field,None)
                     result["children"][child]["overrides"].pop(field,None)
         if recovery:
