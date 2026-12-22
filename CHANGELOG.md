@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Add Phone policies to the self-hosted Home Assistant dashboard, with seven policy types, shared schedules, overrides and recent device reports.
 * Close local contacts and calendar views if the Agent becomes unavailable. In hosted policies, an unassigned calendar list grants no access.
 * Assign seven policies per child in hosted staging. Shared periods override Everyday defaults, with one winning period at a time.
 * Search a shared app catalog, review optional installation requests and see background location permission reports. Show the last successful policy sync on the phone.

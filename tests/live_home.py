@@ -100,7 +100,7 @@ async def instance(root,claim=True,with_reminder=False,installer=None):
             ws=await connect(parent)
             guest=await connect(helper)
             count=0
-            async def call(op, *, denied=False, as_guest=False, owner_denied=False, race=False, expected_error=None, **args):
+            async def call(op, /, *, denied=False, as_guest=False, owner_denied=False, race=False, expected_error=None, **args):
                 nonlocal count
                 count+=1
                 request_id=count

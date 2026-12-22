@@ -2,6 +2,10 @@
 
 The baseline includes the current emulator and packaged integration runs. Requirement IDs refer to [implementation status](IMPLEMENTATION_STATUS.md). **Observed** means a specific behavior was seen in the indicated environment. **Partial** means the result leaves a material part of the scenario open. **Open** means no qualifying evidence is recorded here. Neither a test file nor a successful build proves runtime behavior.
 
+## Shared policies in self-hosted Home Assistant
+
+The packaged dashboard at 375 px saved a Required list, Everyday assignment and School override. Two ordinary Android emulators paired over HTTPS. Only the assigned phone received the plan. With both routes disconnected, Android projected cached policies at injected times before, during and after school. This verifies rule selection. Automatic wake-up, background timing, real carrier messages and physical enforcement require separate tests.
+
 ## Hosted staging and managed pilot
 
 | Scenario | IDs | Observed | Still open |

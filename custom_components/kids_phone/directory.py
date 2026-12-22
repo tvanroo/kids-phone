@@ -66,7 +66,7 @@ def change(state, args):
         return
     if action == "group":
         group = clean(args["name"], 32)
-        check(group and len(data["groups"]) < 32)
+        check(group and group.casefold() not in {"all","family","parents"} and len(data["groups"]) < 32)
         check(group.casefold() not in {g.casefold() for g in data["groups"]})
         data["groups"].append(group)
     elif action == "decline":

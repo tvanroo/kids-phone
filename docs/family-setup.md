@@ -7,6 +7,18 @@ Start with one test phone and a parent in Home Assistant. A family can use Kids 
 3. Use Phone details to review the active policy, default launcher, SMS role and permissions. Google Messages and Kids Phone cannot both be the default SMS app. Test SMS separately from kiosk lock. A companion app's SMS permission does not demonstrate filtering or RCS support.
 4. On a managed test phone try Home, Back, Recents, notifications, links and Settings. Check calling, approved apps, rejected texts and hidden notifications. Repeat offline and after reboot. Test parent recovery and automatic relocking. Stop if any escape or recovery check fails. A recent report describes one point in time.
 
+## Phone policies in Home Assistant
+
+Open **Kids Phone → Phone policies**. The editor requires the manage, profiles, contacts and devices permissions together. An existing child keeps their original settings until a parent saves assignments.
+
+1. In **Everyday & overrides**, select **Assign policies** for one child. Pick one policy per type. Contacts determines who can exchange messages. Messages determines how. Existing texting restrictions can still narrow access.
+2. Choose Required, Required Background and Optional lists separately. If an app appears twice, Background wins, then Required, then Optional. Verify the installation and permissions on the phone. The Home Assistant app picker searches built-in and saved listings locally. Pasting a Play link adds a package choice without uploading it to a catalog.
+3. Select a calendar policy and child settings. Leaving these unassigned hides calendars and locks the curated controls. Save assignments.
+4. To add school hours, open **Schedules → Use School**, review the weekdays and local times, then save. Return to **Assign policies → School**, enable the period and override only the types that should change. One matching period wins by highest priority. Unchanged types inherit Everyday.
+5. Check the reported period and app states after the phone syncs. An older Agent may ignore the schedule. Treat missing or outdated reports as unverified. Check behavior on the phone before handoff.
+
+**Use original settings** removes the child's shared assignments. Review the original profile first because this can restore broader access, including locally synced calendars.
+
 ## Optional Google account
 
 In Family, select Accounts for the paired phone. Check the account provider's supervision and enrollment rules first. Workspace administrators should verify organizational unit settings. A directory group alone cannot enroll phones in Kids Phone.

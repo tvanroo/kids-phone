@@ -21,7 +21,7 @@ async def async_setup_entry(hass, entry):
     from . import accounts, backup, directory, pauses, rewards, switches, restore, repair
     from .policy import RIGHTS, Household, initial, effective, attach_boundary, companion_health, digest
 
-    from .policy import app_report, report_health, reported_settings
+    from .policy import STUDIO_RIGHTS, app_report, report_health, reported_settings
 
     def mobile_entities(user):
         registry=entity_registry.async_get(hass)
@@ -61,6 +61,10 @@ async def async_setup_entry(hass, entry):
             status = reported_settings(raw, include_sms="contacts" in rights)
             if "manage" in rights and "profiles" in rights:
                 status["apps"] = app_report(raw, policy)
+            if (STUDIO_RIGHTS.issubset(rights) and not record.get("rollbackDetected")
+                    and record["child"] in state.get("studio",{}).get("assignments",{})
+                    and record.get("studioStatus",{}).get("revision")==state["revision"]):
+                status["studioStatus"]=record["studioStatus"]
             scope.append([device, last, health, status, record.get("rollbackDetected") is True])
         return digest(json.dumps(scope, sort_keys=True, separators=(",",":")))
 

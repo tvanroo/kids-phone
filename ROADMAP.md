@@ -6,7 +6,7 @@ The first delivery target is an installable, reproducible **test release candida
 
 Follow the [hosted implementation plan](docs/hosted.md) alongside the Android milestones. Default to the standalone parent console with one $19.99 annual household plan and instant prorated cancellation. Preserve the free self-hosted path and make HA linking optional for hosted households. The current local preview simulates billing.
 
-Hosted staging now supports Everyday assignments and shared overrides across Contacts, Messages, Required Apps, Background Apps, Optional Apps, Calendars and Settings. Next, verify transitions during offline use and permission loss, bring the shared workflow to self-hosted HA and compare the parent preview with the applied policy on each phone. Keep [managed pilot](docs/hosted.md#managed-emulator-pilot) results separate from physical and carrier acceptance.
+Hosted staging now supports Everyday assignments and shared overrides across Contacts, Messages, Required Apps, Background Apps, Optional Apps, Calendars and Settings. The self-hosted dashboard now uses the same policy engine. Next, verify real-time transitions during sleep and permission loss and compare the parent preview with actual device behavior. Keep [managed pilot](docs/hosted.md#managed-emulator-pilot) results separate from physical and carrier acceptance.
 
 ## Deferred feature · Screen time
 

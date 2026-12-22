@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 PRESETS = ("Young Kids", "Older Kids", "Teens")
 RIGHTS = ("manage", "profiles", "unlock", "location", "updates", "devices", "contacts")
+STUDIO_RIGHTS = frozenset(("manage","profiles","contacts","devices"))
 REQUESTS = ("time", "app", "contact", "install", "schedule")
 PACKAGE = re.compile(r"[A-Za-z]\w*(?:\.[A-Za-z]\w*)+")
 NUMBER = re.compile(r"\+[1-9][0-9]{7,14}")
@@ -558,7 +559,7 @@ class Household:
         def missing(settings):
             return zone_exists and any(not zone_exists(z) for z in settings["zones"])
 
-        right={"text_plan":"profiles","directory":"contacts","companion":"devices","family":"contacts","profile":"profiles","child":"manage","pair":"devices",
+        right={"studio":"profiles","text_plan":"profiles","directory":"contacts","companion":"devices","family":"contacts","profile":"profiles","child":"manage","pair":"devices",
                "confirm":"devices","revoke":"devices","permissions":"manage","decision":"unlock",
                "platform_approval":"updates","apk_approval":"updates","update":"updates","preview":"profiles","reset":"profiles"}.get(op)
         if op=="read":
@@ -569,6 +570,15 @@ class Household:
                 response["profiles"]=s["profiles"]
             if "contacts" in rights:
                 response.update(family=s["family"],directory=directory.book(s),suggestions=s.get("suggestions",{}))
+            if STUDIO_RIGHTS.issubset(rights):
+                from . import studio
+                assignments=s.get("studio",{}).get("assignments",{})
+                reports={device:d["studioStatus"] for device,d in s["devices"].items()
+                         if d["confirmed"] and not d.get("rollbackDetected") and d["child"] in assignments
+                         and d.get("studioStatus",{}).get("revision")==s["revision"]}
+                response.update(studio=s.get("studio") or studio.defaults(), catalog=studio.CATALOG,
+                                controls=list(studio.CONTROLS), groups=directory.book(s)["groups"],
+                                studioReports=reports)
             if "manage" in rights: response["permissions"]=s["permissions"]
             for name,c in s["children"].items():
                 visible={"profile":c["profile"]}
@@ -682,6 +692,19 @@ class Household:
             kind=op.split("_")[0]
             change_install(s,user,args,now,kind+"Approval")
             if args.get("cancel"): op=kind+"_cancel"
+        elif op=="studio":
+            from . import studio
+            for needed in STUDIO_RIGHTS:
+                authorize(s,user,needed)
+            require(type(args.get("expectedRevision")) is int)
+            require(args.get("op") in ("policy","period","assign","groups"))
+            # change() advances revision and approval epochs itself. Work on a copy so
+            # failed group or policy validation never changes a live membership.
+            candidate=deepcopy(s)
+            studio.change(candidate,deepcopy(args))
+            if args["op"]=="assign" and not args["rows"]:
+                candidate["studio"]["assignments"].pop(args["child"],None)
+            s.update(candidate)
         elif op=="text_plan":
             authorize(s,user,"contacts")
             authorize(s,user,"location")
@@ -813,7 +836,7 @@ class Household:
             req.update(state="approved" if args["approve"] else "denied",minutes=minutes)
         else:
             raise ValueError("Unsupported operation")
-        if op in ("child","family","profile","reset","directory","text_plan"):
+        if op in ("child","family","profile","reset","directory","text_plan","studio"):
             directory.prune(s)
             # Only add new wire fields with a revision change. A phone can reject
             # a different policy body at its already cached revision.
@@ -824,8 +847,9 @@ class Household:
                 profile.pop("explicitFilter",None)
             for child in s["children"].values():
                 child["overrides"].pop("explicitFilter",None)
-            refresh_approval_periods(s)
-            s["revision"]+=1
+            if op!="studio":
+                refresh_approval_periods(s)
+                s["revision"]+=1
             reconcile_time_requests(s,now)
             for device in s["devices"].values():
                 for field in INSTALL_FIELDS:
@@ -834,7 +858,7 @@ class Household:
         s["events"].append({"at":now,"actor":user,"operation":op})
         return {"ok":True}
 
-    def phone(self,device,key,body):
+    def phone(self,device,key,body,*,parent_group=True):
         s=self.state
         now=int(time.time())
         require(re.fullmatch("[a-f0-9]{32}",device) and re.fullmatch("[a-f0-9]{64}",key))
@@ -915,6 +939,11 @@ class Household:
         if observed:=app_report(status,p):
             d["status"]["apps"]=observed
         out={"policy":p}
+        if "studio" in s:
+            from . import studio
+            plan=studio.compile_child(s,d["child"],parent_group=parent_group)
+            out["studio"]=plan
+            studio.accept_status(plan,d,body.get("studioStatus"),s["revision"])
         if body.get("addressBook") is True:
             out["addressBook"]=directory.sync(s,d["child"],body)
         s["requests"]={k:v for k,v in s["requests"].items() if v["until"]>now}

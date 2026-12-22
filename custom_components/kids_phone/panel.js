@@ -290,6 +290,17 @@ class KidsPanel extends HTMLElement {
       .person>.avatar{width:32px;height:32px;font-size:12px}.person button,.ruleTitle button{padding:7px}
       .ruleCard .grid,.ruleCard .tools{margin-left:0}.ruleCard .grid{gap:4px}.result{grid-template-columns:1fr}
     }
+    .studio dialog{width:min(580px,94vw);max-height:84vh;max-width:94vw;padding:22px;box-sizing:border-box;border:none;border-radius:14px;color:inherit;overflow-wrap:anywhere}
+    .studio dialog::backdrop{background:#0e1e38a1}
+    .studio h2,.studio h3{margin:0 0 12px}
+    .studio .listing{display:flex;align-items:center;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--divider-color)}
+    .studio .listing div:first-child{flex:1 1 180px}
+    .studio .toggle{display:flex;align-items:center;gap:8px;min-height:44px}
+    .studio .toggle input{order:-1;width:20px;height:20px}
+    .studio aside{background:#edf4ff;padding:14px;margin:14px 0;border-radius:10px}
+    .studio .warning,.studio [role=alert]{color:var(--error-color)}
+    .studio .tools button{width:auto;flex:1 0 auto;max-width:100%}
+    .primaryNav:has([data-page=studio]){flex-wrap:wrap}
     </style>
     <main><h1>Kids Phone</h1><small>Development preview · Keep the phone with a parent during testing</small><p id="error" role="alert"></p></main>`;
     const el=(parent,tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;parent.append(node);return node};
@@ -2801,6 +2812,18 @@ class KidsPanel extends HTMLElement {
             if(confirm(review.join("\n")))await save("profile",{name,settings})});
         }
       }
+      const studioEnabled=d.studio && d.catalog && !d.recovery && !Object.keys(d.restorePhones||{}).length;
+      const renderStudio=(place,page="family",child)=>{
+        const area=el(place,"div");
+        area.className="studio";
+        el(area,"h2","Phone policies");
+        phonePolicies(area,d,el,field,validPackage,async (args,section)=>{
+          this.studioResume=section;
+          try{await save("studio",{...args,expectedRevision:d.revision})}
+          finally{this.studioResume=null}
+        },page,child);
+      };
+      if(!enroll && studioEnabled)renderStudio(el(main,"section"));
       if(!enroll || d.recovery || Object.keys(d.restorePhones||{}).length)return;
       const tools=el(main,"nav");
       tools.className="bar";
@@ -2885,6 +2908,19 @@ class KidsPanel extends HTMLElement {
         tab("contacts","Contacts"+(count?" · "+count+" pending":""),"M5 3h15v18H5zM3 7h4M3 12h4M3 17h4M11 9a2 2 0 1 0 4 0 2 2 0 1 0-4 0M9 17q4-7 8 0",()=>openContacts());
         if(Object.values(d.children).some(c=>c.textZones))
           tab("policies","Policies","M3 6h6m4 0h8M3 12h12m4 0h2M3 18h3m4 0h11M9 4v4h4V4zM15 10v4h4v-4zM6 16v4h4v-4z",()=>openContacts("policies"));
+      }
+      const openStudio=(page="family",child)=>{
+        if(this.contactsOpen&&!discardDraft())return;
+        if(this.advanced)view(false);
+        reset();this.contactsOpen=false;
+        for(const tab of primary.children)tab.setAttribute("aria-pressed",String(tab.dataset.page==="studio"));
+        goto(tools);
+        renderStudio(guide,page,child);
+      };
+      if(studioEnabled){
+        btn(primary,"Phone policies",()=>openStudio());
+        primary.lastElementChild.dataset.page="studio";
+        if(!openDirectory)btn(primary,"Family",()=>view(false));
       }
       const openSettings=node=>{
         view(true);
@@ -3041,6 +3077,7 @@ class KidsPanel extends HTMLElement {
             if(!phones.length)btn(card,"Connect phone",pair);
             else if(phones.every(([,v])=>v.confirmed))secondary(card,"Pair another phone",pair);
           }
+          if(studioEnabled)secondary(card,"Assign policies",()=>openStudio("family",name));
           if(!child.zoneRestricted)secondary(card,"Child settings",()=>openSettings(childPanels.get(name)));
         }
         const shortcuts=el(guide,"div");
@@ -3057,10 +3094,276 @@ class KidsPanel extends HTMLElement {
       mode.onclick=()=>{if(this.contactsOpen&&!discardDraft())return;view(!this.advanced);goto(tools)};
       const resumeContacts=this.contactsOpen;
       view(Boolean(this.advanced));
-      if(resumeContacts && openDirectory && !this.advanced)openContacts(this.directoryPage);
+      if(studioEnabled && this.studioResume && !this.advanced)openStudio(this.studioResume);
+      else if(resumeContacts && openDirectory && !this.advanced)openContacts(this.directoryPage);
       if(this.updateRequests && Object.keys(d.suggestions||{}).length)this.updateRequests(d.suggestions,d.revision);
     }catch{err()}
   }
+}
+// Local-only policy editor. Never publish app links or contact data to an external catalog.
+function phonePolicies(root,s,el,field,validPackage,send,initial,child){
+  const labels={contacts:"Contacts",messages:"Messages",required:"Required",background:"Required Background",optional:"Optional",calendars:"Calendars",settings:"Settings"};
+  const controls={brightness:"Brightness",volume:"Media volume",theme:"Light or dark mode",timeout:"Screen timeout",wallpaper:"Wallpaper",bluetooth:"Bluetooth headphones",wifi:"Connect to Wi-Fi",ringtone:"Ringtone",alarm:"Alarm clock",flashlight:"Flashlight"};
+  const apps=["background","required","optional"],days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+  const {assignments,periods,policies}=s.studio;
+  const schedule=Object.entries(periods).sort((a,b)=>b[1].priority-a[1].priority);
+  const people=Object.keys(s.children);
+  const impacted=(id,kind)=>people.filter(name=>kind?
+    Object.values(assignments[name]||{}).some(row=>row[kind]===id):assignments[name]?.[id]);
+  const button=(area,title,click,primary=false)=>{
+    const b=el(area,"button",title);b.type="button";b.onclick=click;
+    if(!primary)b.className="quiet";
+    return b;
+  };
+  const check=(area,title,checked)=>{
+    const box=field(area,title,"","checkbox");
+    box.checked=!!checked;box.parentElement.className="toggle";
+    return box;
+  };
+  const select=(area,label,items,value)=>{
+    const node=el(el(area,"label",label),"select");
+    node.setAttribute("aria-label",label);
+    for(const [id,title] of items)el(node,"option",title).value=id;
+    node.value=value;return node;
+  };
+  const tabs=el(root,"div");tabs.className="tools";
+  const body=el(root,"div");
+  const dialog=el(root,"dialog");dialog.setAttribute("aria-labelledby","studioTitle");
+  let page=initial;
+  function editor(title,submit,read){
+    dialog.replaceChildren();
+    const form=el(dialog,"form");
+    el(form,"h2",title).id="studioTitle";
+    const area=el(form,"div");
+    const error=el(form,"p");error.setAttribute("role","alert");
+    const save=el(form,"button",submit);save.type="submit";
+    const cancel=button(form,"Cancel",()=>dialog.close());
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(save.disabled)return;
+      error.textContent="";
+      save.disabled=cancel.disabled=true;
+      try{
+        const args=read();
+        try{await send(args,page)}
+        catch{error.textContent="Could not confirm the change. Check names and priorities, then refresh to check for another parent’s changes."}
+      }catch(e){error.textContent=e.message}
+      finally{save.disabled=cancel.disabled=false}
+    };
+    dialog.oncancel=e=>{if(save.disabled)e.preventDefault()};
+    dialog.showModal();
+    return area;
+  }
+  const fallback={contacts:"Approved contacts",messages:"Profile texting",calendars:"Hidden",settings:"Locked"};
+  function assign(name){
+    const rows=JSON.parse(JSON.stringify(assignments[name]||{}));rows.everyday??={};
+    const area=editor(name+" · Assign policies","Save assignments",()=>({op:"assign",child:name,rows}));
+    el(area,"p","Everyday applies 24/7. A single period can replace selected policies. Higher priority wins.");
+    const tabs=el(area,"div");tabs.className="tools";
+    const panel=el(area,"div");
+
+    function edit(id){
+      tabs.replaceChildren();panel.replaceChildren();
+      for(const [key,p] of [["everyday",{name:"Everyday"}],...schedule])
+        button(tabs,p.name,()=>edit(key),id===key).setAttribute("aria-pressed",String(id===key));
+      if(id!=="everyday"){
+        const p=periods[id],use=check(panel,"Use "+p.name+" · "+p.start+" – "+p.end,!!rows[id]);
+        use.onchange=()=>{if(use.checked)rows[id]={};else delete rows[id];edit(id)};
+        if(!use.checked)return;
+      }
+      const grid=el(panel,"div");grid.className="grid";
+      const preview=el(panel,"aside");preview.setAttribute("role","status");
+      function update(){
+        preview.replaceChildren();
+        const current={...rows.everyday,...rows[id]},first=new Map();
+        el(preview,"b","Assignment preview · "+(periods[id]?.name||"Everyday"));
+        for(const kind of apps){
+          const list=[];
+          for(const pkg of policies[kind][current[kind]]?.value||[]){
+            const title=s.catalog[pkg]||pkg;
+            if(first.has(pkg))el(preview,"p",title+" · "+labels[first.get(pkg)]+" wins over "+labels[kind]).className="warning";
+            else {first.set(pkg,kind);list.push(title)}
+          }
+          if(list.length)el(preview,"div",labels[kind]+" · "+list.join(", "));
+        }
+        for(const kind of ["contacts","messages","calendars","settings"])
+          el(preview,"div",labels[kind]+" · "+(policies[kind][current[kind]]?.name||fallback[kind]));
+      }
+      for(const [kind,label] of Object.entries(labels)){
+        const base=fallback[kind]||"Profile app rules";
+        const inherit=id==="everyday"?base:"Everyday · "+(policies[kind][rows.everyday[kind]]?.name||base);
+        const options=Object.entries(policies[kind]).map(([key,p])=>[key,p.name]);
+        const pick=select(grid,label,[["",inherit],...options],rows[id][kind]||"");
+        pick.onchange=()=>{if(pick.value)rows[id][kind]=pick.value;else delete rows[id][kind];update()};
+      }
+      update();
+      if(!schedule.length)el(panel,"small","Create a period in Schedules for time-based changes.");
+      el(panel,"small","Saving activates these policies. Unassigned calendars are hidden. Existing texting and contact restrictions may limit access further. Verify changes on the phone.");
+    }
+    edit("everyday");
+  }
+  function period(id,p={name:"",days:[1,2,3,4,5],start:"08:00",end:"15:00",priority:Math.min(999,(schedule[0]?.[1].priority||0)+1)}){
+    const area=editor("Time period","Save period",()=>{
+      const item={name:name.value.trim(),days:boxes.flatMap((box,i)=>box.checked?[i+1]:[]),start:start.value,end:end.value,priority:Number(priority.value)};
+      if(!item.days.length||item.start===item.end)throw Error("Select days and two different times.");
+      if(schedule.some(([key,v])=>id!==key&&v.priority===item.priority))throw Error("Choose a unique priority.");
+      return {op:"period",id,item};
+    });
+    const name=field(area,"Period name",p.name);name.required=true;name.maxLength=64;
+    const row=el(area,"div");row.className="days";
+    const boxes=days.map((day,i)=>check(row,day,p.days.includes(i+1)));
+    const start=field(area,"Starts",p.start,"time"),end=field(area,"Ends",p.end,"time"),priority=field(area,"Priority",p.priority,"number");
+    priority.min=1;priority.max=999;priority.required=start.required=end.required=true;
+    el(area,"small","Uses the phone’s local time. Overnight periods begin on the selected days. Higher priorities win.");
+    if(id)el(area,"p","Used by "+(impacted(id).join(", ")||"no children"));
+  }
+  function appPicker(root,s,value){
+    const set=new Set(value),search=field(root,"Search apps or paste a Play link","","search");
+    const chosen=el(root,"div",""),list=el(root,"div","");
+    const catalog=Object.assign(Object.create(null),s.catalog);
+    for(const kind of apps)for(const policy of Object.values(s.studio.policies[kind]))
+      for(const pkg of policy.value)catalog[pkg]??=pkg;
+    function draw(){
+      list.replaceChildren();chosen.replaceChildren();
+      const q=search.value.trim();
+      let id=q;
+      if(q.startsWith("https://")){
+        try{
+          const url=new URL(q);
+          id=url.origin==="https://play.google.com" && url.pathname==="/store/apps/details"?url.searchParams.get("id")||"":"";
+        }catch{id="";}
+      }
+      if(validPackage(id))catalog[id]??=id;
+      for(const pkg of new Set([...set,...Object.keys(catalog)])){
+        const label=catalog[pkg]||pkg;
+        if(!set.has(pkg)&&q&&(!id||!(label+" "+pkg).toLowerCase().includes(id.toLowerCase())))continue;
+        const row=el(set.has(pkg)?chosen:list,"div","");row.className="listing";
+        const info=el(row,"div","");
+        el(info,"b",label);el(info,"div",s.catalog[pkg]?pkg:"Private package · Verify before installing");
+        button(row,set.has(pkg)?"Remove":"Add",()=>{if(set.has(pkg))set.delete(pkg);else set.add(pkg);draw();});
+      }
+      if(!list.childElementCount&&q)el(list,"p","No other matches. Paste the full Google Play listing link.");
+    }
+    search.oninput=draw;draw();
+    el(root,"p","Play links stay local. Check the package and publisher before installing.");
+    return ()=>[...set];
+  }
+  function policyEditor(kind,id,policy){
+    const root=editor(labels[kind]+" policy","Save policy",()=>({op:"policy",kind,id,item:{name:name.value.trim(),value:read()}}));
+    const name=field(root,"Policy name",policy?.name||"");name.required=true;name.maxLength=64;
+    const value=policy?.value;let read;
+    if(id)el(root,"p","Used by "+(impacted(id,kind).join(", ")||"no children"));
+    if(apps.includes(kind))read=appPicker(root,s,value||[]);
+    else if(kind==="messages"){
+      const mode=select(root,"Texting",Object.entries({approved:"Send and receive",receive:"Receive only",off:"Off"}),value||"approved");
+      el(root,"p","Contacts determines who can exchange messages.");read=()=>mode.value;
+    }else if(kind==="calendars"){
+      const entries=[];
+      function add(key="",[mode,notify]=["read",false]){
+        const row=el(root,"article","");
+        const title=field(row,"Synced calendar name",key);
+        const pick=select(row,"Access",[["read","Read only"],["write","Read/write"],["hidden","Hidden"]],mode);
+        const reminders=check(row,"Show a reminder on the launcher 15 minutes before timed events",notify);
+        pick.onchange=()=>{reminders.disabled=pick.value==="hidden";};
+        entries.push({title,pick,reminders});
+      }
+      el(root,"p","Use distinct synced calendar names. Read/write allows adding events and editing single timed events without guests in the next 30 days after parent setup. Reminders show the time on the Kids Phone home screen. They do not trigger system notifications.");
+      for(const [k,v] of Object.entries(value||{}))add(k,v);
+      button(root,"Add calendar",()=>add());
+      read=()=>{
+        const out=Object.create(null);
+        for(const {title,pick,reminders} of entries){
+          if(pick.value==="hidden")continue;
+          const key=title.value.trim();if(!key||out[key])throw Error("Enter distinct calendar names.");
+          out[key]=[pick.value,reminders.checked];
+        }
+        return out;
+      };
+    }else{
+      if(kind==="settings")el(root,"p","The preview supports launcher brightness, media volume, theme, wallpaper and flashlight. Screen timeout requires a managed phone. One-time alarms and built-in ringtones require parent setup. Managed phones can select saved personal Wi-Fi networks. Enabling Bluetooth turns on the radio for all paired devices, including headphones. Parents pair new devices.");
+      const items=kind==="settings"?controls:{all:"All approved",family:"Family contacts",parents:"Parents group",...Object.fromEntries(s.groups.filter(g=>!["all","family","parents","Parents"].includes(g)).map(g=>[g,"Group · "+g]))};
+      const boxes=Object.entries(items).map(([key,label])=>[key,check(root,label,value?.includes(key)||(key==="parents"&&value?.includes("Parents")))]);
+      if(kind==="contacts")el(root,"p","Any selected group grants access. No selections means nobody.");
+      read=()=>boxes.filter(([,input])=>input.checked).map(([k])=>k);
+    }
+  }
+  function show(key){
+    page=key;
+    body.replaceChildren();
+    for(const tab of tabs.children){
+      const selected=tab.dataset.section===key;
+      tab.setAttribute("aria-pressed",String(selected));tab.className=selected?"":"quiet";
+    }
+    if(key==="family"){
+      el(body,"p","Start with Everyday. Add a shared schedule only if a child needs different rules at certain times.");
+      if(!people.length)el(body,"p","Add a child in Family to assign policies.");
+      for(const name of people){
+        const card=el(body,"section"),rows=assignments[name];
+        el(card,"h3",name);
+        if(!rows)el(card,"p","Using the original profile and child settings.");
+        else {
+          el(card,"p","Everyday");
+          const list=el(card,"div");list.className="grid";
+          for(const [kind,label] of Object.entries(labels)){
+            const row=el(list,"div");
+            el(row,"small",label);
+            el(row,"b",policies[kind][rows.everyday?.[kind]]?.name||fallback[kind]||"Profile app rules");
+          }
+          const periods=schedule.filter(([id])=>rows[id]).map(([,p])=>p.name);
+          el(card,"p",periods.length?"Overrides · "+periods.join(", "):"Everyday only");
+          for(const [id,v] of Object.entries(s.devices)){
+            if(v.child!==name||!v.confirmed)continue;
+            const report=s.studioReports?.[id];
+            const recent=report && !v.rollbackDetected && v.freshness==="recent" && report.revision===s.revision;
+            el(card,"small","Phone "+id.slice(-6)+" · "+(recent?"Reported period · "+report.period:"Waiting for a current policy report"));
+            if(recent && Object.keys(report.apps||{}).length){
+              const details=el(card,"details");el(details,"summary","App status");
+              const status={installed:"Installed",missing:"Needs installation",requested:"Install requested",available:"Available",paused:"Outside current list",locationGranted:"Location granted",locationLimited:"Foreground location only",locationDenied:"Location off"};
+              for(const [pkg,value] of Object.entries(report.apps))el(details,"p",(s.catalog[pkg]||pkg)+" · "+(status[value]||"Unknown"));
+            }
+          }
+        }
+        button(card,"Assign policies",()=>assign(name),true);
+        if(rows)button(card,"Use original settings",()=>editor("Remove assignments for "+name+"?","Use original settings",()=>({op:"assign",child:name,rows:{}})).append("All overrides will be removed. Original profile rules may allow more access, including synced calendars."));
+      }
+      return;
+    }
+    if(key==="schedules"){
+      el(body,"p","Create once and enable for each child in Everyday & overrides. The highest matching priority wins.");
+      button(body,"New period",()=>period(),true);
+      for(const [name,start,end,priority,days] of [["School","08:00","15:00",10,[1,2,3,4,5]],["Sleep","20:00","07:00",20,[1,2,3,4,5,6,7]]])
+        if(!schedule.some(([,p])=>p.name===name))button(body,"Use "+name,()=>period(undefined,{name,start,end,priority,days}));
+      for(const [id,p] of schedule){
+        const card=el(body,"section");
+        el(card,"h3",p.name+" · Priority "+p.priority);
+        el(card,"p",p.days.map(i=>days[i-1]).join(" ")+" · "+p.start+" – "+p.end);
+        el(card,"small","Used by "+(impacted(id).join(", ")||"no children"));
+        button(card,"Edit period",()=>period(id,p));
+        button(card,"Remove period",()=>editor("Remove "+p.name+"?","Remove",()=>({op:"period",id,remove:true})).append("This removes its overrides for every child."));
+      }
+      return;
+    }
+    if(key==="apps")el(body,"p","Choose one list of each type. Background takes priority over Required, then Optional. Background apps stay hidden. Installation, permissions and background operation require verification on the phone.");
+    if(key==="contacts")el(body,"p","Use Contacts to manage group membership for each child. A match in any allowed group grants access.");
+    for(const kind of key==="apps"?["required","background","optional"]:[key]){
+      const area=el(body,"section");el(area,"h3",labels[kind]);
+      button(area,"New "+labels[kind]+" policy",()=>policyEditor(kind),true);
+      const items=Object.entries(policies[kind]);
+      for(const [id,p] of items){
+        const row=el(area,"div");row.className="listing";
+        const info=el(row,"div");el(info,"b",p.name);
+        const users=impacted(id,kind);
+        if(apps.includes(kind))el(info,"div",p.value.map(pkg=>s.catalog[pkg]||pkg).join(", ")||"Empty list");
+        el(info,"small",users.length?"Used by "+users.join(", "):"Unassigned");
+        button(row,"Edit",()=>policyEditor(kind,id,p));
+        if(!users.length && items.length>1)button(row,"Delete",()=>editor("Delete "+p.name+"?","Delete",()=>({op:"policy",kind,id,remove:true})).append("This policy is not assigned to any child."));
+      }
+    }
+  }
+  for(const [key,title] of Object.entries({family:"Everyday & overrides",schedules:"Schedules",contacts:"Contacts",apps:"Apps",messages:"Messages",calendars:"Calendars",settings:"Settings"}))
+    button(tabs,title,()=>show(key)).dataset.section=key;
+  show(initial);
+  if(child)assign(child);
 }
 customElements.define("kids-phone-panel",KidsPanel);
 

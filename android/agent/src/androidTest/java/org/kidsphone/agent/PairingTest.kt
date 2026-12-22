@@ -899,6 +899,33 @@ class PairingTest {
                     check(saved==c.policy().toString() && original==prefs.getString("id",null))
                     check(prefs.contains("proof") && !c.active())
                 }
+                "studioSibling" -> {
+                    check(c.sync().startsWith("Received policy"))
+                    check(!prefs.contains("studio") && !c.policy().has("currentPeriod"))
+                }
+                "studio","studioOffline" -> {
+                    if(op=="studio"){
+                        check(c.sync().startsWith("Received policy"))
+                        check(c.sync().startsWith("Received policy"))
+                    }else check(c.sync().startsWith("Unavailable"))
+                    val plan=JSONObject(requireNotNull(prefs.getString("studio",null)))
+                    fun at(hour:Int)=JSONObject(requireNotNull(prefs.getString("policy",null)))
+                        .projectStudio(plan,java.time.ZonedDateTime.parse("2026-01-05T00:00:00Z").withHour(hour))
+                    val morning=at(7)
+                    check(morning.getString("texting")=="receive")
+                    check(morning.getJSONObject("contactAudience").length()==1)
+                    check(morning.getJSONObject("apps").getString("com.apple.android.music")=="allow")
+                    check(morning.getJSONArray("childControls").length()==6)
+                    check(morning.getJSONObject("calendarRules").has("Family"))
+                    val school=at(8)
+                    check(school.getString("currentPeriod")=="School" && school.getString("texting")=="off")
+                    check(school.getJSONArray("childControls").length()==0)
+                    check(school.getJSONObject("calendarRules").length()==0)
+                    check(school.getJSONObject("apps").getString("com.apple.android.music")=="block")
+                    check(school.getJSONObject("apps").getString("com.google.android.apps.classroom")=="allow")
+                    check(school.getJSONObject("apps").getString("io.homeassistant.companion.android")=="hide")
+                    check(at(15).toString()==morning.toString() && !c.active())
+                }
                 "offline","revoked" -> {
                     if(op=="offline")check(c.policy().getInt("weekday")==fixture.getInt("expected"))
                     val saved=c.policy().toString()

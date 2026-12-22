@@ -297,6 +297,28 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         for child,port in (("A",a),("B",b)):
             confirmation=await adb(port,"exec-out","run-as","org.kidsphone.agent","cat","files/fixture-confirm")
             await admin("confirm", device=devices[child], confirmation=confirmation.decode())
+        if os.getenv("KIDS_PHONE_STUDIO_TEST")=="1":
+            async def configure(**changes):
+                await admin("studio",expectedRevision=(await admin("read"))["revision"],**changes)
+            # The nested operation uses the same name as the WebSocket operation.
+            await configure(op="period",item=dict(name="School",days=[1,2,3,4,5],
+                                                 start="08:00",end="15:00",priority=1))
+            key,=(await admin("read"))["studio"]["periods"]
+            everyday=dict(contacts="1",messages="1",required="1",background="1",
+                          optional="1",settings="0",calendars="1")
+            await configure(op="assign",child="A",rows={"everyday":everyday,key:dict(
+                messages="2",settings="2",calendars="0",optional="0")})
+            await step(a,"studio")
+            await step(b,"studioSibling")
+            snapshot=await admin("read")
+            assert set(snapshot["studioReports"])=={devices["A"]}
+            report=snapshot["studioReports"][devices["A"]]
+            assert report["revision"]==snapshot["revision"]
+            assert "com.apple.android.music" in report["apps"]
+            for local in ("tcp:18463","tcp:18464"):
+                await disconnect(a,local)
+            await step(a,"studioOffline")
+            return
         from homeassistant.helpers import entity_registry, device_registry
         entry=hass.config_entries.async_entries("kids_phone")[0]
         device=device_registry.async_get(hass).async_get_or_create(

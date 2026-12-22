@@ -64,33 +64,17 @@ def sync(db, device, proof, body, now):
                     and not record.get("rollbackDetected")
                     and secrets.compare_digest(digest(proof),record["keyHash"]))
             return {"changed":body["contactWait"] != stamp()}
-        reply = engine.phone(device, proof, body)
+        reply = engine.phone(device, proof, body, parent_group=False)
         if "policy" in reply and "studio" in state["home"]:
-            from .studio import compile_child
-            home=state["home"]
-            record=home["devices"][device]
-            plan=compile_child(home,record["child"])
-            reply["studio"]=plan
+            from .studio import assigned_apps
+            plan=reply.get("studio")
             if plan:
-                from .studio import CATALOG
-                allowed={pkg for kind in ("required","optional","background")
-                         for packages in plan["policies"][kind].values() for pkg in packages}
-                names={pkg:CATALOG[pkg] for pkg in allowed if pkg in CATALOG}
+                allowed=assigned_apps(plan["policies"])
+                names=plan["appNames"]
                 if allowed-names.keys() and con.execute(
                         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='public_apps'").fetchone():
                     names.update((pkg,title) for pkg,title in con.execute("SELECT package,title FROM public_apps")
                                  if pkg in allowed)
-                plan["appNames"]=names
-            status=body.get("studioStatus")
-            if plan and isinstance(status,dict) and status.get("revision")==home["revision"]:
-                periods={"Everyday",*(p["name"] for p in plan["periods"])}
-                background={pkg for packages in plan["policies"]["background"].values() for pkg in packages}
-                apps=status.get("apps")
-                if isinstance(status.get("period"),str) and status["period"] in periods and isinstance(apps,dict) and len(apps)<=40:
-                    record["studioStatus"]=dict(revision=home["revision"],period=status["period"],
-                        apps={k:v for k,v in apps.items() if k in allowed and
-                              (v in ("installed","paused","missing","requested","available") or
-                               (k in background and v in ("locationDenied","locationLimited","locationGranted")))})
         if "addressBook" in reply:
             reply["contactStamp"] = stamp()
         if lookup[0] == "ticket":

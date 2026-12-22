@@ -8,16 +8,19 @@ import tempfile
 from zipfile import ZipFile
 
 from live_home import instance, integration, ROOT
-from live_home import COMPONENT, FILES
+from live_home import COMPONENT
 
 BASELINE = "a1b41ee989c16b0ea0535f3be1b7d553eaf7d243"
 
 
 def install_baseline(root):
-    for relative in FILES:
-        if relative in ("backup.py", "services.yaml","repair.py", "restore.py", "switches.py", "rewards.py", "pauses.py", "directory.py"):
-            continue
-        path=COMPONENT/relative
+    # Read the pinned baseline's own manifest. New component files may not exist there.
+    paths=subprocess.check_output(["git","--no-replace-objects","ls-tree","-r","--name-only",
+                                   BASELINE,"--",COMPONENT.as_posix()],cwd=ROOT,text=True).splitlines()
+    assert (COMPONENT/"manifest.json").as_posix() in paths
+    for relative in paths:
+        path=Path(relative)
+        assert path.is_relative_to(COMPONENT) and ".." not in path.parts
         content=subprocess.check_output(["git","--no-replace-objects","show",f"{BASELINE}:{path.as_posix()}"],cwd=ROOT)
         destination=root/path
         destination.parent.mkdir(exist_ok=True,parents=True)
@@ -31,7 +34,11 @@ def install_current(root):
 
 
 async def exercise(root, phase):
-    async with instance(root) as (hass,call,_,_):
+    # Historical versions allowed any administrator to claim the integration.
+    # Bootstrap only the synthetic owner here. The current first-claim test runs in live_home.
+    async with instance(root,claim=False) as (hass,call,_,_):
+        if phase=="baseline":
+            await call("claim")
         music="com.apple.android.music"
         if phase=="baseline":
             await call("child",name="Test",profile="Young Kids",overrides={"weekday":26,"explicitFilter":False,"apps":{music:"hide"}})
@@ -48,7 +55,14 @@ async def exercise(root, phase):
         assert len(data["family"])==1
         assert data["profiles"]["Young Kids"]["weekday"]==(43 if phase=="restart" else 60)
         if phase=="upgrade":
+            assert data["studio"]["assignments"]=={}
             await call("profile",name="Young Kids",settings={"weekday":43})
+            await call("studio",op="assign",expectedRevision=(await call("read"))["revision"],
+                       child="Test",rows={"everyday":{"messages":"1","settings":"0"}})
+        if phase=="restart":
+            assert data["studio"]["assignments"]=={"Test":{"everyday":{"messages":"1","settings":"0"}}}
+        if phase=="restore":
+            assert "studio" not in stored
         if phase in ("restart","upgrade"):
             assert len(hass.data["kids_phone"].state["approvalPeriods"]["Test"])==1
         if phase in ("baseline","restore"):

@@ -4,6 +4,8 @@
 
 **Hosted console** · [H1 local preview](docs/hosted.md) includes the standalone family and contact workflows and simulated billing lifecycle. H2 adds local credentials, expiring sessions, recovery, parent invitations and revocation. H3–H6 include two-emulator TLS enrollment, a read-only HA connector experiment, sandbox billing adapters, encrypted settings portability and staging household deletion. Hosted staging now supports seven policy types and shared time periods. Production identity, reliable external routing, HA policy parity, payment settlement and complete migration remain open.
 
+**Self-hosted policies** · [Phone policies](docs/family-setup.md#phone-policies-in-home-assistant) supports seven types, shared periods, per-child assignments and current revision reports. App search stays local. Test physical enforcement and background transitions separately.
+
 **Managed pilot** · The [separate pilot packages](docs/hosted.md#managed-emulator-pilot) support Device Owner and Home testing on disposable emulators. Both staging variants omit SMS handlers and permissions. Ordinary staging cannot enforce kiosk restrictions. Owner status alone leaves kiosk safeguards unconfirmed.
 
 | ID | Requirement | Available at baseline | Remaining acceptance |

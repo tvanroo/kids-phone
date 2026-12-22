@@ -81,6 +81,45 @@ async def exercise(root):
                     await page.get_by_role("button",name="Advanced settings",exact=True).click()
                     await page.get_by_text("Demo · Young Kids",exact=True).wait_for()
                     assert "Demo" in (await call("read"))["children"]
+                    if os.getenv("KIDS_PHONE_STUDIO_TEST")=="1":
+                        stage="phone policies"
+                        await page.set_viewport_size({"width":375,"height":812})
+                        await page.locator('[data-page="studio"]').click()
+                        studio=page.locator(".studio:visible")
+                        def button(name):
+                            return studio.get_by_role("button",name=name,exact=True)
+                        await button("Schedules").click()
+                        await button("Use School").click()
+                        await button("Save period").click()
+                        await studio.get_by_text("School · Priority 10",exact=True).wait_for()
+                        stage="required apps"
+                        await button("Apps").click()
+                        await button("New Required policy").click()
+                        await studio.get_by_label("Policy name").fill("Music kit")
+                        await studio.get_by_label("Search apps or paste a Play link").fill("Apple Music")
+                        await button("Add").click()
+                        await button("Save policy").click()
+                        await studio.get_by_text("Music kit",exact=True).wait_for()
+                        stage="child assignments"
+                        await button("Everyday & overrides").click()
+                        await button("Assign policies").click()
+                        dialog=studio.locator("dialog")
+                        await dialog.get_by_label("Required",exact=True).select_option(label="Music kit")
+                        await dialog.get_by_label("Messages",exact=True).select_option(label="Receive only")
+                        await button("School").click()
+                        await dialog.get_by_label("Use School").check()
+                        await dialog.get_by_label("Messages",exact=True).select_option(label="Off")
+                        assert await dialog.evaluate("(e)=>e.scrollWidth<=e.clientWidth+1")
+                        await button("Save assignments").click()
+                        await studio.get_by_text("Overrides · School",exact=True).wait_for()
+                        assert await studio.evaluate("(e)=>e.scrollWidth<=e.clientWidth+1")
+                        plan=(await call("read"))["studio"]
+                        rows=plan["assignments"]["Demo"]
+                        school,=plan["periods"]
+                        assert rows[school]=={"messages":"2"} and rows["everyday"]["messages"]=="1"
+                        assert plan["policies"]["required"][rows["everyday"]["required"]]["value"]==["com.apple.android.music"]
+                        print("PASS mobile HA shared period, app selection and child overrides",flush=True)
+                        return
                     stage="child override"
                     await page.get_by_label("Offline parent minutes").first.fill("8")
                     await page.get_by_role("button",name="Save child").click()
