@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Record single-APK installer sessions before streaming data. Recover interrupted preparation on startup and show parents how to retry.
+
 * Recheck free space after approval for individual APKs and paired updates. If space runs low, abandon the install and show storage recovery guidance.
 
 * Refresh managed Home when it gains focus after Android unlock. Wait for user storage and device unlock before Home initiates lock task.

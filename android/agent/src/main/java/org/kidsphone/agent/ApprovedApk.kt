@@ -106,7 +106,45 @@ private val stagingLock=Any()
 private var activeStage:File?=null
 private val stagedName=Regex("""approved-[0-9]+[.]apk""")
 
+// The Agent can stop while streaming to Android, before it has an
+// installSession for the callback. Only recover the exact recorded session.
+private const val PREPARING="preparingApk"
+
+private fun Context.recoverPreparingApk(expected:Int?=null, retries:Int=4) {
+    val journal=installPrefs()
+    val id=synchronized(stagingLock) {
+        if(activeStage!=null)return
+        journal.getInt(PREPARING,-1)
+    }
+    if(id<0 || (expected!=null && id!=expected))return
+    val installer=packageManager.packageInstaller
+    val info=installer.getSessionInfo(id)
+    if(info!=null) {
+        if(info.installerPackageName!=packageName || info.isMultiPackage ||
+            info.parentSessionId>=0 || info.isCommitted || info.isStaged)return
+        if(expected==null)installer.abandonSession(id)
+        // Android may remove an abandoned session asynchronously. Leave the
+        // journal in place until removal is observable, without blocking boot.
+        if(installer.getSessionInfo(id)!=null) {
+            if(retries>0) {
+                val app=applicationContext
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    KioskReceiver.worker.execute { runCatching { app.recoverPreparingApk(id,retries-1) } }
+                },500L)
+            }
+            return
+        }
+    }
+    synchronized(stagingLock) {
+        if(journal.getInt(PREPARING,-1)==id) {
+            check(journal.edit().remove(PREPARING)
+                .putString("installState","Preparation interrupted. Sync and review approval before retrying.").commit())
+        }
+    }
+}
+
 internal fun Context.clearOrphanApks() {
+    runCatching { recoverPreparingApk() }
     val dir=cacheDir
     synchronized(stagingLock) {
         dir.listFiles()?.forEach { file ->
@@ -120,7 +158,7 @@ internal fun Context.stageApproved(input:InputStream, grant:ApprovedApk, session
     clearOrphanApks()
     val dir=cacheDir
     val file=synchronized(stagingLock) {
-        check(activeStage==null)
+        check(activeStage==null && !installPrefs().contains(PREPARING))
         File.createTempFile("approved-", ".apk",dir).also { activeStage=it }
     }
     try {
@@ -196,6 +234,7 @@ internal fun Context.installApproved(input:InputStream,grant:ApprovedApk,session
         if(!owner())params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
         val id=installer.createSession(params)
         try {
+            check(journal.edit().putInt(PREPARING,id).commit())
             installer.openSession(id).use { session->
                 session.openWrite("base.apk",0,file.length()).use { output->
                     file.inputStream().use { it.copyTo(output) }
@@ -213,7 +252,7 @@ internal fun Context.installApproved(input:InputStream,grant:ApprovedApk,session
                     val end=prefs().getLong("apkEnd",0)
                     val bootId=prefs().getInt("apkBoot",-1)
                     check(prefs().edit().putString("submittedApk",grant.id).remove("apkApproval").commit())
-                    check(journal.edit().putInt("installSession",id).putLong("installParent",sessionStart)
+                    check(journal.edit().remove(PREPARING).putInt("installSession",id).putLong("installParent",sessionStart)
                         .putString("installHandoff",prefs().getString("apkHandoff",null))
                         .putLong("installEnd",end).putInt("installBoot",bootId)
                         .putString("installState","Waiting for Android").commit())
@@ -224,6 +263,9 @@ internal fun Context.installApproved(input:InputStream,grant:ApprovedApk,session
             }
         } catch(e:Exception) {
             runCatching { installer.abandonSession(id) }
+            if(journal.getInt(PREPARING,-1)==id && runCatching { installer.getSessionInfo(id)==null }.getOrDefault(false))
+                journal.edit().remove(PREPARING).putString("installState",
+                    e.installFailure("Preparation failed. Review the approval.")).commit()
             if(journal.getInt("installSession",-1)==id)
                 journal.edit().remove("installSession").putString("installState",e.installFailure("Submission failed. Review the approval.")).apply()
             throw e

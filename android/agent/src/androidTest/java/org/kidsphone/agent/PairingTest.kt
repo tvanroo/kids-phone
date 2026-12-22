@@ -852,7 +852,12 @@ class PairingTest {
                         val orphan=java.io.File(c.cacheDir,name)
                         // Startup may already have removed the file verified before process death.
                         val deadline=android.os.SystemClock.elapsedRealtime()+5000
-                        while(orphan.exists() && android.os.SystemClock.elapsedRealtime()<deadline)Thread.sleep(100)
+                        val id=marker.getInt("session",-1)
+                        check(id>=0)
+                        val installer=c.packageManager.packageInstaller
+                        while((orphan.exists() || installer.getSessionInfo(id)!=null ||
+                            c.installPrefs().contains("preparingApk")) && android.os.SystemClock.elapsedRealtime()<deadline)Thread.sleep(100)
+                        check(installer.getSessionInfo(id)==null && !c.installPrefs().contains("preparingApk"))
                         check(!orphan.exists() && !c.installPrefs().contains("installSession"))
                     }
                     c.session(3)
@@ -868,15 +873,30 @@ class PairingTest {
                             return
                         }
                         if(op=="installStop") {
-                            c.stageApproved(apk.inputStream(),grant,start) { file ->
-                                c.session(0)
-                                c.reconcilePlatform()
-                                check(file.length()==apk.size.toLong())
-                                val pid=android.os.Process.myPid()
-                                check(marker.edit().putInt("pid",pid).putString("name",file.name).commit())
-                                android.os.Process.killProcess(pid)
-                                error("Expected interrupted APK staging")
+                            // Interrupt after the installer write and fsync but before claim.
+                            val dir=c.cacheDir
+                            val stopping=object:ContextWrapper(c) {
+                                override fun getCacheDir():java.io.File=object:java.io.File(dir.path) {
+                                    override fun getUsableSpace():Long {
+                                        val id=c.installPrefs().getInt("preparingApk",-1)
+                                        if(id<0)return dir.usableSpace
+                                        val installer=c.packageManager.packageInstaller
+                                        val file=dir.listFiles().orEmpty().single { it.name.startsWith("approved-") }
+                                        c.session(0)
+                                        c.reconcilePlatform()
+                                        check(file.length()==apk.size.toLong())
+                                        check(c.installPrefs().getInt("preparingApk",-1)==id)
+                                        val info=requireNotNull(installer.getSessionInfo(id))
+                                        check(!info.isCommitted && info.appPackageName==grant.pkg)
+                                        val pid=android.os.Process.myPid()
+                                        check(marker.edit().putInt("pid",pid).putString("name",file.name)
+                                            .putInt("session",id).commit())
+                                        android.os.Process.killProcess(pid)
+                                        error("Expected interrupted APK preparation")
+                                    }
+                                }
                             }
+                            stopping.installApproved(apk.inputStream(),grant,start)
                             error("Expected staged file")
                         }
                         fun rejected(bytes:ByteArray,test:ApprovedApk) {
