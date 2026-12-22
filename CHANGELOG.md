@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Refresh phone protection reports during hosted edits. Withdraw outdated claims after a failed status check or a recovery hold.
+
 * Confirm consecutive parent edits during automatic sync. Request a background retry when the phone applies a change but cannot report it through either address.
 
 * Show outstanding phone reports in hosted and Home Assistant Contacts. Parents can check the whole family or one child in Home Assistant while editing a contact. The foreground listener now reports newly applied settings back to the parent service without waiting for another scheduled sync.

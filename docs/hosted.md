@@ -112,6 +112,8 @@ Run `python3 scripts/staging_android.py NEW_DIRECTORY` from a clean checkout to 
 
 ### Check SMS access
 
+The Family page checks phone reports while you edit. A report expires after 15 minutes. If the console cannot reach the service, it hides the protection details until the next successful check. If you see **Recovery required**, keep the phone with a parent until recovery is complete and a fresh report arrives.
+
 On the child's phone card, expand **SMS** to see whether Kids Phone is the default messaging app and has permission to read, receive or send. A phone can have sending permission while a receive-only Messages policy still blocks sending. The card shows the last phone report. It cannot confirm carrier delivery. Missing values and reports at least 15 minutes old, from a different policy revision or flagged for rollback show unknown access when refreshed.
 
 ### Staging SMS upgrade and rollback

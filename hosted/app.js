@@ -81,12 +81,14 @@ async function refreshIfChanged(){
       location.reload();
       return;
     }
-    const changed=["familyCards","revision","available","phones","members","suggestions","unlocks","plan","linkStatus"]
+    const pairings=s=>JSON.stringify(Object.entries(s.phones).map(([id,d])=>[id,d.child,d.confirmed]));
+    const changed=pairings(next)!==pairings(state) ||
+      ["familyCards","revision","available","members","suggestions","unlocks","plan","linkStatus"]
       .some(field=>JSON.stringify(next[field])!==JSON.stringify(state[field]));
     el("activity").textContent="";
     // Keep delivery feedback current even while the parent is typing.
     // Never refresh the form or advance its revision behind their back.
-    renderContactSync(next);
+    refreshReports(next);
     if(!changed)return;
     const awaitingScan=state.action?.qr && !Object.entries(next.phones).some(([id,d])=>
       !state.phones[id] && !d.confirmed && d.child===state.action.child);
@@ -98,7 +100,10 @@ async function refreshIfChanged(){
     state=next;
     render(state);
   }catch{
-    if(current===generation)el("activity").textContent="Connection unavailable. Showing the last report.";
+    if(current===generation){
+      refreshReports(null);
+      el("activity").textContent="Connection unavailable. Phone status cannot be verified.";
+    }
   }finally{polling=false;}
 }
 setInterval(refreshIfChanged,5000);
@@ -419,7 +424,92 @@ function accessRequest(request,item){
   });
   control(row,"Decline parent access",()=>send("parentAccess",{...fields,approve:false}));
 }
+const phoneReports=new Map();
+function phoneReport(card,s,device,d){
+  append(card,"p",device.slice(-6)+" · "+d.status);
+  if(d.timerAccess===false){
+    const warning=append(card,"p","Alarms & reminders are off. Temporary apps and schedule exceptions need this permission. Automatic return to kids mode may be late. In parent mode, enable Alarms & reminders for Kids Phone Agent, then sync.");
+    warning.className="warning";
+  }else if(d.timerAccess===null){
+    append(card,"p","Timer access unconfirmed. Sync the Agent to check Alarms & reminders.");
+  }
+  if(d.network){
+    const notice=append(card,"p",networkReport[d.network]);
+    if(d.network==="review" || d.network==="setup")notice.className="warning";
+  }
+  if(d.smsAccess){
+    const access=d.smsAccess;
+    const detail=append(card,"details","");
+    detail.dataset.report="sms";
+    const state=access.sms===false?"Kids Phone isn’t the default":
+      access.sms!==true?"Awaiting phone report":
+      access.smsRead!==true || access.smsReceive!==true?"Inbox access incomplete":
+      access.smsSend===true?"Default app and permissions reported":"Sending permission unconfirmed";
+    append(detail,"summary","SMS · "+state);
+    const labels={sms:"Kids Phone is the default SMS app",smsRead:"Read",smsReceive:"Receive",smsSend:"Send"};
+    for(const [key,label] of Object.entries(labels)){
+      append(detail,"p",label+" — "+(access[key]===true?"Yes":access[key]===false?"No":"Unknown"));
+    }
+    append(detail,"p",access.sms===false?
+      "Kids Phone cannot filter alerts from another messaging app.":
+      "These are Android permissions. Contacts and Messages policies control who can text and how. Carrier delivery is unverified.");
+  }
+  if(d.studioStatus){
+    const report=append(card,"details","");
+    report.dataset.report="apps";
+    append(report,"summary","Last phone report · "+d.studioStatus.period);
+    const checks={
+      both:"Uninstall and force stop blocked",
+      removalBlocked:"Uninstall blocked",
+      controlOnly:"Uninstall still allowed",
+      controlMissing:"Force stop still allowed",
+      removalOpen:"Uninstall still allowed",
+      suspended:"Suspended by Android",
+      notSuspended:"Android has not suspended this app",
+      parent:"Parent mode active",
+      limited:"Managed kiosk needed for app protection",
+      unknown:"Could not check app protection"
+    };
+    for(const [pkg,status] of Object.entries(d.studioStatus.apps)){
+      const text={installed:"Installed",available:"Available to add",missing:"Needs installation",requested:"Child requested installation",paused:"Outside current list",
+        locationDenied:"Installed · Location off. Review location permission on the phone in parent mode.",
+        locationLimited:"Installed · Location only while open. Review background location in parent mode.",
+        locationGranted:"Installed · Location permission granted"}[status];
+      const code=d.studioStatus.checks?.[pkg];
+      const line=append(report,"p",[(s.catalog[pkg]||pkg),text,checks[code]].filter(Boolean).join(" · "));
+      if(["controlOnly","controlMissing","removalOpen","notSuspended","unknown"].includes(code)){
+        line.className="warning";
+        report.open=true;
+      }
+      if(status==="requested"||status==="missing"){
+        report.open=true;
+        append(report,"p","Open parent mode on the phone, select the Google Play listing and verify the publisher before installing. Sync to check installation.");
+      }
+    }
+  }
+}
+
+function refreshReports(snapshot){
+  for(const [id,{region,child,confirmed}] of phoneReports){
+    const phone=snapshot?.phones?.[id];
+    const box=document.createDocumentFragment();
+    if(!snapshot)append(box,"p",id.slice(-6)+" · Phone status unavailable");
+    else if(phone?.child!==child || phone.confirmed!==confirmed)
+      append(box,"p","Pairing changed. Refresh to check this phone.");
+    else phoneReport(box,snapshot,id,phone);
+    if(region.textContent===box.textContent)continue;
+    for(const detail of region.querySelectorAll("details[open]")){
+      const updated=box.querySelector('details[data-report="'+detail.dataset.report+'"]');
+      if(updated)updated.open=true;
+    }
+    region.replaceChildren(box);
+  }
+  if(snapshot)renderContactSync(snapshot);
+  else if(phoneReports.size)el("contactSync").textContent="Phone reports unavailable. Check the connection.";
+}
+
 function familyControls(s,kids){
+  phoneReports.clear();
   el("rules").hidden=true;
   const edit=s.available && s.role!=="viewer";
   const owner=edit && s.role==="owner";
@@ -453,65 +543,9 @@ function familyControls(s,kids){
     const phones=Object.entries(s.phones).filter(([,d])=>d.child===child);
     if(!phones.length)append(card,"p","No phone paired");
     for(const [device,d] of phones){
-      append(card,"p",device.slice(-6)+" · "+d.status);
-      if(d.timerAccess===false){
-        const warning=append(card,"p","Alarms & reminders are off. Temporary apps and schedule exceptions need this permission. Automatic return to kids mode may be late. In parent mode, enable Alarms & reminders for Kids Phone Agent, then sync.");
-        warning.className="warning";
-      }else if(d.timerAccess===null){
-        append(card,"p","Timer access unconfirmed. Sync the Agent to check Alarms & reminders.");
-      }
-      if(d.network){
-        const notice=append(card,"p",networkReport[d.network]);
-        if(d.network==="review" || d.network==="setup")notice.className="warning";
-      }
-      if(d.smsAccess){
-        const access=d.smsAccess;
-        const detail=append(card,"details","");
-        const state=access.sms===false?"Kids Phone isn’t the default":
-          access.sms!==true?"Awaiting phone report":
-          access.smsRead!==true || access.smsReceive!==true?"Inbox access incomplete":
-          access.smsSend===true?"Default app and permissions reported":"Sending permission unconfirmed";
-        append(detail,"summary","SMS · "+state);
-        const labels={sms:"Kids Phone is the default SMS app",smsRead:"Read",smsReceive:"Receive",smsSend:"Send"};
-        for(const [key,label] of Object.entries(labels)){
-          append(detail,"p",label+" — "+(access[key]===true?"Yes":access[key]===false?"No":"Unknown"));
-        }
-        append(detail,"p",access.sms===false?
-          "Kids Phone cannot filter alerts from another messaging app.":
-          "These are Android permissions. Contacts and Messages policies control who can text and how. Carrier delivery is unverified.");
-      }
-      if(d.studioStatus){
-        const report=append(card,"details","");
-        append(report,"summary","Last phone report · "+d.studioStatus.period);
-        const checks={
-          both:"Uninstall and force stop blocked",
-          removalBlocked:"Uninstall blocked",
-          controlOnly:"Uninstall still allowed",
-          controlMissing:"Force stop still allowed",
-          removalOpen:"Uninstall still allowed",
-          suspended:"Suspended by Android",
-          notSuspended:"Android has not suspended this app",
-          parent:"Parent mode active",
-          limited:"Managed kiosk needed for app protection",
-          unknown:"Could not check app protection"
-        };
-        for(const [pkg,status] of Object.entries(d.studioStatus.apps)){
-          const text={installed:"Installed",available:"Available to add",missing:"Needs installation",requested:"Child requested installation",paused:"Outside current list",
-            locationDenied:"Installed · Location off. Review location permission on the phone in parent mode.",
-            locationLimited:"Installed · Location only while open. Review background location in parent mode.",
-            locationGranted:"Installed · Location permission granted"}[status];
-          const code=d.studioStatus.checks?.[pkg];
-          const line=append(report,"p",[(s.catalog[pkg]||pkg),text,checks[code]].filter(Boolean).join(" · "));
-          if(["controlOnly","controlMissing","removalOpen","notSuspended","unknown"].includes(code)){
-            line.className="warning";
-            report.open=true;
-          }
-          if(status==="requested"||status==="missing"){
-            report.open=true;
-            append(report,"p","Open parent mode on the phone, select the Google Play listing and verify the publisher before installing. Sync to check installation.");
-          }
-        }
-      }
+      const region=append(card,"div","");
+      phoneReports.set(device,{region,child,confirmed:d.confirmed});
+      phoneReport(region,s,device,d);
       if(!owner) continue;
       if(!d.confirmed){
         const code=append(append(card,"label","Code on phone"),"input","");

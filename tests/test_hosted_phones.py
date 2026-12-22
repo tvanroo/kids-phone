@@ -205,6 +205,25 @@ def test_owner_requires_current_lock_and_all_safeguards():
         assert not locked()
 
 
+def test_restore_hold_withdraws_every_protection_claim_even_when_revisions_match():
+    from hosted.phones import summary
+    status=dict(revision=5,owner=True,managed=True,home=True,kiosk=True,activityGuard=True,
+                systemGuard=True,parent=False,lockInterrupted=False,exactAlarms=True,
+                sms=True,smsRead=True,smsReceive=True,smsSend=True)
+    record=dict(child="Demo",confirmed=True,last=1000,status=status,rollbackDetected=True,
+                studioObserved=1000,studioStatus=dict(revision=5,period="Everyday",apps={}))
+    home=dict(revision=5,devices={"demo":record},studio={"assignments":{"Demo":{}}})
+    phone=summary(home,1000)["demo"]
+    assert phone["status"]=="Recovery required" and phone["settingsReceipt"]=="hold"
+    assert phone["network"]=="pending" and phone["timerAccess"] is None
+    assert set(phone["smsAccess"].values())=={None} and "studioStatus" not in phone
+    record["rollbackDetected"]=False
+    status["revision"]=5.0
+    phone=summary(home,1000)["demo"]
+    assert "locked kiosk" not in phone["status"]
+    assert phone["network"]=="pending" and phone["settingsReceipt"]=="missing"
+
+
 def test_sms_report_requires_fresh_confirmed_phone_and_explicit_booleans():
     from hosted.phones import summary
     keys=dict(sms=True,smsRead=True,smsReceive=True,smsSend=False)

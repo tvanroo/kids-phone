@@ -102,7 +102,8 @@ def validate_network(dns, vpn):
 
 def network_status(home, record, now):
     report=record.get("status",{})
-    if not 0 <= now-record.get("last",0) < 900 or report.get("revision")!=home["revision"]:
+    if (record.get("rollbackDetected") or not 0 <= now-record.get("last",0) < 900 or
+            type(report.get("revision")) is not int or report["revision"]!=home["revision"]):
         return "pending"
     if report.get("owner") is False:
         return "ordinary"
@@ -155,9 +156,11 @@ def summary(home, now):
         report = record.get("status",{})
         if not record["confirmed"]:
             label = "Awaiting code"
+        elif record.get("rollbackDetected"):
+            label = "Recovery required"
         elif not 0 <= now - record.get("last",0) < 900:
             label = "Waiting for a recent report"
-        elif report.get("revision") != home["revision"]:
+        elif type(report.get("revision")) is not int or report["revision"] != home["revision"]:
             label = "Settings pending"
         elif report.get("parent") is True:
             label = "Parent mode"
@@ -187,7 +190,7 @@ def summary(home, now):
             if report.get("owner") is True:
                 access=report.get("exactAlarms")
                 result[device]["timerAccess"]=access if current and type(access) is bool else None
-        if record["confirmed"] and record["child"] in home.get("studio",{}).get("assignments",{}):
+        if record["confirmed"] and not record.get("rollbackDetected") and record["child"] in home.get("studio",{}).get("assignments",{}):
             studio=recent_report(record,now)
             if studio.get("revision")==home["revision"]:
                 result[device]["studioStatus"]=studio

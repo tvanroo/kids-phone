@@ -171,6 +171,36 @@ def run(browser, server, width):
             else:
                 expect(page.locator("#people")).to_contain_text("Alarms & reminders are off")
             fits()
+        # Background polls must withdraw stale or unreachable evidence even
+        # while a parent edit prevents the whole dashboard from refreshing.
+        draft=page.locator('#contact input[name="name"]')
+        click("Contacts")
+        draft.fill("Unsaved report test")
+        click("Family")
+        people=page.locator("#people")
+        locked=dict(report,managed=True,home=True,kiosk=True,activityGuard=True,
+                    systemGuard=True,parent=False,lockInterrupted=False,sms=True,
+                    smsRead=True,smsReceive=True,smsSend=True,exactAlarms=True)
+        sync(server.db,device,proof,dict(status=locked),server.clock())
+        expect(people).to_contain_text("Phone reported a locked kiosk",timeout=13000)
+        server.clock=lambda: start+900
+        expect(people).to_contain_text("Waiting for a recent report",timeout=13000)
+        expect(people).not_to_contain_text("Phone reported a locked kiosk")
+        expect(page.get_by_text("Receive — Unknown",exact=True)).to_be_visible()
+        expect(page.locator("#contactSync")).to_contain_text("No recent settings report")
+        server.clock=lambda: start
+        sync(server.db,device,proof,dict(status=locked),server.clock())
+        expect(people).to_contain_text("Phone reported a locked kiosk",timeout=13000)
+        context.set_offline(True)
+        expect(people).to_contain_text("Phone status unavailable",timeout=13000)
+        expect(people).not_to_contain_text("Phone reported a locked kiosk")
+        expect(page.locator("#contactSync")).to_contain_text("Phone reports unavailable")
+        context.set_offline(False)
+        expect(people).to_contain_text("Phone reported a locked kiosk",timeout=13000)
+        expect(draft).to_have_value("Unsaved report test")
+        draft.evaluate("e=>e.value=''")
+        page.locator("#refresh").click()
+        print("PASS live protection reports expire and recover during an unsaved edit")
         access=dict(kind="unlock",request=secrets.token_hex(16))
         sync(server.db,device,proof,access,server.clock())
         page.get_by_role("button",name="Review parent access",exact=True).click(timeout=12000)

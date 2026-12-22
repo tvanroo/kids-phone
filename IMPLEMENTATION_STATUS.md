@@ -1,5 +1,7 @@
 # Implementation checklist
 
+[Hosted phone status](TEST_MATRIX.md#hosted-phone-status-during-edits) refreshes while parents edit. The console withdraws kiosk and SMS claims on stale reports or lost connectivity. A held phone requires recovery even if revision numbers match.
+
 [Phone reports](TEST_MATRIX.md#phone-reports-after-contact-changes) now distinguish download from subsequent confirmation in hosted and Home Assistant Contacts. The updated Agent checks for a second edit during confirmation. If the foreground listener downloads a revision but cannot confirm it, the Agent requests a persisted network retry. The dashboard remains pending until the service receives a current report.
 
 [Open Messages removal](TEST_MATRIX.md#removal-while-messages-is-open) passed on two emulators, including an unsent draft. The physical carrier and notification checks remain open.

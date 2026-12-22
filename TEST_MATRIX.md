@@ -1,5 +1,9 @@
 # Acceptance matrix
 
+## Hosted phone status during edits
+
+The isolated browser suite used a synthetic phone at tablet width. With a contact draft open, the Family card withdrew kiosk and SMS claims at 15 minutes, showed unknown SMS access inside the expanded section, recovered on fresh data, then withdrew status during a browser outage. Reconnection restored the report without changing the draft. Service tests separately cover a recovery hold with matching revisions. These are dashboard tests. They cannot verify Android enforcement.
+
 ## Phone reports after contact changes
 
 Two ordinary KidsPair emulators passed the [foreground SMS test](docs/hosted.md#check-an-open-inbox-during-contact-removal) against separate local hosted households. One household changed its country while the Agent confirmed contact removal. The service observed both revisions in sequence. In the other household both addresses rejected the first confirmation before recording it. The service received a third report for that revision without another edit or manual sync. Both phones still hid the old conversation after reapproval. This exercise used synthetic incoming SMS and does not measure carrier behavior or guarantee retry timing under battery restrictions.
