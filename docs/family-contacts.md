@@ -30,6 +30,8 @@ On the launcher, **Contacts** opens the Kids Phone directory in kids mode once t
 
 In Home Assistant, check **Contacts → Family list** for phones still waiting to report. Choose a child to narrow the list. The last six characters identify each paired phone. If a phone reports earlier settings, open Kids Phone while online. Home Assistant checks each child’s configured reporting interval for stale reports. A recovery warning needs parent attention. Reports update while you type. If another parent changes settings, copy your draft before refreshing.
 
+If another edit arrives during confirmation, the updated Agent checks again. It limits each automatic attempt to three exchanges. If the foreground listener downloads a change but cannot confirm it, the Agent requests a background retry. Android may delay that retry, so keep checking the phone after removing access.
+
 A current report means the phone reported the latest settings revision. Check SMS and kiosk protection separately in phone details.
 
 The existing family and individual number lists remain authoritative. Editing raw lists can remove contact metadata. Existing approvals can be named without changing their message history boundary. Offline phones retain their last synced address book and approvals. Recheck the phone after removing access. Household backups contain names, numbers and addresses. Keep backups private.

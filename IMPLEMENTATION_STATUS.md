@@ -1,6 +1,6 @@
 # Implementation checklist
 
-[Phone reports](TEST_MATRIX.md#phone-reports-after-contact-changes) now distinguish download from subsequent confirmation in hosted and Home Assistant Contacts. The updated Agent follows a changed revision with one report to either parent service. A lost report can leave the dashboard waiting until the next successful sync.
+[Phone reports](TEST_MATRIX.md#phone-reports-after-contact-changes) now distinguish download from subsequent confirmation in hosted and Home Assistant Contacts. The updated Agent checks for a second edit during confirmation. If the foreground listener downloads a revision but cannot confirm it, the Agent requests a persisted network retry. The dashboard remains pending until the service receives a current report.
 
 [Open Messages removal](TEST_MATRIX.md#removal-while-messages-is-open) passed on two emulators, including an unsent draft. The physical carrier and notification checks remain open.
 

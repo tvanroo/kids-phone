@@ -87,9 +87,19 @@ async def watch_launcher(port, agent, run, device, step, command, state, *, mess
     from hosted import preview
     original=preview.sync
     waits=[]
+    reports=[]
+    initial_revision=state["revision"]
     def observe(db, target, proof, body, now):
         if target==device and "contactWait" in body:
             waits.append(time.monotonic())
+        elif target==device and body.get("status",{}).get("revision",0)>initial_revision:
+            reports.append(body["status"]["revision"])
+            if port==FIRST_PORT and len(reports)==1:
+                # A second parent edit lands while the first receipt is in flight.
+                command("country",country="GB")
+            elif port==SECOND_PORT and len(reports)<=2:
+                # Reject both routes before the server can record the receipt.
+                raise ValueError
         return original(db,target,proof,body,now)
 
     async def marker(name):
@@ -104,7 +114,7 @@ async def watch_launcher(port, agent, run, device, step, command, state, *, mess
         raise AssertionError("Launcher observation timed out")
 
     async def receipt():
-        for _ in range(30):
+        for _ in range(80):
             if command("read")["phones"][device]["settingsReceipt"]=="current":
                 return
             await asyncio.sleep(.25)
@@ -141,6 +151,12 @@ async def watch_launcher(port, agent, run, device, step, command, state, *, mess
             assert changed["phones"][device]["settingsReceipt"]=="pending"
             await marker("withdrawn")
             await receipt()
+            if port==FIRST_PORT:
+                assert len(reports)>=2 and reports[1]>reports[0]
+                print("PASS concurrent edit confirmed without another contact change")
+            else:
+                assert len(reports)>=3 and len(set(reports[:3]))==1
+                print("PASS automatic receipt after both routes rejected confirmation")
             if messages:
                 # Observe the actual automatic transition before launching or tapping anything.
                 sms.screen("Messages","Contacts","Phone",forbidden=(old,draft,"Back home","Text message","Reply"))

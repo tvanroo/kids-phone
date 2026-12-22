@@ -76,16 +76,26 @@ private fun Context.refreshSince(trigger:Long):Boolean {
     return true
 }
 
-// Never replay a parent unlock or install request. Report a changed revision
-// once so the dashboard can distinguish receipt from a pending change.
+// A confirmation can itself deliver a newer revision. Only a stable exchange
+// confirms the last download. Bound the work if a parent keeps editing.
+// Never replay a parent unlock or install request.
 internal fun Context.catchUp():Boolean {
     if(!paired())return true
     return runCatching {
-        val before=policy().getLong("revision")
-        val result=sync()
-        if(!result.startsWith("Received policy"))return@runCatching false
-        before==policy().getLong("revision") || sync().startsWith("Received policy")
+        repeat(3) {
+            val before=policy().getLong("revision")
+            if(!sync().startsWith("Received policy"))return@runCatching false
+            if(before==policy().getLong("revision"))return@runCatching true
+        }
+        false
     }.getOrDefault(false)
+}
+
+// Once the listener accepts a new stamp, waiting for another change won't
+// retry a lost confirmation. Use the existing persisted, network-bound job.
+internal fun Context.catchUpFromListener() {
+    val before=policy().getLong("revision")
+    if(!catchUp() && paired() && policy().getLong("revision")!=before)waitForNetwork()
 }
 
 class AgentApplication:Application(){
