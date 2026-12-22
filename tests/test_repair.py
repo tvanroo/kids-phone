@@ -249,6 +249,29 @@ async def test_owner_change_invalidates_panel_and_denies_repair(family):
     assert "credentialRepair" not in (await f.manage(actor="admin"))["devices"][f.device]
 
 
+async def test_contact_reports_require_contacts_and_follow_child_freshness(family):
+    f = family
+    f.home.state["permissions"]["admin"] = ["unlock"]
+    f.home.state["profiles"]["Young Kids"]["staleMinutes"] = 5
+    await f.phone({"status":{"revision":f.rev}}, f.old)
+    assert "contactReports" not in await f.manage(actor="admin")
+    await f.manage("access", actor="admin", reports=True, contactStamp="", denied=True)
+    f.home.state["permissions"]["admin"] = ["contacts"]
+
+    async def receipt():
+        view = await f.manage(actor="admin")
+        live = await f.manage("access", actor="admin", reports=True, contactStamp=view["contactStamp"])
+        assert view["contactReports"] == live["contactReports"]
+        row, = [r for r in live["contactReports"] if r["suffix"] == f.device[-6:]]
+        return row["receipt"]
+
+    assert await receipt() == "current"
+    f.clock[0] += 301
+    assert await receipt() == "stale"
+    await f.phone({"status":{"revision":f.rev+1}}, f.old)
+    assert await receipt() == "hold"
+
+
 async def test_refresh_notice_tracks_only_visible_phone_reports(family):
     f = family
     f.home.state["permissions"]["admin"] = ["unlock"]

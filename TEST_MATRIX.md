@@ -2,7 +2,7 @@
 
 ## Phone reports after contact changes
 
-Two independent hosted emulator households reported the changed settings revision after both removal and reapproval without a manual sync. The packaged Home Assistant check confirmed that the sibling's report stayed on the old revision while the first Agent automatically acknowledged private approval. A separate browser test observed a waiting row change to a current report while preserving an unsaved contact name. Service tests cover missing, stale, current, mismatched and held reports. A revision report alone does not establish kiosk enforcement or SMS role ownership.
+Two independent hosted emulator households reported the changed settings revision after both removal and reapproval without a manual sync. The packaged Home Assistant check confirmed that the sibling's report stayed on the old revision while the first Agent automatically acknowledged private approval. The packaged check also verified that both reports remained pending after downloading a removal and became current on the next sync. A mobile Home Assistant browser test verified both transitions during a contact edit. An unlock-only account could not request contact reports. A separate hosted browser test observed a waiting row change to a current report while preserving an unsaved contact name. Service tests cover missing, stale, current, mismatched and held reports. A revision report alone does not establish kiosk enforcement or SMS role ownership.
 
 ## Automatic updates while the Launcher is visible
 

@@ -2309,6 +2309,38 @@ test("home country persists independently of travel and international numbers ov
   }
 });
 
+test("phone reports follow the Family and child tabs and reject outdated snapshots",async t=>{
+  const {panel,data}=await sessionPanel(t);
+  const first={child:"Demo",suffix:"111111",receipt:"current"};
+  const second={child:"Second",suffix:"222222",receipt:"pending"};
+  Object.assign(data,enrollmentData,{directory:{entries:[],groups:[]},suggestions:{},contactStamp:"a",
+    children:{...enrollmentData.children,Second:enrollmentData.children.Demo},
+    contactReports:[first,second],reportStamp:"phone"});
+  const root=panel.shadowRoot;
+  const report=()=>root.querySelector(".contactReports").textContent;
+  await panel.refresh();
+  await root.querySelector('.primaryNav [data-page="contacts"]').onclick();
+  assert.match(report(),/Second · 222222 · Still reporting earlier settings/);
+  assert.doesNotMatch(report(),/111111/);
+  await root.querySelectorAll(".switcher button")[1].onclick();
+  assert.match(report(),/Phone reported the latest settings/);
+  const update=async(receipt,revision=1)=>{
+    panel.h.callWS=async({args})=>{
+      assert.deepEqual({...args},{reports:true,contactStamp:"a"});
+      return {accessStamp:"first",revision,reportStamp:"next",contactReports:[{...first,receipt},second]};
+    };
+    await panel.checkAccess();
+    assert.doesNotMatch(report(),/Second/);
+  };
+  await update("stale");
+  assert.match(report(),/No recent settings report/);
+  await update("hold");
+  assert.match(report(),/Recovery required/);
+  await update("current",2);
+  assert.match(report(),/Settings changed elsewhere/);
+  assert.doesNotMatch(report(),/reported the latest/);
+});
+
 test("requests arrive in the open list and preserve contact drafts",async t=>{
   const {panel,data}=await sessionPanel(t);
   Object.assign(data,enrollmentData,{directory:{entries:[],groups:[]},suggestions:{},contactStamp:"a"});

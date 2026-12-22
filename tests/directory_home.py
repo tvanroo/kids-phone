@@ -65,7 +65,11 @@ async def run(root):
             await call("account_setup",device=device,action="cancel",expectedId=key)
             print("PASS account request, parent-only dispatch, snapshot, replay rejection and confirmation")
             person = dict(name="Example", number="+1"+"2025550101", address="Example Street")
-            before = (await call("read"))["contactStamp"]
+            snapshot = await call("read")
+            before = snapshot["contactStamp"]
+            assert snapshot["contactReports"] == [dict(child="Demo", suffix=device[-6:], receipt="missing")]
+            assert "contactReports" not in await call("access", reports=True)
+            await call("access", denied=True, reports=True, contactStamp=before)
             assert "suggestions" not in await call("access", contactStamp=before)
             result = await sync(addressBook=True, suggestContact=person)
             live = await call("access", contactStamp=before)
@@ -86,7 +90,20 @@ async def run(root):
             assert await asyncio.wait_for(wait, 3) == {"changed": True}
             assert await sync(contactWait=result["contactStamp"]) == {"changed": True}
             assert (await call("access", contactStamp=live["contactStamp"]))["suggestions"] == {}
-            result = await sync(addressBook=True)
+            result = await sync(addressBook=True, status=dict(revision=state["revision"]))
+            book = await call("read")
+
+            async def receipt():
+                reply = await call("access", reports=True, contactStamp=book["contactStamp"])
+                assert "suggestions" not in reply and reply["revision"] == book["revision"]
+                row, = reply["contactReports"]
+                assert set(row) == {"child", "suffix", "receipt"}
+                return row["receipt"]
+
+            assert await receipt() == "pending"
+            await sync(status=dict(revision=book["revision"]))
+            assert await receipt() == "current"
+            print("PASS scoped contact reports distinguish download from acknowledgement")
             assert result["addressBook"] == [person]
             assert result["policy"]["numbers"] == [person["number"]]
             rule = dict(name="Everyday", days="daily", zone="", start="", end="",

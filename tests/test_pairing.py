@@ -501,6 +501,7 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
             received=await admin("read")
             assert received["devices"][devices["A"]]["status"]["revision"]==received["revision"]
             assert received["devices"][devices["B"]]["status"]["revision"]<received["revision"]
+            assert {v["child"]:v["receipt"] for v in received["contactReports"]}=={"A":"current","B":"pending"}
             await check_books("US",personal=True)
             snapshot=await admin("read")
             assert not snapshot["suggestions"]
@@ -513,11 +514,13 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
             await check_books("GB")
             # Each phone reports its prior revision on the request that downloads the removal.
             pending=await admin("read")
+            assert [v["receipt"] for v in pending["contactReports"]]==["pending"]*2
             for device in devices.values():
                 status=pending["devices"][device]["status"]
                 assert status["revision"]<pending["revision"] and "apps" not in status
             await asyncio.gather(step(a,"sync",expected=40),step(b,"sync",expected=20))
             applied=await admin("read")
+            assert [v["receipt"] for v in applied["contactReports"]]==["current"]*2
             for device in devices.values():
                 assert applied["devices"][device]["status"]["revision"]==applied["revision"]
         if os.getenv("KIDS_PHONE_ACCOUNT_TEST")=="1":

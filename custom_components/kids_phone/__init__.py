@@ -45,7 +45,7 @@ async def async_setup_entry(hass, entry):
             scope.append(sorted(mobile_entities(user).items()))
         return digest(json.dumps(scope,separators=(",",":")))
 
-    def report_stamp(user, rights, state, snapshot=None):
+    def report_stamp(user, rights, state, snapshot=None, contact_reports=None):
         from .studio import recent_report
         # Bind only the agent observations this user can read. Never include
         # Companion data, requests, grant IDs or enrollment credentials.
@@ -66,6 +66,13 @@ async def async_setup_entry(hass, entry):
                     and record["child"] in state.get("studio",{}).get("assignments",{})
                     and recent_report(record,now).get("revision")==state["revision"]):
                 status["studioStatus"]=record["studioStatus"]
+            if contact_reports is not None and "contacts" in rights:
+                revision = status.get("revision")
+                receipt = ("hold" if record.get("rollbackDetected") else
+                           "missing" if revision is None or health == "missing" else
+                           "pending" if revision != state["revision"] else
+                           "current" if health == "recent" else "stale")
+                contact_reports.append(dict(child=record["child"], suffix=device[-6:], receipt=receipt))
             scope.append([device, last, health, status, record.get("rollbackDetected") is True])
         return digest(json.dumps(scope, sort_keys=True, separators=(",",":")))
 
@@ -367,7 +374,11 @@ async def async_setup_entry(hass, entry):
                         result.update(contactStamp=stamp, suggestions=h.state.get("suggestions", {}),
                                       revision=h.state["revision"])
                 if args.get("reports"):
-                    result["reportStamp"]=report_stamp(current,grants[uid],h.state)
+                    reports = None
+                    if "contactStamp" in args:
+                        reports = []
+                        result.update(contactReports=reports, revision=h.state["revision"])
+                    result["reportStamp"]=report_stamp(current,grants[uid],h.state,contact_reports=reports)
                 return result
             can_notify={"manage","unlock"}.issubset(grants.get(uid,()))
             if op in ("switch_preview","switch_arm","switch_cancel","switch_approve"):
@@ -471,7 +482,8 @@ async def async_setup_entry(hass, entry):
                 if current.is_owner is True and portable.can_export(h,uid):
                     data["canExportFamily"]=True
                 accounts.project(h.state, uid, data)
-                data["reportStamp"]=report_stamp(current,data["rights"],h.state,data["devices"])
+                reports = data.setdefault("contactReports", []) if "contacts" in data["rights"] else None
+                data["reportStamp"]=report_stamp(current,data["rights"],h.state,data["devices"],reports)
                 repair.project(h.state,data,current,hass)
                 await rewards.project(h.state,data,hass.auth)
                 await pauses.project(h.state,data,hass.auth)

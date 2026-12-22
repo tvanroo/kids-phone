@@ -943,6 +943,21 @@ async def exercise(root):
                     await phone({"status":dict(fresh,revision=delivered["revision"])})
                     assert (await call("read"))["devices"][device]["switchStatus"]=="reported"
                     print("PASS mobile protected profile switch, retained overrides and contacts, delivery and receipt",flush=True)
+                    stage="mobile contact reports during editing"
+                    await page.get_by_role("button",name="Refresh status",exact=True).first.click()
+                    await page.locator('.primaryNav [data-page="contacts"]').click()
+                    reports=page.locator(".contactReports")
+                    await reports.filter(has_text="reported the latest settings").wait_for()
+                    await page.get_by_role("button",name="Add contact",exact=True).first.click()
+                    draft=page.locator(".stage input").first
+                    await draft.fill("Draft")
+                    await phone({"status":dict(fresh,revision=before["revision"])})
+                    await reports.filter(has_text="Still reporting earlier settings").wait_for()
+                    assert await reports.evaluate("(e)=>e.scrollWidth<=e.clientWidth")
+                    await phone({"status":dict(fresh,revision=delivered["revision"])})
+                    await reports.filter(has_text="reported the latest settings").wait_for()
+                    assert await draft.input_value()=="Draft"
+                    print("PASS mobile phone reports refresh without replacing a contact draft",flush=True)
                 except Exception as err:
                     print("Browser check failed",stage,type(err).__name__,err.__traceback__.tb_lineno,flush=True)
                     raise RuntimeError("Browser behavior failed") from None

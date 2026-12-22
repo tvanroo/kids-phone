@@ -51,6 +51,7 @@ class KidsPanel extends HTMLElement {
     this.reportStamp=null;
     this.contactStamp=null;
     this.updateRequests=null;
+    this.updateContactReports=null;
     this.checking=false;
   }
   lock(message="Access could not be verified. Reconnect to Home Assistant and refresh."){
@@ -87,6 +88,8 @@ class KidsPanel extends HTMLElement {
         this.lock("Access changed. Refresh to load the current permissions.");
         return;
       }
+      if(Array.isArray(result.contactReports))
+        this.updateContactReports?.(result.contactReports,result.revision);
       if(result.contactStamp && result.suggestions && this.updateRequests){
         this.contactStamp=result.contactStamp;
         this.updateRequests(result.suggestions,result.revision);
@@ -1814,6 +1817,34 @@ class KidsPanel extends HTMLElement {
             children.includes(this.directoryChild)?this.directoryChild:pending[0]?.[1].child||children[0]);
           child.parentElement.className="childSelect";
           const switcher=el(b,"div");switcher.className="switcher";
+          const delivery=el(b,"div");
+          delivery.className="contactReports";
+          delivery.setAttribute("role","status");
+          delivery.setAttribute("aria-live","polite");
+          let reports=d.contactReports||[], reportRevision=d.revision;
+          const renderReports=()=>{
+            const phones=reports.filter(v=>this.directoryPage==="familyBook" || v.child===child.value);
+            const waiting=phones.filter(v=>v.receipt!=="current");
+            const area=document.createDocumentFragment();
+            if(reportRevision!==d.revision){
+              el(area,"p","Settings changed elsewhere. Save a copy of any draft and refresh before checking phone reports.");
+            }else if(waiting.length){
+              el(area,"strong","Waiting for "+waiting.length+(waiting.length===1?" phone":" phones"));
+              const labels={missing:"No settings report yet",pending:"Still reporting earlier settings",
+                stale:"No recent settings report",hold:"Recovery required"};
+              for(const v of waiting)el(area,"p",v.child+" · "+v.suffix+" · "+(labels[v.receipt]||"Receipt unconfirmed"));
+              el(area,"small","A phone may still use earlier texting rules. Open Kids Phone with an internet connection to check for updates.");
+            }else if(phones.length){
+              el(area,"small",phones.length===1?"Phone reported the latest settings.":"All "+phones.length+" phones reported the latest settings.");
+            }
+            delivery.hidden=!area.childNodes.length;
+            if(delivery.textContent!==area.textContent)delivery.replaceChildren(area);
+          };
+          this.updateContactReports=(next,revision)=>{
+            reports=next;
+            reportRevision=revision;
+            renderReports();
+          };
           const stage=el(b,"div");stage.className="stage";
           const quick=(where,text,fn,style="quiet")=>{
             btn(where,text,fn);
@@ -1858,6 +1889,7 @@ class KidsPanel extends HTMLElement {
           const requestsFor=k=>pending.filter(([,c])=>c.child===k);
           const renderChild=()=>{
             this.directoryChild=child.value;
+            renderReports();
             switcher.replaceChildren();
             const shared=this.directoryPage==="familyBook";
             if(this.directoryPage!=="policies"){
