@@ -127,6 +127,13 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None):
                     action = phones.manage(con,tenant,state,data,hosts)
                 elif op in ("assign","policy","period","groups"):
                     studio.change(home,data)
+                elif op == "network":
+                    child=home["children"][data["child"]]
+                    overrides={k:v for k,v in child["overrides"].items() if k not in ("dns","vpn")}
+                    if data.get("inherit") is not True:
+                        phones.validate_network(data["dns"],data["vpn"])
+                        overrides.update(dns=data["dns"].lower(),vpn=data["vpn"])
+                    engine.admin("owner","child",dict(name=data["child"],profile=child["profile"],overrides=overrides))
                 elif op == "rules":
                     child = home["children"][data["child"]]
                     changes = data["changes"]
@@ -163,7 +170,7 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None):
         con.execute("INSERT OR REPLACE INTO homes VALUES(?,?)", (tenant, json.dumps(state)))
     events = con.execute("SELECT event,cents,at FROM journal WHERE tenant=? ORDER BY rowid", (tenant,)).fetchall()
     rules = {child:{field:values.get("overrides",{}).get(field,home["profiles"][values["profile"]][field])
-                    for field in ("apps","texting","weekdayStart","weekendStart","end")}
+                    for field in ("apps","texting","weekdayStart","weekendStart","end","dns","vpn")}
              for child,values in home["children"].items()}
     can_restore = not (home["children"] or home["devices"] or state.get("tickets") or home.get("cards") or home.get("family"))
     return dict(studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,

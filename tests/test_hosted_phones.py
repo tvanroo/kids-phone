@@ -61,6 +61,30 @@ def test_phone_lifecycle(tmp_path):
     assert admin("read")["phones"][device]["status"] == "Settings pending"
     sync(db,*second,dict(status={"revision":state["revision"],"owner":False}),now)
     assert "Ordinary" in admin("read")["phones"][device]["status"]
+    assert admin("read")["phones"][device]["network"]=="ordinary"
+    prior=state["revision"]
+    state=admin("network",child="Demo",dns="FILTER.Example.org",vpn="org.example.filter")
+    assert state["phones"][device]["network"]=="pending"
+    delivered=sync(db,*second,{},now)["policy"]
+    assert (delivered["dns"],delivered["vpn"],delivered["end"])==("filter.example.org","org.example.filter","20:30")
+    assert sync(db,*first,{},now)["policy"]["vpn"]==""
+    with pytest.raises(ValueError):
+        dispatch(db,key,dict(op="network",period=state["plan"]["id"],child="Demo",inherit=True,revision=prior),now)
+    def report(**change):
+        status=dict(owner=True,revision=state["revision"],dns=True,vpn=True,vpnConfigured=True,
+                    networkJournal=True,networkSetupMatches=True)
+        sync(db,*second,dict(status={**status,**change}),now)
+        return admin("read")["phones"][device]["network"]
+    assert report()=="matched"
+    assert report(networkSetupMatches=False)=="review"
+    assert report(networkSetupMatches=1)=="unknown"
+    assert report(vpnConfigured=False)=="review"
+    assert report(networkJournal=False)=="setup"
+    assert report(dns=False,revision=prior)=="pending"
+    state=admin("network",child="Demo",inherit=True)
+    assert state["rules"]["Demo"]["dns"]=="family.cloudflare-dns.com"
+    assert state["rules"]["Demo"]["end"]=="20:30"
+    assert not {"dns","vpn"} & state["children"]["Demo"]["overrides"].keys()
     state = admin("assign",child="Demo",rows={"everyday":{"optional":"1"}})
     sync(db,*second,dict(studioStatus=dict(period="Everyday",revision=state["revision"],
         apps={"com.apple.android.music":"requested","org.example.private":"installed"})),now)

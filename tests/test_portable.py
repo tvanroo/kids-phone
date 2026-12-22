@@ -16,6 +16,7 @@ def test_portable_after_cancellation(tmp_path):
         return dispatch(db,key,dict(op=op,period=state["plan"]["id"],revision=state["revision"],**fields),now)[0]
     state = run("child",name="Demo",profile="Young Kids")
     state = run("rules",child="Demo",changes={"end":"20:00","apps":{"org.example.reader":"allow"}})
+    state = run("network",child="Demo",dns="safe.example.org",vpn="org.example.filter")
     state = run("contact",child="Demo",name="Example",family=False,number="+1"+"2025550100")
     state = run("subscribe",acceptAnnual=True)
     state = run("cancel",quote=1999)

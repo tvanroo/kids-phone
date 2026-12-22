@@ -1,6 +1,7 @@
 """Exercise the standalone TLS service on two preinstalled disposable KidsPair AVDs."""
 import asyncio
 import json
+import os
 import secrets
 import ssl
 import time
@@ -35,6 +36,12 @@ async def run(db, server, ca):
         for port in (5586,5588):
             assert (await adb(port,"emu","avd","name")).splitlines()[0] == b"KidsPair"
             assert (await adb(port,"shell","getprop","sys.boot_completed")).strip() == b"1"
+            network_test=port==5586 and os.getenv("KIDS_PHONE_NETWORK_TEST")=="1"
+            if network_test:
+                assert (await adb(port,"shell","getprop","ro.kernel.qemu")).strip()==b"1"
+                accounts_on_device=await adb(port,"shell","dumpsys","account")
+                assert [v.strip() for v in accounts_on_device.splitlines() if v.strip().startswith(b"Accounts:")]==[b"Accounts: 0"]
+                assert b"org.kidsphone.agent/.Admin" in await adb(port,"shell","dpm","list-owners")
             for local in ("tcp:18463","tcp:18464"):
                 await adb(port,"reverse","--no-rebind",local,f"tcp:{server.server_port}")
                 forwarded.append((port,local))
@@ -55,7 +62,25 @@ async def run(db, server, ca):
             await step(port,"sync",expected=60)
             await step(port,"sync",expected=60)
             result = command("read")
-            assert "Ordinary install" in result["phones"][device]["status"]
+            if network_test:
+                assert result["phones"][device]["network"]=="setup"
+                result=command("network",child="Demo",dns="security.cloudflare-dns.com",vpn="")
+                assert result["phones"][device]["network"]=="pending"
+                await step(port,"sync",expected=60)
+                try:
+                    await step(port,"hostedDns")
+                    assert command("read")["phones"][device]["network"]=="matched"
+                    result=command("network",child="Demo",inherit=True)
+                    await step(port,"sync",expected=60)
+                    await step(port,"sync",expected=60)
+                    assert command("read")["phones"][device]["network"]=="review"
+                finally:
+                    await step(port,"restoreDns")
+                assert command("read")["phones"][device]["network"]=="setup"
+                print("PASS hosted DNS delivery, Android settings, conflict report and recovery")
+            else:
+                assert "Ordinary install" in result["phones"][device]["status"]
+                assert result["phones"][device]["network"]=="ordinary"
             accounts.append(device)
         assert len(set(accounts)) == 2
         print("PASS two hosted household QR enrollments, confirmations and policy reports over TLS")

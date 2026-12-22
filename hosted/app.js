@@ -26,7 +26,7 @@ async function refreshIfChanged(){
     if(!changed)return;
     const awaitingScan=state.action?.qr && !Object.entries(next.phones).some(([id,d])=>
       !state.phones[id] && !d.confirmed && d.child===state.action.child);
-    if(dirty || el("builder").open || el("editor").open || el("confirm").open || !el("notice").hidden || !el("rules").hidden ||
+    if(dirty || el("network").open || el("builder").open || el("editor").open || el("confirm").open || !el("notice").hidden || !el("rules").hidden ||
        el("linkCode").textContent || awaitingScan){
       el("activity").textContent="Family activity changed. Refresh status after saving your work.";
       return;
@@ -245,6 +245,45 @@ function control(parent,text,action){
   button.type="button";
   button.onclick=action;
 }
+const networkReport={
+  pending:"Network · Waiting for a current phone report",
+  ordinary:"Network · Ordinary installs cannot enforce DNS or VPN lockdown.",
+  unknown:"Network · Incomplete report. Update the Agent and sync.",
+  setup:"Network · Setup needed. Open parent mode on this phone to apply network settings.",
+  review:"Network · Check the saved setup in parent mode. Managed kids mode pauses apps until settings match or a parent restores them.",
+  matched:"Network · Android settings match. Test connectivity and filtering on the phone."
+};
+function editNetwork(child){
+  const dialog=el("network"), provider=el("resolver"), host=el("dnsHost"), vpn=el("vpnPackage");
+  const {dns,vpn:pkg}=state.rules[child];
+  const custom=Object.hasOwn(state.children[child].overrides,"dns");
+  el("networkTitle").textContent=child+" · All phones";
+  el("networkError").textContent="";
+  provider.value=!custom?"":[...provider.options].some(o=>o.value===dns)?dns:"custom";
+  host.value=provider.value==="custom"?dns:"";
+  vpn.value=pkg;
+  el("vpnOptions").open=!!pkg;
+  function update(){
+    const inherit=!provider.value;
+    el("customResolver").hidden=provider.value!=="custom";
+    host.required=provider.value==="custom";
+    el("vpnOptions").hidden=inherit;
+    el("dnsHint").textContent=inherit?"Cloudflare Families blocks malware and adult content. No managed VPN. Choose a provider to customize this setup.":
+      provider.value==="custom"?"Enter the DNS over TLS hostname from your provider. Keep passwords and keys out of this field.":provider.value;
+  }
+  provider.onchange=update;
+  update();
+  el("networkForm").onsubmit=async event=>{
+    event.preventDefault();
+    const dns=provider.value==="custom"?host.value.trim().toLowerCase():provider.value;
+    const fields=provider.value?{child,dns,vpn:vpn.value.trim()}:{child,inherit:true};
+    if(await send("network",fields))dialog.close();
+    else el("networkError").textContent="Check the hostname and optional VPN package name. If someone else edited this profile, close and refresh before retrying.";
+  };
+  dialog.onclose=()=>{dirty=false;host.value="";vpn.value="";};
+  el("cancelNetwork").onclick=()=>dialog.close();
+  dialog.showModal();
+}
 function editRules(child,rules){
   const form=el("rules");
   form.hidden=false;
@@ -297,6 +336,10 @@ function familyControls(s,kids){
     if(!phones.length)append(card,"p","No phone paired");
     for(const [device,d] of phones){
       append(card,"p",device.slice(-6)+" · "+d.status);
+      if(d.network){
+        const notice=append(card,"p",networkReport[d.network]);
+        if(d.network==="review" || d.network==="setup")notice.className="warning";
+      }
       if(d.studioStatus){
         const report=append(card,"details","");
         append(report,"summary","Last phone report · "+d.studioStatus.period);
@@ -323,6 +366,7 @@ function familyControls(s,kids){
       control(card,"Disconnect",()=>confirmAction("Disconnect phone?","Locally saved settings will remain.","Disconnect",()=>send("revoke",{device})));
     }
     assignmentCard(card,s,child,edit);
+    if(edit)control(card,"Network protection",()=>editNetwork(child));
     if(edit)control(card,"Edit child",()=>editPerson("child:"+child));
     if(edit){
       const advanced=append(card,"details","");

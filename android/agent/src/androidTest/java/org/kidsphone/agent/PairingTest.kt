@@ -547,6 +547,23 @@ class PairingTest {
                         check(c.attachPause(p) in 1L..900000L && p.getString("localPause")=="*")
                     } else check(c.appPause()==null && c.attachPause(p)==Long.MAX_VALUE)
                 }
+                "hostedDns","restoreDns" -> {
+                    check(c.owner() && !target.prefs().contains("hosts") && !target.prefs().getBoolean("managedKiosk",false))
+                    val network=NetworkPolicy(c)
+                    c.session(2)
+                    try {
+                        if(op=="hostedDns"){
+                            val host="security.cloudflare-dns.com"
+                            check(c.policy().getString("dns")==host && c.policy().getString("vpn").isEmpty())
+                            check(network.apply(host,"").startsWith("Network settings verified"))
+                            check(network.setupIntact())
+                        }else{
+                            check(network.release().startsWith("Automatic DNS restored"))
+                            check(!c.prefs().contains("networkChange"))
+                        }
+                    } finally { c.session(0) }
+                    check(c.sync().startsWith("Received policy"))
+                }
                 "guards" -> {
                     val admin=android.content.ComponentName(c,Admin::class.java)
                     val dpm=c.getSystemService(android.app.admin.DevicePolicyManager::class.java)

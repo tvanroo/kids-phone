@@ -159,3 +159,30 @@ def test_catalog_shared_without_assignment(api,monkeypatch):
     current=api("read",other)[0]
     assert current["catalog"][pkg]=="Public sample" and current["studio"]==second["studio"]
     assert current["revision"]==second["revision"]
+
+
+def test_network_permissions_and_validation(api):
+    state,key=register(api)
+    period=state["plan"]["id"]
+    state=api("child",key,name="Demo",profile="Young Kids",revision=state["revision"],period=period)[0]
+    def member(name,role):
+        code=api("invite",key,name=name,role=role)[0]["invitation"]
+        return api("join",name=name,code=code,phrase=secrets.token_urlsafe(24))[1]
+    parent=member("otherparent","parent")
+    viewer=member("observer","viewer")
+    def change(session,dns="safe.example.org",vpn="org.example.filter"):
+        return api("network",session,period=period,revision=state["revision"],child="Demo",dns=dns,vpn=vpn)[0]
+    for host in ("https://example.org","a..example","-bad.example","a"*64+".org","1.1.1.1",None):
+        with pytest.raises(ValueError):
+            change(parent,dns=host)
+    for pkg in ("org.kidsphone.agent","bad name",False):
+        with pytest.raises(ValueError):
+            change(parent,vpn=pkg)
+    with pytest.raises(ValueError):
+        change(viewer)
+    state=change(parent)
+    assert state["rules"]["Demo"]["dns"]=="safe.example.org"
+    visible=api("read",viewer)[0]
+    assert "dns" not in visible["rules"]["Demo"]
+    assert "vpn" not in visible["children"]["Demo"]["overrides"]
+    assert api("read",key)[0]["rules"]["Demo"]["vpn"]=="org.example.filter"

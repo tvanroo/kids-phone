@@ -2,6 +2,7 @@
 from contextlib import closing
 import json
 import secrets
+import re
 import sqlite3
 
 from custom_components.kids_phone.policy import Household, digest, require
@@ -85,6 +86,42 @@ def sync(db, device, proof, body, now):
         return reply
 
 
+def validate_network(dns, vpn):
+    from custom_components.kids_phone.policy import valid_app_package
+    require(type(dns) is str and dns.isascii() and len(dns)<=253)
+    labels=dns.split(".")
+    require(len(labels)>1 and labels[-1].isalpha() and len(labels[-1])>=2)
+    require(all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?",part) for part in labels))
+    require(vpn=="" or valid_app_package(vpn))
+
+
+def network_status(home, record, now):
+    report=record.get("status",{})
+    if not 0 <= now-record.get("last",0) < 900 or report.get("revision")!=home["revision"]:
+        return "pending"
+    if report.get("owner") is False:
+        return "ordinary"
+    if report.get("owner") is not True or record["child"] not in home.get("children",{}):
+        return "unknown"
+    child=home["children"][record["child"]]
+    requested=bool(child["overrides"].get("vpn",home["profiles"][child["profile"]]["vpn"]))
+    if report.get("networkJournal") is False:
+        return "setup"
+    if report.get("networkJournal") is not True:
+        return "unknown"
+    checks=[report.get("dns"),report.get("networkSetupMatches")]
+    configured=report.get("vpnConfigured")
+    if type(configured) is bool and configured!=requested:
+        return "review"
+    if requested:
+        checks.append(report.get("vpn"))
+    if any(v is False for v in checks):
+        return "review"
+    if type(configured) is not bool or not all(v is True for v in checks):
+        return "unknown"
+    return "matched"
+
+
 def summary(home, now):
     result = {}
     for device, record in home["devices"].items():
@@ -107,6 +144,8 @@ def summary(home, now):
         else:
             label = "Kiosk safeguards unconfirmed"
         result[device] = dict(child=record["child"],confirmed=record["confirmed"],status=label)
+        if record["confirmed"]:
+            result[device]["network"]=network_status(home,record,now)
         if record["confirmed"] and record["child"] in home.get("studio",{}).get("assignments",{}):
             studio=record.get("studioStatus",{})
             if studio.get("revision")==home["revision"]:

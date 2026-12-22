@@ -105,7 +105,7 @@ def dispatch(db, cookie, data, now, hosts=()):
             current = transact(con,tenant,{"op":"read"},now)
             require(data["period"] == current["plan"]["id"])
         require(op != "tick")
-        require(role == "owner" or op == "read" or role == "parent" and op in ("child","editChild","contact","review","rules","parentContact","assign","policy","period","groups","listing"))
+        require(role == "owner" or op == "read" or role == "parent" and op in ("child","editChild","contact","review","rules","network","parentContact","assign","policy","period","groups","listing"))
         if op == "parentContact":
             require(role == "owner" or data["parent"] == name)
         removed = None
@@ -158,6 +158,10 @@ def dispatch(db, cookie, data, now, hosts=()):
         result.update(user=name,role=role)
         if role=="viewer":
             result.pop("suggestions",None)
+            for child,rule in result["rules"].items():
+                for field in ("dns","vpn"):
+                    rule.pop(field,None)
+                    result["children"][child]["overrides"].pop(field,None)
         if recovery:
             result["recovery"] = recovery
         if invitation:

@@ -60,6 +60,23 @@
 <label>Current owner passphrase<input id="verifyOwner" type="password" autocomplete="current-password"></label>
 <button class="quiet" id="erase">Delete household</button></details></section>
 </section>
+<dialog id="network" aria-labelledby="networkTitle"><form id="networkForm">
+<small>NETWORK PROTECTION</small><h2 id="networkTitle"></h2>
+<label>Private DNS provider<select id="resolver">
+<option value="">Use starting profile</option>
+<option value="family.cloudflare-dns.com">Cloudflare Families · Malware and adult content</option>
+<option value="security.cloudflare-dns.com">Cloudflare · Malware only</option>
+<option value="one.one.one.one">Cloudflare · No content filtering</option>
+<option value="custom">Custom provider</option></select></label>
+<p id="dnsHint"></p>
+<label id="customResolver" hidden>Private DNS hostname<input id="dnsHost" maxlength="253" placeholder="dns.example.org" autocapitalize="none" spellcheck="false" autocomplete="off"></label>
+<details id="vpnOptions"><summary>Optional VPN lockdown</summary>
+<p>Install a trusted filtering VPN on the phone first. If it disconnects, Android blocks ordinary app traffic. The Agent has an exception.</p>
+<label>VPN package name<input id="vpnPackage" maxlength="255" placeholder="org.example.filter" autocapitalize="none" spellcheck="false" autocomplete="off"></label></details>
+<p class="warning">Changing an active setup can pause apps. On each managed phone, check the recovery PIN, open parent mode and review network settings. Restore the old setup before applying the new one. Test connectivity after setup.</p>
+<p role="alert" id="networkError"></p><button>Save network settings</button>
+<button type="button" class="quiet" id="cancelNetwork">Cancel</button>
+</form></dialog>
 <dialog id="editor" aria-labelledby="editorTitle"><form id="person">
 <h2 id="editorTitle">Edit contact</h2><label>Name<input name="name" required maxlength="64"></label>
 <label id="profileLabel">Profile<select name="profile"></select></label>

@@ -14,7 +14,8 @@ summary{cursor:pointer;font-weight:bold}footer{font-size:14px;color:#526765;marg
 #error{color:#a32914}#value{font-weight:600}#welcome{padding:6vh 0}
 @media(max-width:570px){header span{float:none;display:block;width:fit-content;margin-top:8px}nav button{font-size:14px;padding:10px}form,article{padding:16px}}
 img{max-width:100%}code{overflow-wrap:anywhere}
-#editor{padding:0;max-height:90dvh}#person{margin:0;border:0}
+#network{width:min(94%,510px)}#networkError{color:#a32914}#networkForm{margin:0;border:0}#networkForm p{font-size:15px}
+#editor,#network{padding:0;max-height:90dvh}#person{margin:0;border:0}
 #person p,#child details p,#familyBook p{font-size:15px;color:#425b57}
 #person #editError,.danger{color:#a32914}.danger{background:#fff1ed}
 #familyBook small{display:block;margin-bottom:6px}
