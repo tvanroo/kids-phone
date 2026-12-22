@@ -25,8 +25,8 @@ def digest(value):
     return hashlib.sha256(value.encode()).digest()
 
 
-def derive(value, salt, length=64):
-    require(type(value) is str and 15 <= len(value) <= 256 and value.strip())
+def derive(value, salt, length=64, *, minimum=8):
+    require(type(value) is str and minimum <= len(value) <= 256 and value.strip())
     return hashlib.scrypt(value.encode(), salt=salt, dklen=length, n=2**17, r=8, p=1, maxmem=192*1024**2)
 
 

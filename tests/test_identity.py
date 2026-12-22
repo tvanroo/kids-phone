@@ -20,8 +20,10 @@ def register(api, name="primary"):
 
 
 def test_recovery_replaces_sessions_and_codes(api):
-    account, key = register(api)
-    phrase = secrets.token_urlsafe(24)
+    with pytest.raises(ValueError):
+        api("register",name="primary",phrase=secrets.token_hex(4)[:7])
+    account, key = api("register",name="primary",phrase=secrets.token_hex(4))
+    phrase = secrets.token_hex(4)
     invite = api("invite",key,name="guest",role="parent")[0]["invitation"]
     replacement, new = api("recover",name="primary",code=account["recovery"],phrase=phrase)
     assert replacement["recovery"] != account["recovery"]

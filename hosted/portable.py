@@ -20,7 +20,7 @@ def seal(home, phrase):
     raw = json.dumps({"children":children,"contacts":entries}).encode()
     require(len(raw)<=1024*1024)
     salt, nonce = secrets.token_bytes(16), secrets.token_bytes(12)
-    data = AESGCM(derive(phrase,FORMAT+salt,32)).encrypt(nonce,raw,FORMAT)
+    data = AESGCM(derive(phrase,FORMAT+salt,32,minimum=15)).encrypt(nonce,raw,FORMAT)
     return base64.b64encode(salt+nonce+data).decode()
 
 
@@ -28,7 +28,7 @@ def open_settings(blob, phrase):
     raw = base64.b64decode(blob,validate=True)
     require(44<=len(raw)<=1024*1024+44)
     try:
-        plain = AESGCM(derive(phrase,FORMAT+raw[:16],32)).decrypt(raw[16:28],raw[28:],FORMAT)
+        plain = AESGCM(derive(phrase,FORMAT+raw[:16],32,minimum=15)).decrypt(raw[16:28],raw[28:],FORMAT)
     except InvalidTag as exc:
         raise ValueError("Invalid archive") from exc
     data = json.loads(plain)

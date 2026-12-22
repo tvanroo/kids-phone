@@ -27,7 +27,7 @@ H2 has a local staging implementation. Production gates remain open for H2–H6.
 
 ## Run the local staging console
 
-From the repository root, run `python3 -m hosted.preview` and open the printed loopback address. Use fictional data only. Create a synthetic parent username and a disposable passphrase of at least 15 characters. Store the recovery code privately. A reset rotates it and ends previous sessions. In Parents, invite a second username with a 24-hour single-use code. Use a separate browser context to join. Viewers can read family and contacts. Parents can also edit both. The owner controls billing and access. Sessions last 12 hours. Stopping the process deletes the temporary database.
+From the repository root, run `python3 -m hosted.preview` and open the printed loopback address. Use fictional data only. Create a synthetic parent username and a disposable passphrase of at least 8 characters. Store the recovery code privately. A reset rotates it and ends previous sessions. In Parents, invite a second username with a 24-hour single-use code. Use a separate browser context to join. Viewers can read family and contacts. Parents can also edit both. The owner controls billing and access. Sessions last 12 hours. Stopping the process deletes the temporary database.
 
 The preview uses simulated payments and reminder entries. The browser-only preview cannot charge, send email, enroll devices or connect to a real household. The encrypted backup covers staged child settings and approved contacts. It is unsuitable for real data or cloud deployment. The existing HA distribution is unchanged.
 
