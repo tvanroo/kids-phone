@@ -46,6 +46,12 @@ python3 scripts/public_check.py
 
 For a test instance, copy the kids_phone directory under Home Assistant's custom_components folder. Restart the isolated instance, add Kids Phone through Integrations, open its sidebar panel and claim the household as an administrator. Add a synthetic child and choose a starter profile. The phone requires reachable HTTPS addresses with trusted certificates. Set and verify an offline PIN on the agent before scanning. Enter the one-time code displayed by the agent in the panel. Refresh the phone and compare policy revisions. Two emulators exercised the HTTPS exchange using generated QR images. Physical camera setup and a live Home Assistant login still need validation.
 
+## Automatic sync after reconnecting
+
+A paired Agent keeps the last saved policy when it cannot reach management. While its process is running, it checks for changes when Android supplies a default network. It also checks when a paired process starts with a network available. If the route is still coming up, it schedules up to three retries with increasing delays. When it receives a new revision, it makes one follow-up request to report the result.
+
+Opening the Agent registers a persistent network-dependent job with a 15-minute interval. Reopening it leaves the job in place. Android controls background execution and may delay these checks. After a sensitive change, verify the current phone report before handing the phone back. Use **Sync now** if the report is still pending.
+
 ## Companion and device reports
 
 A parent with location and device permissions can link a confirmed phone to an existing Home Assistant Companion device tracker. Choose the tracker under Devices and save. Refresh to see tracker freshness, the number of recently reporting Companion sensors on that device, and the independent agent report. The interval defaults to 30 minutes. Kids Phone stores the linked entity ID. It reads report timestamps without copying tracker coordinates or sensor values into the management history. Use Home Assistant for location and history.

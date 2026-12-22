@@ -6,7 +6,6 @@ import org.kidsphone.schoolAccess
 
 import android.app.admin.DeviceAdminReceiver
 import android.app.admin.DevicePolicyManager
-import android.app.job.*
 import android.content.*
 import android.net.Uri
 import android.os.*
@@ -603,12 +602,4 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
         return "Pairing interrupted. Sync again before restarting setup."
     }
     return "Unavailable · keeping saved policy"
-}
-
-class SyncJob:JobService(){
-    override fun onStartJob(params:JobParameters):Boolean {
-        Thread { runCatching{sync()}; jobFinished(params,false) }.start()
-        return true
-    }
-    override fun onStopJob(params:JobParameters)=true
 }

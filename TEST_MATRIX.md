@@ -2,6 +2,10 @@
 
 The baseline includes the current emulator and packaged integration runs. Requirement IDs refer to [implementation status](IMPLEMENTATION_STATUS.md). **Observed** means a specific behavior was seen in the indicated environment. **Partial** means the result leaves a material part of the scenario open. **Open** means no qualifying evidence is recorded here. Neither a test file nor a successful build proves runtime behavior.
 
+## Automatic network recovery
+
+Observed on two fresh ordinary API 36 emulators with separate local hosted trials. Airplane mode removed the default network. Each Agent restarted offline with its prior SMS access. The test restored connectivity after assigning Everyday Messages Off. With no explicit sync on either phone, the Agent removed SMS access and the service received a current schedule report. The second phone encountered a failed connection before only the secondary route was restored. Both registered a persistent periodic job. This checks an active process in a short outage. Background timing under prolonged idle, real cellular handoff and physical enforcement remain open.
+
 ## Missed Everyday Messages changes
 
 Two ordinary Android emulators lost both management routes during two policy revisions. After separate Agent launches and failed sync attempts, the saved settings, directory, approved SMS period and child mode were unchanged. Reconnecting through the secondary address alone picked up the latest revision. Receive only → Off → Receive only started new SMS history. Receive only → Send and receive → Receive only retained the original period. A repeated sync preserved the result. This was a short interruption with explicit sync and no carrier traffic.

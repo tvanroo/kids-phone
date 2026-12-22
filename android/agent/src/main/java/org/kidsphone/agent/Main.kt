@@ -1,7 +1,6 @@
 package org.kidsphone.agent
 
 import org.kidsphone.schoolAccess
-import android.app.job.*
 import android.content.*
 import android.os.*
 import android.view.WindowManager
@@ -200,8 +199,7 @@ class Main:ComponentActivity(){
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val pref=prefs()
         pref.registerOnSharedPreferenceChangeListener(sessionListener)
-        getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(72,ComponentName(this,SyncJob::class.java))
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(15*60*1000L).build())
+        ensurePeriodicSync()
         setContent {
             val scanner=rememberLauncherForActivityResult(ScanContract()){r->r.contents?.let { scanned(it) }}
             var repairSession by remember { mutableLongStateOf(-1L) }

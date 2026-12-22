@@ -65,8 +65,12 @@ async def run(db, server, ca):
     server.authorities = {url.split("://")[1] for url in hosts}
     test_run = secrets.token_hex(8)
     accounts = []
+    reconnect=os.getenv("KIDS_PHONE_RECONNECT_TEST")=="1"
+    if reconnect and any(os.getenv(name)=="1" for name in
+                         ("KIDS_PHONE_MIGRATION_TEST","KIDS_PHONE_NETWORK_TEST","KIDS_PHONE_OFFLINE_TEST")):
+        raise ValueError("Use fresh ordinary emulators for the reconnect test")
     async def step(port, op, **kwargs):
-        payload = json.dumps(dict(run=test_run,ca=ca.cert_pem.bytes().decode(),**kwargs)).encode()
+        payload = json.dumps(dict(run=test_run,reconnect=reconnect,ca=ca.cert_pem.bytes().decode(),**kwargs)).encode()
         await adb(port,"exec-in","run-as org.kidsphone.agent sh -c 'umask 077; mkdir -p files && cat > files/pair-test'",data=payload)
         result = await adb(port,"shell","am","instrument","-w","-e","class","org.kidsphone.agent.PairingTest",
                            "-e","pairStep",op,"org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner")
@@ -84,9 +88,13 @@ async def run(db, server, ca):
             assert (await adb(port,"emu","avd","name")).splitlines()[0] == b"KidsPair"
             assert (await adb(port,"shell","getprop","sys.boot_completed")).strip() == b"1"
             network_test=port==5586 and os.getenv("KIDS_PHONE_NETWORK_TEST")=="1"
-            if migration:
+            if migration or reconnect:
                 assert (await adb(port,"shell","getprop","ro.kernel.qemu")).strip()==b"1"
                 assert (await adb(port,"shell","dpm","list-owners")).strip()==b"no owners"
+            if reconnect:
+                accounts_on_device=await adb(port,"shell","dumpsys","account")
+                assert [v.strip() for v in accounts_on_device.splitlines() if v.strip().startswith(b"Accounts:")]==[b"Accounts: 0"]
+                assert (await adb(port,"shell","cmd","connectivity","airplane-mode")).strip()==b"disabled"
             if network_test:
                 assert (await adb(port,"shell","getprop","ro.kernel.qemu")).strip()==b"1"
                 accounts_on_device=await adb(port,"shell","dumpsys","account")
@@ -133,6 +141,72 @@ async def run(db, server, ca):
             else:
                 assert "Ordinary install" in result["phones"][device]["status"]
                 assert result["phones"][device]["network"]=="ordinary"
+            if reconnect:
+                # Stop both radios before editing. The test process only observes
+                # preferences. The production network callback does the exchange.
+                async def airplane(value):
+                    await adb(port,"shell","cmd","connectivity","airplane-mode",value)
+                unavailable=asyncio.Event()
+                def refuse(reader,writer):
+                    writer.close()
+                    unavailable.set()
+                sink=None
+                probe=None
+                try:
+                    await airplane("enable")
+                    for _ in range(40):
+                        if b"Active default network: none" in await adb(port,"shell","dumpsys","connectivity"):
+                            break
+                        await asyncio.sleep(0.5)
+                    else:
+                        raise AssertionError("Emulator retained a default network")
+                    if port==5588:
+                        # Neither endpoint is ready when the radios come back.
+                        # Observe a failed connection before restoring only the secondary.
+                        for route in ("tcp:18463","tcp:18464"):
+                            await adb(port,"reverse","--remove",route)
+                            forwarded.remove((port,route))
+                        sink=await asyncio.start_server(refuse,"127.0.0.1",0)
+                        await adb(port,"reverse","--no-rebind","tcp:18464",f"tcp:{sink.sockets[0].getsockname()[1]}")
+                        forwarded.append((port,"tcp:18464"))
+                    result=command("assign",child="Demo",rows={"everyday":{"messages":"2"}})
+                    assert result["phones"][device]["status"].startswith("Settings pending")
+                    probe=asyncio.create_task(step(port,"autoReconnect",revision=result["revision"]))
+                    for _ in range(50):
+                        if probe.done():
+                            await probe
+                        ready=await adb(port,"shell","run-as org.kidsphone.agent sh -c 'if test -f files/offline-ready;then echo ready;fi'")
+                        if ready.strip()==b"ready":
+                            break
+                        await asyncio.sleep(0.3)
+                    else:
+                        raise AssertionError("Agent did not verify its offline state")
+                    await airplane("disable")
+                    if sink:
+                        await asyncio.wait_for(unavailable.wait(),20)
+                        assert command("read")["phones"][device]["status"].startswith("Settings pending")
+                        await adb(port,"reverse","--remove","tcp:18464")
+                        forwarded.remove((port,"tcp:18464"))
+                        await adb(port,"reverse","--no-rebind","tcp:18464",f"tcp:{server.server_port}")
+                        forwarded.append((port,"tcp:18464"))
+                    await probe
+                finally:
+                    if sink:
+                        sink.close()
+                        await sink.wait_closed()
+                    if (await adb(port,"shell","cmd","connectivity","airplane-mode")).strip()!=b"disabled":
+                        await airplane("disable")
+                for _ in range(30):
+                    report=command("read")["phones"][device]
+                    if ("Ordinary install" in report["status"]
+                            and report.get("studioStatus",{}).get("revision")==result["revision"]):
+                        break
+                    await asyncio.sleep(0.5)
+                else:
+                    raise AssertionError("No automatic revision receipt")
+                print("PASS automatic reconnect, Messages Off and dashboard receipt",port)
+                accounts.append(device)
+                continue
             result=command("addGroup",name="Team")
             result=command("policy",kind="contacts",item=dict(name="Practice",value=["Team"]))
             policy,=[key for key,item in result["studio"]["policies"]["contacts"].items()

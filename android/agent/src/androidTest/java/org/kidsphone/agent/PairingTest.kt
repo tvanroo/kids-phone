@@ -167,11 +167,12 @@ class PairingTest {
         val relock=fixture.optBoolean("relock")
         val consent=fixture.optBoolean("consent")
         val live=fixture.optBoolean("scheduleLive")
-        val c = if(relock || consent || live) {
-            // The real package replacement receiver must see the same parent session.
-            check(target.owner()==(relock || live) && listOf(relock,consent,live).count { it }==1)
+        val reconnect=fixture.optBoolean("reconnect")
+        val c = if(relock || consent || live || reconnect) {
+            // System callbacks must use the same preferences as the test.
+            check(target.owner()==(relock || live) && listOf(relock,consent,live,reconnect).count { it }==1)
             val real=target.prefs()
-            if(op=="interrupted") {
+            if(op=="interrupted" || (reconnect && op=="pair")) {
                 check(real.all.isEmpty())
                 check(real.edit().putString("fixtureRun",run).commit())
             }
@@ -915,6 +916,28 @@ class PairingTest {
                     } finally { c.session(0) }
                     check(saved==c.policy().toString() && original==prefs.getString("id",null))
                     check(prefs.contains("proof") && !c.active())
+                }
+                "autoReconnect" -> {
+                    check(reconnect && target.applicationContext is AgentApplication)
+                    val networks=target.getSystemService(android.net.ConnectivityManager::class.java)
+                    check(networks.activeNetwork==null && !c.active())
+                    val revision=fixture.getLong("revision")
+                    check(c.policy().getLong("revision")<revision && c.smsPeriods().length()==1)
+                    target.openFileOutput("offline-ready",0).use { it.write(1) }
+                    val deadline=android.os.SystemClock.elapsedRealtime()+65000
+                    while(c.policy().getLong("revision")<revision && android.os.SystemClock.elapsedRealtime()<deadline)
+                        Thread.sleep(200)
+                    check(c.policy().getLong("revision")==revision)
+                    check(!c.active() && c.smsPeriods().length()==0 && !c.policy().textingMode().send)
+                    // Keep the test TLS provider alive through the automatic receipt.
+                    synchronized(transportLock) { check(c.policy().getString("texting")=="off") }
+                    c.ensurePeriodicSync()
+                    val jobs=c.getSystemService(android.app.job.JobScheduler::class.java)
+                    val job=requireNotNull(jobs.getPendingJob(72))
+                    check(job.isPersisted && job.isPeriodic && job.intervalMillis==900000L)
+                    check(job.service.className==SyncJob::class.java.name)
+                    c.ensurePeriodicSync()
+                    check(jobs.getPendingJob(72)==job)
                 }
                 "historySave","historyOffline","historyResume" -> {
                     fun grant():Long {

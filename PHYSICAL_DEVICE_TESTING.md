@@ -2,6 +2,10 @@
 
 **No physical phone has been accepted at this baseline.** This guide is for an adult testing a dedicated spare after the emulator and recovery gates pass. Obtain explicit permission before any real-device changes. A phone used for family communications must stay out of the pilot.
 
+## Automatic reconnect
+
+On an approved spare phone with synthetic contacts, verify the current report before disconnecting. Assign Everyday Messages Off while disconnected. Verify that the saved rules still apply offline. Restore Wi-Fi or cellular service without opening the Agent or tapping Sync. Record when the phone hides Messages and when the dashboard shows the new revision. Repeat after overnight idle and with only the secondary address reachable. Record any manual recovery separately. Keep the phone supervised until its state matches the expected policy.
+
 ## Offline parent access
 
 Keep a second authorized parent available during the test. Verify the local PIN works before activating the kiosk. After activation, unlock offline from the locked launcher. Require the agent’s Return to kids mode button without navigating the stock launcher. Press it and verify locked Home and calling access. Disconnect both management routes. Enter part of the PIN, switch apps and return. Confirm the field is empty. Submit a correct PIN and immediately interrupt it with a screen lock. If verification had not finished, returning must require a new entry. Try one incorrect PIN, confirm a countdown and verify a correct entry after the delay. Confirm the child's configured offline duration and explicit return to kids mode. Reboot during a parent session and check the first visible screen both before and after device unlock. Do not change a real phone's clock or intentionally lock out a family device.
