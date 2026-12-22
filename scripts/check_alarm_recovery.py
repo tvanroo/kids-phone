@@ -21,9 +21,9 @@ def adb(*args):
     return result.stdout.decode(errors="replace").strip()
 
 
-def phase(name):
+def phase(name, grant_seconds=50):
     output = adb("shell", "am", "instrument", "-w", "-e", "class", AGENT + ".AlarmRecoveryTest",
-                 "-e", "timerPhase", name, AGENT + ".test/androidx.test.runner.AndroidJUnitRunner")
+                 "-e", "timerPhase", name, "-e", "grantSeconds", str(grant_seconds), AGENT + ".test/androidx.test.runner.AndroidJUnitRunner")
     require("OK (1 test)" in output, "Timer fixture failed at " + name)
 
 
@@ -114,7 +114,7 @@ def revoke_exact(action):
             "Agent survived revocation")
 
 
-def sleep_through_cutoff(deadline, revoke_action=None, overlap=False):
+def sleep_through_cutoff(deadline, revoke_action=None, overlap=False, late_revoke=False):
     second = "org.example.secondfixture"
 
     def permitted(package=APP.partition("/")[0]):
@@ -131,6 +131,11 @@ def sleep_through_cutoff(deadline, revoke_action=None, overlap=False):
         require(adb("shell", "cmd", "deviceidle", "get", "deep") == "IDLE", "Idle mode unavailable")
         require(permitted(), "App unavailable before idle cutoff")
         if revoke_action:
+            if late_revoke:
+                time.sleep(max(0, (deadline - elapsed() - 15000) / 1000))
+                require(12000 <= deadline - elapsed() <= 15500, "Missed late revocation window")
+                require(adb("shell", "cmd", "deviceidle", "get", "deep") == "IDLE", "Idle ended before revocation")
+                require(permitted(), "Grant withdrawn before revocation")
             require(AGENT in adb("shell", "ps", "-A", "-o", "NAME").splitlines(),
                     "Agent exited before permission loss")
             revoke_exact(revoke_action)
@@ -225,7 +230,7 @@ def observe_restart(target, deadline, parent):
     print("PASS locked Home after revocation, observed delay in ms", delta, flush=True)
 
 
-def main(both, parent, exit_test, reboot, period=False, revoke=False, grant=None):
+def main(both, parent, exit_test, reboot, period=False, revoke=False, grant=None, grant_seconds=50):
     require(adb("emu", "avd", "name").splitlines()[0] == "KidsPair", "Use a disposable KidsPair AVD")
     require(adb("shell", "getprop", "ro.kernel.qemu") == "1", "Expected emulator")
     require([s.strip() for s in adb("shell", "dumpsys", "account").splitlines()
@@ -234,7 +239,7 @@ def main(both, parent, exit_test, reboot, period=False, revoke=False, grant=None
     if exit_test:
         adb("shell", "am", "start", "-W", "-a", "android.settings.SETTINGS")
         foreground("com.android.settings/", 6, parent=True)
-    phase(grant or ("period" if period else "parent" if parent else "arm"))
+    phase(grant or ("period" if period else "parent" if parent else "arm"), grant_seconds)
     deadline = int(adb("shell", "run-as", AGENT, "cat", "files/timer-deadline"))
     if parent:
         adb("shell", "am", "start", "-n", HOME)
@@ -293,9 +298,9 @@ def main(both, parent, exit_test, reboot, period=False, revoke=False, grant=None
         # re-arming an in-process timer before the fallback is delivered.
         terminate_debug_process("org.kidsphone.launcher", deadline)
         foreground(target, 3, parent=parent)
-        if revoke=="idle":
+        if revoke in ("idle","late"):
             try:
-                sleep_through_cutoff(deadline, action)
+                sleep_through_cutoff(deadline, action, late_revoke=revoke=="late")
             finally:
                 permission("allow")
         else:
@@ -350,12 +355,21 @@ if __name__ == "__main__":
     parser.add_argument("--idle-revoke", choices=("app", "schedule"),
                         help="Revoke exact alarms after the managed emulator enters deep idle")
     parser.add_argument("--port", type=int, choices=(5586,5594), default=5586)
+    parser.add_argument("--grant-seconds", type=int, default=50,
+                        help="Duration for single idle app or schedule grants (30 to 3600 seconds)")
+    parser.add_argument("--late-revoke", action="store_true",
+                        help="With --idle-revoke, withdraw permission 15 seconds before expiry")
     args = parser.parse_args()
+    if args.late_revoke and not args.idle_revoke:
+        parser.error("Use --late-revoke only with --idle-revoke")
+    if args.grant_seconds != 50 and (not 30 <= args.grant_seconds <= 3600 or
+                                   (args.idle_grant or args.idle_revoke) not in ("app", "schedule")):
+        parser.error("Use 30 to 3600 seconds with a single idle grant or idle revocation")
     SERIAL = f"emulator-{args.port}"
     if args.idle_revoke:
         if args.parent or args.both or args.idle_period or args.reboot or args.exit_test or args.revoke or args.idle_grant:
             parser.error("Use --idle-revoke alone")
-        main(False, False, False, False, revoke="idle", grant=args.idle_revoke)
+        main(False, False, False, False, revoke="late" if args.late_revoke else "idle", grant=args.idle_revoke, grant_seconds=args.grant_seconds)
         raise SystemExit(0)
     if args.idle_grant:
         if args.parent or args.both or args.idle_period or args.reboot or args.exit_test or args.revoke:
@@ -363,7 +377,7 @@ if __name__ == "__main__":
         if args.idle_grant=="overlap":
             require(adb("shell", "pm", "path", "org.example.secondfixture").startswith("package:"),
                     "Install the second disposable fixture before testing overlapping grants")
-        main(True, False, False, False, grant=args.idle_grant)
+        main(True, False, False, False, grant=args.idle_grant, grant_seconds=args.grant_seconds)
         raise SystemExit(0)
     if args.revoke:
         if args.parent or args.both or args.idle_period or args.reboot or args.exit_test:

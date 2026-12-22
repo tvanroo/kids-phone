@@ -40,9 +40,12 @@ class AlarmRecoveryTest {
                     c.session(0)
                     return
                 }
+                val seconds=InstrumentationRegistry.getArguments().getString("grantSeconds")?.toInt() ?: 50
+                check(seconds in 30..3600)
+                val minutes=(seconds+59)/60
                 val start=SystemClock.elapsedRealtime()
                 val now=ZonedDateTime.now()
-                val end=if(phase=="period")now.plusSeconds(95).withSecond(0).withNano(0) else now.plusSeconds(50)
+                val end=if(phase=="period")now.plusSeconds(95).withSecond(0).withNano(0) else now.plusSeconds(seconds.toLong())
                 check(now.toLocalDate()==end.toLocalDate() && now.offset==end.offset)
                 val policy=JSONObject().put("schema",1).put("numbers",JSONArray()).put("revision",c.policy().optLong("revision")+1)
                     .put("apps",JSONObject().put(app,"allow"))
@@ -53,7 +56,7 @@ class AlarmRecoveryTest {
                 val temporary=phase=="app" || phase=="schedule" || overlap
                 val requested=if(overlap) "org.example.secondfixture" else app
                 if(temporary) {
-                    val rule=JSONObject().put("enabled",true).put("minutes",1).put("expires",5)
+                    val rule=JSONObject().put("enabled",true).put("minutes",minutes).put("expires",5)
                     val requests=JSONObject()
                     policy.put("end","23:59:59").put("requests",requests)
                     if(phase=="app" || overlap) {
@@ -87,7 +90,7 @@ class AlarmRecoveryTest {
                     if(temporary) {
                         check(!dpm.isLockTaskPermitted(app))
                         val grant=JSONObject().put("revision",policy.getLong("revision"))
-                            .put("minutes",1).put("until",1050)
+                            .put("minutes",minutes).put("until",1000+seconds)
                         val response=JSONObject().put("serverTime",1000)
                         val issued=SystemClock.elapsedRealtime()
                         if(phase=="app" || overlap) {
@@ -104,13 +107,13 @@ class AlarmRecoveryTest {
                             val pending=requireNotNull(c.scheduleState())
                             check(!pending.granted)
                             val exception=JSONObject().put("revision",policy.getLong("revision"))
-                                .put("minutes",1).put("until",1050).put("id",pending.id).put("scope",pending.scope)
+                                .put("minutes",minutes).put("until",1000+seconds).put("id",pending.id).put("scope",pending.scope)
                             c.updateSchedule(response.put("scheduleGrant",exception),issued)
                             check(c.scheduleState()?.granted==true)
                         }
                         kiosk.reconcile()
                         if(overlap) check(dpm.isLockTaskPermitted(requested))
-                        issued+50000L
+                        issued+seconds*1000L
                     } else start+java.time.Duration.between(now,end).toMillis()
                 }
                 check(dpm.isLockTaskPermitted(app))

@@ -442,12 +442,18 @@ Use a fresh emulator per scenario if a test is interrupted. The reboot case actu
 
 The four `--revoke` tests keep the screen on. The app and schedule variants exercise the same temporary approvals as the idle tests. Each requires an exact alarm, a separately scheduled fallback and an earlier check. The harness stops the main Launcher, revokes exact alarm access, checks that the Agent exited and the fallback survived, then watches for an Agent restart before expiry. For grants, require early withdrawal and refusal of new requests. For parent sessions and shared periods, require locked Home within ten seconds of the deadline. It restores exact access before checking the dialer and releasing the kiosk. These tests do not establish a maximum delay.
 
-For the **known failing** deep idle revocation checks, run each command on a fresh disposable owner emulator with exact access enabled.
+For the deep idle revocation checks, run each command on a fresh disposable owner emulator with exact access enabled.
 
 ```sh
 python3 scripts/check_alarm_recovery.py --idle-revoke app
 python3 scripts/check_alarm_recovery.py --idle-revoke schedule
+python3 scripts/check_alarm_recovery.py --idle-revoke app --grant-seconds 180
+python3 scripts/check_alarm_recovery.py --idle-revoke schedule --grant-seconds 180
+python3 scripts/check_alarm_recovery.py --idle-revoke app --late-revoke
+python3 scripts/check_alarm_recovery.py --idle-revoke schedule --late-revoke
 ```
+
+Single app and schedule tests with `--idle-grant` or `--idle-revoke` accept `--grant-seconds` from 30 to 3600. The default is 50. Add `--late-revoke` to request revocation 15 seconds before expiry and check that the emulator is still idle and the fixture still allowed at that point. Leave enough time before midnight or a time-zone transition for the chosen duration. Overlap keeps the two fixed cutoffs.
 
 The host revokes access after sleep starts, checks that Android removed the exact alarm and stopped the Agent, then observes lock-task permission. If still allowed eight seconds after expiry, it records recovery on wake and fails the cutoff check even if locked Home recovers. Do not count recovery as on-time removal.
 

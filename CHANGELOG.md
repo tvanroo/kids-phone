@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Request the managed kiosk’s backup check earlier for temporary app and schedule approvals. Keep the original expiry time and recheck permissions if Android delivers the backup early.
+
 * Close temporary app and schedule requests when the managed Agent detects missing alarm permission. Explain how to restore access on the phone and in both parent dashboards.
 
 * Request a wake-up alarm at the next temporary app or schedule expiry so Android can remove access while the phone sleeps after both apps exit.

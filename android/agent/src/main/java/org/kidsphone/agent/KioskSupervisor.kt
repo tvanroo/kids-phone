@@ -96,11 +96,11 @@ class KioskSupervisor internal constructor(
             if(type!=AlarmManager.ELAPSED_REALTIME) alarms.cancel(operation(".RECHECK"))
         }
 
-        fun arm(at:Long):Boolean {
+        fun arm(at:Long,backupAt:Long=at):Boolean {
             val backup=operation(KioskReceiver.FALLBACK)
             val exact=operation("")
             val wake=type!=AlarmManager.ELAPSED_REALTIME
-            if(wake) alarms.setAndAllowWhileIdle(type,at,backup)
+            if(wake) alarms.setAndAllowWhileIdle(type,backupAt,backup)
             else alarms.set(type,at,backup)
             if(wake) {
                 // Inexact delivery can be late. On an awake device restore
@@ -198,6 +198,17 @@ class KioskSupervisor internal constructor(
         appCheck.arm(deadline)
     }
 
+    private fun armGrant(remaining:Long):Boolean {
+        val at=SystemClock.elapsedRealtime()+remaining.coerceAtLeast(1L)
+        // Give the inexact fallback room for batching if Android cancels the
+        // exact alarm. Early delivery only rechecks current permission and time.
+        // On the test devices a batching window of about 75% of the delay
+        // puts a fallback requested at 4/7 near expiry. This is a heuristic,
+        // never an expiry decision. Avoid repeated early checks near zero.
+        val lead=if(remaining>=10000L) remaining*3/7 else 0L
+        return grantEnd.arm(at,at-lead)
+    }
+
     private fun eligible(retained:Set<String>):Set<String> {
         if(retained.isEmpty() || c.active()) {
             cancelBudget()
@@ -211,11 +222,9 @@ class KioskSupervisor internal constructor(
             }
             val untilException=c.attachSchedule(policy)
             val untilApp=c.attachApp(policy)
-            // A temporary exception can outlive both processes. Wake only for the
-            // earliest grant boundary, then re-evaluate any remaining exception.
             val grantDelay=minOf(untilException,untilApp)
             if(grantDelay==Long.MAX_VALUE) grantEnd.cancel()
-            else if(!grantEnd.arm(SystemClock.elapsedRealtime()+grantDelay.coerceAtLeast(1L))) {
+            else if(!armGrant(grantDelay)) {
                 // Permission can disappear between reading the request and arming the alarm.
                 c.closeKioskRequests()
                 policy.remove("localApp")
