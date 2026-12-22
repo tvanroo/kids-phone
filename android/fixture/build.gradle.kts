@@ -4,7 +4,8 @@ android {
     namespace = "org.example.kidsfixture"
     compileSdk = 37
     defaultConfig {
-        applicationId = "org.example.kidsfixture"
+        applicationId = if (providers.gradleProperty("secondFixture").isPresent)
+            "org.example.secondfixture" else "org.example.kidsfixture"
         minSdk = 31
         targetSdk = 36
         versionCode = 1

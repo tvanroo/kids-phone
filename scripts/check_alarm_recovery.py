@@ -114,13 +114,15 @@ def revoke_exact(action):
             "Agent survived revocation")
 
 
-def sleep_through_cutoff(deadline, revoke_action=None):
-    def permitted():
+def sleep_through_cutoff(deadline, revoke_action=None, overlap=False):
+    second = "org.example.secondfixture"
+
+    def permitted(package=APP.partition("/")[0]):
         tasks = adb("shell", "dumpsys", "activity", "activities")
         require("mLockTaskModeState=LOCKED" in tasks, "Kiosk lock lost")
         packages = tasks.partition("mLockTaskPackages")[2].partition("\n\n")[0]
         require(HOME.partition("/")[0] in packages, "Missing locked Home allowlist")
-        return APP.partition("/")[0] in packages
+        return package in packages
 
     try:
         adb("shell", "dumpsys", "battery", "unplug")
@@ -134,12 +136,24 @@ def sleep_through_cutoff(deadline, revoke_action=None):
             revoke_exact(revoke_action)
             require(deadline - elapsed() > 10000, "Revocation too close to deadline")
             print("PASS revoked in idle, Agent exited and fallback survived", flush=True)
-        time.sleep(max(0, (deadline - elapsed() - 3000) / 1000))
+        first = deadline - 20000 if overlap else deadline
+        time.sleep(max(0, (first - elapsed() - 3000) / 1000))
         if not revoke_action:
             require(permitted(), "App withdrawn early")
             processes = adb("shell", "ps", "-A", "-o", "NAME").splitlines()
             require(AGENT not in processes and "org.kidsphone.launcher" not in processes,
                     "Agent or Launcher restarted before cutoff")
+        if overlap:
+            require(permitted(second), "Temporary app missing before its deadline")
+            while permitted(second):
+                require(elapsed() < first + 8000, "First approval survived its cutoff")
+                require(permitted(), "Schedule exception ended with app approval")
+                time.sleep(.25)
+            delta = elapsed() - first
+            require(-100 <= delta <= 8500 and permitted(), "Unexpected first cutoff")
+            print("PASS temporary app withdrawn independently, delay in ms", delta, flush=True)
+            time.sleep(max(0, (deadline - elapsed() - 3000) / 1000))
+            require(permitted() and not permitted(second), "Incorrect permissions between deadlines")
         while permitted():
             now = elapsed()
             if revoke_action and now >= deadline + 8000:
@@ -149,6 +163,8 @@ def sleep_through_cutoff(deadline, revoke_action=None):
             time.sleep(.25)
         delta = elapsed() - deadline
         late = permitted()
+        if overlap:
+            require(not permitted(second), "First approval returned at second deadline")
         if not late:
             require((revoke_action or delta >= -100) and delta <= 8500, "Unexpected idle withdrawal time")
         require("mWakefulness=Asleep" in adb("shell", "dumpsys", "power"), "Screen awake during cutoff")
@@ -300,7 +316,7 @@ def main(both, parent, exit_test, reboot, period=False, revoke=False, grant=None
     print("PASS agent exited with expected foreground task and lock state", flush=True)
     if period or grant:
         require(not early, "Agent already running after exit")
-        sleep_through_cutoff(deadline)
+        sleep_through_cutoff(deadline, overlap=grant=="overlap")
         return
     if both:
         require(not early, "Agent already running after exit")
@@ -329,7 +345,7 @@ if __name__ == "__main__":
     parser.add_argument("--idle-period", action="store_true", help="Check a shared period in forced idle after both processes exit")
     parser.add_argument("--revoke", choices=("parent", "period", "app", "schedule"),
                         help="Revoke exact alarms with Settings or the test app open on an awake emulator")
-    parser.add_argument("--idle-grant", choices=("app","schedule"),
+    parser.add_argument("--idle-grant", choices=("app","schedule","overlap"),
                         help="Stop both processes and sleep through a temporary grant")
     parser.add_argument("--idle-revoke", choices=("app", "schedule"),
                         help="Revoke exact alarms after the managed emulator enters deep idle")
@@ -344,6 +360,9 @@ if __name__ == "__main__":
     if args.idle_grant:
         if args.parent or args.both or args.idle_period or args.reboot or args.exit_test or args.revoke:
             parser.error("Use --idle-grant alone")
+        if args.idle_grant=="overlap":
+            require(adb("shell", "pm", "path", "org.example.secondfixture").startswith("package:"),
+                    "Install the second disposable fixture before testing overlapping grants")
         main(True, False, False, False, grant=args.idle_grant)
         raise SystemExit(0)
     if args.revoke:

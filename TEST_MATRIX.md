@@ -4,6 +4,8 @@ The baseline includes the current emulator and packaged integration runs. Requir
 
 ## Android app observations
 
+On a disposable API 36 owner emulator with exact alarms enabled, two grants expired 20 seconds apart in forced idle. With both processes initially stopped, Android removed the app requiring individual approval about 0.51 seconds after its cutoff. The foreground fixture remained allowed until the schedule exception ended, then left the allowlist about 0.18 seconds after its cutoff. Locked Home and dialer checks passed. This sample does not establish behavior across devices or repeated alarm quotas.
+
 On a disposable API 36 Device Owner emulator, RequestClockTest observed the manifest receiver remove only the schedule record after opening time and all three temporary records after a day change. Restoring the clock and attempting stale writes did not recover pending or granted access. Android system time-zone changes with the local date held fixed also cleared all three records before the original zone was restored. Vendor broadcast timing remains open.
 
 Two isolated Home Assistant pairing runs on API 36 covered a managed phone and an ordinary phone. In the second run, a one-minute temporary app approval expired offline with the managed emulator asleep in forced deep idle. The fixture was allowed on idle entry. Android withdrew the package while retaining the dialer and lock task before wake. Locked Home returned after wake. This exercise keeps instrumentation running and places no calls.

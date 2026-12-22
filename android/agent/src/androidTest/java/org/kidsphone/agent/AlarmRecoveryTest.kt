@@ -28,7 +28,7 @@ class AlarmRecoveryTest {
         kiosk.report(report)
         check(!c.active() && c.alarmSettings()==null)
         when(phase) {
-            "denied","arm","parent","period","app","schedule" -> {
+            "denied","arm","parent","period","app","schedule","overlap" -> {
                 val exact=phase!="denied"
                 check(report.getBoolean("exactAlarms")==exact)
                 check(dpm.getLockTaskPackages(admin).isEmpty())
@@ -49,13 +49,22 @@ class AlarmRecoveryTest {
                     .put("weekdayStart","00:00").put("weekendStart","00:00")
                     .put("end",end.toLocalTime().toString())
                     .put("weekday",1440).put("weekend",1440).put("individual",0)
-                val temporary=phase=="app" || phase=="schedule"
+                val overlap=phase=="overlap"
+                val temporary=phase=="app" || phase=="schedule" || overlap
+                val requested=if(overlap) "org.example.secondfixture" else app
                 if(temporary) {
-                    policy.put("end","23:59:59").put("requests",JSONObject().put(phase,
-                        JSONObject().put("enabled",true).put("minutes",1).put("expires",5)))
-                    if(phase=="app") policy.getJSONObject("apps").put(app,"ask")
-                    else policy.put("breaks",JSONArray().put(JSONObject().put("days",JSONArray((1..7).toList()))
-                        .put("start","00:00").put("end","23:59")))
+                    val rule=JSONObject().put("enabled",true).put("minutes",1).put("expires",5)
+                    val requests=JSONObject()
+                    policy.put("end","23:59:59").put("requests",requests)
+                    if(phase=="app" || overlap) {
+                        requests.put("app",rule)
+                        policy.getJSONObject("apps").put(requested,"ask")
+                    }
+                    if(phase=="schedule" || overlap) {
+                        requests.put("schedule",rule)
+                        policy.put("breaks",JSONArray().put(JSONObject().put("days",JSONArray((1..7).toList()))
+                            .put("start","00:00").put("end","23:59")))
+                    }
                 }
                 if(phase=="period"){
                     // Keep the ordinary schedule open. Only the cached shared period removes access.
@@ -81,22 +90,26 @@ class AlarmRecoveryTest {
                             .put("minutes",1).put("until",1050)
                         val response=JSONObject().put("serverTime",1000)
                         val issued=SystemClock.elapsedRealtime()
-                        if(phase=="app") {
-                            c.askForApp(app)
+                        if(phase=="app" || overlap) {
+                            c.askForApp(requested)
                             val pending=requireNotNull(c.appState())
                             check(!pending.granted)
-                            grant.put("id",pending.id).put("package",app)
+                            grant.put("id",pending.id).put("package",requested)
+                            if(overlap) grant.put("until",1030)
                             c.updateApp(response.put("appGrant",grant),issued)
                             check(c.appState()?.granted==true)
-                        } else {
+                        }
+                        if(phase=="schedule" || overlap) {
                             c.askForSchedule()
                             val pending=requireNotNull(c.scheduleState())
                             check(!pending.granted)
-                            grant.put("id",pending.id).put("scope",pending.scope)
-                            c.updateSchedule(response.put("scheduleGrant",grant),issued)
+                            val exception=JSONObject().put("revision",policy.getLong("revision"))
+                                .put("minutes",1).put("until",1050).put("id",pending.id).put("scope",pending.scope)
+                            c.updateSchedule(response.put("scheduleGrant",exception),issued)
                             check(c.scheduleState()?.granted==true)
                         }
                         kiosk.reconcile()
+                        if(overlap) check(dpm.isLockTaskPermitted(requested))
                         issued+50000L
                     } else start+java.time.Duration.between(now,end).toMillis()
                 }
