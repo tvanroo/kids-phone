@@ -81,7 +81,7 @@ async def migrated_siblings(db, hosts, step):
     print("PASS narrowed, shared and removed an imported contact on both paired phones")
 
 
-async def watch_launcher(port, agent, run, device, step, command, state):
+async def watch_launcher(port, agent, run, device, step, command, state, *, messages=False):
     """Observe real launcher reads and the HTTPS waiter without issuing another sync."""
     from unittest.mock import patch
     from hosted import preview
@@ -104,12 +104,26 @@ async def watch_launcher(port, agent, run, device, step, command, state):
         raise AssertionError("Launcher observation timed out")
 
     entry,=state["contacts"]
+    if messages:
+        from scripts import check_sms_role as sms
+        sms.SERIAL=f"emulator-{port}"
+        holder=sms.sms_holder()
+        assert holder and holder!=sms.LAUNCHER and entry["number"]=="+1"+"20255501"+str(port)[-2:]
+        old, draft, hidden, fresh = [prefix+secrets.token_hex(3) for prefix in ("Prior","Draft","Hidden","New")]
     with patch.object(preview,"sync",observe):
-        task=asyncio.create_task(step(port,"observeLauncher",number=entry["number"]))
+        task=asyncio.create_task(step(port,"observeLauncher",number=entry["number"],reapprove=messages))
         try:
             await marker("watch")
             assert not waits
-            await adb(port,"shell","am","start","-W","-n","org.kidsphone.launcher/.Home")
+            if messages:
+                sms.role(True)
+                sms.adb("emu","sms","send",entry["number"],old)
+                sms.open_messages()
+                sms.screen("Back home","Text message",old,"Reply")
+                if port==SECOND_PORT:
+                    sms.type_draft(draft)
+            else:
+                await adb(port,"shell","am","start","-W","-n","org.kidsphone.launcher/.Home")
             for _ in range(45):
                 if len(waits)>=3:
                     break
@@ -118,6 +132,18 @@ async def watch_launcher(port, agent, run, device, step, command, state):
             assert len(waits)>=3 and waits[2]-waits[0]>=7.8
             command("removeContact",id=entry["id"])
             await marker("withdrawn")
+            if messages:
+                # Observe the actual automatic transition before launching or tapping anything.
+                sms.screen("Messages","Contacts","Phone",forbidden=(old,draft,"Back home","Text message","Reply"))
+                sms.silent_delivery(entry["number"],hidden)
+                sms.tap_messages(sms.screen("Messages",forbidden=(old,draft,hidden)))
+                sms.screen("Back home","Text message",forbidden=(old,draft,hidden,"Reply"))
+                command("contact",child="Demo",family=True,name="Sample",number=entry["number"])
+                await marker("readmitted")
+                sms.tap_messages(sms.screen("Messages","Contacts",forbidden=(old,draft,hidden,"Back home")))
+                sms.adb("emu","sms","send",entry["number"],fresh)
+                sms.screen("Text message",fresh,"Reply",forbidden=(old,draft,hidden))
+                print("PASS open Messages closed on withdrawal and only fresh delivery appeared after reapproval")
             await adb(port,"shell","input","keyevent","KEYCODE_HOME")
             await asyncio.sleep(8)
             stopped=len(waits)
@@ -125,8 +151,14 @@ async def watch_launcher(port, agent, run, device, step, command, state):
             assert len(waits)==stopped
             print("PASS foreground contact removal, SMS grant withdrawal and idle listener shutdown")
         finally:
-            await adb(port,"shell","run-as",agent,"touch","files/done-"+run)
-            await task
+            try:
+                if messages:
+                    if sms.sms_holder()==sms.LAUNCHER:
+                        sms.role(False)
+                    assert sms.sms_holder()==holder
+            finally:
+                await adb(port,"shell","run-as",agent,"touch","files/done-"+run)
+                await task
 
 
 async def run(db, server, ca, cold_apks=()):
@@ -138,7 +170,8 @@ async def run(db, server, ca, cold_apks=()):
     if period_mode not in ("","1","offline"):
         raise ValueError("Choose 1 or offline for period reporting")
     period_report=bool(period_mode)
-    foreground_test=os.getenv("KIDS_PHONE_FOREGROUND_TEST")=="1"
+    message_test=os.getenv("KIDS_PHONE_FOREGROUND_SMS_TEST")=="1"
+    foreground_test=message_test or os.getenv("KIDS_PHONE_FOREGROUND_TEST")=="1"
     reconnect=bool(cold_apks) or os.getenv("KIDS_PHONE_RECONNECT_TEST")=="1"
     if foreground_test and (not __debug__ or reconnect):
         raise ValueError("Use fresh ordinary emulators for the foreground test")
@@ -224,8 +257,10 @@ async def run(db, server, ca, cold_apks=()):
             result, cookie = dispatch(db,"",dict(op="register",name="demo"+str(port),
                                       phrase=phrase),int(time.time()))
             def command(op, **fields):
-                return dispatch(db,cookie,dict(op=op,period=result["plan"]["id"],revision=result["revision"],
-                                              **fields),int(time.time()),hosts)[0]
+                nonlocal result
+                result=dispatch(db,cookie,dict(op=op,period=result["plan"]["id"],revision=result["revision"],
+                                               **fields),int(time.time()),hosts)[0]
+                return result
             result = command("child",name="Demo",profile="Young Kids")
             result = command("contact",child="Demo",name="Sample",family=True,number="+1"+"20255501"+str(port)[-2:])
             result = command("pair",child="Demo")
@@ -308,7 +343,7 @@ async def run(db, server, ca, cold_apks=()):
             await step(port,"sync",expected=60)
             result = command("read")
             if foreground_test:
-                await watch_launcher(port,agent,test_run,device,step,command,result)
+                await watch_launcher(port,agent,test_run,device,step,command,result,messages=message_test)
                 accounts.append(device)
                 continue
             if network_test:

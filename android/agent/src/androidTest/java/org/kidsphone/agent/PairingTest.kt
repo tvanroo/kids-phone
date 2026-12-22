@@ -1334,7 +1334,7 @@ class PairingTest {
                     val number=fixture.getString("number")
                     check(c.smsPeriods().has(number))
                     check(target.getFileStreamPath("watch-$run").createNewFile())
-                    val end=android.os.SystemClock.elapsedRealtime()+55000
+                    val end=android.os.SystemClock.elapsedRealtime()+80000
                     while(c.smsPeriods().has(number)){
                         check(android.os.SystemClock.elapsedRealtime()<end)
                         Thread.sleep(200)
@@ -1342,6 +1342,13 @@ class PairingTest {
                     check(c.policy().getJSONArray("numbers").length()==0)
                     check(org.json.JSONArray(requireNotNull(c.visibleDirectory(c.policy()))).length()==0)
                     check(target.getFileStreamPath("withdrawn-$run").createNewFile())
+                    if(fixture.optBoolean("reapprove")){
+                        while(!c.smsPeriods().has(number)){
+                            check(android.os.SystemClock.elapsedRealtime()<end)
+                            Thread.sleep(200)
+                        }
+                        check(target.getFileStreamPath("readmitted-$run").createNewFile())
+                    }
                     while(!target.getFileStreamPath("done-$run").exists()){
                         check(android.os.SystemClock.elapsedRealtime()<end)
                         Thread.sleep(200)

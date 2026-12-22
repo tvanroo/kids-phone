@@ -66,6 +66,14 @@ For an offline test use `PYTHONPATH=. KIDS_PHONE_OFFLINE_TEST=1 python tests/hos
 
 To test automatic updates, run `PYTHONPATH=. KIDS_PHONE_FOREGROUND_TEST=1 python tests/hosted_android.py` on two fresh ordinary KidsPair emulators with both current apps and Agent instrumentation installed. Use the default test ports or set `KIDS_PHONE_PAIR_PORTS=5590,5588`. The harness pairs two synthetic families, opens the actual Launcher, verifies repeated waits span multiple refreshes, then removes a contact. Agent instrumentation observes directory and SMS permission changes without calling sync. Leaving the Launcher must stop new waits after the short foreground window. This test does not send messages or assign an SMS role.
 
+### Check an open inbox during contact removal
+
+Use two fresh ordinary KidsPair emulators with the standard debug apps, Agent instrumentation, no accounts and no device owner. This test temporarily changes the SMS role **on the emulators only**. Use the same ports as the foreground test. Run `PYTHONPATH=. KIDS_PHONE_FOREGROUND_SMS_TEST=1 python tests/hosted_android.py` in a separate run.
+
+The test opens Messages with a synthetic approved text on screen and enters an unsent draft on the second emulator. A parent removes the number while Messages is open. Without calling sync, the test checks for a return to Home, silent delivery of another synthetic message and an empty conversation when reopened. Reapproval must allow fresh delivery without bringing back either earlier text or the draft. The test checks that each original SMS role holder is restored. Discard the emulators after testing, including on failure. No carrier messages are sent.
+
+### Check migration
+
 For a separate migration run use `PYTHONPATH=. KIDS_PHONE_MIGRATION_TEST=1 python tests/hosted_android.py` with both disposable emulators in ordinary mode and the network test disabled. This exports a synthetic HA household, restores it to the local hosted service, pairs one phone per sibling, swaps their Parents memberships and checks contact visibility and receive-only SMS permissions after explicit sync. It then narrows the imported contact to one child, shares the updated details again and removes the contact. Set `KIDS_PHONE_PAIR_PORTS=5590,5588` to use a different dedicated pair when 5586 is occupied.
 
 ### Network protection

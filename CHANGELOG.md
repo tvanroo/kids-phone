@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Add an emulator test for contact removal with Messages open, including draft clearing, silent retention and fresh-only history after reapproval.
+
 * Refresh contact and policy changes automatically while the Kids Phone Launcher is focused and unlocked. Update both Android apps to use this behavior.
 
 * Edit, share, narrow or remove ordinary contacts in the hosted console. Changing a number clears its group memberships. Changing who can see an address requires confirmation.

@@ -1,5 +1,7 @@
 # Implementation checklist
 
+[Open Messages removal](TEST_MATRIX.md#removal-while-messages-is-open) passed on two emulators, including an unsent draft. The physical carrier and notification checks remain open.
+
 [Foreground updates](TEST_MATRIX.md#automatic-updates-while-the-launcher-is-visible) cover removal while the unlocked Launcher is focused. Paired older apps continue to use scheduled sync and the existing Contacts listener. Physical battery, connectivity and carrier behavior remain open.
 
 [Two-phone directory approval](TEST_MATRIX.md#two-phone-directory-approval) covers retry after a lost confirmation and decline, automatic child-only approval and family promotion in isolated Home Assistant. The hosted preview shares the family home country with Android contact entry and SMS composition. See [family contacts](docs/family-contacts.md) for suggestions, edits and transfer compatibility. Carrier delivery and roaming remain physical pilot checks.

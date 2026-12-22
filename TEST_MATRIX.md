@@ -4,6 +4,12 @@
 
 Passed on two ordinary Android emulators against separate hosted test households over isolated HTTPS. With no pending contact request, each foreground Launcher kept listening across multiple six-second windows. Immediate unchanged replies were spaced at least about four seconds apart. After a parent removed the only contact, the Agent lost the directory entry and SMS grant without an explicit sync. Returning to Android Home stopped further waits during the observation period. This did not exercise a live SMS conversation or carrier delivery.
 
+### Removal while Messages is open
+
+The [open inbox test](docs/hosted.md#check-an-open-inbox-during-contact-removal) passed on two ordinary KidsPair emulators with independent test households. An approved inbound message and Reply were visible before removal. The second emulator also had a typed draft. Without a manual sync, removing the number returned each Launcher to Home. A simulated inbound SMS during exclusion produced one retained inbox row marked read and seen. Sampling found no new active notification. Opening Messages showed neither earlier text nor the draft.
+
+After automatic reapproval sync, only a newly injected text appeared with Reply. Both original SMS role holders were restored. The check covered the Launcher UI and Android's active notification list. It cannot rule out a transient alert between samples, behavior on other messaging surfaces, vendor-specific notifications, or real carrier effects. No outgoing SMS, MMS or RCS was exercised.
+
 ## Two-phone directory approval
 
 Lost-response check passed with the packaged integration. The test returned HTTP 503 after storage, declined the request, then restarted the Agent process. Retrying cleared the draft without recreating the suggestion or granting texting access. The same number could be submitted again deliberately. Hosted service tests also covered decline and retry. Separate checks covered approval followed by removal, a full queue and receipt isolation across two devices for one child.
