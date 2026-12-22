@@ -41,7 +41,8 @@ class Home:ComponentActivity(){
         if(current.parent)return true
         return runCatching {
             val manager=getSystemService(DevicePolicyManager::class.java)
-            (!current.owner || (manager.isLockTaskPermitted(packageName) && manager.isLockTaskPermitted(pkg) &&
+            !packageManager.isPackageSuspended(pkg) &&
+                (!current.owner || (manager.isLockTaskPermitted(packageName) && manager.isLockTaskPermitted(pkg) &&
                 getSystemService(android.app.ActivityManager::class.java).lockTaskModeState ==
                     android.app.ActivityManager.LOCK_TASK_MODE_LOCKED)) && !parentOnly(pkg)
         }.getOrDefault(false)

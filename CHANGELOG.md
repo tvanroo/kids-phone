@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Hide suspended apps from kids and check Android again before opening a shortcut. Restored apps reappear when policy allows them.
+
 * Exercise VPN service loss while a child app is open. Compare Android task and suspension state with the Agent report and verify locked Home during recovery.
 
 * Recheck managed apps when Android reports a change to the selected VPN package. Keep scheduled checks as a fallback.

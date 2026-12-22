@@ -503,7 +503,7 @@ Use an English disposable KidsPair emulator with no accounts or owner. The examp
 adb -s emulator-5590 install -r android/fixture/build/outputs/apk/debug/fixture-debug.apk
 adb -s emulator-5590 shell appops set org.kidsphone.launcher GET_USAGE_STATS allow
 adb -s emulator-5590 shell am instrument -w -e class org.kidsphone.agent.OfflineTest org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
-adb -s emulator-5590 shell am instrument -w -e appUi yes -e class org.kidsphone.agent.AppRequestUiTest org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+adb -s emulator-5590 shell am instrument -w -e appUi yes -e class 'org.kidsphone.agent.AppRequestUiTest#ordinaryRequestAndShortcut' org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 Expect one passing test per command. The second test checks Settings and a missing package are excluded, taps the request button, verifies the pending state and supplies a synthetic one-minute response locally. It then opens Home and taps the time-limited shortcut. The fixture must reach the foreground without a parent session. Discard the emulator after testing. This tests neither ordinary-mode confinement nor third-party content restrictions.
@@ -797,3 +797,13 @@ python3 scripts/check_locked_home.py 5588 --pilot
 ```
 
 Require locked Home on all four samples and no Agent or Launcher crash in the crash buffer. A locked fallback activity alone fails. Inspect failures before discarding the emulator. The buffer is bounded and the check samples after startup, so also test cold boot with a physical screen lock before handoff.
+
+### Suspended shortcuts
+
+Use a fresh disposable English Device Owner emulator with empty Agent preferences, no accounts, the debug Agent, its test APK, Launcher and the install fixture. Verify the emulator serial before running.
+
+```sh
+adb -s emulator-5586 shell am instrument -w -e suspensionUi yes -e class 'org.kidsphone.agent.AppRequestUiTest#externalSuspension' org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Expect one passing test. Android suspends the fixture outside the Agent's tracking while it remains on the lock task allowlist. Home must stay visible without the shortcut for three seconds. After restoration the shortcut must open the fixture in kids mode. Discard the emulator afterward.

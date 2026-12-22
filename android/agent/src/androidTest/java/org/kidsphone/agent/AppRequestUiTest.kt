@@ -9,24 +9,25 @@ import org.json.JSONObject
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-/** English disposable ordinary emulator only. No server or real accounts. */
+/** English disposable emulators only. No server or real accounts. */
 class AppRequestUiTest {
     private val inst=InstrumentationRegistry.getInstrumentation()
     private val c=inst.targetContext
     private val launcher="org.kidsphone.launcher"
     private val fixture="org.example.kidsfixture"
 
+    private fun find(node:AccessibilityNodeInfo?,pkg:String,label:String):AccessibilityNodeInfo? {
+        if(node==null || node.packageName!=pkg)return null
+        if(node.text?.contains(label)==true)return node
+        for(i in 0 until node.childCount) find(node.getChild(i),pkg,label)?.let { return it }
+        return null
+    }
+
     private fun waitFor(pkg:String, label:String):AccessibilityNodeInfo {
-        fun find(node:AccessibilityNodeInfo?):AccessibilityNodeInfo? {
-            if(node==null || node.packageName!=pkg)return null
-            if(node.text?.contains(label)==true)return node
-            for(i in 0 until node.childCount) find(node.getChild(i))?.let { return it }
-            return null
-        }
         val end=SystemClock.elapsedRealtime()+35000
         while(SystemClock.elapsedRealtime()<end) {
             val root=inst.uiAutomation.rootInActiveWindow
-            find(root)?.let { return it }
+            find(root,pkg,label)?.let { return it }
             SystemClock.sleep(200)
         }
         error("Missing synthetic view $label")
@@ -36,6 +37,63 @@ class AppRequestUiTest {
         var node=item
         while(!node.isClickable)node=requireNotNull(node.parent)
         check(node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+    }
+
+    @Test fun externalSuspension() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("suspensionUi")=="yes")
+        val prefs=c.prefs()
+        check(android.os.Build.MODEL.contains("sdk") && c.owner() && prefs.all.isEmpty())
+        val dpm=c.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+        val admin=android.content.ComponentName(c,Admin::class.java)
+        val kiosk=KioskSupervisor(c)
+        check(!c.packageManager.isPackageSuspended(fixture) && dpm.getLockTaskPackages(admin).isEmpty())
+        val label="Disposable APK fixture"
+        fun setPause(on:Boolean) {
+            check(dpm.setPackagesSuspended(admin,arrayOf(fixture),on).isEmpty())
+            check(c.packageManager.isPackageSuspended(fixture)==on)
+            check(dpm.isLockTaskPermitted(fixture))
+            val report=JSONObject()
+            kiosk.report(report)
+            check(report.getJSONObject("apps").getString(fixture)==if(on)"external" else "allowed")
+        }
+        try {
+            c.session(2)
+            c.applyPolicy(JSONObject().put("schema",1).put("revision",1).put("numbers",JSONArray())
+                .put("apps",JSONObject().put(fixture,"allow"))
+                .put("weekdayStart","00:00").put("weekendStart","00:00").put("end","23:59:59.999999999"))
+            kiosk.configure(true)
+            c.session(0)
+            waitFor(launcher,label)
+            // Model an existing Android suspension outside the Agent's own journal.
+            setPause(true)
+            val end=SystemClock.elapsedRealtime()+10000
+            var absentSince=0L
+            while(true) {
+                val root=inst.uiAutomation.rootInActiveWindow
+                val home=find(root,launcher,"KIDS PHONE")!=null && find(root,launcher,"Parent access")!=null
+                val now=SystemClock.elapsedRealtime()
+                if(home && find(root,launcher,label)==null) {
+                    if(absentSince==0L)absentSince=now
+                    if(now-absentSince>=3000)break
+                } else absentSince=0L
+                check(now<end) { "Suspended app shortcut still visible" }
+                SystemClock.sleep(200)
+            }
+            check(!c.active() && c.packageManager.isPackageSuspended(fixture))
+            setPause(false)
+            click(waitFor(launcher,label))
+            val deadline=SystemClock.elapsedRealtime()+10000
+            while(inst.uiAutomation.rootInActiveWindow?.packageName!=fixture) {
+                check(SystemClock.elapsedRealtime()<deadline)
+                SystemClock.sleep(200)
+            }
+            check(!c.active())
+        } finally {
+            c.session(1)
+            if(prefs.getBoolean("managedKiosk",false))kiosk.configure(false)
+            dpm.setPackagesSuspended(admin,arrayOf(fixture),false)
+            c.session(0)
+        }
     }
 
     @Test fun installationReviewDoesNotAllowLaunch() {
