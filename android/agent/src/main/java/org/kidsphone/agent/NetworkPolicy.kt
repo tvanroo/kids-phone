@@ -20,7 +20,9 @@ class NetworkPolicy(private val context: Context) {
         runCatching {
             val desired = context.policy()
             val vpn = desired.optString("vpn")
-            status.put("networkJournal",prefs.contains(journal))
+            val saved=prefs.contains(journal)
+            status.put("networkJournal",saved)
+            if(saved)status.put("networkSetupMatches",setupIntact()) else status.remove("networkSetupMatches")
             status.put("vpnConfigured",manager.getAlwaysOnVpnPackage(admin)!=null)
             status.put("dns", dnsMatches(desired.optString("dns")))
             status.put("vpn", vpn.isNotEmpty() && vpnMatches(vpn))

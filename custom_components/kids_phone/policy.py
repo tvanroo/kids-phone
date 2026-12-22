@@ -227,7 +227,7 @@ APP_STATES = frozenset({
 SMS_PERMISSIONS = frozenset({"smsRead", "smsReceive", "smsSend"})
 
 BOOLEAN_REPORTS = SMS_PERMISSIONS | frozenset({
-    "owner", "sms", "home", "kiosk", "dns", "vpn", "networkJournal", "vpnConfigured", "usage",
+    "owner", "sms", "home", "kiosk", "dns", "vpn", "networkJournal", "networkSetupMatches", "vpnConfigured", "usage",
     "managed", "parent", "exactAlarms", "lockInterrupted", "activityGuard", "systemGuard", "pairedUpdates", "scheduleBreaks", "appMinutes", "appPause", "timeReward", "scheduleExceptions", "textPlans", "textingModes", "contactRequests", "appRequests", "installRequests",
 })
 

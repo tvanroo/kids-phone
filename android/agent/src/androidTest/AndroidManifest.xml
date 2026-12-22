@@ -1,8 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <queries>
+        <package android:name="org.kidsphone.agent"/>
+        <package android:name="org.kidsphone.launcher.test"/>
+    </queries>
     <application>
-        <!-- Intentionally never establishes a tunnel. Only the Android system can bind. -->
-        <service android:name="android.net.VpnService" android:permission="android.permission.BIND_VPN_SERVICE"
+        <service android:name="org.kidsphone.agent.TestTunnel$Control"
+                 android:permission="org.kidsphone.POLICY" android:exported="true"/>
+        <service android:name="org.kidsphone.agent.TestTunnel" android:permission="android.permission.BIND_VPN_SERVICE"
                  android:exported="true">
             <intent-filter><action android:name="android.net.VpnService"/></intent-filter>
         </service>

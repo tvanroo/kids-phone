@@ -50,7 +50,7 @@ def check_target():
         raise SystemExit("Expected no accounts")
 
 
-def main(reboot):
+def main(reboot, tunnel):
     check_target()
     address = ("127.0.0.1", 18468)
     with Loopback(address, Marker) as server, socketserver.UDPServer(address, DatagramMarker) as udp:
@@ -77,24 +77,29 @@ def main(reboot):
                 check_target()
                 instrument("resume")
             else:
-                instrument("single")
+                instrument("tunnel" if tunnel else "single")
         finally:
             server.shutdown()
             udp.shutdown()
-        # Both UIDs before and after, three Agent probes during lockdown and one more after boot.
-        if server.connections != (8 if reboot else 7):
+        # Only Agent probes may reach the host while lockdown is active.
+        protected = 3 + int(reboot) + 3 * int(tunnel)
+        if server.connections != 4 + protected:
             raise SystemExit("Unexpected connection count at the local endpoint")
-        if udp.packets != [b"A", b"B"] + [b"A"] * (5 if reboot else 4) + [b"B"]:
+        if udp.packets != [b"A", b"B"] + [b"A"] * (protected + 1) + [b"B"]:
             raise SystemExit("Unexpected datagram sequence at the local endpoint")
     if reboot:
         print("PASS lockdown persisted across emulator restart")
+    if tunnel:
+        print("PASS IPv4 and IPv6 fixture tunnel connected, disconnected and reconnected")
     print("PASS ordinary and management TCP and UDP before, during and after VPN outage")
 
 
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",type=int,choices=(5586,5588,5590),default=5590)
-    parser.add_argument("--reboot", action="store_true", help="Reboot the disposable emulator during lockdown")
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--tunnel", action="store_true", help="Exercise a restricted dual-stack test tunnel")
+    mode.add_argument("--reboot", action="store_true", help="Reboot the disposable emulator during lockdown")
     args=parser.parse_args()
     SERIAL=f"emulator-{args.port}"
-    main(args.reboot)
+    main(args.reboot, args.tunnel)

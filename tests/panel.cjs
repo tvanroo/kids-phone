@@ -898,6 +898,10 @@ test("network settings distinguish policy drift, no VPN and stale observations",
   const text=async()=>(await render(data)).root.textContent;
   assert.match(await text(),/No managed VPN requested · Always-on VPN configured no/);
   assert.doesNotMatch(await text(),/Network settings need attention/);
+  phone.status.networkSetupMatches=false;
+  assert.match(await text(),/Network settings need attention.*saved network setup.*pause/);
+  phone.status.networkSetupMatches=true;
+  assert.doesNotMatch(await text(),/Network settings need attention/);
   phone.status.vpnConfigured=true;
   assert.match(await text(),/Network settings need attention.*Review the saved setup/);
   phone.vpnRequested=true;

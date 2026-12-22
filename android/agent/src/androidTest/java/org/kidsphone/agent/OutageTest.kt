@@ -19,9 +19,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class OutageTest {
-    private fun probe(c:Context):Int {
-        val target="org.kidsphone.launcher.test"
-        val component=ComponentName(target,"org.kidsphone.launcher.OutageProbe")
+    private fun <T> bound(c:Context,component:ComponentName,action:(IBinder)->T):T {
+        val target=component.packageName
         check(c.packageManager.checkSignatures(c.packageName,target)==PackageManager.SIGNATURE_MATCH)
         val queue=ArrayBlockingQueue<IBinder>(1)
         val connection=object:ServiceConnection {
@@ -33,18 +32,59 @@ class OutageTest {
         check(c.bindService(Intent().setComponent(component),connection,Context.BIND_AUTO_CREATE))
         try {
             val remote=checkNotNull(queue.poll(6,TimeUnit.SECONDS))
+            return action(remote)
+        } finally { c.unbindService(connection) }
+    }
+
+    private fun probe(c:Context,echo:Boolean=false):Int {
+        val component=ComponentName("org.kidsphone.launcher.test","org.kidsphone.launcher.OutageProbe")
+        return bound(c,component) { remote ->
             val data=Parcel.obtain()
             val reply=Parcel.obtain()
             try {
                 data.writeInterfaceToken(component.className)
-                check(remote.transact(IBinder.FIRST_CALL_TRANSACTION,data,reply,0))
+                check(remote.transact(IBinder.FIRST_CALL_TRANSACTION+(if(echo)1 else 0),data,reply,0))
                 reply.readException()
-                return reply.readInt()
+                reply.readInt()
             } finally {
                 reply.recycle()
                 data.recycle()
             }
-        } finally { c.unbindService(connection) }
+        }
+    }
+
+    private fun reconnect(c:Context,network:NetworkPolicy) {
+        val component=ComponentName("org.kidsphone.agent.test","org.kidsphone.agent.TestTunnel\$Control")
+        bound(c,component) { remote ->
+            fun change(up:Boolean) {
+                val data=Parcel.obtain()
+                val reply=Parcel.obtain()
+                try {
+                    data.writeInterfaceToken(component.className)
+                    data.writeBoolean(up)
+                    check(remote.transact(IBinder.FIRST_CALL_TRANSACTION,data,reply,0))
+                    reply.readException()
+                } finally { data.recycle();reply.recycle() }
+            }
+            try {
+                for(up in listOf(true,false,true)){
+                    change(up)
+                    check(probe(c)==2) { "Unexpected direct host traffic during transition" }
+                    check(network.setupIntact())
+                    agentConnection()
+                    // Route publication can follow establish(). Only wait for positive
+                    // readiness. A direct connection or a reply after close fails immediately.
+                    val end=android.os.SystemClock.elapsedRealtime()+8000
+                    var mask=probe(c,echo=true)
+                    while(up && mask!=3 && android.os.SystemClock.elapsedRealtime()<end){
+                        Thread.sleep(150)
+                        mask=probe(c,echo=true)
+                    }
+                    check(mask==(if(up)3 else 0)) { "Unexpected tunnel response up=$up mask=$mask" }
+                    check(probe(c)==2) { "Direct host traffic escaped lockdown" }
+                }
+            } finally { change(false) }
+        }
     }
 
     private fun agentConnection() {
@@ -81,7 +121,7 @@ class OutageTest {
         val p=JSONObject().put("dns",host).put("vpn",vpn)
         check(c.prefs().edit().putString("policy",p.toString()).commit())
         val phase=InstrumentationRegistry.getArguments().getString("outagePhase","single")
-        check(phase in setOf("single","prepare","resume"))
+        check(phase in setOf("single","prepare","resume","tunnel"))
         if(phase=="resume"){
             // Inspect traffic before reopening any parent session or applying any policy.
             check(!c.active() && network.setupIntact() && c.prefs().contains("networkChange"))
@@ -129,6 +169,7 @@ class OutageTest {
                 agentConnection()
                 check(probe(c)==2) { "Ordinary connection not confirmed blocked" }
             }
+            if(phase=="tunnel")reconnect(c,network)
             keepForBoot=phase=="prepare"
         } finally {
             try {

@@ -40,7 +40,7 @@ class NetworkTest {
             check(outcome.startsWith("Network settings verified"))
             val report=JSONObject()
             network.report(report)
-            check(network.setupIntact())
+            check(network.setupIntact() && report.getBoolean("networkSetupMatches"))
             check(report.getBoolean("dns") && !report.getBoolean("vpn"))
             check(report.getBoolean("networkJournal") && !report.getBoolean("vpnConfigured"))
             try {
@@ -61,6 +61,7 @@ class NetworkTest {
                 check(c.prefs().contains("networkChange"))
                 val after=JSONObject()
                 network.report(after)
+                check(!after.getBoolean("networkSetupMatches"))
                 check(after.getBoolean("dns") && dpm.getGlobalPrivateDnsHost(admin)==host)
             } finally {
                 check(c.prefs().edit().putString("networkChange",saved).commit())
@@ -78,6 +79,7 @@ class NetworkTest {
         check(dpm.getGlobalPrivateDnsMode(admin)==DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC)
         val restored=JSONObject()
         network.report(restored)
+        check(!restored.has("networkSetupMatches"))
         check(!restored.getBoolean("networkJournal") && !restored.getBoolean("dns"))
     }
 }

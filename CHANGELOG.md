@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Warn parents when a saved network setup conflicts with the phone or current policy, even when the Android settings alone look correct.
 * Pause prepared apps in managed kids mode if a parent-applied DNS or VPN setup no longer matches. Preserve the dialer and local recovery.
 * Apply shared Contacts selections to both directions of existing texting rules and discard open drafts when the selection changes.
 * Restore inherited apps after temporary Required overrides. Suspend eligible apps removed from all lists in managed kids mode.

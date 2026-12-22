@@ -1334,12 +1334,14 @@ class KidsPanel extends HTMLElement {
                 v.vpnRequested===false?"No managed VPN requested · Always-on VPN configured "+answer("vpnConfigured"):
                 "VPN request unknown";
               el(b,"small","Private DNS and settings restrictions matched "+answer("dns")+" · "+vpn);
-              const mismatch=status.dns===false || (v.vpnRequested===true &&
+              const setupConflict=status.networkJournal===true && status.networkSetupMatches===false;
+              const mismatch=setupConflict || status.dns===false || (v.vpnRequested===true &&
                 (status.vpn===false || status.vpnConfigured===false)) ||
                 (v.vpnRequested===false && status.vpnConfigured===true);
               if(mismatch){
                 el(b,"p","Network settings need attention. "+
-                  (status.networkJournal===true?
+                  (setupConflict?"The saved network setup no longer matches. Managed kids mode will pause apps. Check the DNS and VPN settings in parent mode before restoring or applying changes, then sync.":
+                    status.networkJournal===true?
                     "Review the saved setup in parent mode. Restore only after checking DNS and VPN ownership, then apply the current policy and sync.":
                     "Check existing DNS and VPN settings in parent mode before applying a new setup. Sync again after changes."));
               }else if(status.dns!==true || typeof v.vpnRequested!=="boolean" ||
