@@ -197,7 +197,7 @@ function policyEditor(s,kind,id,policy){
       pick.onchange=()=>{reminders.disabled=pick.value==="hidden";};
       entries.push({title,pick,reminders});
     }
-    append(root,"p","Use distinct synced calendar names. Read/write allows adding events after parent setup. Reminders show the time on the Kids Phone home screen. They do not trigger system notifications.");
+    append(root,"p","Use distinct synced calendar names. Read/write allows adding events and editing single timed events without guests in the next 30 days after parent setup. Reminders show the time on the Kids Phone home screen. They do not trigger system notifications.");
     for(const [k,v] of Object.entries(value||{}))add(k,v);
     control(root,"Add calendar",()=>add());
     read=()=>{

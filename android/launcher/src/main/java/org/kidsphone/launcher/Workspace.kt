@@ -11,7 +11,7 @@ import java.util.TimeZone
 
 // A provider can derive a contact name from an email field. Keep address-like
 // labels out of the shared launcher view even when saved as a structured name.
-private fun String?.safeLabel()=this?.trim()?.takeUnless {
+internal fun String?.safeLabel()=this?.trim()?.takeUnless {
     it.isEmpty() || '@' in it || '＠' in it || it.contains("mailto:",ignoreCase=true)
 }
 

@@ -26,6 +26,12 @@ class WorkspaceTest {
         check(runCatching { c.createCalendarEvent("Hidden","Unavailable",start) }.isFailure)
         c.createCalendarEvent("Demo","Synthetic event",start)
         check(c.calendarRows(rules).any { it.endsWith("Synthetic event") })
+        val original=c.editableEvents("Demo").single { it.title=="Synthetic event" }
+        check(runCatching { c.createCalendarEvent("Hidden","Wrong calendar",start,original) }.isFailure)
+        c.createCalendarEvent("Demo","Updated event",start.plusHours(1),original)
+        check(runCatching { c.createCalendarEvent("Demo","Stale edit",start,original) }.isFailure)
+        val changed=c.editableEvents("Demo").single { it.id==original.id }
+        check(changed.title=="Updated event" && changed.end-changed.start==original.end-original.start)
         val reminders=org.json.JSONObject("""{"Demo":["read",true]}""")
         check(c.calendarRows(reminders,true).isEmpty())
         c.createCalendarEvent("Demo","Synthetic reminder",java.time.LocalDateTime.now().plusMinutes(10))

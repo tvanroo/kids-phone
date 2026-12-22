@@ -33,7 +33,40 @@ internal fun Context.selectedCalendars(rules:JSONObject):Map<String,Long>{
     }.toMap()
 }
 
-internal fun Context.createCalendarEvent(name:String,title:String,whenLocal:LocalDateTime){
+internal data class EditableEvent(val id:Long,val calendar:Long,val title:String,val start:Long,val end:Long)
+
+private val editableWhere=listOf(
+    "${Events.CALENDAR_ID}=?", "${Events.DTSTART}>?", "${Events.DTEND}>${Events.DTSTART}",
+    "${Events.DELETED}=0", "${Events.ALL_DAY}=0", "${Events.ACCESS_LEVEL} IN (0,3)",
+    "(${Events.STATUS} IS NULL OR ${Events.STATUS}!=${Events.STATUS_CANCELED})",
+    "${Events.RRULE} IS NULL", "${Events.RDATE} IS NULL", "${Events.ORIGINAL_ID} IS NULL",
+    "${Events.HAS_ATTENDEE_DATA}=0"
+).joinToString(" AND ")
+
+internal fun Context.editableEvents(name:String):List<EditableEvent>{
+    val state=snapshot()
+    check(!state.parent)
+    val rules=state.settings.getJSONObject("calendarRules")
+    check(rules.getJSONArray(name).getString(0)=="write")
+    val id=selectedCalendars(rules).getValue(name)
+    val now=System.currentTimeMillis()
+    val columns=arrayOf(Events._ID,Events.TITLE,Events.DTSTART,Events.DTEND)
+    return contentResolver.query(Events.CONTENT_URI,columns,
+        "$editableWhere AND ${Events.VISIBLE}=1 AND ${Events.DTSTART}<?",
+        arrayOf(id.toString(),now.toString(),(now+30L*86400000).toString()),Events.DTSTART+" ASC").use { c->
+        checkNotNull(c)
+        buildList {
+            while(c.moveToNext()){
+                val title=c.getString(1) ?: continue
+                if(title.safeLabel()==null || title.length>100 || title.any { it.isISOControl() })continue
+                add(EditableEvent(c.getLong(0),id,title,c.getLong(2),c.getLong(3)))
+            }
+        }
+    }
+}
+
+internal fun Context.createCalendarEvent(name:String,title:String,whenLocal:LocalDateTime,
+                                         original:EditableEvent?=null){
     require(title.isNotBlank() && title.length<=100 && title.none { it.isISOControl() })
     val zone=ZoneId.systemDefault()
     require(zone.rules.getValidOffsets(whenLocal).size==1)
@@ -48,17 +81,24 @@ internal fun Context.createCalendarEvent(name:String,title:String,whenLocal:Loca
         "_id=? AND visible=1",arrayOf(id.toString()),null).use { cursor ->
         check(cursor!=null && cursor.moveToFirst() && cursor.getInt(0)>=Calendars.CAL_ACCESS_CONTRIBUTOR)
     }
+    if(original!=null)check(original.calendar==id && original in editableEvents(name))
     val latest=snapshot()
     check(!latest.parent && current.settings.optLong("revision")==latest.settings.optLong("revision") &&
         latest.settings.getJSONObject("calendarRules").getJSONArray(name).getString(0)=="write")
     val values=ContentValues().apply{
-        put(Events.CALENDAR_ID,id)
+        if(original==null)put(Events.CALENDAR_ID,id)
         put(Events.TITLE,title.trim())
         put(Events.DTSTART,start)
-        put(Events.DTEND,start+3600000L)
+        put(Events.DTEND,start+(original?.let { it.end-it.start } ?: 3600000L))
         put(Events.EVENT_TIMEZONE,zone.id)
     }
-    checkNotNull(contentResolver.insert(Events.CONTENT_URI,values))
+    if(original==null)checkNotNull(contentResolver.insert(Events.CONTENT_URI,values))
+    else {
+        val where="$editableWhere AND ${Events._ID}=? AND ${Events.TITLE}=? AND ${Events.DTSTART}=? AND ${Events.DTEND}=?"
+        val args=arrayOf(id.toString(),System.currentTimeMillis().toString(),original.id.toString(),
+            original.title,original.start.toString(),original.end.toString())
+        check(contentResolver.update(Events.CONTENT_URI,values,where,args)==1)
+    }
 }
 
 @Composable internal fun Home.AgendaReminder(rules:JSONObject){
@@ -79,6 +119,8 @@ internal fun Context.createCalendarEvent(name:String,title:String,whenLocal:Loca
 @Composable internal fun Home.EventComposer(rules:JSONObject){
     val scope=rememberCoroutineScope()
     var selected by remember{mutableStateOf("")}
+    var editing by remember { mutableStateOf<EditableEvent?>(null) }
+    var picking by remember { mutableStateOf("") }
     var title by remember{mutableStateOf("")}
     var date by remember{mutableStateOf(LocalDate.now().toString())}
     var time by remember{mutableStateOf("")}
@@ -91,9 +133,30 @@ internal fun Context.createCalendarEvent(name:String,title:String,whenLocal:Loca
         return
     }
     if(selected.isEmpty())for(name in writable){
-        OutlinedButton(onClick={selected=name;notice=""}){Text("New event · "+name)}
+        OutlinedButton(onClick={
+            selected=name;notice="";editing=null;picking=""
+            date=LocalDate.now().toString();time="";title=""
+        }){Text("New event · "+name)}
+        TextButton(onClick={picking=if(picking==name)"" else name}){
+            Text(if(picking==name)"Close events" else "Edit upcoming event · "+name)
+        }
+        if(picking==name){
+            var choices by remember(name){mutableStateOf<List<EditableEvent>?>(null)}
+            LaunchedEffect(name){
+                choices=withContext(Dispatchers.IO){runCatching{editableEvents(name)}.getOrDefault(emptyList())}
+            }
+            if(choices?.isEmpty()==true)Text("No editable events in the next 30 days.")
+            choices?.forEach { event->
+                val local=java.time.Instant.ofEpochMilli(event.start).atZone(ZoneId.systemDefault())
+                TextButton(onClick={
+                    editing=event;selected=name;title=event.title;notice="";picking=""
+                    date=local.toLocalDate().toString()
+                    time=local.format(DateTimeFormatter.ofPattern("HH:mm"))
+                }){Text(event.title+" · "+local.format(DateTimeFormatter.ofPattern("MMM d, HH:mm")))}
+            }
+        }
     }else{
-        Text("One-hour event · "+selected)
+        Text((if(editing==null)"One-hour event · " else "Edit event · ")+selected)
         OutlinedTextField(title,{title=it.take(100)},enabled=!saving,label={Text("Title")},singleLine=true)
         OutlinedTextField(date,{date=it},enabled=!saving,label={Text("Date (YYYY-MM-DD)")},singleLine=true)
         OutlinedTextField(time,{time=it},enabled=!saving,label={Text("Time (24-hour HH:mm)")},singleLine=true)
@@ -103,11 +166,11 @@ internal fun Context.createCalendarEvent(name:String,title:String,whenLocal:Loca
                 val success=withContext(Dispatchers.IO){
                     runCatching {
                         createCalendarEvent(selected,title,LocalDateTime.of(LocalDate.parse(date),
-                            LocalTime.parse(time,DateTimeFormatter.ISO_LOCAL_TIME)))
+                            LocalTime.parse(time,DateTimeFormatter.ISO_LOCAL_TIME)),editing)
                     }.isSuccess
                 }
-                if(success){title="";selected="";notice="Event added"}
-                else notice="Check the date, time and calendar access."
+                if(success){title="";selected="";notice=if(editing==null)"Event added" else "Event updated";editing=null}
+                else notice="Check the time and calendar access. Reopen the event if it changed."
                 saving=false
             }
         }){Text("Save event")}
