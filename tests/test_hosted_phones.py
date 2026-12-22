@@ -129,3 +129,19 @@ def test_linked_family_and_delete(tmp_path):
         sync(db,*phone,{},now)
     with pytest.raises(ValueError):
         sync(db,*phone,dict(ticket=ticket),now)
+
+
+def test_owner_requires_current_lock_and_all_safeguards():
+    from hosted.phones import summary
+    status=dict(revision=5,owner=True,managed=True,home=True,kiosk=True,activityGuard=True,
+                systemGuard=True,parent=False,lockInterrupted=False)
+    record=dict(child="Demo",confirmed=True,last=1000,status=status)
+    home=dict(revision=5,devices={"demo":record})
+    def locked(now=1000):
+        return summary(home,now)["demo"]["status"]=="Phone reported a locked kiosk"
+    assert locked() and not locked(1900) and not locked(999)
+    for key in status:
+        record["status"]={k:v for k,v in status.items() if k!=key}
+        assert not locked()
+        record["status"]=dict(status,**{key:4 if key=="revision" else not status[key]})
+        assert not locked()
