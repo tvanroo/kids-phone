@@ -95,6 +95,38 @@ def check_directory(selection):
         raise RuntimeError("Unexpected directory or texting access during "+selection)
 
 
+def notification_keys():
+    keys=set(adb("shell","cmd","notification","list").splitlines())
+    if any(key.count("|")<4 for key in keys):
+        raise RuntimeError("Unexpected Android notification list format")
+    return keys
+
+
+def silent_delivery(sender, marker):
+    """Sample Android's active notifications and verify one read, seen inbox row."""
+    if not re.fullmatch("[a-zA-Z0-9]+",marker):
+        raise ValueError("Expected a synthetic marker")
+    baseline=notification_keys()
+    adb("emu","sms","send",sender,marker)
+    deadline=time.monotonic()+20
+    retained=None
+    while time.monotonic()<deadline:
+        if notification_keys()-baseline:
+            raise RuntimeError("New active notification during restricted delivery")
+        rows=adb("shell",f"""content query --uri content://sms/inbox --projection _id:read:seen --where "body='{marker}'" """)
+        if "_id=" in rows:
+            if rows.count("_id=")!=1 or "read=1" not in rows or "seen=1" not in rows:
+                raise RuntimeError("Expected one read and seen restricted message")
+            if retained is None:
+                retained=time.monotonic()
+            elif time.monotonic()-retained>=3:
+                return
+        elif retained is not None:
+            raise RuntimeError("Restricted message disappeared")
+        time.sleep(.25)
+    raise RuntimeError("Restricted delivery did not stabilize")
+
+
 def check_shared_contacts():
     second="+1"+"2025550101"
     suffix=secrets.token_hex(3)
@@ -102,15 +134,7 @@ def check_shared_contacts():
     check_directory("base")
     check_directory("parents")
     hidden="Excluded"+suffix
-    adb("emu","sms","send",second,hidden)
-    # Confirm retention before changing the policy, without reading inbox contents.
-    for _ in range(20):
-        result=adb("shell",f"""content query --uri content://sms/inbox --projection _id --where "body='{hidden}'" """)
-        if "_id=" in result:
-            break
-        time.sleep(.5)
-    else:
-        raise RuntimeError("Excluded synthetic SMS was not retained")
+    silent_delivery(second,hidden)
     check_directory("friends")
     allowed="Included"+suffix
     adb("emu","sms","send",second,allowed)
@@ -137,7 +161,7 @@ def main():
     first,second="+1"+"2025550100","+1"+"2025550101"
     print("Stage child inbox",flush=True)
     adb("emu","sms","send",first,visible)
-    adb("emu","sms","send",second,private)
+    silent_delivery(second,private)
     open_messages()
     screen("KIDS PHONE",visible,forbidden=(private,))
     draft="Unsent"+suffix
@@ -222,7 +246,7 @@ def main():
     screen("KIDS PHONE","Contacts",forbidden=("Messages","Text message","Send",*history))
     access("off")
     retained="Retained"+suffix
-    adb("emu","sms","send",first,retained)
+    silent_delivery(first,retained)
     adb("shell","am","start","-W","-n",LAUNCHER+"/.Home")
     screen("KIDS PHONE","Contacts",forbidden=("Messages","Text message","Send",retained,*history))
     print("Stage cold start with texting disabled",flush=True)

@@ -367,6 +367,8 @@ After pairing tests on the disposable **ordinary** emulator on port 5588, keep b
 python3 scripts/check_sms_role.py
 ```
 
+For unapproved senders, disabled texting and excluded groups, the probe checks for one retained inbox row with both read and seen flags set. It compares active Android notification keys against a pre-delivery baseline until at least three seconds after observing retention. An unrelated new alert also fails the run, so use an idle emulator. Sampling can miss transient alerts or updates under existing keys. Badges, sound, vibrations, mirrors and lock-screen privacy require the [two-phone check](../PHYSICAL_DEVICE_TESTING.md#two-phone-texting-check).
+
 Use `--port 5590` for an additional ordinary KidsPair emulator. The default is port 5588. The check uses the same authorization function as the SMS composer. It tests an approved number, a second number before and after approval, parent access, a multi-recipient string, invalid text and loss of the SMS role. It never calls the send operation.
 
 The complete SMS role and recipient check passed on the API 31 and 36 ordinary emulators. The check reads launcher controls in memory. It requires a visible approved message, removes the SMS role while the inbox is open, checks the parent setup prompt and restores the role. Parent mode must show the earlier unapproved text. After approval, kids mode must show the new text and withhold the old one. This tests the launcher only. Another SMS app may handle messages and notifications during role loss. No carrier SMS is sent.

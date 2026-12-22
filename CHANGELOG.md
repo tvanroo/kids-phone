@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Check restricted SMS retention and active notifications on disposable Android phones. Add a physical two-phone procedure that tracks SMS and RCS results separately.
+
 * Keep events with guests out of the child editor even when Android leaves the attendee flag unset. Reject titles the calendar would hide and explain how to correct them.
 
 * Hide suspended apps from kids and check Android again before opening a shortcut. Restored apps reappear when policy allows them.

@@ -50,7 +50,14 @@ class ContactPrivacyTest {
                 val activity=inst.startActivitySync(Intent(c,Main::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 try {
                     val label="Ask to text this number"
-                    val nodes=awaitScreen { list -> list.any { it.text?.toString()==label } }
+                    val nodes=awaitScreen { list ->
+                        if(list.any { it.text?.toString()==label })true
+                        else {
+                            list.firstOrNull { it.isScrollable }
+                                ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                            false
+                        }
+                    }
                     val input=nodes.single { it.isEditable && !it.isPassword }
                     check(input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,Bundle().apply {
                         putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,number)

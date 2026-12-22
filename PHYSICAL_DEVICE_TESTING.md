@@ -51,6 +51,16 @@ Use a dedicated test registration with synthetic data. Start with a healthy phon
 5. In parent mode open the launcher. Use **Set home app**, then **Messages** to request the SMS role. Open **Contacts** and **Calendar** and grant read access for these tests. Enable precise location only for a configured school-zone test. Verify each denied permission produces an honest limited state.
 6. For a separately authorized managed pilot, verify the dialer, offline recovery and app list first. Check Alarms & reminders for the agent. Test the available and denied cases, including the effect of revoking access. Use **Prepare test kiosk**, return to kids mode and verify actual [Android lock task state](https://developer.android.com/work/dpc/dedicated-devices/lock-task-mode). Test network changes separately after recovery succeeds. Never assume role selection proves enforcement.
 
+## Two-phone texting check
+
+Use only consenting test lines, approved device changes and short synthetic markers. Keep identifiers, bodies and screenshots out of the public record. Confirm the recipient privately before each send.
+
+1. Verify Android lists the exact test launcher as its default SMS app and the Agent reports the matched child and current policy. The side-by-side **Staging** and **Pilot** packages omit SMS handlers. Stop here on those builds. Use the verified standard pair with separate approval for physical installation and role changes. Device Owner is unnecessary for the ordinary inbox check.
+2. On the sending phone, record the indicated transport for each message. Count only confirmed SMS toward SMS acceptance. If the sender shows RCS, another service or an unclear fallback, record that separately. Color alone is insufficient. Do not change registration or carrier settings for this check.
+3. With the sender excluded, send one marker while the Android device is locked. Check sound, vibration, badge, notification shade, lock screen and any connected display. Unlock into kids mode and check the inbox. Require silence and no visible trace. In parent mode require exactly one retained copy.
+4. Return to kids mode. Approve the sender for this child only, wait for confirmed sync, then send a different marker. Require only the new message to appear. Send a reply from the child launcher and confirm receipt on the other phone. Withdraw approval, wait for sync and verify the thread disappears. Repeat the excluded check with the inbox open.
+5. Record RCS separately as unsupported by the Kids Phone SMS handler. If another app exposes messages, alerts or a reply route in kids mode, fail confinement for that configuration. Treat missing delivery as inconclusive for privacy. Restore the saved test settings after the run.
+
 ## Acceptance runs
 
 Run each relevant [matrix scenario](TEST_MATRIX.md) in both installation modes. Document any unsupported case. An ordinary installation remains limited even when all its intended checks pass.
