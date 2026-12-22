@@ -65,6 +65,15 @@ def test_phone_lifecycle(tmp_path):
     sync(db,*second,dict(studioStatus=dict(period="Everyday",revision=state["revision"],
         apps={"com.apple.android.music":"requested","org.example.private":"installed"})),now)
     assert admin("read")["phones"][device]["studioStatus"]["apps"]=={"com.apple.android.music":"requested"}
+    state = admin("assign",child="Demo",rows={"everyday":{"optional":"1","background":"1"}})
+    companion="io.homeassistant.companion.android"
+    music="com.apple.android.music"
+    def report(period,apps):
+        return sync(db,*second,dict(studioStatus=dict(period=period,revision=state["revision"],apps=apps)),now)
+    reply=report("Everyday",{companion:"locationLimited",music:"locationGranted","org.other":"installed"})
+    assert reply["studio"]["appNames"]=={music:"Apple Music",companion:"Home Assistant"}
+    report([], {})
+    assert admin("read")["phones"][device]["studioStatus"]["apps"]=={companion:"locationLimited"}
     state = admin("revoke",device=device)
     with pytest.raises(ValueError):
         sync(db,*second,{},now)

@@ -5,6 +5,16 @@ import java.time.ZonedDateTime
 import org.junit.Test
 
 class StudioTest {
+    @Test fun locationReport(){
+        val coarse=android.Manifest.permission.ACCESS_COARSE_LOCATION
+        val background=android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
+        val requested=setOf(coarse,background)
+        check(locationStatus(emptySet(),emptySet())=="installed")
+        check(locationStatus(requested,emptySet())=="locationDenied")
+        check(locationStatus(requested,setOf(coarse))=="locationLimited")
+        check(locationStatus(requested,requested)=="locationGranted")
+    }
+
     @Test fun ownerProtections(){
         val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         org.junit.Assume.assumeTrue(androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("studioOwner")=="yes")

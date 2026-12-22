@@ -478,6 +478,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             }
             if(message.optJSONObject("status")?.optBoolean("timeReward")!=true) data.remove("timeReward")
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"),data,started)
+            if(regular)pref.edit().putLong("lastPolicySyncAt",System.currentTimeMillis()).apply()
             if(message.has("suggestContact") && data.has("addressBook")) {
                 val contacts=data.getJSONArray("addressBook")
                 val number=message.getJSONObject("suggestContact").getString("number")

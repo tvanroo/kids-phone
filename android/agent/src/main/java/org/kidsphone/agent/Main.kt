@@ -377,6 +377,12 @@ class Main:ComponentActivity(){
                             OutlinedButton(enabled=!busy,onClick={task{renewConfirmation()}}){Text("Get replacement code")}
                             OutlinedButton(enabled=!busy,onClick={task{restartPairing()}}){Text("Restart pairing")}
                         }
+                        val lastSync=pref.getLong("lastPolicySyncAt",0)
+                        if(paired && lastSync>0){
+                            val date=java.text.DateFormat.getDateTimeInstance(
+                                java.text.DateFormat.SHORT,java.text.DateFormat.SHORT)
+                            Text("Last policy sync · "+date.format(java.util.Date(lastSync)))
+                        }
                         if(code==null)Button(enabled=!busy,onClick={task{sync()}}){Text("Sync now")}
                         if(active() && pref.contains("studio")){
                             val report=studioReport()?.optJSONObject("apps")

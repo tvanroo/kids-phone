@@ -301,7 +301,10 @@ function familyControls(s,kids){
         const report=append(card,"details","");
         append(report,"summary","Last phone report · "+d.studioStatus.period);
         for(const [pkg,status] of Object.entries(d.studioStatus.apps)){
-          const text={installed:"Installed",available:"Available to add",missing:"Needs installation",requested:"Child requested installation",paused:"Outside current list"}[status];
+          const text={installed:"Installed",available:"Available to add",missing:"Needs installation",requested:"Child requested installation",paused:"Outside current list",
+            locationDenied:"Installed · Location off. Review location permission on the phone in parent mode.",
+            locationLimited:"Installed · Location only while open. Review background location in parent mode.",
+            locationGranted:"Installed · Location permission granted"}[status];
           append(report,"p",(s.catalog[pkg]||pkg)+" · "+text);
           if(status==="requested"||status==="missing"){
             report.open=true;

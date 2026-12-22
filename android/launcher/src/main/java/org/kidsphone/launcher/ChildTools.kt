@@ -23,7 +23,7 @@ internal fun Home.ChildTools(policy:JSONObject){
     if(choices.isNotEmpty()){
         OutlinedButton(onClick={apps=!apps}) { Text(if(apps)"Close app list" else "Add apps") }
         if(apps)for(pkg in choices){
-            Text(pkg)
+            Text(policy.optJSONObject("appNames")?.optString(pkg,pkg) ?: pkg)
             val queue=policy.optJSONArray("queuedApps")
             val queued=queue!=null && (0 until queue.length()).any { queue.getString(it)==pkg }
             var result by remember(token,pkg){mutableStateOf("")}

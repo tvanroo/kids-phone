@@ -58,6 +58,7 @@ internal fun JSONObject.projectStudio(studio:JSONObject?, now:ZonedDateTime = Zo
     }
     if(all.isNotEmpty())put("scheduledApps",JSONArray(all.toList()))
     put("optionalApps",optional)
+    put("appNames",studio.optJSONObject("appNames") ?: JSONObject())
     put("requiredApps",JSONArray((selection("required") as? JSONArray)?.values().orEmpty().toList()))
     put("backgroundApps",JSONArray((selection("background") as? JSONArray)?.values().orEmpty().toList()))
     return this
@@ -75,6 +76,28 @@ internal fun Context.visibleDirectory(current:JSONObject):String? {
     return result.toString()
 }
 
+internal fun locationStatus(requested:Set<String>,granted:Set<String>):String {
+    val fine=android.Manifest.permission.ACCESS_FINE_LOCATION
+    val coarse=android.Manifest.permission.ACCESS_COARSE_LOCATION
+    val background=android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
+    return when {
+        fine !in requested && coarse !in requested -> "installed"
+        fine !in granted && coarse !in granted -> "locationDenied"
+        background in requested && background !in granted -> "locationLimited"
+        else -> "locationGranted"
+    }
+}
+
+private fun Context.backgroundStatus(pkg:String):String = runCatching {
+    val info=packageManager.getPackageInfo(pkg,android.content.pm.PackageManager.GET_PERMISSIONS)
+    val names=info.requestedPermissions.orEmpty()
+    val flags=info.requestedPermissionsFlags ?: return@runCatching "installed"
+    val granted=names.indices.filter {
+        flags[it] and android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED != 0
+    }.map { names[it] }.toSet()
+    locationStatus(names.toSet(),granted)
+}.getOrDefault("installed")
+
 internal fun Context.studioReport():JSONObject? {
     if(!prefs().contains("studio"))return null
     val resolved=policy()
@@ -84,6 +107,7 @@ internal fun Context.studioReport():JSONObject? {
     val report=JSONObject()
     val current=packages.values()
     val previous=pending.toSet()
+    val background=resolved.optJSONArray("backgroundApps")?.values().orEmpty()
     pending.retainAll(current)
     for(pkg in current.sorted()){
         val installed=try { packageManager.getApplicationInfo(pkg,0).enabled }
@@ -92,6 +116,7 @@ internal fun Context.studioReport():JSONObject? {
         val optional=resolved.optJSONObject("optionalApps")?.has(pkg)==true
         val result=when {
             rules.optString(pkg)=="block" -> "paused"
+            installed && pkg in background -> backgroundStatus(pkg)
             installed -> "installed"
             pkg in pending -> "requested"
             optional -> "available"
