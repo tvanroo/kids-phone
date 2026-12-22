@@ -13,6 +13,18 @@ Update both apps together. The current preview pauses [screen time](ROADMAP.md#d
 5. Scan with **Kids Phone Agent**. Keep the agent open. The dashboard switches to confirmation automatically. Check the child, enter the eight digits under **Pairing code** and select **Confirm phone**. Wait for **Phone connected** on the phone. If the form does not appear, choose **Check for phone**. Older agents need **Sync now** after confirmation. Refresh the dashboard to see what the phone has actually reported.
 6. **Advanced settings** contains the original editors, with a section selector for faster navigation. Choose **Family overview** to return. A current report alone cannot verify kiosk enforcement.
 
+## Import a hosted family backup
+
+Use a fresh isolated Home Assistant installation for this preview. In the hosted console, open **Subscription**, choose a unique backup passphrase of at least 15 characters and download the encrypted file. Keep the file and passphrase separate.
+
+1. Open Home Assistant over HTTPS as the owner. In **Kids Phone**, choose **Designate me as first parent**. Import before adding a child, another parent or any settings.
+2. Under **Who’s getting a phone?**, expand **Import a hosted family backup**. Select the file, enter the backup passphrase and choose **Review backup**. Check the child names, contact count and schedule count. To leave without importing, refresh the page.
+3. Choose **Import family settings** once. If the result is unclear, refresh and inspect Family before retrying. The import option disappears after a successful save.
+4. Check **Contacts** and **Phone policies** for each child before pairing. Hosted parent accounts have no matching HA identity. Add verified parent numbers to **Parents** for parent-only texting. A hosted contact group called Parents keeps its existing policy references under **Imported parents** or a numbered variant.
+5. Grant other parents access and pair phones separately. Verify app and network settings on disposable devices first. Keep the source household and backup until you have checked the result.
+
+Numbered family cards become shared contacts. Cards without numbers, email addresses, pending requests, message history, account access and phone credentials stay out of the import. The preview accepts up to 100 children and 1,000 contacts and cards combined, subject to directory limits. A full group list needs one free slot if Parents must be renamed. This workflow cannot merge into an existing household or migrate in reverse.
+
 ## Choose a test build
 
 Use the standard local bundle below for self-hosted testing. For [hosted staging](docs/hosted.md), use the ordinary staging variant by default. The managed pilot is a separate opt-in for disposable owner emulators. Neither hosted variant handles SMS. Use the same SDK and Gradle prerequisites as the standard build. From the repository root, run the following in Bash.

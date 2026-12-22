@@ -60,6 +60,7 @@ jobs:
           export PLAYWRIGHT_CHROMIUM="$(command -v google-chrome)"
           test -x "$PLAYWRIGHT_CHROMIUM"
           PYTHONPATH=. CHROME_BIN="$PLAYWRIGHT_CHROMIUM" python tests/hosted_browser.py
+          PYTHONPATH=. KIDS_PHONE_IMPORT_TEST=1 python tests/browser_home.py
           python tests/browser_home.py
           KIDS_PHONE_STUDIO_TEST=1 python tests/browser_home.py
           python tests/browser_restore.py

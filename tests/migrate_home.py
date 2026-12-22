@@ -11,7 +11,7 @@ from zipfile import ZipFile
 
 
 def fixture():
-    from hosted.portable import open_settings, seal
+    from hosted.portable import seal
     from custom_components.kids_phone.policy import Household, initial
     family = Household(initial("owner"))
     family.admin("owner","child",dict(name="Demo",profile="Young Kids",
@@ -21,7 +21,7 @@ def fixture():
                  action="save",name="Sample",number="+1"+"2025550103"))
     from hosted.studio import change
     home=family.state
-    change(home,dict(op="groups",child="Demo",id=home["directory"]["entries"][0]["id"],groups=["Team"]))
+    change(home,dict(op="groups",child="Demo",id=home["directory"]["entries"][0]["id"],groups=["Team","Parents"]))
     change(home,dict(op="policy",kind="contacts",item=dict(name="Practice",value=["Team"])))
     change(home,dict(op="period",item=dict(name="Training",days=[1,2],start="15:00",end="17:00",priority=30)))
     period,=home["studio"]["periods"]
@@ -29,53 +29,37 @@ def fixture():
     change(home,dict(op="assign",child="Demo",rows={"everyday":{"contacts":"1"},
                                                      period:{"contacts":policy,"messages":"1"}}))
     phrase = secrets.token_urlsafe(24)
-    restored, commands = open_settings(seal(family.state,phrase), phrase)
-    return commands,restored["directory"]["entries"],restored["studio"]
+    return dict(archive=seal(family.state,phrase),phrase=phrase)
 
 
-async def replay(call, fixture):
-    commands,entries,plan=fixture
-    state=await call("read")
-    assert not state["children"] and not state["devices"] and not state["family"]
-    assert not state["directory"]["entries"] and not state["studio"]["periods"]
-    for op,args in commands:
-        if op=="directory":
-            args["expectedRevision"]=state["revision"]
-        await call(op,**args)
-        state=await call("read")
-
-    async def update(**args):
-        nonlocal state
-        await call("studio",expectedRevision=state["revision"],**args)
-        state=await call("read")
-
-    # Contact, policy and period IDs are local to the receiving household.
-    ids={(e["child"],e["number"]):e["id"] for e in state["directory"]["entries"]}
-    for entry in entries:
-        for child,groups in entry["memberships"].items():
-            await update(op="groups",child=child,id=ids[entry["child"],entry["number"]],groups=groups)
-    policies={}
-    for kind,items in plan["policies"].items():
-        for key,item in items.items():
-            previous=state["studio"]["policies"][kind]
-            if key in previous:
-                assert previous[key]==item  # This rehearsal uses unchanged defaults.
-                policies[kind,key]=key
-            else:
-                await update(op="policy",kind=kind,item=item)
-                new,=state["studio"]["policies"][kind].keys()-previous.keys()
-                policies[kind,key]=new
-    periods={"everyday":"everyday"}
-    for key,item in plan["periods"].items():
-        previous=state["studio"]["periods"]
-        await update(op="period",item=item)
-        new,=state["studio"]["periods"].keys()-previous.keys()
-        periods[key]=new
-    for child,rows in plan["assignments"].items():
-        await update(op="assign",child=child,rows={
-            periods[key]:{kind:policies[kind,ref] for kind,ref in row.items()}
-            for key,row in rows.items()})
-    return state
+async def request_import(hass,ca,port,payload):
+    import aiohttp
+    import ssl
+    tls=await asyncio.to_thread(ssl.create_default_context)
+    ca.configure_trust(tls)
+    origin=f"https://127.0.0.1:{port}"
+    users=await hass.auth.async_get_users()
+    owner=next(u for u in users if u.is_owner)
+    guest=next(u for u in users if u.name=="Test Guest")
+    async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=tls)) as client:
+        async def submit(user,status,**options):
+            headers={}
+            if user:
+                refresh=await hass.auth.async_create_refresh_token(user,client_id=origin+"/")
+                headers["Authorization"]="Bearer "+hass.auth.async_create_access_token(refresh)
+            async with client.post(origin+"/api/kids_phone/import_family",headers=headers,
+                                   json={**payload,"confirm":False,**options}) as response:
+                assert response.status==status,(status,response.status)
+                if status==200:
+                    return await response.json()
+        await submit(None,401)
+        await submit(guest,403,confirm=True)
+        await submit(owner,400,confirm=True,phrase=secrets.token_urlsafe(24))
+        preview=await submit(owner,200)
+        assert preview["children"]==["Demo"] and preview["contacts"]==1
+        assert preview["renamed"]=="Imported parents"
+        assert preview==await submit(owner,200,confirm=True)
+        await submit(owner,403,confirm=True)
 
 
 async def run(root):
@@ -89,9 +73,12 @@ async def run(root):
     _, archive = await asyncio.to_thread(integration,ROOT)
     with ZipFile(io.BytesIO(archive)) as bundle:
         bundle.extractall(root/COMPONENT)
-    async with instance(root) as (_,call,_,_):
-        after=await replay(call,payload)
-        assert after["directory"]["entries"][0]["memberships"]=={"Demo":["Team"]}
+    async with instance(root) as (hass,call,ca,port):
+        assert (await call("read"))["canImportFamily"]
+        await request_import(hass,ca,port,payload)
+        after=await call("read")
+        assert not after.get("canImportFamily")
+        assert after["directory"]["entries"][0]["memberships"]=={"Demo":["Imported parents","Team"]}
         plan=after["studio"]
         period,=plan["periods"]
         assert plan["periods"][period]["name"]=="Training"
@@ -104,11 +91,29 @@ async def run(root):
         assert "Team" in after["directory"]["groups"]
         assert not after["devices"]
         print("PASS portable settings into isolated packaged HA")
+    worker=await asyncio.create_subprocess_exec(sys.executable,__file__,"restart",
+                                                stdin=asyncio.subprocess.PIPE)
+    await worker.communicate(json.dumps([str(root),after]).encode())
+    assert worker.returncode==0
+
+
+async def restart(root,after):
+    from live_home import instance
+    async with instance(Path(root),claim=False) as (_,call,_,_):
+        restored=await call("read")
+        for key in ("studio","directory","permissions","children","revision"):
+            assert restored[key]==after[key]
+        assert not restored.get("canImportFamily") and not restored["devices"]
+        print("PASS imported permissions and settings survive an isolated restart")
 
 
 if __name__=="__main__":
     if sys.argv[1:]==["fixture"]:
+        if sys.stdout.isatty():
+            raise ValueError("Run the migration test without arguments")
         print(json.dumps(fixture()))
+    elif sys.argv[1:]==["restart"]:
+        asyncio.run(restart(*json.load(sys.stdin)))
     else:
         with TemporaryDirectory() as folder:
             with ThreadPoolExecutor(1) as pool:

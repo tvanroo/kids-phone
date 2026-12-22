@@ -2,6 +2,10 @@
 
 This is experimental software. Use disposable emulators and synthetic households. Keep all test services isolated. Never expose the development endpoint to the internet or depend on this build for child safety, emergency access or data retention.
 
+## Hosted family backup import
+
+Use a trusted HTTPS connection. Home Assistant receives the file and passphrase for review and again for confirmation. Keep request bodies out of proxy and debug logs. Only the active owner of a newly claimed, unchanged household can import. The integration validates the decrypted settings in memory and checks eligibility again inside the storage transaction. The imported household has fresh contact approval periods and no phone registrations. Imported hosted memberships cannot automatically convey the built-in parent role. Review contact access before pairing.
+
 ## Configuration restore tests
 
 The local Core archive test uses a disposable configuration, synthetic authentication and no production secrets. It extracts into an empty private directory. Core temporarily writes the generated test password into its restore instruction inside the private disposable directory. Treat these files as sensitive even for an encrypted archive. Never publish a backup as a build artifact. Check the stored owner, integration entry and household together and [mark a restored household](DEPLOYMENT.md) before reconnecting any devices. A successful archive extraction alone does not establish that previous permissions are safe to use.

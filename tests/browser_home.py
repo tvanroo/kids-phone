@@ -61,6 +61,29 @@ async def exercise(root):
                     await page.locator('input[type="password"]').press("Enter")
                     stage="first parent"
                     await page.get_by_role("button",name="Designate me as first parent").click()
+                    if os.getenv("KIDS_PHONE_IMPORT_TEST")=="1":
+                        stage="review hosted backup"
+                        source=await asyncio.create_subprocess_exec(sys.executable,str(Path(__file__).with_name("migrate_home.py")),
+                            "fixture",stdout=asyncio.subprocess.PIPE)
+                        output,_=await source.communicate()
+                        assert source.returncode==0
+                        payload=json.loads(output)
+                        await page.set_viewport_size({"width":375,"height":812})
+                        await page.get_by_text("Import a hosted family backup",exact=True).click()
+                        await page.locator('input[type=file]').first.set_input_files(dict(
+                            name="family.backup",mimeType="application/octet-stream",buffer=payload["archive"].encode()))
+                        phrase=page.get_by_label("Backup passphrase")
+                        await phrase.fill(payload["phrase"])
+                        await page.get_by_role("button",name="Review backup").click()
+                        await page.get_by_text("Your hosted Parents group",exact=False).wait_for()
+                        assert not (await call("read"))["children"]
+                        stage="confirm import"
+                        await page.get_by_role("button",name="Import family settings").click()
+                        await page.get_by_role("heading",name="Connect Demo’s phone").wait_for()
+                        assert (await call("read"))["studio"]["assignments"]["Demo"]
+                        assert not await phrase.count()
+                        print("PASS owner reviewed and imported a hosted backup on mobile",flush=True)
+                        return
                     stage="designate a second parent"
                     await page.get_by_role("button",name="Parents",exact=True).click()
                     guest=next(u for u in await hass.auth.async_get_users() if u.name=="Test Guest")

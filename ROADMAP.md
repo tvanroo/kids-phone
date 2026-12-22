@@ -8,6 +8,8 @@ Follow the [hosted implementation plan](docs/hosted.md) alongside the Android mi
 
 Hosted staging now supports Everyday assignments and shared overrides across Contacts, Messages, Required Apps, Background Apps, Optional Apps, Calendars and Settings. The self-hosted dashboard now uses the same policy engine. Next, verify real-time transitions during sleep and permission loss and compare the parent preview with actual device behavior. Keep [managed pilot](docs/hosted.md#managed-emulator-pilot) results separate from physical and carrier acceptance.
 
+The [first-run hosted backup import](DEPLOYMENT.md#import-a-hosted-family-backup) is available in isolated HA. Reverse migration, existing household reconciliation and physical recovery remain open.
+
 ## Deferred feature · Screen time
 
 Keep the main setup focused on who can use the phone, who can text and which apps are available. Daily and per-app limits, foreground usage reports, extra-time requests and rewards are paused. Both current Android apps ignore saved quotas and require no Usage access. Opening hours, bedtime, weekly breaks, school zones, manual pauses, temporary approvals and parent session expiry still apply.

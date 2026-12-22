@@ -55,6 +55,11 @@ def test_linked_contact_restore(tmp_path):
     archive = run("export",archivePhrase=phrase)["action"]["archive"]
     state, key = dispatch(db,"",dict(op="register",name="destination",phrase=token_urlsafe(24)),now)
     state = run("import",archive=archive,archivePhrase=phrase)
+    from custom_components.kids_phone.portable import prepare
+    home,preview=prepare("local",archive,phrase)
+    assert preview["skipped"]==1 and preview["contacts"]==1
+    assert set(home["permissions"])=={"local"} and "cards" not in home
+    assert all("email" not in e for e in home["directory"]["entries"])
     cards = state["familyCards"]
     assert cards["child:Example"]["email"] == "kid@example.org"
     assert cards["parent:destination"]["address"] == ""
@@ -92,6 +97,11 @@ def test_shared_group_policy_and_schedule_survive_restore(tmp_path):
         state=run("assign",child=child,rows={"everyday":{"contacts":"1"},period:{"contacts":policy,"messages":"1"}})
     phrase=token_urlsafe(24)
     backup=run("export",archivePhrase=phrase)["action"]["archive"]
+    from custom_components.kids_phone.portable import prepare
+    imported,summary=prepare("local",backup,phrase)
+    assert imported["studio"]==state["studio"] and summary["periods"]==1
+    assert "Team" in compile_child(imported,"First")["tags"][number]
+    assert "Team" not in compile_child(imported,"Second")["tags"][number]
     original=state
     state,key=new("destination")
     state=run("import",archive=backup,archivePhrase=phrase)
@@ -107,3 +117,29 @@ def test_shared_group_policy_and_schedule_survive_restore(tmp_path):
         with pytest.raises(ValueError):
             run("import",archive=backup,archivePhrase=phrase)
         assert run("read")["studio"]==state["studio"] and run("read")["groups"]==state["groups"]
+
+
+def test_import_does_not_turn_hosted_groups_into_trusted_parents():
+    from custom_components.kids_phone.policy import Household, initial
+    from custom_components.kids_phone.portable import prepare,eligible
+    from hosted.portable import seal
+    from hosted.studio import change,compile_child
+    h=Household(initial("owner"))
+    h.admin("owner","child",dict(name="Demo",profile="Young Kids"))
+    number="+1"+"2025550119"
+    h.admin("owner","directory",dict(action="group",name="Imported parents",expectedRevision=h.state["revision"]))
+    h.admin("owner","directory",dict(action="save",name="Sample",child="Demo",number=number,
+            family=True,groups=["Parents"],expectedRevision=h.state["revision"]))
+    change(h.state,dict(op="policy",kind="contacts",id="1",item=dict(name="Custom",value=["Parents"])))
+    change(h.state,dict(op="assign",child="Demo",rows={"everyday":{"contacts":"1"}}))
+    phrase=token_urlsafe(24)
+    imported,summary=prepare("local",seal(h.state,phrase),phrase)
+    assert summary["renamed"]=="Imported parents 2"
+    plan=compile_child(imported,"Demo")
+    assert plan["policies"]["contacts"]["1"]==[summary["renamed"]]
+    assert set(plan["tags"][number])=={"family",summary["renamed"]}
+    assert not eligible(Household(imported),"local")
+    blank=Household(dict(initial("local"),ownerGrant="local"))
+    assert eligible(blank,"local")
+    blank.state["permissions"]["other"]=[]
+    assert not eligible(blank,"local")

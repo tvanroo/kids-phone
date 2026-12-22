@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Review and import an encrypted hosted family backup during first-time Home Assistant setup. Recheck trusted parents before pairing.
 * Create shared contact groups and choose memberships per child during approval. Preserve custom groups in hosted backups and protect existing schedules during restore.
 * Configure Private DNS and optional VPN lockdown for each child from the hosted console. Check setup status separately for each phone.
 * Warn parents when a saved network setup conflicts with the phone or current policy, even when the Android settings alone look correct.

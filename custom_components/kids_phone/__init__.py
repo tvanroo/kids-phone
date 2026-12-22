@@ -18,7 +18,7 @@ async def async_setup_entry(hass, entry):
     from homeassistant.helpers import entity_registry
     from homeassistant.auth.permissions.const import POLICY_READ
     from homeassistant.exceptions import HomeAssistantError
-    from . import accounts, backup, directory, pauses, rewards, switches, restore, repair
+    from . import accounts, backup, directory, pauses, rewards, switches, restore, repair, portable
     from .policy import RIGHTS, Household, initial, effective, attach_boundary, companion_health, digest
 
     from .policy import STUDIO_RIGHTS, app_report, report_health, reported_settings
@@ -465,6 +465,8 @@ async def async_setup_entry(hass, entry):
             if op=="read":
                 if current.is_owner is True and set(RIGHTS).issubset(grants.get(uid,())) and h.state.get("restorePending"):
                     data["restorePhones"]=restore.waiting(h.state)
+                if current.is_owner is True and portable.eligible(h,uid):
+                    data["canImportFamily"]=True
                 accounts.project(h.state, uid, data)
                 data["reportStamp"]=report_stamp(current,data["rights"],h.state,data["devices"])
                 repair.project(h.state,data,current,hass)
@@ -526,6 +528,48 @@ async def async_setup_entry(hass, entry):
         except errors:
             connection.send_error(msg["id"],"invalid_request","Check permissions, settings and expiration.")
 
+    import_lock=asyncio.Lock()
+
+    class ImportFamily(HomeAssistantView):
+        url="/api/kids_phone/import_family"
+        name="api:kids_phone:import_family"
+        requires_auth=True
+
+        async def post(self,request):
+            user=request["hass_user"]
+
+            async def authorize(h):
+                current=await hass.auth.async_get_user(user.id)
+                if (current is not user or not current.is_active or current.system_generated
+                        or current.is_owner is not True or not portable.eligible(h,current.id)):
+                    raise PermissionError
+
+            if request.content_type!="application/json" or not 0<(request.content_length or 0)<=1410000:
+                return web.Response(status=400)
+            try:
+                await authorize(household)
+                body=await request.json()
+                if type(body) is not dict or set(body)!={"archive","phrase","confirm"} or type(body["confirm"]) is not bool:
+                    return web.Response(status=400)
+                if import_lock.locked():
+                    return web.Response(status=409)
+                async with import_lock:
+                    await authorize(household)
+                    candidate,summary=await hass.async_add_executor_job(
+                        portable.prepare,user.id,body["archive"],body["phrase"])
+                    async def apply(h):
+                        await authorize(h)
+                        if body["confirm"]:
+                            h.state=candidate
+                        return summary
+                    return web.json_response(await change(apply),headers={"Cache-Control":"no-store"})
+            except PermissionError:
+                return web.Response(status=403)
+            except StorageError:
+                return web.Response(status=503)
+            except (*errors,OverflowError,RecursionError):
+                return web.Response(status=400)
+
     class DeviceView(HomeAssistantView):
         url="/api/kids_phone/sync"
         name="api:kids_phone:sync"
@@ -572,6 +616,7 @@ async def async_setup_entry(hass, entry):
         sidebar_title="Kids Phone",sidebar_icon="mdi:cellphone-lock",
         module_url=f"{PanelScript.url}?v={version}")
     websocket_api.async_register_command(hass,manage)
+    hass.http.register_view(ImportFamily())
     hass.http.register_view(DeviceView())
     hass.data["kids_phone"]=household
     return True

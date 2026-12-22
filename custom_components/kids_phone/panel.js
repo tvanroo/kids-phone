@@ -2956,6 +2956,61 @@ class KidsPanel extends HTMLElement {
       const newChild=()=>{
         const task=screen(2,"Who’s getting a phone?","Enter a name or a list of siblings separated by commas. You can change each child’s settings later.");
         borrow(addForm,task);
+        if(d.canImportFamily){
+          const box=el(task,"details");
+          el(box,"summary","Import a hosted family backup");
+          if(!window.isSecureContext){
+            el(box,"p","Open Home Assistant over HTTPS to import a backup.");
+            return;
+          }
+          el(box,"p","Use the encrypted file from Subscription before adding children or parents. Home Assistant opens it locally. You’ll pair phones separately.");
+          const file=field(box,"Family backup","","file");
+          file.style.maxWidth="100%";
+          const phrase=field(box,"Backup passphrase","","password");
+          phrase.autocomplete="off";
+          const status=el(box,"p");
+          status.setAttribute("role","status");
+          const preview=el(box,"div");
+          const active=()=>generation===this.generation && box.isConnected && !document.hidden;
+          const reset=()=>{preview.replaceChildren();status.textContent=""};
+          file.onchange=phrase.oninput=reset;
+          const submit=async confirm=>{
+            if(file.disabled || !active())return;
+            const selected=file.files[0];
+            if(!selected || selected.size>1400000 || !phrase.value){
+              status.textContent="Choose a backup file and enter its passphrase.";
+              return;
+            }
+            file.disabled=phrase.disabled=true;
+            status.textContent=confirm?"Importing settings…":"Checking backup…";
+            try{
+              const archive=await selected.text();
+              if(!active())return;
+              const summary=await this.h.callApi("POST","kids_phone/import_family",{archive,phrase:phrase.value,confirm});
+              if(!active())return;
+              reset();
+              if(confirm){
+                file.value=phrase.value="";
+                await this.refresh();
+                return;
+              }
+              el(preview,"strong",summary.children.join(", ") || "No children");
+              el(preview,"p",summary.contacts+" contacts · "+summary.periods+" schedules · "+summary.skipped+" cards without numbers skipped");
+              el(preview,"p","Numbered family cards become contacts. Email, parent logins and pairings stay out of the import. Review the Parents group before pairing. Add trusted parent numbers to it for parent-only texting.");
+              if(summary.renamed)el(preview,"p","Your hosted Parents group will be called “"+summary.renamed+"” to keep its members separate from trusted parents.");
+              btn(preview,"Import family settings",()=>submit(true));
+            }catch{
+              if(!active())return;
+              reset();
+              phrase.value="";
+              status.textContent=confirm?"Import could not be confirmed. Refresh status before retrying.":"Check the backup file and passphrase. Only the owner of a new, empty household can import.";
+            }finally{
+              file.disabled=phrase.disabled=false;
+            }
+          };
+          btn(box,"Review backup",()=>submit(false));
+          box.append(preview);
+        }
         if(names.length)back(task);
       };
       const full=["manage","profiles","unlock","location","updates","devices","contacts"];
