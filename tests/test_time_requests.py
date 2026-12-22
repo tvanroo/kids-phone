@@ -164,3 +164,33 @@ def test_shorter_parent_limit_invalidates_only_excess_approvals(household):
     assert denied["state"]=="expired" and denied["minutes"]==0
     valid = restored.phone(*second, requests[1])["decision"]
     assert valid["state"]=="approved" and valid["minutes"]==2
+
+
+def test_withdraw_unlock_binds_phone_and_approval_window(household):
+    h, clock, a, b = household
+    h.admin("parent","permissions",dict(user="reviewer",rights=["unlock"]))
+    h.admin("parent","permissions",dict(user="manager",rights=["manage"]))
+    body=dict(kind="unlock", request=token_hex(16))
+    pending=h.phone(*a,body)["decision"]
+    fields=dict(id=body["request"],device=a[0],child="Demo",minutes=2,until=pending["until"])
+    with pytest.raises(ValueError):
+        h.admin("parent","withdraw_unlock",fields)
+    h.admin("parent","decision",dict(id=fields["id"],approve=True,minutes=2))
+    with pytest.raises(PermissionError):
+        h.admin("manager","withdraw_unlock",fields)
+    for wrong in (dict(device=b[0]),dict(child="Other"),dict(minutes=1),dict(until=fields["until"]+1)):
+        with pytest.raises(ValueError):
+            h.admin("reviewer","withdraw_unlock",fields|wrong)
+    assert h.phone(*a,body)["decision"]["state"]=="approved"
+    h.admin("reviewer","withdraw_unlock",fields)
+    assert h.state["events"][-1]["operation"]=="withdraw_unlock"
+    with pytest.raises(ValueError):
+        h.admin("reviewer","withdraw_unlock",fields)
+    restored=Household(json.loads(json.dumps(h.state)))
+    decision=restored.phone(*a,body)["decision"]
+    assert decision["state"]=="expired" and decision["minutes"]==0 and "issuer" not in decision
+    clock[0]+=121
+    assert restored.phone(*b,body)["decision"]["state"]=="pending"
+    restored.admin("parent","decision",dict(id=fields["id"],approve=True,minutes=2))
+    with pytest.raises(ValueError):
+        restored.admin("reviewer","withdraw_unlock",fields)

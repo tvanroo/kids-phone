@@ -334,6 +334,18 @@ def test_hosted_parent_access_boundary(tmp_path):
     assert reply["state"]=="approved" and reply["minutes"]==2 and "issuer" not in reply
     with pytest.raises(ValueError):
         call("parentAccess",parent,**decision)
+    approval=result["unlockApprovals"][body["request"]]
+    assert set(approval)=={"device","until","child","minutes"}
+    assert not call("read",viewer)["unlockApprovals"]
+    for who in (viewer,outsider):
+        with pytest.raises(ValueError):
+            call("withdrawAccess",who,request=body["request"],**approval)
+    with pytest.raises(ValueError):
+        call("withdrawAccess",request=body["request"],**dict(approval,minutes=1))
+    assert not call("withdrawAccess",request=body["request"],**approval)["unlockApprovals"]
+    assert sync(db,device,proof,body,now)["decision"]["state"]=="expired"
+    body,decision=request()
+    call("parentAccess",parent,**dict(decision,minutes=2))
     call("remove",name="parent")
     assert sync(db,device,proof,body,now)["decision"]["state"]=="expired"
     body,decision=request(key)

@@ -786,10 +786,16 @@ async def exercise(root):
                     await guardian.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
                     decision=(await phone(first))["decision"]
                     assert decision["state"]=="approved" and decision["minutes"]==1
+                    stage="withdraw guardian approval"
+                    withdraw=guardian.get_by_role("button",name="Withdraw approval",exact=True)
+                    guardian.once("dialog",lambda dialog: dialog.accept())
+                    await withdraw.click()
+                    await withdraw.wait_for(state="detached")
+                    assert (await phone(first))["decision"]["state"]=="expired"
                     second=await ask()
                     refresh_guest=guardian.get_by_role("button",name="Refresh status")
-                    await refresh_guest.click()
                     await approve.wait_for()
+                    print("PASS guardian withdrew approval and saw next request without refresh",flush=True)
                     stage="withdraw access during active session"
                     await page.get_by_role("button",name=helper.id,exact=True).click()
                     await page.get_by_role("checkbox",name="unlock",exact=True).uncheck()

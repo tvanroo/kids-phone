@@ -2497,3 +2497,28 @@ test("show Android app observations only on current phone reports",async()=>{
   data.studioReports.phone.revision=6;
   assert.doesNotMatch((await render(data)).root.textContent,/Force stop still allowed/);
 });
+
+test("parent request refresh keeps an edited duration and clears withdrawn approvals",async t=>{
+  const {panel,data,tick}=await sessionPanel(t);
+  Object.assign(data,{reportStamp:"a",livePhoneReports:true,parentRequests:{},revision:1,
+    devices:{phone:{child:"Sample",confirmed:true}}});
+  await panel.refresh();
+  let rows={one:{child:"Sample",device:"phone",minutes:10,state:"pending",until:Math.floor(Date.now()/1000)+100}};
+  panel.h.callWS=async()=>({accessStamp:"first",reportStamp:"a",parentRequests:rows});
+  await tick();
+  const root=panel.shadowRoot;
+  const minutes=root.querySelector("article input[type=number]");
+  assert.ok(minutes);
+  minutes.value="3";
+  rows={...rows,two:{...rows.one,device:"second"}};
+  await tick();
+  assert.ok(minutes.isConnected);
+  assert.equal(minutes.value,"3");
+  rows={one:{...rows.one,state:"approved",minutes:3}};
+  await tick();
+  assert.ok(!minutes.isConnected);
+  assert.match(root.textContent,/Withdraw approval/);
+  rows={};
+  await tick();
+  assert.doesNotMatch(root.textContent,/Withdraw approval|requests parent access/);
+});

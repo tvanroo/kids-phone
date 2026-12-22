@@ -1,5 +1,7 @@
 # Implementation checklist
 
+[Approval withdrawal](TEST_MATRIX.md#withdraw-parent-approval) blocks subsequent checks in both editions. A card represents a recent approval, not confirmation of an active session.
+
 [Foreground approval](TEST_MATRIX.md#foreground-parent-approval) and child-specific online and offline timers passed the isolated hosted checks. Verify physical interruption, handoff and timing before family use.
 
 [Home Assistant phone reports](TEST_MATRIX.md#live-home-assistant-phone-reports) update during edits. A changed policy revision requires a fresh comparison. Installation approvals and administrative forms still require a full refresh.

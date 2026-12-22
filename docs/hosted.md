@@ -48,6 +48,8 @@ The browser-only preview deliberately disables enrollment. The TLS harness enabl
 
 The owner and invited parents can decide. Viewers cannot. Removing a parent invalidates their uncollected approvals. A session already started on an offline phone lasts until local expiry or manual exit. Offline recovery still uses the phone’s own recovery code.
 
+Approved by mistake? Choose **Withdraw approval** before the request deadline. This blocks future checks. The phone may already have received the approval even if the card is still visible. Check the phone, tap **Return to kids mode** if needed and verify that it locked.
+
 ### Set parent session timers
 
 Under **Family → Advanced → Parent mode**, set an online maximum and an offline duration for each child. The online maximum caps the time a parent can approve. The offline duration controls access after entering the recovery PIN or password. Both start at 15 minutes on the starter profiles. Clear either field to inherit its profile value again and select **Save parent timers**. Changes apply to all phones for that child on sync.

@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Let parents withdraw a recent parent mode approval in either dashboard. Refresh Home Assistant requests during edits and respect zone permissions in live school reports.
+
 * Keep kids mode active when an online approval check loses focus or pauses. Let hosted parents set separate online and offline session timers per child and restore profile defaults.
 
 * Update Home Assistant phone protection reports in place while preserving parent edits and expanded app lists.

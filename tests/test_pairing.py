@@ -735,6 +735,14 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         await admin("decision", id=request, approve=True, minutes=2)
         await admin("child",name="A",profile="Young Kids",overrides={"onlineMinutes":1})
         await step(a, "shortenedApproval")
+        await step(a, "request")
+        pending, = (key for key, row in (await admin("read"))["parentRequests"].items()
+                    if row["state"]=="pending")
+        await admin("decision", id=pending, approve=True, minutes=1)
+        approved=(await admin("read"))["parentRequests"][pending]
+        await admin("withdraw_unlock", id=pending,
+                    **{k:approved[k] for k in ("child","device","until","minutes")})
+        await step(a, "withdrawnApproval")
         assert not events
         await admin("request_events",enabled=True)
         number="+1"+"2025550102"

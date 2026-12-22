@@ -302,6 +302,29 @@ def install_target(policy, package):
             and package in sorted(policy["apps"])[:40])
 
 
+def parent_requests(state, now):
+    """Only confirmed phones within the original local approval window."""
+    result = {}
+    for key, request in state["requests"].items():
+        if (request["kind"] != "unlock" or request["state"] not in ("pending","approved")
+                or not now < request["until"] <= now+120):
+            continue
+        device = request["device"]
+        phone = state["devices"].get(device)
+        if not phone or not phone["confirmed"] or phone.get("rollbackDetected"):
+            continue
+        child = phone["child"]
+        if child not in state["children"]:
+            continue
+        limit = effective(state,child)["onlineMinutes"]
+        if request["state"]=="approved" and (request["minutes"]>limit or
+                "unlock" not in state["permissions"].get(request.get("issuer"),())):
+            continue
+        result[key] = dict(device=device, child=child, until=request["until"],
+                           minutes=min(request["minutes"],limit), state=request["state"])
+    return result
+
+
 def reconcile_time_requests(state, now):
     """An accepted ID can never refresh its own expiry or renew an allowance."""
     for rid, req in list(state["requests"].items()):
@@ -561,6 +584,11 @@ def change_install(state, user, args, now, field):
     }
 
 
+def restricted_zones(settings, rights, can_read_zone):
+    return any("location" not in rights or (can_read_zone and not can_read_zone(zone))
+               for zone in settings.get("zones", ()))
+
+
 class Household:
     def __init__(self,state):
         self.state=state
@@ -569,9 +597,7 @@ class Household:
     def admin(self,user,op,args,*,can_read_zone=None,zone_exists=None):
         s=self.state
         def restricted(settings):
-            return any("location" not in s["permissions"].get(user,())
-                       or (can_read_zone and not can_read_zone(zone))
-                       for zone in settings.get("zones",()))
+            return restricted_zones(settings, s["permissions"].get(user,()), can_read_zone)
 
         def check(settings, *, assigning=False):
             if restricted(settings) or (assigning and missing(settings)):
@@ -581,7 +607,7 @@ class Household:
             return zone_exists and any(not zone_exists(z) for z in settings["zones"])
 
         right={"studio":"profiles","text_plan":"profiles","directory":"contacts","companion":"devices","family":"contacts","profile":"profiles","child":"manage","pair":"devices",
-               "confirm":"devices","revoke":"devices","permissions":"manage","decision":"unlock",
+               "confirm":"devices","revoke":"devices","permissions":"manage","decision":"unlock","withdraw_unlock":"unlock",
                "platform_approval":"updates","apk_approval":"updates","update":"updates","preview":"profiles","reset":"profiles"}.get(op)
         if op=="read":
             rights=s["permissions"].get(user,[])
@@ -822,6 +848,15 @@ class Household:
                 del s["rewardRules"][child]
             del s["devices"][args["device"]]
             s["requests"]={k:v for k,v in s["requests"].items() if v["device"]!=args["device"]}
+        elif op=="withdraw_unlock":
+            current=parent_requests(s,now).get(args["id"])
+            require(current and current["state"]=="approved" and
+                    all(args[key]==current[key] for key in ("device","child","until","minutes")))
+            # Keep the ID terminal until expiry. A second phone check must not
+            # turn the same request into a new approval opportunity.
+            req=s["requests"][args["id"]]
+            req.update(state="expired",minutes=0)
+            req.pop("issuer",None)
         elif op=="decision":
             req=s["requests"][args["id"]]
             if req["kind"]!="unlock": authorize(s,user,"manage")
@@ -830,9 +865,11 @@ class Household:
             require(req["until"]>now and req["state"]=="pending")
             minutes=args.get("minutes",req["minutes"])
             require(type(minutes) is int and 1<=minutes<=1440 and type(args["approve"]) is bool)
-            if req["kind"]=="unlock" and args["approve"]:
-                child=s["devices"][req["device"]]["child"]
-                require(minutes<=min(req["minutes"],effective(s,child)["onlineMinutes"]))
+            if req["kind"]=="unlock":
+                current=parent_requests(s,now).get(args["id"])
+                require(current and all(args[key]==current[key] for key in ("device","child","until") if key in args))
+                if args["approve"]:
+                    require(minutes<=current["minutes"])
             if req["kind"] in TIMED_REQUESTS:
                 reconcile_time_requests(s,now)
                 require(args["id"] in s["requests"] and req["until"]>now)

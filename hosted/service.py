@@ -134,6 +134,12 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                     require(empty_for_restore(state))
                     home,_ = open_settings(data["archive"],data["archivePhrase"])
                     state["home"] = home
+                elif op == "withdrawAccess":
+                    require(actor in parents)
+                    issuer = "hosted:" + actor
+                    home["permissions"][issuer] = ["unlock"]
+                    action = engine.admin(issuer, "withdraw_unlock", dict(id=data["request"],
+                        device=data["device"], child=data["child"], until=data["until"], minutes=data["minutes"]))
                 elif op == "parentAccess":
                     require(actor in parents and type(data["approve"]) is bool)
                     current = phones.unlocks(home).get(data["request"])
@@ -216,7 +222,8 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
         rules[child]["parentDefaults"] = {key:profile[key] for key in ("onlineMinutes","offlineMinutes")}
     can_restore = empty_for_restore(state)
     pending = phones.unlocks(home) if actor in parents and plan and active(plan,now) else {}
-    return dict(unlocks=pending,studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
+    approvals = phones.unlocks(home, approved=True) if actor in parents and plan and active(plan,now) else {}
+    return dict(unlocks=pending,unlockApprovals=approvals,studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
                 controls=studio.CONTROLS,groups=studio.book(home)["groups"],canRestore=can_restore, familyCards=family.roster(home, parents), rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
                 suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
                 price=ANNUAL, profiles=PRESETS, events=events, revision=home["revision"],

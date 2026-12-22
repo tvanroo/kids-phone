@@ -21,7 +21,7 @@ async def async_setup_entry(hass, entry):
     from . import accounts, backup, directory, pauses, rewards, switches, restore, repair, portable
     from .policy import RIGHTS, Household, initial, effective, attach_boundary, companion_health, digest
 
-    from .policy import STUDIO_RIGHTS, phone_observation, report_health
+    from .policy import STUDIO_RIGHTS, phone_observation, report_health, restricted_zones, parent_requests
 
     def mobile_entities(user):
         registry=entity_registry.async_get(hass)
@@ -60,6 +60,13 @@ async def async_setup_entry(hass, entry):
                       else report_health(last, now, policy["staleMinutes"]))
             view = phone_observation(record.get("status"),rights,policy,health)
             status = view["status"] or {}
+            if view.get("schoolConfigured"):
+                base = state["profiles"][state["children"][record["child"]]["profile"]]
+                def readable(zone):
+                    return user.permissions.check_entity(zone.lower(), POLICY_READ)
+                if restricted_zones(base, rights, readable) or restricted_zones(policy, rights, readable):
+                    view.pop("schoolConfigured")
+                    status.pop("schoolAccess", None)
             if (STUDIO_RIGHTS.issubset(rights) and not record.get("rollbackDetected")
                     and record["child"] in state.get("studio",{}).get("assignments",{})
                     and recent_report(record,now).get("revision")==state["revision"]):
@@ -381,6 +388,8 @@ async def async_setup_entry(hass, entry):
                     if "contactStamp" in args:
                         reports = []
                         result.update(contactReports=reports, revision=h.state["revision"])
+                    if "phoneStamp" in args and "unlock" in grants[uid]:
+                        result["parentRequests"]=parent_requests(h.state,int(time.time()))
                     observations = {} if "phoneStamp" in args else None
                     result["reportStamp"]=report_stamp(current,grants[uid],h.state,
                         contact_reports=reports, observations=observations)
@@ -489,6 +498,8 @@ async def async_setup_entry(hass, entry):
                 if current.is_owner is True and portable.can_export(h,uid):
                     data["canExportFamily"]=True
                 accounts.project(h.state, uid, data)
+                if "unlock" in data["rights"]:
+                    data["parentRequests"]=parent_requests(h.state,int(time.time()))
                 data["livePhoneReports"]=True
                 reports = data.setdefault("contactReports", []) if "contacts" in data["rights"] else None
                 data["reportStamp"]=report_stamp(current,data["rights"],h.state,data["devices"],reports)

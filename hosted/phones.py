@@ -128,24 +128,11 @@ def network_status(home, record, now):
     return "matched"
 
 
-def unlocks(home):
-    """Only a current, confirmed phone may request a short parent session."""
-    from custom_components.kids_phone.policy import effective
-    now = int(time.time())
-    result = {}
-    for key, request in home["requests"].items():
-        if (request["kind"] != "unlock" or request["state"] != "pending" or
-                not now < request["until"] <= now + 120):
-            continue
-        device = request["device"]
-        phone = home["devices"].get(device)
-        if not phone or not phone["confirmed"] or phone.get("rollbackDetected"):
-            continue
-        child = phone["child"]
-        if child in home["children"]:
-            result[key] = dict(device=device, child=child, until=request["until"],
-                               minutes=min(request["minutes"], effective(home,child)["onlineMinutes"]))
-    return result
+def unlocks(home, approved=False):
+    from custom_components.kids_phone.policy import parent_requests
+    wanted = "approved" if approved else "pending"
+    return {key:{k:v for k,v in row.items() if k!="state"}
+            for key,row in parent_requests(home,int(time.time())).items() if row["state"]==wanted}
 
 
 def summary(home, now):

@@ -1,5 +1,11 @@
 # Acceptance matrix
 
+## Withdraw parent approval
+
+Approve a request while holding the phone. Before checking it on the phone, withdraw from the dashboard. The next check must report expiry and leave kids mode active. Verify that a viewer cannot withdraw and that a stale action cannot affect a different child, phone, deadline or duration. A withdrawal cannot close a session that has already started.
+
+The Home Assistant panel must show a new request without reload, preserve a duration edit when another request arrives and remove withdrawn cards. Changing a hidden school permission must leave the visible report and its change indicator unchanged.
+
 ## Foreground parent approval
 
 Two ordinary KidsPair emulators upgraded from the previous preview in opposite package orders. Both kept their pairing and recovery verifier. The hosted TLS test obtained an actual approval. A request exchange alone left kids mode active. Losing and regaining focus in the submission turn and pausing and resuming the activity each discarded the check. A new uninterrupted check opened a two-minute session. Exiting prevented reuse. These deterministic callbacks do not establish behavior under a specific manufacturer's lock screen.

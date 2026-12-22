@@ -231,10 +231,17 @@ def run(browser, server, width):
         page.get_by_label("Your account passphrase").fill(phrase)
         fits()
         click("Allow parent mode")
-        expect(page.locator("#pending")).to_be_empty()
+        expect(page.locator("#pending")).to_contain_text("Parent mode approved for 3 min")
         expect(page.locator("#unlockPhrase")).to_have_value("")
         reply=sync(server.db,device,proof,access,server.clock())["decision"]
         assert reply["state"]=="approved" and reply["minutes"]==3
+        click("Withdraw approval")
+        click("Go back")
+        click("Withdraw approval")
+        click("Withdraw")
+        expect(page.locator("#pending")).to_be_empty()
+        assert sync(server.db,device,proof,access,server.clock())["decision"]["state"]=="expired"
+        print("PASS hosted parent approval withdrawn before another phone check")
         companion="io.homeassistant.companion.android"
         sync(server.db,device,proof,dict(studioStatus=dict(period="Everyday",revision=owner("read")["revision"],
              apps={companion:"installed"},checks={companion:"controlMissing"})),server.clock())

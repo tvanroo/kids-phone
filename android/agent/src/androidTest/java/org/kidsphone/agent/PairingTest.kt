@@ -1243,7 +1243,7 @@ class PairingTest {
                     c.session(0)
                     check(!c.active() && c.sync(request=id)=="Approval request expired")
                 }
-                "shortenedApproval" -> {
+                "shortenedApproval", "withdrawnApproval" -> {
                     val id=requireNotNull(c.pendingRequest())
                     check(c.prepareParentAccess(id).invoke()=="Approval expired. Request access again.")
                     check(!c.active() && c.pendingRequest()==null)

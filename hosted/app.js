@@ -83,7 +83,7 @@ async function refreshIfChanged(){
     }
     const pairings=s=>JSON.stringify(Object.entries(s.phones).map(([id,d])=>[id,d.child,d.confirmed]));
     const changed=pairings(next)!==pairings(state) ||
-      ["familyCards","revision","available","members","suggestions","unlocks","plan","linkStatus"]
+      ["familyCards","revision","available","members","suggestions","unlocks","unlockApprovals","plan","linkStatus"]
       .some(field=>JSON.stringify(next[field])!==JSON.stringify(state[field]));
     el("activity").textContent="";
     // Keep delivery feedback current even while the parent is typing.
@@ -539,6 +539,15 @@ function familyControls(s,kids){
   const owner=edit && s.role==="owner";
   el("pending").replaceChildren();
   if(edit) for(const [request,item] of Object.entries(s.unlocks||{}))accessRequest(request,item);
+  if(edit) for(const [request,item] of Object.entries(s.unlockApprovals||{})){
+    const row=append(el("pending"),"article","");
+    const phone=item.child+" · Phone "+item.device.slice(-6);
+    append(row,"h2",phone+" · Parent mode approved for "+item.minutes+" min");
+    append(row,"p","Tap Check approval on the phone by "+new Date(item.until*1000).toLocaleTimeString()+".");
+    control(row,"Withdraw approval",()=>confirmAction("Withdraw approval for "+phone+"?",
+      "Stops future checks. It cannot close a session or recall an approval already sent. Check the phone and return to kids mode if needed.",
+      "Withdraw",()=>send("withdrawAccess",{request,...item})));
+  }
   if(edit) for(const [request,c] of Object.entries(s.suggestions)){
     const row=append(el("pending"),"article","");
     append(row,"h2",c.child+" wants to add "+c.name);

@@ -272,6 +272,25 @@ async def test_contact_reports_require_contacts_and_follow_child_freshness(famil
     assert await receipt() == "hold"
 
 
+async def test_live_school_observation_respects_zone_permissions(family):
+    f = family
+    f.home.admin("owner","profile",dict(name="Young Kids",settings={
+        "zones":["zone.school"],"school":{"zone":"zone.school"}}))
+    f.users["admin"].permissions.check_entity.return_value = False
+    status = dict(revision=f.home.state["revision"], owner=True, schoolAccess=True)
+    await f.phone({"status":status},f.old)
+    async def poll(actor, stamp="0"*64):
+        return await f.manage("access", actor=actor, reports=True, phoneStamp=stamp)
+    owner = await poll("owner")
+    assert owner["phoneReports"][f.device]["status"]["schoolAccess"]
+    hidden = await poll("admin")
+    for row in (hidden["phoneReports"][f.device], (await f.manage(actor="admin"))["devices"][f.device]):
+        assert "schoolConfigured" not in row and "schoolAccess" not in row["status"]
+    await f.phone({"status":dict(status,schoolAccess=False)},f.old)
+    assert "phoneReports" not in await poll("admin",hidden["reportStamp"])
+    assert not (await poll("owner",owner["reportStamp"]))["phoneReports"][f.device]["status"]["schoolAccess"]
+
+
 async def test_live_phone_reports_use_the_readers_scope_and_expire(family):
     f = family
     f.home.state["permissions"]["admin"] = ["unlock"]
@@ -395,3 +414,18 @@ async def test_account_expiry_and_revalidation(family,kind):
     await f.manage("account_setup", actor="admin", **(payload | {"expectedId":old["id"]}))
     f.users["admin"].is_active=False
     assert "accountSetup" not in await f.phone({"accountParent": True},f.old)
+
+
+async def test_parent_cards_require_unlock_on_read_and_refresh(family):
+    f = family
+    request = token_hex(16)
+    await f.phone(dict(kind="unlock", request=request), f.old)
+    for right in ("unlock", "manage"):
+        f.home.state["permissions"]["admin"] = [right]
+        view = await f.manage(actor="admin")
+        live = await f.manage("access", actor="admin", reports=True, phoneStamp=view["reportStamp"])
+        for response in (view, live):
+            if right == "unlock":
+                assert response["parentRequests"][request]["device"] == f.device
+            else:
+                assert "parentRequests" not in response

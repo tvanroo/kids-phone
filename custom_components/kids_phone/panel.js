@@ -51,6 +51,7 @@ class KidsPanel extends HTMLElement {
     this.reportStamp=null;
     this.phoneStamp=null;
     this.updatePhones=null;
+    this.updateParentRequests=null;
     this.contactStamp=null;
     this.updateRequests=null;
     this.updateContactReports=null;
@@ -96,6 +97,7 @@ class KidsPanel extends HTMLElement {
         this.updatePhones(result.phoneReports,result.revision);
         this.phoneStamp=result.reportStamp;
       }
+      if(result.parentRequests)this.updateParentRequests?.(result.parentRequests);
       if(Array.isArray(result.contactReports))
         this.updateContactReports?.(result.contactReports,result.revision);
       if(result.contactStamp && result.suggestions && this.updateRequests){
@@ -1727,6 +1729,42 @@ class KidsPanel extends HTMLElement {
         const days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
         return "Weekly break "+(+match[1]+1)+" · "+rule.days.map(day=>days[day-1]).join(", ")+" · "+rule.start+"–"+rule.end;
       };
+      let parentArea;
+      if(can("unlock") && d.parentRequests){
+        parentArea=el(main,"section");
+        const entries=new Map();
+        this.updateParentRequests=rows=>{
+          for(const [id,entry] of entries){
+            if(!Object.hasOwn(rows,id) || JSON.stringify(rows[id])!==entry.signature){
+              entry.card.remove();
+              entries.delete(id);
+            }
+          }
+          for(const [id,r] of Object.entries(rows)){
+            if(entries.has(id))continue;
+            const card=el(parentArea,"article");
+            entries.set(id,{card,signature:JSON.stringify(r)});
+            const target=r.child+" · Phone "+r.device.slice(-6);
+            const deadline=new Date(r.until*1000).toLocaleTimeString();
+            const fields={id,device:r.device,child:r.child,until:r.until};
+            if(r.state==="approved"){
+              el(card,"strong",target+" · Parent mode approved for "+r.minutes+" min");
+              el(card,"p","Tap Check approval on the phone by "+deadline+". Withdrawing stops future checks. It cannot close a session or recall an approval already sent.");
+              btn(card,"Withdraw approval",()=>confirm("Withdraw parent approval for "+target+"? Check the phone and return to kids mode if needed.") &&
+                save("withdraw_unlock",{...fields,minutes:r.minutes}));
+            }else{
+              el(card,"strong",target+" requests parent access");
+              el(card,"small","Only approve while holding this phone. Decide by "+deadline+".");
+              const m=field(card,"Minutes",Math.min(15,r.minutes),"number");
+              m.required=true;m.min=1;m.max=r.minutes;
+              btn(card,"Approve",()=>m.reportValidity()&&save("decision",{...fields,minutes:+m.value,approve:true}));
+              btn(card,"Decline",()=>save("decision",{...fields,approve:false}));
+            }
+          }
+          parentArea.hidden=!entries.size;
+        };
+        this.updateParentRequests(d.parentRequests);
+      }
       const beforeRequests=main.children.length;
       for(const [id,r] of Object.entries(d.requests||{})){
         if(r.kind==="install"){
@@ -1770,7 +1808,7 @@ class KidsPanel extends HTMLElement {
           btn(b,"Decline installation request",()=>save("decision",{id,approve:false}));
           continue;
         }
-        if(r.state!=="pending")continue;
+        if(r.state!=="pending" || (parentArea && r.kind==="unlock"))continue;
         if(r.kind==="app"){
           if(!["manage","profiles","unlock"].every(can))continue;
           const phone=d.devices[r.device];
@@ -3205,6 +3243,7 @@ class KidsPanel extends HTMLElement {
           intro(guide,devices.length?0:3,devices.length?"Your family":"Choose a child to connect",
             devices.length?"Check the last phone report or change a child’s settings.":"Choose Connect phone on the card for the child using your test phone.");
         }
+        if(parentArea)borrow(parentArea,guide);
         if(requests.length){
           el(guide,"h2","Requests");
           for(const item of requests)borrow(item,guide);
