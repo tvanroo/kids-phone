@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Keep ambiguous local SMS senders private when the family country, receiving SIM and registered network do not agree. Check international senders independently of roaming.
+
 * Show the texting mode selected by the Agent at its last current check-in. Review SMS permissions for that mode, including receive-only and off schedules.
 
 * Hide third-party floating windows over the Agent, Launcher and kiosk fallback. Verify both preview APKs request overlay protection and reject draw-over access.

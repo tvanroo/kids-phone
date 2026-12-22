@@ -1,5 +1,7 @@
 # Implementation checklist
 
+[Incoming SMS country checks](TEST_MATRIX.md#incoming-sms-country) passed on Android 12 and 16 emulators. Carrier-specific number formats, roaming and dual-SIM acceptance remain open.
+
 [Texting reports](TEST_MATRIX.md#reported-texting-mode) separate the Agent’s local policy selection from Android SMS permissions. Carrier delivery, alert privacy and other messaging clients require additional acceptance.
 
 [Floating window protection](TEST_MATRIX.md#overlay-protection) passed on ordinary API 31 and 36 emulators. All four preview variants passed package checks. Repeat on supervised target devices.

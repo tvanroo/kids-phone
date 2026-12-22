@@ -26,9 +26,9 @@ def fixture(name, *args):
         raise RuntimeError("Expected a clean agent test fixture")
 
 
-def access(phase):
+def access(phase, *, suffix=None):
     output=adb("shell","am","instrument","-w","-e","class",LAUNCHER+".SmsAccessTest",
-               "-e","smsPhase",phase,LAUNCHER+".test/androidx.test.runner.AndroidJUnitRunner")
+               "-e","smsPhase",phase,*(["-e","countrySuffix",suffix] if suffix else []),LAUNCHER+".test/androidx.test.runner.AndroidJUnitRunner")
     if "OK (1 test)" not in output:
         raise RuntimeError("SMS access check failed in "+phase)
 
@@ -319,7 +319,44 @@ def managed_restart():
     print("PASS locked Messages after restart with only the newly delivered SMS")
 
 
-def main(managed=False):
+def sender_country():
+    """Synthetic US radio, independent family settings and silent retention."""
+    holder=sms_holder()
+    if LAUNCHER in holder.split(","):
+        raise RuntimeError("Expected a fresh SMS role")
+    fixture("OfflineTest")
+    number="2025550100"
+    suffix=secrets.token_hex(3)
+    hidden,allowed,explicit=[prefix+suffix for prefix in ("Hidden","Local","Global")]
+    try:
+        role(True)
+        fixture("InboxFixture","-e","demoStep","homeGB")
+        access("homeGB")
+        silent_delivery(number,hidden)
+        adb("emu","sms","send","+1"+number,explicit)
+        open_messages()
+        screen("KIDS PHONE",explicit,"Reply",forbidden=(hidden,))
+        access("homeGB",suffix=suffix)
+        fixture("InboxFixture","-e","demoStep","homeUS")
+        access("homeUS")
+        adb("emu","sms","send",number,allowed)
+        open_messages()
+        screen("KIDS PHONE",allowed,"Reply",forbidden=(hidden,))
+        access("homeUS",suffix=suffix)
+        fixture("InboxFixture","-e","demoStep","parent")
+        open_messages()
+        screen("PARENT MODE",allowed,explicit)
+        adb("shell","input","swipe","156","525","156","142","520")
+        screen(hidden)
+        access("parent",suffix=suffix)
+        print("PASS domestic sender, explicit number and private retention across country changes")
+    finally:
+        role(False)
+        if sms_holder()!=holder:
+            raise RuntimeError("Original emulator SMS role was not restored")
+
+
+def main(managed=False,country=False):
     if adb("emu","avd","name").splitlines()[0]!="KidsPair":
         raise RuntimeError("Expected disposable KidsPair AVD")
     if adb("shell","getprop","ro.kernel.qemu").strip()!="1":
@@ -331,6 +368,8 @@ def main(managed=False):
         return managed_delivery()
     if "no owners" not in adb("shell","dpm","list-owners"):
         raise RuntimeError("Expected ordinary test installation")
+    if country:
+        return sender_country()
     fixture("OfflineTest")
     role(True)
     access("child")
@@ -477,10 +516,11 @@ if __name__=="__main__":
     parser.add_argument("--port",type=int,choices=(5586,5588,5590),default=5588)
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument("--managed",action="store_true",help="Exercise and reboot a fresh disposable Kids Phone owner emulator")
+    mode.add_argument("--sender-country",action="store_true",help="Check domestic sender identity on a fresh US emulator")
     mode.add_argument("--stage-sms",action="store_true",help="Exercise the opt-in staging SMS build")
     args=parser.parse_args()
     SERIAL=f"emulator-{args.port}"
     if args.stage_sms:
         AGENT="org.kidsphone.stage.agent"
         LAUNCHER="org.kidsphone.stage.launcher"
-    main(args.managed)
+    main(args.managed,args.sender_country)

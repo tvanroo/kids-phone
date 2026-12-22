@@ -22,6 +22,21 @@ class SmsAccessTest {
         val blocked=phase in listOf("withdrawn","receive","off")
         val state=c.snapshot()
         check(state.parent==parent)
+        InstrumentationRegistry.getArguments().getString("countrySuffix")?.let { suffix ->
+            check(suffix.matches(Regex("[a-f0-9]{6}")))
+            val rows=c.messages(state)
+            val expected=when(phase){
+                "homeGB" -> setOf("Global")
+                "homeUS" -> setOf("Global","Local")
+                "parent" -> setOf("Global","Local","Hidden")
+                else -> error("Unexpected country phase")
+            }
+            for(prefix in listOf("Global","Local","Hidden")){
+                val matches=rows.filter { it.text.endsWith("\n"+prefix+suffix) }
+                check(matches.size==if(prefix in expected)1 else 0)
+                if(!parent)check(matches.all { it.replyTo==first })
+            }
+        }
         if(phase=="homeUS" || phase=="homeGB"){
             val country=phase.takeLast(2)
             check(state.homeCountry==country)

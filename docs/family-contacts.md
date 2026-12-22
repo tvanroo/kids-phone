@@ -16,6 +16,8 @@ In the **hosted console**, open **Contacts → Home country**. Choose your count
 
 After sync, the phone uses the same country for contact requests and outgoing SMS. Check the international preview before sending. You can start with + or 00 to use another country. Changing the country closes an open SMS draft to prevent sending to a different destination. Incoming carrier numbers still use the receiving network for interpretation. Update both ends before transferring encrypted archives with a country setting. Older archives without it can still be imported.
 
+If a text from an approved contact is missing, check the inbox in parent mode. Some carriers deliver the sender as local digits. Kids Phone keeps that message private unless the receiving SIM and network both match the family country. This can happen when traveling or using a second SIM. Changing the country later does not release such a message. A complete international sender beginning with + can still match an approved contact. Leave the family country set to home when traveling.
+
 Each child sees their own additions plus the Family list. Editing a shared entry affects every child. To change group membership, select a child first. Texting rules still apply.
 
 In **Family list → Home country**, check the suggestion from Home Assistant’s configured country or a majority of recognizable contact numbers. Save the country directly or save your first contact to accept the suggestion. The saved country stays fixed when you travel. Enter a local number with its area code or start with + for an international number. Check the formatted number before saving. Numbers are processed locally using libphonenumber-js and stored in international format. Changing the country leaves existing contacts intact.

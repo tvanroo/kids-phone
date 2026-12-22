@@ -1,5 +1,11 @@
 # Acceptance matrix
 
+## Incoming SMS country
+
+Android 12 and 16 disposable US emulators each retained a local SMS while the family country was GB. The marker appeared once as read and seen, with no new active notification observed during sampling. A second delivery with the approved international sender appeared with the correct reply target. After changing the family country to US, only a new domestic delivery and the explicit international message appeared in the child inbox. All three were available in parent mode. The original SMS role holder was restored.
+
+The [sender rehearsal](docs/validation.md#incoming-sender-country) uses the emulator modem and synthetic senders. It does not exercise real roaming, dual SIMs or carrier routing.
+
 ## Reported texting mode
 
 Check send and receive, receive only and off across a shared profile and a sibling override. Require a second check-in after a download. Confirm the Agent reports the scheduled selection over the Everyday default. In Home Assistant compare a parent with contacts access to an unlock-only user, including change indicators. In hosted staging verify that receive-only access with no send grant shows inbox permissions and that stale data disappears while editing a contact.

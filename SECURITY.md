@@ -1,5 +1,7 @@
 # Security and privacy
 
+Incoming SMS uses the receiving subscription from [Android’s delivery intent](https://developer.android.com/reference/android/provider/Telephony.Sms.Intents#SMS_DELIVER_ACTION). Local digits need a known family country that agrees with the SIM and network on that subscription. Missing, contradictory or invalid subscription identifiers withhold local grants. The default SIM never supplies a fallback. Explicit international addresses must round-trip exactly. The child inbox still checks the stored fingerprint, current approval and directional policy. SMS sender addresses cannot authenticate a person. Do not use an approved sender as evidence of parent identity.
+
 The Agent, Home and recovery activity use secure windows and [Android overlay suppression](https://developer.android.com/privacy-and-security/risks/tapjacking) before drawing their controls. This limits third-party floating windows over these activities. Review trusted keyboards, accessibility services, system UI and other allowed apps separately. The test-only window marker has a separate package and must stay on disposable emulators.
 
 This is experimental software. Use disposable emulators and synthetic households. Keep all test services isolated. Never expose the development endpoint to the internet or depend on this build for child safety, emergency access or data retention.

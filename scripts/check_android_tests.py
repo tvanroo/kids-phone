@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[1] / "android"
 REQUIRED = {
     "agent": {"org.kidsphone.RulesTest": 5, "org.kidsphone.ScreenTimeTest": 9, "org.kidsphone.ScheduleTest": 5,
               "org.kidsphone.SchoolTest": 3, "org.kidsphone.agent.ContactNumberTest": 2},
-    "launcher": {"org.kidsphone.launcher.SmsHistoryTest": 4, "org.kidsphone.launcher.ParentOnlyTest": 1},
+    "launcher": {"org.kidsphone.launcher.SmsAddressTest": 3, "org.kidsphone.launcher.SmsHistoryTest": 4, "org.kidsphone.launcher.ParentOnlyTest": 1},
 }
 
 

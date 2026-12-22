@@ -1,5 +1,7 @@
 # Supervised phone acceptance
 
+**Incoming SMS country.** Only during an explicitly approved SMS pilot with dedicated lines, compare a national address and an international address for the same approved sender. Test both receiving SIMs, a different default SIM and a visited network where available. Record only format and outcome. Check silent retention, parent visibility and correct reply targeting. Mark unobserved carrier formats untested.
+
 **Floating windows.** During an authorized pilot, if a non-sensitive floating control already exists, check whether it disappears over Kids Phone and returns after leaving it. Record its type, Android version and any effect on the dialer or accessibility controls. Skip if unavailable. Never install the emulator marker on a real phone.
 
 **First unlock after a secure reboot.** In a supervised managed pilot, confirm the Android lock screen protects the phone before the first unlock. Enter the device credential privately. Require Kids Phone Home in lock task immediately after unlock, no stock launcher or Settings exposure, no parent session and the dialer available. Stop the handoff if any check fails. The [emulator observation](docs/validation.md#observe-secure-boot-before-the-first-unlock) covers the state before credential entry.

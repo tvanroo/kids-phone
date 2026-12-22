@@ -867,3 +867,9 @@ python3 scripts/check_private_windows.py --disposable
 ```
 
 Keep the emulator unlocked and awake. The check temporarily allows a non-interactive marker to draw over other apps. It observes WindowManager while the signed Launcher test repeatedly returns the fallback task to the foreground until Home retries stop. Expect a visible marker, three forced-hidden observations, a visible marker again and a continuity check. A missing marker fails the check. The script resets marker access and stops the fixture on exit. Discard the disposable emulator after testing, including after an interruption. No screenshots or message content are required.
+
+## Incoming sender country
+
+Use a fresh disposable KidsPair emulator at port 5588 or 5590 with US SIM and network countries, zero accounts and no Device Owner. Install the debug Agent and Launcher plus both matching instrumentation APKs. Keep the emulator awake and unlocked. Run `python3 scripts/check_sms_role.py --sender-country --port 5588` with the chosen port. Use a separate fresh image for the ordinary SMS suite.
+
+This temporarily changes the emulator SMS role, injects three synthetic inbound messages and reads the full Launcher inbox in child and parent mode. It checks the original role holder after cleanup. Discard the emulator after testing. No carrier send is attempted.

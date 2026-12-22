@@ -11,7 +11,7 @@ import android.net.Uri
 import android.provider.Telephony
 import android.telephony.SmsManager
 import android.telephony.TelephonyManager
-import com.google.i18n.phonenumbers.PhoneNumberUtil
+import android.telephony.SubscriptionManager
 import org.json.JSONObject
 import android.provider.Telephony.Sms
 import java.util.UUID
@@ -45,20 +45,29 @@ fun Context.snapshot(foreground:Boolean=false):Snapshot = runCatching {
         b.getLong("parentStart"),b.getLong("parentDeadline"),b.getLongArray("parentUsage") ?: longArrayOf(),b.getString("usageCheckpoint"))
 }.getOrDefault(Snapshot())
 
-fun Context.number(raw:String):String = runCatching {
-    require(raw.matches(Regex("""[+0-9 ().-]{3,30}""")))
-    val util=PhoneNumberUtil.getInstance()
-    val region=getSystemService(TelephonyManager::class.java).networkCountryIso.uppercase()
-    val parsed=util.parse(raw,region)
-    require(!parsed.hasExtension() && util.isPossibleNumber(parsed))
-    util.format(parsed,PhoneNumberUtil.PhoneNumberFormat.E164)
-}.getOrDefault("")
+private fun Context.receivedNumber(raw:String,home:String?,delivery:Intent?):String? = runCatching {
+    if(raw.startsWith("+"))return@runCatching SmsAddress.atReceipt(raw,home,null,null)
+    val extras=delivery?.extras ?: return@runCatching null
+    @Suppress("DEPRECATION")
+    fun id(key:String):Int? = when(val value=extras.get(key)){
+        is Int -> value
+        is Long -> value.toInt().takeIf { it.toLong()==value }
+        else -> null
+    }
+    val keys=listOf(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX,"subscription").filter(extras::containsKey)
+    val sub=keys.map { id(it) }.distinct().singleOrNull() ?: return@runCatching null
+    if(!SubscriptionManager.isValidSubscriptionId(sub) || sub==SubscriptionManager.DEFAULT_SUBSCRIPTION_ID)
+        return@runCatching null
+    val radio=getSystemService(TelephonyManager::class.java).createForSubscriptionId(sub)
+    SmsAddress.atReceipt(raw,home,radio.simCountryIso,radio.networkCountryIso)
+}.getOrNull()
 
 private val columns = arrayOf("_id","address","body","type","date")
 private val Context.history get() = getSharedPreferences("sms-bindings-v2", Context.MODE_PRIVATE)
 
-private fun Context.record(address:String,body:String,outgoing:Boolean,policy:Snapshot,date:Long=System.currentTimeMillis()):Long {
-    val canonical=number(address)
+private fun Context.record(address:String,body:String,outgoing:Boolean,policy:Snapshot,
+                           date:Long=System.currentTimeMillis(),delivery:Intent?=null):Long {
+    val canonical=receivedNumber(address,policy.homeCountry,delivery).orEmpty()
     val period=if(policy.parent || !policy.texting.read || canonical.isEmpty()) 0L else policy.grant(canonical,outgoing)
     val values=ContentValues().apply{
         put("address",address);put("body",body);put("date",date)
@@ -82,7 +91,7 @@ class Inbox:BroadcastReceiver(){
         if(parts.isEmpty())return
         val sender=parts.first().originatingAddress.orEmpty()
         val state=if(parts.all{it.originatingAddress==sender}) context.snapshot() else Snapshot()
-        runCatching { context.record(sender,parts.joinToString(""){it.messageBody.orEmpty()},false,state) }
+        runCatching { context.record(sender,parts.joinToString(""){it.messageBody.orEmpty()},false,state,delivery=intent) }
     }
 }
 
@@ -116,8 +125,7 @@ internal fun Context.messages(expected:Snapshot?=null):List<ViewRow>{
                 var label=sender
                 if(!p.parent){
                     val binding=history.getString("row/$id",null) ?: continue
-                    val canonical=number(sender)
-                    if(canonical.isEmpty()) continue
+                    val canonical=SmsAddress.forHistory(sender,p.homeCountry) ?: continue
                     val fingerprint=smsFingerprint(id,cursor.getLong(4),sender,canonical,body,type!=Sms.MESSAGE_TYPE_INBOX)
                     if(!matchesGrant(binding,p.grant(canonical,type!=Sms.MESSAGE_TYPE_INBOX),fingerprint))continue
                     val name=p.settings.optJSONObject("localNames")?.optString(canonical).orEmpty()
