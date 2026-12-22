@@ -161,3 +161,46 @@ def test_home_country_is_shared_static_and_does_not_rewrite_numbers(home):
     edit(home, action="country", country="GB")
     assert home.admin("parent", "read", {})["directory"]["country"] == "GB"
     assert sync(home, "Second")["policy"]["numbers"] == [person["number"]]
+
+
+def test_receipt_survives_removal_and_is_private_to_phone(home):
+    token = token_hex(16)
+    draft = dict(suggestContact=person, contactSubmission=token)
+    assert sync(home, **draft)["contactReceipt"] == token
+    rid, = home.state["suggestions"]
+    edit(home, action="save", child="First", request=rid, family=False, groups=[], **person)
+    entry, = home.state["directory"]["entries"]
+    edit(home, action="remove", child="First", id=entry["id"])
+    retry = sync(home, **draft)
+    assert retry["contactReceipt"] == token and not retry["addressBook"]
+    assert not retry["policy"]["numbers"] and not home.state["suggestions"]
+    assert token not in str(home.admin("parent", "read", {}))
+    assert sync(home, "Second", **draft)["addressBook"] == [dict(person, pending=True)]
+
+
+def test_receipt_requires_accepted_draft(home):
+    for bad in [None, [], "bad", "A"*32]:
+        result = sync(home, suggestContact=person, contactSubmission=bad)
+        assert "contactReceipt" not in result and not result["addressBook"]
+    token = token_hex(16)
+    assert "contactReceipt" not in sync(home, suggestContact={}, contactSubmission=token)
+    for i in range(20):
+        sync(home, suggestContact=dict(person, number="+1"+"20255501%02d"%i))
+    draft = dict(suggestContact=person, contactSubmission=token)
+    assert "contactReceipt" not in sync(home, **draft)
+    edit(home, action="decline", request=next(iter(home.state["suggestions"])))
+    assert sync(home, **draft)["contactReceipt"] == token
+
+
+def test_receipts_are_bounded_and_scoped_to_device(home):
+    device, _ = home.credentials["First"]
+    for i in range(33):
+        token = f"{i:032x}"
+        assert sync(home, suggestContact=person, contactSubmission=token)["contactReceipt"] == token
+    assert home.state["devices"][device]["contactReceipts"] == [f"{i:032x}" for i in range(1, 33)]
+    rid, = home.state["suggestions"]
+    edit(home, action="decline", request=rid)
+    second, key = token_hex(16), token_hex(32)
+    home.state["devices"][second] = dict(child="First", keyHash=digest(key), confirmed=True)
+    result = home.phone(second, key, dict(addressBook=True, suggestContact=person, contactSubmission=token))
+    assert result["addressBook"] == [dict(person, pending=True)]

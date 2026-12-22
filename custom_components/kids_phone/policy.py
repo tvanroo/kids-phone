@@ -947,7 +947,7 @@ class Household:
             out["studio"]=plan
             studio.accept_status(plan,d,body.get("studioStatus"),s["revision"],d["last"])
         if body.get("addressBook") is True:
-            out["addressBook"]=directory.sync(s,d["child"],body)
+            out["addressBook"]=directory.sync(s,d,body,out)
         s["requests"]={k:v for k,v in s["requests"].items() if v["until"]>now}
         reconcile_time_requests(s,now)
         for field in INSTALL_FIELDS:

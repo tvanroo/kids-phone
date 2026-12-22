@@ -2,6 +2,8 @@
 
 ## Two-phone directory approval
 
+Lost-response check passed with the packaged integration. The test returned HTTP 503 after storage, declined the request, then restarted the Agent process. Retrying cleared the draft without recreating the suggestion or granting texting access. The same number could be submitted again deliberately. Hosted service tests also covered decline and retry. Separate checks covered approval followed by removal, a full queue and receipt isolation across two devices for one child.
+
 Two ordinary Android 16 emulators paired with one isolated Home Assistant instance. The first Agent submitted a local number and recorded the contact as pending without a texting grant. The sibling had no entry. The first Agent received private approval through its contact listener without another manual sync. Explicit checks on both phones then covered a home country change, promotion to the family list, removal and retention of the original unrelated approval. The next phone reports confirmed the updated policy revision.
 
 A separate offline test used the Android contact form. It preserved the original US destination through a change to the UK, picked up the UK setting after clearing the field and queued the UK number after another change to the US. This checks the local form and the [two-phone workflow](docs/validation.md#contact-approval-across-two-phones) separately. It does not measure background delivery while Android is idle.

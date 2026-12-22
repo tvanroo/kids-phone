@@ -53,7 +53,14 @@ def test_phone_lifecycle(tmp_path):
     assert sync(db,*second,dict(contactWait=previous["contactStamp"]),now)=={"changed":True}
     assert "contactCountry" not in sync(db,*first,dict(addressBook=True),now)
     item = dict(name="Sample",number="+1"+"2025550105")
-    incoming = sync(db,*second,dict(addressBook=True,suggestContact=item),now)
+    draft = dict(addressBook=True,suggestContact=item,contactSubmission="a"*32)
+    assert sync(db,*second,draft,now)["contactReceipt"]=="a"*32
+    lost, = admin("read")["suggestions"]
+    admin("review",request=lost,choice="decline")
+    retry = sync(db,*second,draft,now)
+    assert retry["contactReceipt"]=="a"*32 and not retry["addressBook"]
+    assert not admin("read")["suggestions"]
+    incoming = sync(db,*second,dict(draft,contactSubmission="b"*32),now)
     assert incoming["contactCountry"]=="GB"
     assert incoming["addressBook"][0]["pending"] and not incoming["policy"]["numbers"]
     state = admin("read")

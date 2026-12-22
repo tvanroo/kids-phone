@@ -39,7 +39,9 @@ The two-emulator run passed. It verified refusal of a reused QR, separate pairin
 
 Use the setup above on two ordinary test emulators with the matching debug apps, Agent instrumentation and integration ZIP. Set `KIDS_PHONE_ZIP` to the archive in the verified preview bundle. Add `KIDS_PHONE_DIRECTORY_TEST=1` to the pairing command.
 
-The first phone submits a national number. Verify that the phone records a pending contact with no texting grant, the sibling has no entry and the parent sees the normalized request. After private approval through the Home Assistant WebSocket, the first Agent must receive the decision through its background contact listener without an explicit sync. The remaining checks request sync on both phones to verify a country change, sharing with the family, removal, retained rights for an unrelated number and fresh app reports on the next exchange.
+First the test discards the HTTP response after Home Assistant stores a request. Decline it before the Agent retries in a new process. Verify the local draft clears, the request stays gone and the number has no texting rights.
+
+The first phone then submits the same number in national format. Verify that the phone records a pending contact with no texting grant, the sibling has no entry and the parent sees the normalized request. After private approval through the Home Assistant WebSocket, the first Agent must receive the decision through its background contact listener without an explicit sync. The remaining checks request sync on both phones to verify a country change, sharing with the family, removal, retained rights for an unrelated number and fresh app reports on the next exchange.
 
 To check the entry screen separately, use an ordinary KidsPair emulator with no account or pairing. Run `OfflineTest` once on a fresh Agent, then run `ContactPrivacyTest#countryChangeDuringContactEntry` with `-e contactDraft yes`. The test changes the home country during entry, clears the number to pick up the new region, then changes it again before saving. It checks the queued international destination without contacting a server or sending SMS. Discard the emulator afterward.
 

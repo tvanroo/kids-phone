@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Keep declined or removed contacts from reappearing when a phone retries after a lost confirmation. Update both the Agent and the parent service for this protection.
+
 * Keep the original country while a child types a contact or temporary texting request. Clearing the number picks up the new family setting.
 
 * Restore the Messages button when Home starts before the first unlock after reboot.

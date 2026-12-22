@@ -538,7 +538,7 @@ class PairingTest {
                         c.accountExchange(start,command.put("step","cancelled"))
                     } finally { c.session(0) }
                 }
-                "directoryCheck","directorySubmit" -> {
+                "directoryCheck","directorySubmit","directoryLost","directoryRetry" -> {
                     // Preserve this instrumentation run's private preferences in the
                     // background contact waiter, just as the application does on device.
                     val app=object:ContextWrapper(c) {
@@ -552,7 +552,17 @@ class PairingTest {
                         return (0 until rows.length()).map { rows.getJSONObject(it) }
                             .singleOrNull { it.getString("number")==number }
                     }
-                    if(op=="directorySubmit"){
+                    if(op=="directoryLost"){
+                        val contact=JSONObject().put("name","Example").put("number",number)
+                        check(prefs.edit().putString("outgoingContact",contact.toString()).commit())
+                        check(!app.sync().startsWith("Received policy"))
+                        check(JSONObject(prefs.getString("outgoingContact",null)!!).has("submission"))
+                        check(entry()==null && !app.smsPeriods().has(number))
+                    }else if(op=="directoryRetry"){
+                        check(prefs.contains("outgoingContact"))
+                        check(app.sync().startsWith("Received policy"))
+                        check(!prefs.contains("outgoingContact") && entry()==null && !app.smsPeriods().has(number))
+                    }else if(op=="directorySubmit"){
                         val country=prefs.getString("contactCountry",null)
                         check(country=="US" && entry()==null)
                         val normalized=org.kidsphone.ContactNumber.normalize("(202) 555-0191",country)

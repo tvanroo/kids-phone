@@ -382,8 +382,16 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     if(regular)message.put("addressBook",true)
     if(regular && qr==null)studioReport()?.let { message.put("studioStatus",it) }
     val suggestion=pref.getString("outgoingContact",null)
-    if(regular && suggestion!=null && pref.contains("policy") && !active())
-        message.put("suggestContact",JSONObject(suggestion))
+    if(regular && suggestion!=null && pref.contains("policy") && !active()) {
+        // Persist before trying either endpoint, including for drafts from older builds.
+        val draft=JSONObject(suggestion)
+        if(!draft.has("submission")) {
+            draft.put("submission",randomHex(16))
+            check(pref.edit().putString("outgoingContact",draft.toString()).commit())
+        }
+        message.put("contactSubmission",draft.remove("submission"))
+        message.put("suggestContact",draft)
+    }
     if(restoreStart!=null)message.put("restoreCode",true)
     if(renew)message.put("renewConfirmation",true)
     if(platform!=null)message.put("platformClaim",platform)
@@ -537,7 +545,8 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             if(message.has("suggestContact") && data.has("addressBook")) {
                 val contacts=data.getJSONArray("addressBook")
                 val number=message.getJSONObject("suggestContact").getString("number")
-                if((0 until contacts.length()).any { contacts.getJSONObject(it).getString("number")==number })
+                if(data.optString("contactReceipt")==message.getString("contactSubmission") ||
+                    (0 until contacts.length()).any { contacts.getJSONObject(it).getString("number")==number })
                     check(pref.edit().remove("outgoingContact").commit())
             }
             ContactUpdates.received(this,data,i)

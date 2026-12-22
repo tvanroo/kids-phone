@@ -455,6 +455,21 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
 
             await directory("country",country="US")
             await check_books("US")
+            # Lose every acknowledgement after HA saves the suggestion. Decline
+            # before restarting the Agent, then deliberately resubmit the same number.
+            from aiohttp import web
+            from unittest.mock import patch
+            normal_response=web.json_response
+            def lose_receipt(data=None, **kwargs):
+                if isinstance(data,dict) and "contactReceipt" in data:
+                    return web.Response(status=503)
+                return normal_response(data,**kwargs)
+            with patch.object(web,"json_response",lose_receipt):
+                await step(a,"directoryLost")
+            lost,=(await admin("read"))["suggestions"]
+            await directory("decline",request=lost)
+            await step(a,"directoryRetry")
+            assert not (await admin("read"))["suggestions"]
             submit=asyncio.create_task(step(a,"directorySubmit"))
             try:
                 for _ in range(80):

@@ -121,11 +121,19 @@ def waiting(state, child, number):
                for c in state.get("suggestions", {}).values())
 
 
-def sync(state, child, body):
+def sync(state, device, body, reply):
     """Child identity comes exclusively from the confirmed device record."""
+    child = device["child"]
+    token = body.get("contactSubmission")
+    receipts = device.get("contactReceipts", [])
     allowed = approved(state, child)
     pending = state.get("suggestions", {})
-    if "suggestContact" in body:
+    if "contactSubmission" in body and not (isinstance(token, str) and re.fullmatch("[0-9a-f]{32}", token)):
+        pass  # Reject the draft only. Older agents omit the field altogether.
+    elif "suggestContact" in body and token in receipts:
+        # The parent may have declined or removed it since the lost response.
+        reply["contactReceipt"] = token
+    elif "suggestContact" in body:
         # Invalid drafts and a full queue must never interrupt policy sync.
         try:
             item = details(body["suggestContact"])
@@ -135,6 +143,10 @@ def sync(state, child, body):
                 and sum(c["child"] == child for c in pending.values()) < 20):
             pending[secrets.token_hex(16)] = dict(item, child=child)
             state["suggestions"] = pending
+        if token and item and (item["number"] in allowed or waiting(state, child, item["number"])):
+            # One outstanding draft per phone. Retain a bounded history for delayed retries.
+            device["contactReceipts"] = (receipts + [token])[-32:]
+            reply["contactReceipt"] = token
     contacts = {n: dict(number=n, name=n, address="") for n in sorted(allowed)}
     for c in book(state)["entries"]:
         if c["child"] in (None, child) and c["number"] in allowed:
