@@ -71,6 +71,43 @@ internal fun Home.ChildTools(policy:JSONObject){
             prefs.edit().putBoolean("dark",dark).apply()
         }
     }){Text(if(dark)"Use light theme" else "Use dark theme")}
-    if(controls.any { it !in setOf("volume","theme","brightness") })
+    if("wallpaper" in controls)TextButton(onClick={
+        if(allowed("wallpaper")){
+            wallpaper=(wallpaper+1)%3
+            prefs.edit().putInt("wallpaper",wallpaper).apply()
+        }
+    }){Text("Launcher wallpaper · "+listOf("Default","Sky","Berry")[wallpaper])}
+    if("timeout" in controls){
+        var feedback by remember(token){ mutableStateOf("") }
+        if(snapshot().owner){
+            Text("Screen timeout")
+            for(seconds in listOf(30,60,120))TextButton(onClick={
+                feedback=runCatching {
+                    check(allowed("timeout"))
+                    val reply=contentResolver.call(android.net.Uri.parse("content://org.kidsphone.policy"),
+                        "childTimeout",(seconds*1000).toString(),null)
+                    check(reply?.getBoolean("saved")==true)
+                    "Saved"
+                }.getOrDefault("Change unavailable")
+            }){Text("$seconds seconds")}
+            if(feedback.isNotEmpty())Text(feedback)
+        }else Text("Screen timeout requires a managed phone")
+    }
+    if("flashlight" in controls){
+        var lit by remember(token){mutableStateOf(false)}
+        var failed by remember(token){mutableStateOf(false)}
+        fun light(on:Boolean)=runCatching {
+            val result=contentResolver.call(android.net.Uri.parse("content://org.kidsphone.policy"),
+                "flashlight",if(on)"on" else "off",null)
+            check(result?.getBoolean("saved")==true)
+        }.isSuccess
+        DisposableEffect(token){onDispose { if(lit)light(false) }}
+        LaunchedEffect(lit){if(lit){kotlinx.coroutines.delay(120000L);lit=false}}
+        TextButton(onClick={failed=!light(!lit);if(!failed)lit=!lit}){
+            Text(if(lit)"Turn flashlight off" else "Flashlight · 2 minutes")
+        }
+        if(failed)Text("Flashlight unavailable. Check camera access with a parent.")
+    }
+    if(controls.any { it !in setOf("volume","theme","brightness","wallpaper","timeout","flashlight") })
         Text("Other approved controls are unavailable in this preview.")
 }

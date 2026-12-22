@@ -8,6 +8,26 @@ import org.junit.Test
 import org.kidsphone.WorkspaceScenario
 
 class WorkspaceTest {
+    @Test fun allowedEvent(){
+        assumeTrue(InstrumentationRegistry.getArguments().getString("calendarWrite")=="disposable")
+        val inst=InstrumentationRegistry.getInstrumentation()
+        val c=inst.targetContext
+        check(android.os.Build.MODEL.contains("sdk"))
+        val ui=inst.uiAutomation
+        fun shell(command:String)=android.os.ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command))
+            .bufferedReader().use { it.readText().trim() }
+        check(shell("getprop ro.boot.qemu.avd_name")=="KidsPair")
+        check(shell("dumpsys account").lineSequence().map { it.trim() }
+            .filter { it.startsWith("Accounts:") }.toList()==listOf("Accounts: 0"))
+        val rules=c.snapshot().settings.getJSONObject("calendarRules")
+        check(rules.getJSONArray("Demo").getString(0)=="write")
+        check(c.checkSelfPermission(android.Manifest.permission.WRITE_CALENDAR)==0)
+        val start=java.time.LocalDateTime.now().plusDays(1)
+        check(runCatching { c.createCalendarEvent("Hidden","Unavailable",start) }.isFailure)
+        c.createCalendarEvent("Demo","Synthetic event",start)
+        check(c.calendarRows(rules).any { it.endsWith("Synthetic event") })
+    }
+
     @Test fun localProviderViews() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("workspaceTest")=="disposable")
         val inst=InstrumentationRegistry.getInstrumentation()
@@ -19,6 +39,10 @@ class WorkspaceTest {
             verifyMode={ check(!c.snapshot().parent) },
             verifyAgenda={
                 val agenda=c.calendarRows()
+                check(c.calendarRows(org.json.JSONObject()).isEmpty())
+                val selected=org.json.JSONObject("""{"Demo":["read",false]}""")
+                check(c.calendarRows(selected)==agenda)
+                check(runCatching { c.createCalendarEvent("Demo","Blocked",java.time.LocalDateTime.now().plusDays(1)) }.isFailure)
                 check(agenda.count { it.endsWith("Busy") }==2)
                 check(agenda.any { "All day" in it && "School Holiday" in it })
                 check(agenda.any { it.endsWith("Calendar event") })

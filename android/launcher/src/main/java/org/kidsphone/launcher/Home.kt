@@ -29,6 +29,7 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
 
 class Home:ComponentActivity(){
+    internal var wallpaper by mutableIntStateOf(0)
     internal var dark by mutableStateOf(false)
     private var page by mutableStateOf("Home")
     private var state by mutableStateOf(Snapshot())
@@ -102,6 +103,7 @@ class Home:ComponentActivity(){
     }
     override fun onCreate(b:Bundle?){
         super.onCreate(b)
+        wallpaper=getSharedPreferences("appearance",0).getInt("wallpaper",0)
         dark=getSharedPreferences("appearance",0).getBoolean("dark",false)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val roles=getSystemService(RoleManager::class.java)
@@ -204,7 +206,11 @@ class Home:ComponentActivity(){
                 }
             }
             MaterialTheme(colorScheme=if(dark)darkColorScheme() else lightColorScheme(primary=Color(0xff155a51),background=Color(0xfff4f6ef))){
-                Surface(modifier=Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
+                Surface(modifier=Modifier.fillMaxSize(),color=when(wallpaper){
+                    1 -> if(dark)Color(0xff172c45) else Color(0xffe5f2ff)
+                    2 -> if(dark)Color(0xff3a2139) else Color(0xffffe8fa)
+                    else -> MaterialTheme.colorScheme.background
+                }){
                     Column(Modifier.systemBarsPadding().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement=Arrangement.spacedBy(12.dp)){
                         Text(if(state.parent)"PARENT MODE" else "KIDS PHONE",letterSpacing=2.sp)
                         Text(if(title=="Home")clock else title,fontSize=44.sp)
@@ -241,6 +247,8 @@ class Home:ComponentActivity(){
                                 if(left>0) Text("$label paused by family automation · "+((left+59999)/60000)+" min left")
                             }
                             if(!state.parent)ChildTools(state.settings)
+                            if(state.parent && checkSelfPermission(android.Manifest.permission.WRITE_CALENDAR)!=0)
+                                TextButton(onClick={if(snapshot().parent)permissions.launch(arrayOf(android.Manifest.permission.READ_CALENDAR,android.Manifest.permission.WRITE_CALENDAR))}){Text("Enable calendar writing")}
                             visible.forEach{pkg->
                                 if(!state.settings.permitsApp(pkg))return@forEach
                                 val app=packageManager.getLaunchIntentForPackage(pkg)
@@ -277,6 +285,7 @@ class Home:ComponentActivity(){
                             Text(notice)
                         }else{
                             TextButton(onClick={closeView()}){Text("Back home")}
+                            if(title=="Calendar" && !state.parent)state.settings.optJSONObject("calendarRules")?.let { EventComposer(it) }
                             if(title=="Messages" && state.texting.read && !state.texting.send)
                                 Text("Read only · Approved numbers")
                             if(title=="Messages" && state.texting.send){

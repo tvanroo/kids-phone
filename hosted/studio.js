@@ -197,7 +197,7 @@ function policyEditor(s,kind,id,policy){
       pick.onchange=()=>{reminders.disabled=pick.value==="hidden";};
       entries.push({title,pick,reminders});
     }
-    append(root,"p","The current launcher filters a read-only agenda by calendar name. Use distinct names. Write access and reminder choices are saved for later phone support.");
+    append(root,"p","Use distinct synced calendar names. Read/write allows adding events after parent setup. Editing existing events and system reminders are pending.");
     for(const [k,v] of Object.entries(value||{}))add(k,v);
     control(root,"Add calendar",()=>add());
     read=()=>{
@@ -210,7 +210,7 @@ function policyEditor(s,kind,id,policy){
       return out;
     };
   }else{
-    if(kind==="settings")append(root,"p","This preview supports launcher brightness, media volume and theme. Other preferences are saved for later phone support.");
+    if(kind==="settings")append(root,"p","The preview supports launcher brightness, media volume, theme, wallpaper and flashlight. Screen timeout requires a managed phone. Bluetooth, Wi-Fi, ringtone and alarm choices are saved for later support.");
     const items=kind==="settings"?controlNames:{all:"All approved",family:"Family contacts",parents:"Parent accounts",...Object.fromEntries(s.groups.map(g=>[g,"Group · "+g]))};
     const boxes=Object.entries(items).map(([key,label])=>[key,checkBox(root,label,value?.includes(key))]);
     if(kind==="contacts")append(root,"p","Any selected group grants access. No selections means nobody.");

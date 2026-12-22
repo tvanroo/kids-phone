@@ -146,7 +146,9 @@ class WorkspaceScenario {
             .filter { it.startsWith("Accounts:") }.toList()==listOf("Accounts: 0"))
         val declared=c.packageManager.getPackageInfo(launcher,PackageManager.GET_PERMISSIONS)
             .requestedPermissions.orEmpty()
-        check(WRITE_CALENDAR !in declared && WRITE_CONTACTS !in declared)
+        check(WRITE_CONTACTS !in declared)
+        // Calendar writes require a distinct parent opt-in in addition to a write policy.
+        check(c.packageManager.checkPermission(WRITE_CALENDAR,launcher)==PackageManager.PERMISSION_DENIED)
         verifyMode()
         ui.adoptShellPermissionIdentity(WRITE_CALENDAR,WRITE_CONTACTS,READ_CONTACTS,READ_CALENDAR)
         try { fixture() } finally { ui.dropShellPermissionIdentity() }

@@ -30,16 +30,17 @@ internal fun Context.contactRows():List<String> {
 }
 
 internal fun Context.calendarRows(rules:org.json.JSONObject?=null):List<String> {
+    val ids=rules?.let { selectedCalendars(it) }
     val now=System.currentTimeMillis()
     val columns=arrayOf(CalendarContract.Instances.BEGIN,Events.TITLE,Events.ACCESS_LEVEL,
-        Events.ALL_DAY,Events.STATUS,Events.SELF_ATTENDEE_STATUS,Events.VISIBLE,Events.CALENDAR_DISPLAY_NAME)
+        Events.ALL_DAY,Events.STATUS,Events.SELF_ATTENDEE_STATUS,Events.VISIBLE,Events.CALENDAR_DISPLAY_NAME,Events.CALENDAR_ID)
     val timed=DateFormat.getDateTimeInstance()
     // Android stores all-day dates as UTC midnight, independent of the device zone.
     val date=DateFormat.getDateInstance().apply { timeZone=TimeZone.getTimeZone("UTC") }
     return CalendarContract.Instances.query(contentResolver,columns,now,now+30L*86400000).use { c->
         buildList {
             while(c.moveToNext()) {
-                if(rules!=null && (c.isNull(7) || !rules.has(c.getString(7))))continue
+                if(ids!=null && (c.isNull(7) || ids[c.getString(7)]!=c.getLong(8)))continue
                 if(c.getInt(6)!=1 || c.getInt(4)==Events.STATUS_CANCELED ||
                     c.getInt(5)==CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED)continue
                 val start=Date(c.getLong(0))

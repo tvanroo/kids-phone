@@ -97,10 +97,45 @@ class PolicyProvider:ContentProvider(){
         }
         return true
     }
+    private var torchOff:Runnable?=null
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    @Synchronized private fun torch(c:Context,on:Boolean){
+        val manager=c.getSystemService(android.hardware.camera2.CameraManager::class.java)
+        val id=manager.cameraIdList.first {
+            val info=manager.getCameraCharacteristics(it)
+            info.get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE)==true &&
+                info.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING)==android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK
+        }
+        if(on){
+            check(!c.active())
+            val controls=c.policy().getJSONArray("childControls")
+            check((0 until controls.length()).any { controls.getString(it)=="flashlight" })
+        }
+        manager.setTorchMode(id,on)
+        torchOff?.let { mainHandler.removeCallbacks(it) }
+        torchOff=null
+        if(on){
+            val timeout=Runnable { runCatching { manager.setTorchMode(id,false) } }
+            torchOff=timeout
+            mainHandler.postDelayed(timeout,120000L)
+        }
+    }
     override fun call(method:String,arg:String?,extras:Bundle?):Bundle {
         val c=requireNotNull(context)
         c.enforceCallingPermission("org.kidsphone.POLICY","Restricted")
         check(callingPackage=="org.kidsphone.launcher")
+        if(method=="flashlight"){
+            torch(c,arg=="on")
+            return Bundle().apply { putBoolean("saved",true) }
+        }
+        if(method=="childTimeout"){
+            check(c.owner() && !c.active() && arg in setOf("30000","60000","120000"))
+            val controls=c.policy().getJSONArray("childControls")
+            check((0 until controls.length()).any { controls.getString(it)=="timeout" })
+            c.getSystemService(DevicePolicyManager::class.java).setSystemSetting(ComponentName(c,Admin::class.java),
+                Settings.System.SCREEN_OFF_TIMEOUT,requireNotNull(arg))
+            return Bundle().apply { putBoolean("saved",true) }
+        }
         if(method=="requestOptional"){
             val pkg=requireNotNull(arg)
             check(!c.active() && c.policy().optJSONObject("optionalApps")?.has(pkg)==true)

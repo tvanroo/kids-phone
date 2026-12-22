@@ -142,6 +142,9 @@ function render(s) {
 async function send(op, fields={}) {
   if (busy) return;
   busy = true;
+  const pending=[...document.querySelectorAll("button:enabled")];
+  for(const button of pending) button.disabled=true;
+  document.body.setAttribute("aria-busy","true");
   generation++;
   el("error").textContent = "";
   try {
@@ -158,7 +161,11 @@ async function send(op, fields={}) {
       "Check your username, passphrase and any code. After five failed attempts, wait five minutes." : ["child","editChild","parentContact","contact"].includes(op) ? "Check for a duplicate name or number. Use a valid email and include the country code with the phone number." :
       "Couldn’t confirm this change. Refresh to check the latest status before trying again.";
     return false;
-  } finally {busy = false;}
+  } finally {
+    for(const button of pending)button.disabled=false;
+    document.body.removeAttribute("aria-busy");
+    busy=false;
+  }
 }
 function confirmAction(title,detail,label,action) {
   el("title").textContent=title;
