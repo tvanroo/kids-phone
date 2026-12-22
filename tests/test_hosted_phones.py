@@ -50,7 +50,11 @@ def test_phone_lifecycle(tmp_path):
     with pytest.raises(ValueError):
         sync(db,second[0],first[1],wait,now)
     rid, = state["suggestions"]
-    state = admin("review",request=rid,choice="child")
+    with pytest.raises(ValueError):
+        admin("review",request=rid,choice="child",groups=["Missing"])
+    assert rid in admin("read")["suggestions"]
+    state = admin("review",request=rid,choice="child",groups=["Friends"])
+    assert state["contacts"][0]["memberships"]=={"Demo":["Friends"]}
     assert sync(db,*second,wait,now)=={"changed":True}
     assert state["contacts"][0]["child"] == "Demo"
     assert not sync(db,*first,dict(addressBook=True),now)["addressBook"]

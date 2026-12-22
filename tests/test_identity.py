@@ -77,6 +77,8 @@ def test_roles_invites_revocation_and_household_boundaries(api,role):
         api("child",session,period=b["plan"]["id"],**args)
     if role == "viewer":
         with pytest.raises(ValueError):
+            api("addGroup",session,period=a["plan"]["id"],revision=guest["revision"],name="Team")
+        with pytest.raises(ValueError):
             api("child",session,period=a["plan"]["id"],**args)
     else:
         api("child",session,period=a["plan"]["id"],**args)

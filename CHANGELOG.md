@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Create shared contact groups and choose memberships per child during approval. Preserve custom groups in hosted backups and protect existing schedules during restore.
 * Configure Private DNS and optional VPN lockdown for each child from the hosted console. Check setup status separately for each phone.
 * Warn parents when a saved network setup conflicts with the phone or current policy, even when the Android settings alone look correct.
 * Pause prepared apps in managed kids mode if a parent-applied DNS or VPN setup no longer matches. Preserve the dialer and local recovery.

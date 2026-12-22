@@ -290,12 +290,34 @@ function renderStudio(s){
     }
   }
   const contacts=el("lib-contacts");
+  append(contacts,"h2","Contact groups");
+  append(contacts,"p","Group names are shared. Choose members separately for each child. A contact can belong to more than one group.");
+  const names=append(contacts,"div","");names.className="groupNames";
+  for(const name of s.groups)append(names,"span",name);
+  if(edit && s.groups.length<32)control(contacts,"New group",()=>{
+    const root=openBuilder("New contact group","Create group",()=>{
+      const value=name.value.trim();
+      if(!value || [...s.groups,"All","Family"].some(g=>g.toLowerCase()===value.toLowerCase()))
+        throw Error("Choose a unique group name. All and Family are reserved.");
+      return send("addGroup",{name:value});
+    });
+    const name=field(root,"Group name");name.required=true;name.maxLength=32;
+    append(root,"p","Start with an empty group. Add members below, then select the group in a Contacts policy.");
+    name.focus();
+  });
   if(edit)for(const child of Object.keys(s.children)){
     const group=append(contacts,"details","");append(group,"summary","Groups for "+child);
     for(const c of s.contacts.filter(c=>!c.child||c.child===child)){
-      control(group,c.name,()=>{
+      const member=append(group,"div","");member.className="listing";
+      const info=append(member,"div","");
+      append(info,"b",c.name);
+      append(info,"div",c.number);
+      const selected=Object.hasOwn(c.memberships,child)?c.memberships[child]:[];
+      append(info,"div",selected.join(", ")||"No groups");
+      control(member,"Edit groups",()=>{
         const root=openBuilder(c.name+" · "+child,"Save groups",()=>send("groups",{child,id:c.id,groups:boxes.filter(([,b])=>b.checked).map(([g])=>g)}));
-        const boxes=s.groups.map(g=>[g,checkBox(root,g,c.memberships[child]?.includes(g))]);
+        append(root,"p",c.number+" · Changes apply only to "+child+".");
+        const boxes=s.groups.map(g=>[g,checkBox(root,g,selected.includes(g))]);
       });
     }
   }

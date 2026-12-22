@@ -32,3 +32,7 @@ main{width:min(93%,960px);margin:24px auto}nav{margin:16px 0;gap:4px}nav button{
 .policyPreview div{font-size:14px;margin-top:6px}.policyPreview small{letter-spacing:.02em}
 
 body[aria-busy=true] button:disabled{opacity:.56;cursor:progress}
+.groupNames{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.groupNames span{background:#e2eeea;color:#144942;border-radius:14px;padding:3px 10px;font-size:14px}
+#lib-contacts h2{margin-top:22px}
+#lib-contacts .listing>div{min-width:0}

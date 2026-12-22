@@ -16,6 +16,7 @@ def fixture():
     family = Household(initial("owner"))
     family.admin("owner","child",dict(name="Demo",profile="Young Kids",
                  overrides={"end":"20:30","apps":{"org.example.reader":"allow"}}))
+    family.admin("owner","directory",dict(action="group",name="Team",expectedRevision=family.state["revision"]))
     family.admin("owner","directory",dict(child="Demo",family=True,expectedRevision=family.state["revision"],
                  action="save",name="Sample",number="+1"+"2025550103"))
     phrase = secrets.token_urlsafe(24)
@@ -45,6 +46,7 @@ async def run(root):
         assert after["children"]["Demo"]["overrides"]["end"]=="20:30"
         assert after["children"]["Demo"]["overrides"]["apps"]["org.example.reader"]=="allow"
         assert after["directory"]["entries"][0]["name"]=="Sample"
+        assert "Team" in after["directory"]["groups"]
         assert not after["devices"]
         print("PASS portable settings into isolated packaged HA")
 

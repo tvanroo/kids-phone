@@ -2,6 +2,10 @@
 
 The baseline includes the current emulator and packaged integration runs. Requirement IDs refer to [implementation status](IMPLEMENTATION_STATUS.md). **Observed** means a specific behavior was seen in the indicated environment. **Partial** means the result leaves a material part of the scenario open. **Open** means no qualifying evidence is recorded here. Neither a test file nor a successful build proves runtime behavior.
 
+## Hosted contact groups and recovery
+
+Observed in local Chromium at 360, 768 and 1280 pixels. A parent created a group, used it in a contact policy and selected membership during approval. At 768 pixels a separate trial restored the downloaded archive after cancellation and showed the group, membership, contact policy and schedule with no phone paired. Service tests checked sibling isolation and rejection of restore over existing group, schedule or policy data.
+
 ## Shared Contacts with directional texting rules
 
 On an ordinary API 36 emulator, the original Agent and Launcher both failed tests for an excluded recipient. With the fix, the Agent preserved the original grant epochs and the Launcher rejected the old draft snapshot. The [SMS rehearsal](docs/family-contacts.md#isolated-checks) checked sending to Parents and receiving from Friends through the real provider. With Parents selected, Android retained an incoming synthetic text from a friend. After switching to Friends, only the new text appeared and the former recipient could no longer be selected or authorized. Restoring the base list restored its permissions. No carrier message was sent.

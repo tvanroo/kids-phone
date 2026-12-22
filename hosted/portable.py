@@ -24,7 +24,8 @@ def seal(home, phrase):
     entries = [{k:contact[k] for k in ("name","number","address","child")}
                for contact in home.get("directory",{}).get("entries",[]) if contact["id"] not in linked]
     groups = [[c["child"],c["number"],c["memberships"]] for c in studio.book(home)["entries"]]
-    raw = json.dumps({"children":children,"contacts":entries,"people":people,
+    custom_groups=[name for name in studio.book(home)["groups"] if name not in studio.book({})["groups"]]
+    raw = json.dumps({"children":children,"contacts":entries,"people":people,"customGroups":custom_groups,
                       "studio":home.get("studio"),"memberships":groups}).encode()
     require(len(raw)<=1024*1024)
     salt, nonce = secrets.token_bytes(16), secrets.token_bytes(12)
@@ -41,7 +42,10 @@ def open_settings(blob, phrase):
         raise ValueError("Invalid archive") from exc
     data = json.loads(plain)
     plan = data.pop("studio",None)
+    custom_groups=data.pop("customGroups",[])
+    require(type(custom_groups) is list and len(custom_groups)<=32)
     memberships = data.pop("memberships",[])
+    require(type(memberships) is list)
     people = data.pop("people", [])
     require(type(people) is list)
     require(set(data)=={"children","contacts"})
@@ -52,6 +56,8 @@ def open_settings(blob, phrase):
     def apply(op, args):
         engine.admin("owner",op,args)
         commands.append((op,args))
+    for group in custom_groups:
+        apply("directory",dict(action="group",name=group,expectedRevision=engine.state["revision"]))
     for child in children:
         require(set(child)=={"name","profile","overrides"} and type(child["overrides"]) is dict)
         if {"dns","vpn"} & child["overrides"].keys():
@@ -85,5 +91,6 @@ def open_settings(blob, phrase):
         for child,groups in values.items():
             require(child in engine.state["children"] and target in (None,child) and
                     type(groups) is list and set(groups)<=set(directory["groups"]))
-        lookup[target,number]["memberships"]=values
+        require((target,number) in lookup)
+        lookup.pop((target,number))["memberships"]=values
     return engine.state, commands

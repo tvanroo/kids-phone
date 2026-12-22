@@ -55,6 +55,13 @@ def request(db, tenant, data, now):
         return result
 
 
+def empty_for_restore(state):
+    home=state["home"]
+    return not (home["children"] or home["devices"] or state.get("tickets") or home.get("cards")
+                or home.get("family") or studio.book(home)!=studio.book({})
+                or home.get("studio",studio.defaults())!=studio.defaults())
+
+
 def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None):
     action = {}
     con.execute("CREATE TABLE IF NOT EXISTS homes (tenant TEXT PRIMARY KEY, state TEXT)")
@@ -119,8 +126,7 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None):
                 engine = Household(home)
                 if op == "import":
                     from .portable import open_settings
-                    require(not home["children"] and not home["devices"] and not state.get("tickets"))
-                    require(not home.get("cards") and not home.get("family"))
+                    require(empty_for_restore(state))
                     home,_ = open_settings(data["archive"],data["archivePhrase"])
                     state["home"] = home
                 elif op in ("pair","confirm","revoke"):
@@ -142,12 +148,14 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None):
                     require(type(changes.get("apps",{})) is dict)
                     overrides = {**child["overrides"],**changes}
                     engine.admin("owner","child",dict(name=data["child"],profile=child["profile"],overrides=overrides))
+                elif op == "addGroup":
+                    engine.admin("owner","directory",dict(action="group",name=data["name"],expectedRevision=home["revision"]))
                 elif op == "review":
                     item = home["suggestions"][data["request"]]
                     choice = data["choice"]
                     require(choice in ("decline","family","child"))
                     engine.admin("owner","directory",dict(**item, request=data["request"],
-                        action="decline" if choice=="decline" else "save",family=choice=="family",
+                        action="decline" if choice=="decline" else "save",family=choice=="family",groups=data.get("groups",[]),
                         expectedRevision=home["revision"]))
                 elif op in ("child","editChild","deleteChild"):
                     family.child(con, tenant, state, data)
@@ -172,7 +180,7 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None):
     rules = {child:{field:values.get("overrides",{}).get(field,home["profiles"][values["profile"]][field])
                     for field in ("apps","texting","weekdayStart","weekendStart","end","dns","vpn")}
              for child,values in home["children"].items()}
-    can_restore = not (home["children"] or home["devices"] or state.get("tickets") or home.get("cards") or home.get("family"))
+    can_restore = empty_for_restore(state)
     return dict(studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
                 controls=studio.CONTROLS,groups=studio.book(home)["groups"],canRestore=can_restore, familyCards=family.roster(home, parents), rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
                 suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,

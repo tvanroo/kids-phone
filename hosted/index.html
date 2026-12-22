@@ -50,10 +50,10 @@
 <p id="term"></p><p id="value"></p><button id="subscribe">Simulate annual subscription</button>
 <button class="quiet" id="stop">Turn off renewal</button><button class="quiet" id="cancel">Cancel subscription</button></article>
 <article><h2>Move your family settings</h2>
-<p>Export children, routines, app rules and contacts. Keep the backup passphrase separately. Devices and parent accounts must be set up again.</p>
+<p>Export children, schedules, policies, network settings, contacts and group memberships. Keep the backup passphrase separately. Devices and parent accounts must be set up again.</p>
 <label>Backup passphrase (15 characters minimum)<input id="archivePhrase" type="password" autocomplete="new-password" minlength="15" maxlength="256"></label>
 <button id="export" class="quiet">Download encrypted backup</button>
-<div id="restore"><label>Restore into this empty family<input id="archive" type="file"></label><button id="import">Restore settings</button></div></article>
+<p id="restoreHelp">Restore requires a family with no saved children, contacts, groups, policies, schedules or phone enrollments.</p><div id="restore"><label>Restore into this empty family<input id="archive" type="file"></label><button id="import">Restore settings</button></div></article>
 <h2>Simulated activity</h2><div id="history"></div>
 <details id="deleteFamily"><summary>Delete staging household</summary>
 <p>Download a backup first. This removes all family settings and signs out every parent. Simulated financial entries remain separate.</p>

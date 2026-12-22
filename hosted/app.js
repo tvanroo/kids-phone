@@ -104,6 +104,7 @@ function render(s) {
   }
   const kids = Object.keys(s.children);
   el("restore").hidden = !owner || !s.available || !s.canRestore;
+  el("restoreHelp").hidden = !owner || !s.available || s.canRestore;
   el("child").hidden = !s.available || s.role==="viewer";
   el("contact").hidden = !s.available || s.role==="viewer" || !kids.length;
   el("empty").hidden = !!kids.length || !s.available;
@@ -316,8 +317,13 @@ function familyControls(s,kids){
     const row=append(el("pending"),"article","");
     append(row,"h2",c.child+" wants to add "+c.name);
     append(row,"p",c.number+" "+c.address);
+    const groups=append(row,"details","");
+    append(groups,"summary","Choose groups for "+c.child+" (optional)");
+    append(groups,"p","Family approval shares this contact with all children. These groups apply only to "+c.child+".");
+    const boxes=s.groups.map(name=>[name,checkBox(groups,name,false)]);
     for(const [choice,label] of [["child","Approve for "+c.child],["family","Approve for family"],["decline","Decline"]])
-      control(row,label,()=>send("review",{request,choice}));
+      control(row,label,()=>send("review",{request,choice,
+        groups:choice==="decline"?[]:boxes.filter(([,box])=>box.checked).map(([name])=>name)}));
   }
   el("people").replaceChildren();
   if(s.action.qr){
