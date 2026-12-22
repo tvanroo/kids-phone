@@ -109,7 +109,10 @@ class KioskSupervisor internal constructor(
                 val now=if(wall)System.currentTimeMillis() else SystemClock.elapsedRealtime()
                 val check=operation(".RECHECK")
                 val remaining=at-now
-                if(remaining>=20000L) alarms.set(
+                // Continue narrowing the interval until the last few seconds.
+                // A cached process can stop running its Handler after an
+                // earlier check, even if it remains in the process list.
+                if(remaining>=8000L) alarms.set(
                     if(wall)AlarmManager.RTC else AlarmManager.ELAPSED_REALTIME,
                     now+remaining/2,check)
                 else alarms.cancel(check)
