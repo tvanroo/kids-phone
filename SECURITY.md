@@ -84,6 +84,8 @@ An existing parent session or locally cached allowance can outlast a server-side
 
 ## App installation trust
 
+Temporary parent access and pending unlock requests are bound to the current Agent package path and last update time. An absent or mismatched installation record fails closed, including sessions from earlier builds. The replacement receiver also closes the session and requests a return to locked Home on a managed device. A Launcher-only replacement cannot extend the original deadline. Pairing and the recovery verifier persist. Parents must request access again after updating the Agent.
+
 The [paired update workflow](docs/platform-updates.md) requires a common installed signer and a version code higher than both installed packages. Protect the build system separately. The descriptor is unsigned metadata and phone version reports are self-reported. A compromised signing identity or management agent is outside these checks.
 
 The self-hosted management agent requests Android package visibility to distinguish existing packages, including non-launchable packages, from new installations during publisher checks. This grants broad visibility. The agent looks up individual package names and reports up to 40 configured app states per phone. It does not upload a full installed-app inventory. The install permission allows the agent to submit files to Android. Review both permissions before deployment or distribution.

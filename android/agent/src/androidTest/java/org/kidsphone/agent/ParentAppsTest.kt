@@ -4,7 +4,6 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Build
-import android.os.SystemClock
 import android.provider.Settings
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
@@ -37,8 +36,15 @@ class ParentAppsTest {
             check(prefs.edit().putInt("minutes",0).commit())
             check(!c.active())
             check(c.parentAppIntent(app,installed)==null && c.parentAppIntent(missing,play)==null)
-            check(prefs.edit().putInt("minutes",1).putLong("start",SystemClock.elapsedRealtime())
-                .putInt("boot",c.boot()).commit())
+            c.session(1)
+            check(c.active())
+            check(prefs.edit().remove("sessionInstall").commit())
+            check(!c.active() && c.parentAppIntent(app,installed)==null)
+            val request=c.beginRequest()
+            check(c.pendingRequest()==request)
+            check(prefs.edit().putString("requestInstall","prior").commit())
+            check(c.pendingRequest()==null && c.beginRequest()!=request)
+            c.session(1)
             check(c.active())
             val details=checkNotNull(c.parentAppIntent(app,installed))
             check(details.action==Settings.ACTION_APPLICATION_DETAILS_SETTINGS)

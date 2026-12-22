@@ -444,7 +444,8 @@ class KioskReceiver : BroadcastReceiver() {
                 val returning=intent.action==END_SESSION || intent.action==END_SESSION+FALLBACK
                 val home=returning || intent.action==Intent.ACTION_BOOT_COMPLETED ||
                     intent.action==Intent.ACTION_MY_PACKAGE_REPLACED
-                if(intent.action==Intent.ACTION_MY_PACKAGE_REPLACED && context.active()) {
+                if(intent.action==Intent.ACTION_MY_PACKAGE_REPLACED &&
+                    context.prefs().getInt("minutes",0)>0) {
                     context.session(0)
                 } else if(returning || intent.action==Intent.ACTION_BOOT_COMPLETED) {
                     KioskSupervisor(context.applicationContext).reconcileReturn()

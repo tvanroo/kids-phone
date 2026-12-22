@@ -901,9 +901,12 @@ class PairingTest {
                         val id=requireNotNull(c.pendingRequest())
                         check(c.sync(request=id)=="Parent access granted")
                     }
-                    check(c.active() && prefs.getInt("minutes",0)==2 && c.pendingRequest()==null)
-                    check(prefs.getBoolean("recoveryPassword",false))
-                    checkpoint("upgrade",start,prefs.getLong("start",-1).toString(),
+                    check(c.pendingRequest()==null && prefs.getBoolean("recoveryPassword",false))
+                    if(start || fixture.getBoolean("beforeAgent")) {
+                        check(c.active() && prefs.getInt("minutes",0)==2)
+                        checkpoint("session",start,prefs.getLong("start",-1).toString())
+                    } else check(!c.active())
+                    checkpoint("upgrade",start,
                         *listOf("verifier","salt","id","proof","hosts").map {
                             requireNotNull(prefs.getString(it,null))
                         }.toTypedArray())

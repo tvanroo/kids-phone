@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* End parent access and invalidate pending unlock requests when the Agent changes, even before Android delivers its replacement notice. Keep the existing recovery password and phone pairing.
+
 * Review two-minute parent access requests in the hosted Family tab. Match the phone suffix, confirm a duration with your passphrase and collect the decision on the phone.
 
 * Request the managed kiosk’s backup check earlier for temporary app and schedule approvals. Keep the original expiry time and recheck permissions if Android delivers the backup early.

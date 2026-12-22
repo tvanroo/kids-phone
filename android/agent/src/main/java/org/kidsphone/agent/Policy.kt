@@ -33,13 +33,24 @@ class Admin:DeviceAdminReceiver() {
 fun Context.prefs() = getSharedPreferences("private",Context.MODE_PRIVATE)
 fun Context.owner() = getSystemService(DevicePolicyManager::class.java).isDeviceOwnerApp(packageName)
 fun Context.boot() = Settings.Global.getInt(contentResolver,Settings.Global.BOOT_COUNT,-1)
+// A replacement broadcast may arrive after the first access from the new process.
+// Bind temporary privileges to this installation, including same-version rebuilds.
+private fun Context.agentInstall():String {
+    val info=packageManager.getPackageInfo(packageName,0)
+    check(info.lastUpdateTime>0)
+    return "${info.lastUpdateTime}:$packageCodePath"
+}
+private fun Context.sameInstall(saved:String?) =
+    !saved.isNullOrEmpty() && runCatching { agentInstall()==saved }.getOrDefault(false)
+
 fun Context.active():Boolean = prefs().run {
-    parentActive(getLong("start",0), SystemClock.elapsedRealtime(),getInt("minutes",0),getInt("boot",-1),boot())
+    parentActive(getLong("start",0), SystemClock.elapsedRealtime(),getInt("minutes",0),getInt("boot",-1),boot()) &&
+        sameInstall(getString("sessionInstall",null))
 }
 fun Context.pendingRequest():String? = prefs().run {
     val id=getString("request",null) ?: return@run null
     if(parentActive(getLong("requestStart",0),SystemClock.elapsedRealtime(),2,
-            getInt("requestBoot",-1),boot())) id else null
+            getInt("requestBoot",-1),boot()) && sameInstall(getString("requestInstall",null))) id else null
 }
 
 @Synchronized fun Context.beginRequest():String {
@@ -49,7 +60,7 @@ fun Context.pendingRequest():String? = prefs().run {
     val bootId=boot()
     check(bootId>=0)
     check(prefs().edit().putString("request",id).putInt("requestBoot",bootId)
-        .putLong("requestStart",SystemClock.elapsedRealtime()).commit())
+        .putString("requestInstall",agentInstall()).putLong("requestStart",SystemClock.elapsedRealtime()).commit())
     return id
 }
 
@@ -70,6 +81,8 @@ private fun Context.saveSession(minutes:Int,offline:Boolean) {
     val elapsed=SystemClock.elapsedRealtime()
     val edit=prefs().edit().putLong("start",elapsed).putInt("boot",currentBoot).remove("returnedStart").remove("usageClosed")
         .putInt("minutes",minutes).remove("request").remove("requestStart").remove("requestBoot")
+        .remove("requestInstall")
+    if(minutes>0)edit.putString("sessionInstall",agentInstall()) else edit.remove("sessionInstall")
     if(offline)edit.remove("fails").remove("retry").remove("retryBoot").remove("retryElapsed")
     try {
         check(edit.commit())

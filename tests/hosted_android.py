@@ -366,8 +366,8 @@ async def run(db, server, ca, cold_apks=()):
                     assert path.startswith("/data/app/") and path.endswith("/base.apk")
                     digest=await adb(port,"shell","sha256sum",path)
                     assert digest.split()[0].decode()==hashlib.sha256(apk.read_bytes()).hexdigest()
-                    await step(port,stage)
-                print("PASS paired parent session and recovery verifier across updates", *order)
+                    await step(port,stage,beforeAgent=module=="launcher" and stage=="upgradeCheck")
+                print("PASS parent access closed on Agent replacement, pairing and recovery verifier retained", *order)
             else:
                 await step(port,"accept")
                 print("PASS hosted parent approval, local exit and replay rejection")

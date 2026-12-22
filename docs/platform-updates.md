@@ -79,6 +79,12 @@ KIDS_PHONE_GUARD_TEST=0 KIDS_PHONE_UPDATE_RELOCK=1 KIDS_PHONE_PAIR_TEST=1 .venv/
 
 The agent prepares the managed kiosk in an active three-minute parent session. After both package hashes change, the host checks for Android lock task mode and the resumed Kids Phone Home activity before starting another instrumentation step. The test then checks that the session was explicitly closed and both safeguards are present. It releases the managed kiosk for teardown. Discard both emulators even if a check fails. This checks the resulting state and cannot exclude a brief unprotected interval during process replacement.
 
+### Check interruption between debug replacements
+
+This lab check uses separate ADB installs to reproduce a partially updated pair. Family updates still require the approved paired installer. Use a fresh disposable KidsPair emulator on port 5586 with no accounts. Install earlier compatible debug APKs (tested with `7fdae19`), the current Agent test APK and the debug install fixture. Set the Agent as Device Owner only on this emulator. Grant exact alarm and usage access as in the [timer test](validation.md). Build both candidate debug APKs using the original signing key and leave them in the normal Gradle output directories.
+
+From the repository root, run `python3 scripts/check_managed_update.py`. The script checks that Android rejects both attempts during kids mode, then exercises a temporary parent session with Settings in front. It replaces the Launcher, checks the earlier Agent remains installed, replaces the Agent and observes locked Home before running any further instrumentation. It verifies the dialer remains permitted and releases the test kiosk. Discard the emulator regardless of outcome. This checks the resulting state. It cannot exclude a short gap during replacement or prove recovery from power loss.
+
 ### Test ordinary installation consent
 
 Use two fresh, English-language, disposable API 36 KidsPair emulators with no owner, accounts or household data. Install the same baseline apps and test APKs on both. Leave the screen unlocked. In Android settings on port 5586 allow **Kids Phone Agent** to install unknown apps for this rehearsal. Keep the ZIP and platform directory environment variables set.

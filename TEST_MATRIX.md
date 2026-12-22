@@ -8,7 +8,9 @@ Two ordinary API 36 emulators paired to separate hosted test households over iso
 
 ## In-place app replacement
 
-Two ordinary API 36 emulators started with debug APKs from `7fdae19` and a temporary two-minute parent session. The [upgrade harness](docs/hosted.md#check-both-app-update-orders) exercised both install orders. Each intermediate state retained the same session start and duration, recovery verifier and pairing. Both phones exited parent mode and received subsequent contact changes. The Launcher source was unchanged between these builds. This covers package replacement and process restart. Verify schema transitions and active kiosk continuity separately.
+Two ordinary API 36 emulators started with debug APKs from `7fdae19` and a temporary two-minute parent session. The [upgrade harness](docs/hosted.md#check-both-app-update-orders) exercised both install orders. Both orders retained the recovery verifier and pairing. The first Launcher replacement retained the original session deadline. Replacing the Agent ended parent access in both orders. Both phones received subsequent contact changes. The Launcher source was unchanged between these builds. This covers package replacement and process restart. Verify schema transitions and active kiosk continuity separately.
+
+The [managed replacement drill](docs/platform-updates.md#check-interruption-between-debug-replacements) passed on API 36. Android denied both installs while locked. During parent access the Launcher updated first, then replacing the Agent returned Settings to locked Home. Both installed hashes matched. Dialer permission and parent release passed. Continuous confinement and interrupted storage writes remain unverified.
 
 ## Android app observations
 
