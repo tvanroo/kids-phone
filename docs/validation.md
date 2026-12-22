@@ -407,9 +407,13 @@ python3 scripts/check_alarm_recovery.py --exit-test
 python3 scripts/check_alarm_recovery.py --both
 python3 scripts/check_alarm_recovery.py --both --parent
 python3 scripts/check_alarm_recovery.py --idle-period
+python3 scripts/check_alarm_recovery.py --idle-grant app
+python3 scripts/check_alarm_recovery.py --idle-grant schedule
 python3 scripts/check_alarm_recovery.py --revoke parent
 python3 scripts/check_alarm_recovery.py --revoke period
 ```
+
+Run each idle command on its own fresh disposable owner emulator. Port 5586 is the default. For a second independent KidsPair instance use `--port 5594`. The grant tests create a local pending request, apply a synthetic approval with 50 seconds remaining and launch the fixture. They check that the Agent and Launcher are absent shortly before expiry. The host checks the Android allowlist without starting the apps and requires removal while the device remains asleep in deep idle. An eight-second observation window is a test threshold, not a delivery guarantee. The separate paired test covers Home Assistant approval.
 
 These recovery tests need no Usage access. The idle case also runs independently with the fixture, Device Owner and exact alarms. Use a disposable emulator with no accounts. Allow up to two minutes away from midnight and clock changes. The fixture keeps ordinary hours open and starts a five-minute shared period at a whole minute. It ends both main processes, simulates battery use and forces deep idle. Require the test app in the locked allowlist before the cutoff and absent while still asleep afterward. The script restores power state, checks locked Home and dialer access and releases the test kiosk. Discard the emulator after any interrupted run.
 

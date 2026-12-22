@@ -141,7 +141,7 @@ Workspace shortcuts require the same active session at selection and launch. The
 
 Keep **Alarms & reminders** enabled for the Agent. [Android can stop the app and cancel its exact alarms](https://developer.android.com/develop/background-work/services/alarms) when this permission is revoked. A managed phone can remain in Settings after a parent session expires. End parent mode manually and verify locked Home before handing the phone back.
 
-The Agent schedules a separate inexact fallback. For parent sessions and shared periods it also requests a non-waking check before expiry to rebuild local timers after process loss. A sleeping phone can miss this check. Android can delay fallback delivery, particularly under power restrictions. Recheck exact access and actual lock state after changing permissions.
+The Agent schedules a separate inexact fallback. For parent sessions, shared periods and temporary app and schedule grants it also requests a non-waking check before expiry to rebuild local timers after process loss. A sleeping phone can miss this check. Android can delay fallback delivery, particularly under power restrictions. Recheck exact access and actual lock state after changing permissions.
 
 ## Repeat timeout delivery
 

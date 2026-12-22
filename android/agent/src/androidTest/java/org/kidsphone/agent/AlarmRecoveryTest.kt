@@ -28,7 +28,7 @@ class AlarmRecoveryTest {
         kiosk.report(report)
         check(!c.active() && c.alarmSettings()==null)
         when(phase) {
-            "denied","arm","parent","period" -> {
+            "denied","arm","parent","period","app","schedule" -> {
                 val exact=phase!="denied"
                 check(report.getBoolean("exactAlarms")==exact)
                 check(dpm.getLockTaskPackages(admin).isEmpty())
@@ -49,6 +49,14 @@ class AlarmRecoveryTest {
                     .put("weekdayStart","00:00").put("weekendStart","00:00")
                     .put("end",end.toLocalTime().toString())
                     .put("weekday",1440).put("weekend",1440).put("individual",0)
+                val temporary=phase=="app" || phase=="schedule"
+                if(temporary) {
+                    policy.put("end","23:59:59").put("requests",JSONObject().put(phase,
+                        JSONObject().put("enabled",true).put("minutes",1).put("expires",5)))
+                    if(phase=="app") policy.getJSONObject("apps").put(app,"ask")
+                    else policy.put("breaks",JSONArray().put(JSONObject().put("days",JSONArray((1..7).toList()))
+                        .put("start","00:00").put("end","23:59")))
+                }
                 if(phase=="period"){
                     // Keep the ordinary schedule open. Only the cached shared period removes access.
                     policy.put("end","23:59:59")
@@ -67,7 +75,30 @@ class AlarmRecoveryTest {
                     p.getLong("start",0)+60000L
                 } else {
                     c.session(0)
-                    start+java.time.Duration.between(now,end).toMillis()
+                    if(temporary) {
+                        check(!dpm.isLockTaskPermitted(app))
+                        val grant=JSONObject().put("revision",policy.getLong("revision"))
+                            .put("minutes",1).put("until",1050)
+                        val response=JSONObject().put("serverTime",1000)
+                        val issued=SystemClock.elapsedRealtime()
+                        if(phase=="app") {
+                            c.askForApp(app)
+                            val pending=requireNotNull(c.appState())
+                            check(!pending.granted)
+                            grant.put("id",pending.id).put("package",app)
+                            c.updateApp(response.put("appGrant",grant),issued)
+                            check(c.appState()?.granted==true)
+                        } else {
+                            c.askForSchedule()
+                            val pending=requireNotNull(c.scheduleState())
+                            check(!pending.granted)
+                            grant.put("id",pending.id).put("scope",pending.scope)
+                            c.updateSchedule(response.put("scheduleGrant",grant),issued)
+                            check(c.scheduleState()?.granted==true)
+                        }
+                        kiosk.reconcile()
+                        issued+50000L
+                    } else start+java.time.Duration.between(now,end).toMillis()
                 }
                 check(dpm.isLockTaskPermitted(app))
                 c.openFileOutput("timer-deadline",0).use { it.write(deadline.toString().toByteArray()) }

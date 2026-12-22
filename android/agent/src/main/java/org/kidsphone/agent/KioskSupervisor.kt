@@ -133,6 +133,7 @@ class KioskSupervisor internal constructor(
     private val sessionEnd=Deadline(73,KioskReceiver.END_SESSION,AlarmManager.ELAPSED_REALTIME_WAKEUP)
     private val appCheck=Deadline(74,KioskReceiver.BUDGET,AlarmManager.ELAPSED_REALTIME)
     private val periodChange=Deadline(75,"org.kidsphone.agent.PERIOD_CHANGE",AlarmManager.RTC_WAKEUP)
+    private val grantEnd=Deadline(76,"org.kidsphone.agent.GRANT_END",AlarmManager.ELAPSED_REALTIME_WAKEUP)
 
     private fun cancel() {
         callback?.let { timer.removeCallbacks(it) }
@@ -179,6 +180,7 @@ class KioskSupervisor internal constructor(
         budgetTimer?.let { timer.removeCallbacks(it) }
         budgetTimer=null
         appCheck.cancel()
+        grantEnd.cancel()
     }
 
     // The handler covers a running process. The elapsed alarm survives ordinary process death.
@@ -209,6 +211,11 @@ class KioskSupervisor internal constructor(
             }
             val untilException=c.attachSchedule(policy)
             val untilApp=c.attachApp(policy)
+            // A temporary exception can outlive both processes. Wake only for the
+            // earliest grant boundary, then re-evaluate any remaining exception.
+            val grantDelay=minOf(untilException,untilApp)
+            if(grantDelay==Long.MAX_VALUE) grantEnd.cancel()
+            else grantEnd.arm(SystemClock.elapsedRealtime()+grantDelay.coerceAtLeast(1L))
             val untilPause=c.attachPause(policy)
             val allowed=retained.intersect(policy.availableApps(now,schoolCheck(policy,now)))
             val untilBoundary=org.kidsphone.nextScheduleCheckMillis(policy,now)

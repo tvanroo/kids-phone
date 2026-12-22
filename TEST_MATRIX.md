@@ -8,6 +8,8 @@ On a disposable API 36 Device Owner emulator, RequestClockTest observed the mani
 
 Two isolated Home Assistant pairing runs on API 36 covered a managed phone and an ordinary phone. In the second run, a one-minute temporary app approval expired offline with the managed emulator asleep in forced deep idle. The fixture was allowed on idle entry. Android withdrew the package while retaining the dialer and lock task before wake. Locked Home returned after wake. This exercise keeps instrumentation running and places no calls.
 
+A separate API 36 owner drill stopped both processes before forced idle. The original temporary app test still had the fixture in the lock-task allowlist eight seconds after expiry. With a dedicated elapsed wake-up alarm, the host observed removal about half a second after expiry in separate app and schedule runs. Both used synthetic local approvals, checked process absence three seconds before expiry, retained the dialer and returned to locked Home. Exact alarms were enabled. These samples do not establish worst-case timing under alarm quotas or vendor battery restrictions.
+
 A disposable API 36 Device Owner emulator ran `StudioTest#ownerProtections` and `PeriodAppsTest`. The Agent observed uninstall protection being removed and reapplied, removal of user-control restrictions when changing from Background to Required, and Android suspension of an optional app excluded during School. The tests read framework state. They do not prove continuous background execution or vendor settings behavior. The dashboard tests use synthetic reports.
 
 ## Scheduled app withdrawal and reporting

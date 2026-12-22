@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Request a wake-up alarm at the next temporary app or schedule expiry so Android can remove access while the phone sleeps after both apps exit.
+
 * Close temporary app, SMS and schedule requests when the Agent observes a date or zone change. End a schedule exception when its break ends, even if the clock moves back.
 
 * Use server time and Android elapsed time for temporary texting overrides. Limit access to permissions shared by both rules when expiry is uncertain.
