@@ -117,6 +117,12 @@ def revoke_exact(action):
 def sleep_through_cutoff(deadline, revoke_action=None, overlap=False, late_revoke=False):
     second = "org.example.secondfixture"
 
+    def suspended():
+        info = adb("shell", "dumpsys", "package", APP.partition("/")[0])
+        row = re.search(r"(?m)^ +User 0:.*?\bsuspended=(true|false)\b", info)
+        require(row is not None, "Unable to verify fixture suspension")
+        return row.group(1) == "true"
+
     def permitted(package=APP.partition("/")[0]):
         tasks = adb("shell", "dumpsys", "activity", "activities")
         require("mLockTaskModeState=LOCKED" in tasks, "Kiosk lock lost")
@@ -129,7 +135,7 @@ def sleep_through_cutoff(deadline, revoke_action=None, overlap=False, late_revok
         adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
         adb("shell", "cmd", "deviceidle", "force-idle")
         require(adb("shell", "cmd", "deviceidle", "get", "deep") == "IDLE", "Idle mode unavailable")
-        require(permitted(), "App unavailable before idle cutoff")
+        require(permitted() and not suspended(), "App unavailable before idle cutoff")
         if revoke_action:
             if late_revoke:
                 time.sleep(max(0, (deadline - elapsed() - 15000) / 1000))
@@ -172,6 +178,11 @@ def sleep_through_cutoff(deadline, revoke_action=None, overlap=False, late_revok
             require(not permitted(second), "First approval returned at second deadline")
         if not late:
             require((revoke_action or delta >= -100) and delta <= 8500, "Unexpected idle withdrawal time")
+            # Lock-task removal and Android package suspension are separate calls.
+            while not suspended():
+                require(elapsed() < deadline + 8000, "Fixture left unsuspended in idle")
+                time.sleep(.1)
+            print("PASS Android package suspended before wake", flush=True)
         require("mWakefulness=Asleep" in adb("shell", "dumpsys", "power"), "Screen awake during cutoff")
         require(adb("shell", "cmd", "deviceidle", "get", "deep") == "IDLE", "Idle ended before cutoff")
         if not late:
@@ -189,6 +200,7 @@ def sleep_through_cutoff(deadline, revoke_action=None, overlap=False, late_revok
         phase("grantDenied")
         permission("allow")
     phase("verify")
+    require(not suspended(), "Fixture still suspended after kiosk release")
     print("PASS locked Home, dialer retention and fixture release")
     require(not late, "Recovered only after leaving idle")
 

@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+- Managed kiosks now suspend eligible prepared apps during pauses and while awaiting approval. Opening time or a valid approval restores access without another installation.
+
 - Fixed an idle bedtime delay on managed phones. The Agent now schedules a wake-up at the earliest shared period change, bedtime, weekly break start or configured school window start.
 
 - Fixed a delay at opening time when a recovery check replaced a sooner schedule alarm. Home now refreshes shortcuts and pause notices at local schedule changes and when it regains focus.

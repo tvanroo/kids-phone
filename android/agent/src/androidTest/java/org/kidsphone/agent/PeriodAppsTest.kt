@@ -90,6 +90,7 @@ class PeriodAppsTest {
             val opens=ZonedDateTime.now().plusSeconds(6)
             apply("allow",everyday,opens.toLocalTime().toString())
             check(!allowed() && prepared())
+            check(paused()) { "Prepared app not suspended before opening" }
             val limit=SystemClock.elapsedRealtime()+10000
             var sawPause=false
             while(!allowed() && SystemClock.elapsedRealtime()<limit){
@@ -99,7 +100,16 @@ class PeriodAppsTest {
             check(sawPause) { "Missing opening time on Home" }
             check(allowed() && !ZonedDateTime.now().isBefore(opens)) { "Opening time lost to retry" }
             while(!shown(label) && SystemClock.elapsedRealtime()<limit)Thread.sleep(100)
-            check(shown(label)) { "Home did not restore the app at opening time" }
+            check(shown(label) && !paused()) { "Home did not restore the app at opening time" }
+            // A background assignment hides the shortcut but must not inherit
+            // the foreground suspension, even outside ordinary app hours.
+            val background=school().apply {
+                getJSONObject("rows").getJSONObject("school").put("background","service")
+                getJSONObject("policies").getJSONObject("background").put("service",JSONArray().put(app))
+            }
+            apply("allow",background,"23:59")
+            check(!allowed() && !paused() && prepared())
+            check(c.policy().getJSONObject("apps").getString(app)=="hide")
             apply("allow",school())
             check(!allowed() && paused())
             check(prepared()) { "Temporary override erased the base approval" }

@@ -1,5 +1,9 @@
 # Acceptance matrix
 
+## App suspension during pauses
+
+On Android 16 Device Owner, the original opening test found the prepared fixture outside the allowlist but still unsuspended. The updated test observed suspension before opening and an unsuspended shortcut afterward. Assigning the fixture to a background role during closed hours kept it hidden and unsuspended. Run the [idle drills](docs/validation.md#timer-recovery-after-process-death) for bedtime and temporary app approval expiry. Both runs observed Android package suspension before wake, retained the dialer and cleared the suspension on release. The allowlist changed 763 ms and 687 ms after the respective deadlines. These times measure allowlist withdrawal only.
+
 ## Bedtime during sleep
 
 The original ordinary schedule left the fixture in Android’s kiosk allowlist eight seconds after bedtime in forced deep idle. Use the [bedtime and shared period drills](docs/validation.md#timer-recovery-after-process-death) on separate account-free Device Owner emulators. Confirm both app processes have exited, the fixture is allowed three seconds before cutoff and Android removes it while asleep within the eight-second observation window. Require locked Home, retained dialer access and successful release on wake. On Android 16 with exact alarms enabled, Android withdrew access 660 ms after ordinary bedtime while asleep. In the separate awake process-exit test, locked Home appeared 712 ms after bedtime. A shared period that took effect before bedtime withdrew access after 546 ms in forced idle. All three checks retained the dialer and released the test kiosk. This measures kiosk access, not background media playback.

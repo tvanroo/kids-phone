@@ -421,12 +421,15 @@ class KioskSupervisor internal constructor(
                 check(dpm.getLockTaskPackages(admin).toSet()==desired)
             }
             val protectionsOk=runCatching { c.protectRequired(if(parent)null else projection) }.isSuccess
-            // Keep local approvals for recovery, including an app that is already running.
-            val networkPaused=if(networkReady) emptySet() else ((retained+ask)-essential).filterTo(mutableSetOf()) {
-                rules.optString(it) in setOf("allow","ask")
+            // Removing lock-task access alone leaves the package unsuspended.
+            // Keep local approval so the Agent can release its own suspension
+            // at reopening. Hidden background apps must remain runnable.
+            val paused=((retained+ask)-desired).filterTo(mutableSetOf()) {
+                rules.optString(it) in setOf("allow","ask") &&
+                    (!networkReady || !c.protectedPackage(it))
             }
             val blocked=if(c.active()) emptySet() else
-                networkPaused + removed + rules.keys().asSequence().filter { rules.optString(it)=="block" }.toSet()
+                paused + removed + rules.keys().asSequence().filter { rules.optString(it)=="block" }.toSet()
             val complete=runCatching { AppBlocks(c).apply(blocked) }.getOrDefault(false)
             prefs.edit().putBoolean(BLOCK_FAILED,!complete || !protectionsOk).apply()
             // Android removes withdrawn lock-task packages. Never foreground Home over a call
