@@ -23,7 +23,17 @@ Use a fresh isolated Home Assistant installation for this preview. In the hosted
 4. Check **Contacts** and **Phone policies** for each child before pairing. Hosted parent accounts have no matching HA identity. Add verified parent numbers to **Parents** for parent-only texting. A hosted contact group called Parents keeps its existing policy references under **Imported parents** or a numbered variant.
 5. Grant other parents access and pair phones separately. Verify app and network settings on disposable devices first. Keep the source household and backup until you have checked the result.
 
-Numbered family cards become shared contacts. Cards without numbers, email addresses, pending requests, message history, account access and phone credentials stay out of the import. The preview accepts up to 100 children and 1,000 contacts and cards combined, subject to directory limits. A full group list needs one free slot if Parents must be renamed. This workflow cannot merge into an existing household or migrate in reverse.
+Numbered family cards become shared contacts. Cards without numbers, email addresses, pending requests, message history, account access and phone credentials stay out of the import. The preview accepts up to 100 children and 1,000 contacts and cards combined, subject to directory limits. A full group list needs one free slot if Parents must be renamed. Use an empty destination for either direction.
+
+## Move from Home Assistant to hosted Kids Phone
+
+1. Open Kids Phone over HTTPS as the Home Assistant owner. Under **Advanced settings**, find **Move to hosted Kids Phone**. The option appears after adding a child and completing any recovery review.
+2. Choose a unique passphrase of 15 to 256 characters, confirm it and select **Download encrypted family backup**. Keep the passphrase separate from `family.kpf`. This leaves the original phones and permissions in place.
+3. In a fresh active hosted household, open **Subscription**, select the file, enter the backup passphrase and choose **Restore settings**.
+4. Review Contacts, Messages and each child’s Everyday and scheduled assignments. Home Assistant’s parent-only audience follows the **Parents** contact group in the hosted copy. Adding a parent login does not add their number to that group.
+5. Invite the intended parents separately. Test enrollment on disposable phones before retiring the original installation.
+
+The copy includes child settings, approved numbers, contact groups and shared policies. Unnamed numbers use their number as the contact name. Supported edits to starter profiles become child overrides. Unused starter profiles, paused screen-time quotas, HA automations, requests, device credentials and login grants stay behind. Legacy texting plans and unsupported profile restrictions prevent export. Keep managing that household in Home Assistant if the dashboard reports an incompatibility.
 
 ## Choose a test build
 

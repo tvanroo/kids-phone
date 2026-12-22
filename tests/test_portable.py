@@ -143,3 +143,49 @@ def test_import_does_not_turn_hosted_groups_into_trusted_parents():
     assert eligible(blank,"local")
     blank.state["permissions"]["other"]=[]
     assert not eligible(blank,"local")
+
+
+def test_ha_return_preserves_child_audiences_without_transferring_accounts():
+    from copy import deepcopy
+    from custom_components.kids_phone.policy import Household, initial, effective
+    from custom_components.kids_phone.portable import export_family
+    from hosted.studio import change,compile_child
+    h=Household(initial("local"))
+    home=h.state
+    number="+1"+"2025550133"
+    unnamed="+1"+"2025550134"
+    for child in ("A","B"):
+        h.admin("local","child",dict(name=child,profile="Young Kids",numbers=[unnamed]))
+    h.admin("local","directory",dict(action="save",name="Coach",number=number,child="A",family=True,
+                                      groups=["Parents"],expectedRevision=home["revision"]))
+    change(home,dict(op="period",item=dict(name="School",days=[1],start="08:00",end="15:00",priority=1)))
+    period,=home["studio"]["periods"]
+    for child in ("A","B"):
+        change(home,dict(op="assign",child=child,rows={"everyday":{"contacts":"2"},
+                                                      period:{"contacts":"1","messages":"1"}}))
+    home["profiles"]["Young Kids"]["end"]="18:00"
+    home["devices"]={"private":{}}
+    home["requests"]={"private":{}}
+    before=deepcopy(home)
+    phrase=token_urlsafe(24)
+    blob=export_family(home,phrase)
+    assert home==before
+    restored,_=open_settings(blob,phrase)
+    assert not restored["requests"] and not restored["devices"] and set(restored["permissions"])=={"owner"}
+    for child in ("A","B"):
+        assert effective(restored,child)["end"]=="18:00"
+        assert effective(restored,child)["numbers"]==sorted([number,unnamed])
+        source=compile_child(home,child)
+        target=compile_child(restored,child,parent_group=False)
+        assert source["rows"]==target["rows"] and source["periods"]==target["periods"]
+        for row in source["rows"].values():
+            def audience(plan):
+                selected=plan["policies"]["contacts"][row["contacts"]]
+                return {n for n,tags in plan["tags"].items() if set(tags)&set(selected)}
+            assert audience(source)==audience(target)
+    for field in ("textPlans","restoreHold","restorePending"):
+        with pytest.raises(ValueError):
+            export_family(dict(home,**{field:{"A":{}}}),phrase)
+    home["profiles"]["Young Kids"]["offlineMinutes"]=3
+    with pytest.raises(ValueError):
+        export_family(home,phrase)

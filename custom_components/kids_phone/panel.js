@@ -2602,6 +2602,51 @@ class KidsPanel extends HTMLElement {
           const toggle=select(events,"Send request events",{off:"Off",on:"On"},d.requestEvents?"on":"off");
           btn(events,"Save event preference",()=>save("request_events",{enabled:toggle.value==="on"}));
         }
+        if(d.canExportFamily){
+          const box=block("Move to hosted Kids Phone");
+          el(box,"p","Download an encrypted copy of your children, approved contacts, schedules and supported settings. Your phones stay connected here. Parent accounts, phone pairings, requests and automations stay in Home Assistant.");
+          el(box,"small","Parent-only texting follows the Parents contact group in the copy. Use Subscription → Restore settings in an empty hosted household, then review access before pairing.");
+          if(!window.isSecureContext){
+            el(box,"p","Open Home Assistant over HTTPS to download your backup.");
+          }else{
+            const phrase=field(box,"New backup passphrase (15 or more characters)","","password");
+            const repeat=field(box,"Confirm backup passphrase","","password");
+            phrase.autocomplete=repeat.autocomplete="new-password";
+            phrase.dataset.transfer=repeat.dataset.transfer="true";
+            const status=el(box,"p");
+            status.setAttribute("role","status");
+            btn(box,"Download encrypted family backup",async()=>{
+              const size=Array.from(phrase.value).length;
+              if(size<15 || size>256 || !phrase.value.trim()){
+                status.textContent="Use 15 to 256 characters. Keep the passphrase separate from the file.";
+                return;
+              }
+              if(phrase.value!==repeat.value){
+                status.textContent="The passphrases don’t match.";
+                return;
+              }
+              const body={phrase:phrase.value,revision:d.revision};
+              phrase.value=repeat.value="";
+              status.textContent="Preparing your encrypted backup…";
+              try{
+                const result=await this.h.callApi("POST","kids_phone/export_family",body);
+                if(generation!==this.generation || document.hidden || !box.isConnected || !this.advanced)return;
+                const link=document.createElement("a");
+                if(result.unavailable){
+                  status.textContent=result.unavailable;
+                  return;
+                }
+                if(!result.archive)throw Error();
+                link.download="family.kpf";
+                link.href=URL.createObjectURL(new Blob([result.archive],{type:"application/octet-stream"}));
+                try{link.click()}finally{setTimeout(()=>URL.revokeObjectURL(link.href),1000)}
+                status.textContent="Check Downloads for family.kpf. Keep your passphrase safe.";
+              }catch{
+                status.textContent="Backup unavailable. Refresh status and check your access. Legacy texting rules, location rules and unsupported profile changes can prevent export.";
+              }
+            });
+          }
+        }
         const access=parentPanel=block("Parent permissions");
         const user=field(access,"Home Assistant user ID");
         const choices=d.rights.map(right=>{
@@ -2876,6 +2921,7 @@ class KidsPanel extends HTMLElement {
       const mode=el(tools,"button");
       mode.className="quiet";
       const view=advanced=>{
+        if(!advanced)for(const input of main.querySelectorAll("input[data-transfer]"))input.value="";
         this.advanced=advanced;this.contactsOpen=false;
         for(const tab of primary.children)tab.setAttribute("aria-pressed",String(!advanced&&tab.dataset.page==="family"));
         main.classList.toggle("simple",!advanced);

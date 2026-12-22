@@ -4,7 +4,7 @@
 
 **Hosted console** · [H1 local preview](docs/hosted.md) includes the standalone family and contact workflows and simulated billing lifecycle. H2 adds local credentials, expiring sessions, recovery, parent invitations and revocation. H3–H6 include two-emulator TLS enrollment, a read-only HA connector experiment, sandbox billing adapters, encrypted settings portability and staging household deletion. Hosted staging now supports seven policy types and shared time periods. Production identity, reliable external routing, HA policy parity, payment settlement and complete migration remain open.
 
-**Hosted migration** · The owner can [review and import a backup](DEPLOYMENT.md#import-a-hosted-family-backup) into a newly claimed HA household. Pairing and parent grants require separate setup.
+**Hosted migration** · The owner can [review and import a backup](DEPLOYMENT.md#import-a-hosted-family-backup) into a newly claimed HA household. The owner can also export supported HA settings to a fresh hosted family. Pairing and parent grants require separate setup.
 
 **Self-hosted policies** · [Phone policies](docs/family-setup.md#phone-policies-in-home-assistant) supports seven types, shared periods, per-child assignments and current revision reports. App search stays local. Test physical enforcement and background transitions separately.
 

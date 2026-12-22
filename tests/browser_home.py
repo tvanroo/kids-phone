@@ -72,7 +72,7 @@ async def exercise(root):
                         await page.get_by_text("Import a hosted family backup",exact=True).click()
                         await page.locator('input[type=file]').first.set_input_files(dict(
                             name="family.backup",mimeType="application/octet-stream",buffer=payload["archive"].encode()))
-                        phrase=page.get_by_label("Backup passphrase")
+                        phrase=page.get_by_label("Backup passphrase",exact=True)
                         await phrase.fill(payload["phrase"])
                         await page.get_by_role("button",name="Review backup").click()
                         await page.get_by_text("Your hosted Parents group",exact=False).wait_for()
@@ -83,6 +83,37 @@ async def exercise(root):
                         assert (await call("read"))["studio"]["assignments"]["Demo"]
                         assert not await phrase.count()
                         print("PASS owner reviewed and imported a hosted backup on mobile",flush=True)
+                        stage="export back to hosted"
+                        await page.get_by_role("button",name="Advanced settings",exact=True).click()
+                        password=secrets.token_urlsafe(24)
+                        export_phrase=page.get_by_label("New backup passphrase")
+                        repeat=page.get_by_label("Confirm backup passphrase")
+                        await export_phrase.fill(password)
+                        await repeat.fill("mismatch")
+                        export=page.get_by_role("button",name="Download encrypted family backup")
+                        await export.click()
+                        await page.get_by_text("The passphrases don’t match.",exact=True).wait_for()
+                        await repeat.fill(password)
+                        async with page.expect_download() as download:
+                            await export.click()
+                        backup=await download.value
+                        assert backup.suggested_filename=="family.kpf"
+                        assert not await export_phrase.input_value() and not await repeat.input_value()
+                        archive=(await backup.path()).read_text()
+                        worker=await asyncio.create_subprocess_exec(sys.executable,str(Path(__file__).with_name("migrate_home.py")),
+                            "verify-return",stdin=asyncio.subprocess.PIPE)
+                        await worker.communicate(json.dumps(dict(archive=archive,phrase=password)).encode())
+                        assert worker.returncode==0
+                        stage="unsupported restriction"
+                        saved=await call("read")
+                        await call("child",name="Demo",profile="Young Kids",expectedRevision=saved["revision"],
+                                   overrides={"offlineMinutes":3})
+                        await page.get_by_role("button",name="Refresh status",exact=True).click()
+                        await page.get_by_label("New backup passphrase").fill(password)
+                        await repeat.fill(password)
+                        await export.click()
+                        await page.get_by_text("Hosted management cannot preserve offline parent access.",exact=False).wait_for()
+                        print("PASS unsupported access setting prevented export",flush=True)
                         return
                     stage="designate a second parent"
                     await page.get_by_role("button",name="Parents",exact=True).click()

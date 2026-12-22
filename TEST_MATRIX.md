@@ -2,6 +2,10 @@
 
 The baseline includes the current emulator and packaged integration runs. Requirement IDs refer to [implementation status](IMPLEMENTATION_STATUS.md). **Observed** means a specific behavior was seen in the indicated environment. **Partial** means the result leaves a material part of the scenario open. **Open** means no qualifying evidence is recorded here. Neither a test file nor a successful build proves runtime behavior.
 
+## Home Assistant backup into hosted
+
+Observed in isolated Chromium at 375 pixels. The owner downloaded an encrypted file from the packaged HA panel. The hosted service restored that file into a new local trial and retained the scheduled contact policy, membership and message mode. A changed offline parent duration prevented export. The HTTP test rejected a guest and a stale revision. Service tests compared everyday and school audiences for siblings with different Parents membership and verified raw approved numbers were preserved.
+
 ## Hosted backup into Home Assistant
 
 Observed on an isolated packaged installation. The authenticated endpoint rejected a guest, an anonymous request, an incorrect passphrase and a repeat import. A fresh Core process retained the imported settings, memberships and owner permissions. Chromium at 375 pixels verified that preview left the household unchanged and explicit confirmation opened phone pairing. Tests checked sibling isolation, edited defaults and separation of imported group membership from trusted parents. No phone or live HA configuration was involved.

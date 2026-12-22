@@ -467,6 +467,8 @@ async def async_setup_entry(hass, entry):
                     data["restorePhones"]=restore.waiting(h.state)
                 if current.is_owner is True and portable.eligible(h,uid):
                     data["canImportFamily"]=True
+                if current.is_owner is True and portable.can_export(h,uid):
+                    data["canExportFamily"]=True
                 accounts.project(h.state, uid, data)
                 data["reportStamp"]=report_stamp(current,data["rights"],h.state,data["devices"])
                 repair.project(h.state,data,current,hass)
@@ -529,6 +531,50 @@ async def async_setup_entry(hass, entry):
             connection.send_error(msg["id"],"invalid_request","Check permissions, settings and expiration.")
 
     import_lock=asyncio.Lock()
+
+    class ExportFamily(HomeAssistantView):
+        url="/api/kids_phone/export_family"
+        name="api:kids_phone:export_family"
+        requires_auth=True
+
+        async def post(self,request):
+            user=request["hass_user"]
+            if request.content_type!="application/json" or not 0<(request.content_length or 0)<=4096:
+                return web.Response(status=400)
+            try:
+                body=await request.json()
+                if type(body) is not dict or set(body)!={"phrase","revision"} or type(body["revision"]) is not int:
+                    return web.Response(status=400)
+
+                async def snapshot():
+                    async with lock:
+                        if not await reconcile():
+                            raise StorageError
+                        current=await hass.auth.async_get_user(user.id)
+                        if (current is not user or not current.is_active or current.system_generated
+                                or current.is_owner is not True or not portable.can_export(household,current.id)):
+                            raise PermissionError
+                        if household.state["revision"]!=body["revision"]:
+                            raise ValueError
+                        return household.state
+
+                if import_lock.locked():
+                    return web.Response(status=409)
+                async with import_lock:
+                    # The store swaps state on commit. Do expensive work outside the sync lock.
+                    state=await snapshot()
+                    try:
+                        result={"archive":await hass.async_add_executor_job(portable.export_family,state,body["phrase"])}
+                    except portable.UnsupportedSettings as exc:
+                        result={"unavailable":str(exc)}
+                    await snapshot()
+                    return web.json_response(result,headers={"Cache-Control":"no-store"})
+            except PermissionError:
+                return web.Response(status=403)
+            except StorageError:
+                return web.Response(status=503)
+            except (*errors,OverflowError,RecursionError):
+                return web.Response(status=400)
 
     class ImportFamily(HomeAssistantView):
         url="/api/kids_phone/import_family"
@@ -616,6 +662,7 @@ async def async_setup_entry(hass, entry):
         sidebar_title="Kids Phone",sidebar_icon="mdi:cellphone-lock",
         module_url=f"{PanelScript.url}?v={version}")
     websocket_api.async_register_command(hass,manage)
+    hass.http.register_view(ExportFamily())
     hass.http.register_view(ImportFamily())
     hass.http.register_view(DeviceView())
     hass.data["kids_phone"]=household

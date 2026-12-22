@@ -32,6 +32,25 @@ def fixture():
     return dict(archive=seal(family.state,phrase),phrase=phrase)
 
 
+def verify_return(payload):
+    from hosted.identity import dispatch,initialize
+    with TemporaryDirectory() as folder:
+        db=Path(folder)/"fresh.sqlite"
+        initialize(db)
+        now=1800000000
+        state,key=dispatch(db,"",dict(op="register",name="destination",phrase=secrets.token_urlsafe(24)),now)
+        state,_=dispatch(db,key,dict(op="import",period=state["plan"]["id"],revision=state["revision"],
+                                    archive=payload["archive"],archivePhrase=payload["phrase"]),now)
+        plan=state["studio"]
+        period,=plan["periods"]
+        row=plan["assignments"]["Demo"][period]
+        assert plan["policies"]["contacts"][row["contacts"]]["value"]==["Team"]
+        assert row["messages"]=="1" and state["rules"]["Demo"]["end"]=="20:30"
+        assert state["contacts"][0]["memberships"]=={"Demo":["Imported parents","Team"]}
+        assert not state["phones"]
+        print("PASS encrypted HA download restored to a fresh hosted trial")
+
+
 async def request_import(hass,ca,port,payload):
     import aiohttp
     import ssl
@@ -61,6 +80,15 @@ async def request_import(hass,ca,port,payload):
         assert preview==await submit(owner,200,confirm=True)
         await submit(owner,403,confirm=True)
 
+        async def export(user,status,revision):
+            refresh=await hass.auth.async_create_refresh_token(user,client_id=origin+"/")
+            headers={"Authorization":"Bearer "+hass.auth.async_create_access_token(refresh)}
+            async with client.post(origin+"/api/kids_phone/export_family",headers=headers,
+                                   json=dict(phrase=secrets.token_urlsafe(24),revision=revision)) as response:
+                assert response.status==status
+        await export(guest,403,1)
+        await export(owner,400,1)
+
 
 async def run(root):
     # Keep staging imports outside the HA process to exercise the installed package.
@@ -77,7 +105,7 @@ async def run(root):
         assert (await call("read"))["canImportFamily"]
         await request_import(hass,ca,port,payload)
         after=await call("read")
-        assert not after.get("canImportFamily")
+        assert not after.get("canImportFamily") and after["canExportFamily"]
         assert after["directory"]["entries"][0]["memberships"]=={"Demo":["Imported parents","Team"]}
         plan=after["studio"]
         period,=plan["periods"]
@@ -112,6 +140,8 @@ if __name__=="__main__":
         if sys.stdout.isatty():
             raise ValueError("Run the migration test without arguments")
         print(json.dumps(fixture()))
+    elif sys.argv[1:]==["verify-return"]:
+        verify_return(json.load(sys.stdin))
     elif sys.argv[1:]==["restart"]:
         asyncio.run(restart(*json.load(sys.stdin)))
     else:
