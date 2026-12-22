@@ -65,7 +65,37 @@ class KioskSupervisor internal constructor(
         var callback: Runnable? = null
         var budgetTimer: Runnable? = null
         var periodTimer: Runnable? = null
+        var watchedVpn:String?=null
+        var vpnReceiver:KioskReceiver?=null
         val installTimers = mutableMapOf<String,Runnable>()
+    }
+
+    // Called under monitor. Filter at Android so unrelated package events
+    // never reach the Agent. The normal timer remains the fallback if the
+    // process sleeps, dies or cannot register the listener.
+    private fun watchVpn(pkg:String?) {
+        if(watchedVpn==pkg)return
+        val app=c.applicationContext
+        vpnReceiver?.let { runCatching { app.unregisterReceiver(it) } }
+        watchedVpn=null
+        vpnReceiver=null
+        if(pkg.isNullOrBlank())return
+        val filter=IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+            addDataSchemeSpecificPart(pkg,android.os.PatternMatcher.PATTERN_LITERAL)
+        }
+        val receiver=KioskReceiver()
+        runCatching {
+            if(android.os.Build.VERSION.SDK_INT>=33)
+                app.registerReceiver(receiver,filter,Context.RECEIVER_NOT_EXPORTED)
+            else app.registerReceiver(receiver,filter)
+            vpnReceiver=receiver
+            watchedVpn=pkg
+        }
     }
 
     private fun packages(): Set<String> {
@@ -276,6 +306,7 @@ class KioskSupervisor internal constructor(
             cancel()
             cancelBudget()
             cancelPeriod()
+            watchVpn(null)
             return@synchronized "Test restrictions released. Check the default home app."
         }
         val filter=IntentFilter(Intent.ACTION_MAIN).apply {
@@ -364,6 +395,8 @@ class KioskSupervisor internal constructor(
                     .putStringSet(REMOVED,removed).commit())
             }
             val optional=eligible((retained+ask)-essential)
+            watchVpn(if(!parent && prefs.contains("networkChange"))
+                projection.optString("vpn").takeIf { it.isNotEmpty() } else null)
             val networkReady=parent || NetworkPolicy(c).setupIntact()
             val desired=if(guarded && networkReady) essential+optional else essential
             if((!guarded || !networkReady) && !parent)checkAgain(15000L)

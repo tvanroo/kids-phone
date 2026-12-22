@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Recheck managed apps when Android reports a change to the selected VPN package. Keep scheduled checks as a fallback.
+
 * Check the selected VPN service before changing DNS. Flag unavailable providers during managed checks and retain parent rollback when the saved lockdown settings match.
 
 * Recover unfinished single-app installs after approval and close the originating parent session. Preserve the Android confirmation flow for submitted installs.

@@ -32,7 +32,7 @@ def adb(*args, timeout=10):
 
 
 def instrument(phase):
-    result = adb("shell", "am", "instrument", "-w", "-e", "class",
+    result = adb("shell", "am", "instrument", "-w", "-r", "-e", "class",
                  "org.kidsphone.agent.OutageTest", "-e", "outage", "disposable",
                  "-e", "outagePhase", phase,
                  "org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner",
@@ -41,6 +41,13 @@ def instrument(phase):
         frame = re.search(r"OutageTest[.]kt:([0-9]{1,4})[)]", result)
         location = f" at OutageTest.kt line {frame[1]}" if frame else ""
         raise SystemExit(f"Outage {phase} failed{location}. Discard the disposable emulator.")
+
+    if phase == "managed":
+        for name in ("suspendMs", "restoreMs"):
+            observed = re.findall(rf"^INSTRUMENTATION_STATUS: {name}=([0-9]+)\s*$", result, re.M)
+            if len(observed) != 1 or int(observed[0]) > 12000:
+                raise SystemExit(f"Missing or late managed VPN observation {name}")
+            print(name, int(observed[0]))
 
 
 def check_target():

@@ -89,11 +89,14 @@ class OutageTest {
             val dpm=c.getSystemService(DevicePolicyManager::class.java)
             val app="org.example.kidsfixture"
             fun available()=dpm.isLockTaskPermitted(app) && !c.packageManager.isPackageSuspended(app)
-            fun awaitCondition(seconds:Int,condition:()->Boolean) {
-                val end=android.os.SystemClock.elapsedRealtime()+seconds*1000L
+            fun awaitCondition(start:Long,label:String,condition:()->Boolean) {
+                val end=start+12000L
                 while(!condition() && android.os.SystemClock.elapsedRealtime()<end)Thread.sleep(200)
-                check(condition())
-                check(!c.active())
+                val elapsed=android.os.SystemClock.elapsedRealtime()-start
+                check(condition() && elapsed<=12000L && !c.active())
+                InstrumentationRegistry.getInstrumentation().sendStatus(2,android.os.Bundle().apply {
+                    putLong(label,elapsed)
+                })
             }
             try {
                 if(managed) {
@@ -101,6 +104,7 @@ class OutageTest {
                     c.session(0)
                     check(available())
                 }
+                val disabledAt=android.os.SystemClock.elapsedRealtime()
                 change(false,availability=true)
                 val report=JSONObject()
                 network.report(report)
@@ -111,12 +115,13 @@ class OutageTest {
                 agentConnection()
                 if(managed) {
                     // Only observe here. Calling reconcile would mask a missed timer.
-                    awaitCondition(85) { !dpm.isLockTaskPermitted(app) && c.packageManager.isPackageSuspended(app) }
+                    awaitCondition(disabledAt,"suspendMs") { !dpm.isLockTaskPermitted(app) && c.packageManager.isPackageSuspended(app) }
                     val dialer=c.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage
                     check(dpm.getLockTaskPackages(ComponentName(c,Admin::class.java)).toSet()==
                         setOf(c.packageName,"org.kidsphone.launcher",dialer))
+                    val enabledAt=android.os.SystemClock.elapsedRealtime()
                     change(true,availability=true)
-                    awaitCondition(40) { network.setupIntact() && available() }
+                    awaitCondition(enabledAt,"restoreMs") { network.setupIntact() && available() }
                 } else check(network.release().startsWith("Automatic DNS restored"))
             } finally {
                 try { change(true,availability=true) } finally {
