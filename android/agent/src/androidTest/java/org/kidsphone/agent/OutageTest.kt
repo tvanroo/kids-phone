@@ -134,10 +134,24 @@ class OutageTest {
         }
     }
 
-    private fun agentConnection() {
+    private fun agentConnection(afterBoot:Boolean=false) {
         val endpoint=InetSocketAddress(java.net.InetAddress.getByAddress(byteArrayOf(10, 0, 2, 2)),18468)
         DatagramSocket().use {
-            it.connect(endpoint)
+            // BOOT_COMPLETED can precede the first route. Only retry a
+            // missing route before sending anything. Never retry a denied
+            // connection, a dropped packet or an unexpected response.
+            val until=android.os.SystemClock.elapsedRealtime()+15000L
+            while(true) {
+                try {
+                    it.connect(endpoint)
+                    break
+                } catch(failure:java.net.SocketException) {
+                    val errno=(failure.cause as? android.system.ErrnoException)?.errno
+                    if(!afterBoot || errno!=android.system.OsConstants.ENETUNREACH ||
+                        android.os.SystemClock.elapsedRealtime()>=until)throw failure
+                    Thread.sleep(250)
+                }
+            }
             it.soTimeout=2000
             it.send(DatagramPacket(byteArrayOf(65),1))
             val response=DatagramPacket(ByteArray(2),2)
@@ -180,7 +194,8 @@ class OutageTest {
         if(phase=="resume"){
             // Inspect traffic before reopening any parent session or applying any policy.
             check(!c.active() && network.setupIntact() && c.prefs().contains("networkChange"))
-            agentConnection()
+            agentConnection(afterBoot=true)
+            check(network.setupIntact() && !c.active())
             check(probe(c)==2) { "Lockdown missing after reboot" }
             c.session(3)
             try {
