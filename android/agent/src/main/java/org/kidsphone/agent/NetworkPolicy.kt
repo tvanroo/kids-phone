@@ -27,6 +27,18 @@ class NetworkPolicy(private val context: Context) {
         }
     }
 
+    // Only a local parent setup opts into enforcement. A downloaded policy alone
+    // must never take over a phone's network. Never rewrite a conflicting provider.
+    internal fun setupIntact():Boolean = runCatching {
+        val raw=prefs.getString(journal,null) ?: return true
+        val change=JSONObject(raw)
+        val desired=context.policy()
+        val host=change.getString("dns")
+        val vpn=change.getString("vpn")
+        host==desired.getString("dns") && vpn==desired.optString("vpn") &&
+            dnsMatches(host) && (if(vpn.isEmpty())manager.getAlwaysOnVpnPackage(admin)==null else vpnMatches(vpn))
+    }.getOrDefault(false)
+
     private fun dnsMatches(host:String) =
         host.isNotEmpty() && manager.getGlobalPrivateDnsMode(admin) == DevicePolicyManager.PRIVATE_DNS_MODE_PROVIDER_HOSTNAME &&
             manager.getGlobalPrivateDnsHost(admin) == host &&

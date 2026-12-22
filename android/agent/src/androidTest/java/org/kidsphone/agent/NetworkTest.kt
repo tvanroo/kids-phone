@@ -40,13 +40,23 @@ class NetworkTest {
             check(outcome.startsWith("Network settings verified"))
             val report=JSONObject()
             network.report(report)
+            check(network.setupIntact())
             check(report.getBoolean("dns") && !report.getBoolean("vpn"))
             check(report.getBoolean("networkJournal") && !report.getBoolean("vpnConfigured"))
+            try {
+                val next=JSONObject(p.toString()).put("vpn","org.kidsphone.agent.test")
+                check(c.prefs().edit().putString("policy",next.toString()).commit())
+                check(!network.setupIntact())
+            } finally {
+                check(c.prefs().edit().putString("policy",p.toString()).commit())
+            }
+            check(network.setupIntact())
             // Simulate a mismatch in the local fixture without touching a second provider.
             val saved=requireNotNull(c.prefs().getString("networkChange",null))
             try {
                 val other=JSONObject(saved).put("dns","example.invalid")
                 check(c.prefs().edit().putString("networkChange",other.toString()).commit())
+                check(!network.setupIntact())
                 check(network.release().startsWith("Network settings changed"))
                 check(c.prefs().contains("networkChange"))
                 val after=JSONObject()

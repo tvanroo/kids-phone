@@ -3,6 +3,7 @@ import argparse
 import socketserver
 import subprocess
 import threading
+import time
 
 
 class Loopback(socketserver.TCPServer):
@@ -29,37 +30,71 @@ def adb(*args, timeout=10):
                                    timeout=timeout, text=True)
 
 
-def main():
+def instrument(phase):
+    result = adb("shell", "am", "instrument", "-w", "-e", "class",
+                 "org.kidsphone.agent.OutageTest", "-e", "outage", "disposable",
+                 "-e", "outagePhase", phase,
+                 "org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner",
+                 timeout=150)
+    if "OK (1 test)" not in result:
+        raise SystemExit(f"Outage {phase} failed. Discard the disposable emulator.")
+
+
+def check_target():
+    if adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
+        raise SystemExit("Expected an Android emulator")
     if adb("emu", "avd", "name").splitlines()[0] != "KidsPair":
         raise SystemExit("Expected disposable KidsPair emulator")
     accounts = adb("shell", "dumpsys", "account").splitlines()
     if [line.strip() for line in accounts if line.strip().startswith("Accounts:")] != ["Accounts: 0"]:
         raise SystemExit("Expected no accounts")
+
+
+def main(reboot):
+    check_target()
     address = ("127.0.0.1", 18468)
     with Loopback(address, Marker) as server, socketserver.UDPServer(address, DatagramMarker) as udp:
         udp.packets = []
         threading.Thread(target=udp.serve_forever, daemon=True).start()
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            result = adb("shell", "am", "instrument", "-w", "-e", "class",
-                       "org.kidsphone.agent.OutageTest", "-e", "outage", "disposable",
-                       "org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner",
-                       timeout=150)
-            if "OK (1 test)" not in result:
-                raise SystemExit("Outage instrumentation failed. Review the isolated test runner locally.")
+            if reboot:
+                before = adb("shell", "cat", "/proc/sys/kernel/random/boot_id").strip()
+                instrument("prepare")
+                check_target()
+                if not before or adb("shell", "cat", "/proc/sys/kernel/random/boot_id").strip() != before:
+                    raise SystemExit("Test emulator changed before reboot")
+                adb("reboot")
+                time.sleep(4)
+                for _ in range(90):
+                    adb("wait-for-device", timeout=90)
+                    if (adb("shell", "getprop", "sys.boot_completed").strip() == "1"
+                            and adb("shell", "cat", "/proc/sys/kernel/random/boot_id").strip() != before):
+                        break
+                    time.sleep(1)
+                else:
+                    raise SystemExit("Emulator did not complete a fresh boot")
+                check_target()
+                instrument("resume")
+            else:
+                instrument("single")
         finally:
             server.shutdown()
             udp.shutdown()
-        # Both UIDs before and after, plus three agent connections during the outage.
-        if server.connections != 7:
+        # Both UIDs before and after, three Agent probes during lockdown and one more after boot.
+        if server.connections != (8 if reboot else 7):
             raise SystemExit("Unexpected connection count at the local endpoint")
-        if udp.packets != [b"A", b"B", b"A", b"A", b"A", b"A", b"B"]:
+        if udp.packets != [b"A", b"B"] + [b"A"] * (5 if reboot else 4) + [b"B"]:
             raise SystemExit("Unexpected datagram sequence at the local endpoint")
+    if reboot:
+        print("PASS lockdown persisted across emulator restart")
     print("PASS ordinary and management TCP and UDP before, during and after VPN outage")
 
 
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",type=int,choices=(5586,5588,5590),default=5590)
-    SERIAL=f"emulator-{parser.parse_args().port}"
-    main()
+    parser.add_argument("--reboot", action="store_true", help="Reboot the disposable emulator during lockdown")
+    args=parser.parse_args()
+    SERIAL=f"emulator-{args.port}"
+    main(args.reboot)

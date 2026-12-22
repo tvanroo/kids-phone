@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Pause prepared apps in managed kids mode if a parent-applied DNS or VPN setup no longer matches. Preserve the dialer and local recovery.
 * Apply shared Contacts selections to both directions of existing texting rules and discard open drafts when the selection changes.
 * Restore inherited apps after temporary Required overrides. Suspend eligible apps removed from all lists in managed kids mode.
 * Keep a fallback alarm for managed deadlines when Android removes exact alarms. Recheck awake phones before parent expiry and shared period changes.

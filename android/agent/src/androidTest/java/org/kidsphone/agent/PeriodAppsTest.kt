@@ -52,6 +52,28 @@ class PeriodAppsTest {
             kiosk.configure(true)
             c.session(0)
             check(allowed() && !paused() && prepared())
+            // Simulate a lost strict DNS setting after a parent previously applied it.
+            val network=JSONObject().put("dns","family.cloudflare-dns.com").put("vpn","")
+            val original=JSONObject(prefs.getString("policy",null)!!)
+            original.put("dns",network.getString("dns")).put("vpn","")
+            check(dpm.getGlobalPrivateDnsMode(admin)==DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC)
+            check(prefs.edit().putString("policy",original.toString()).putString("networkChange",network.toString()).commit())
+            try {
+                kiosk.reconcile()
+                check(!allowed() && paused() && prepared()) { "Network drift left a prepared app available" }
+                val dialer=c.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage
+                check(dpm.getLockTaskPackages(admin).toSet()==setOf(c.packageName,"org.kidsphone.launcher",dialer))
+                c.session(1)
+                check(!paused() && kiosk.warning()?.contains("network settings")==true)
+                c.session(0)
+                check(!allowed() && paused())
+                c.session(1)
+                check(NetworkPolicy(c).release().startsWith("Automatic DNS restored"))
+                c.session(0)
+                check(allowed() && !paused() && prepared())
+            } finally {
+                check(prefs.edit().remove("networkChange").commit())
+            }
             apply("allow",school())
             check(!allowed() && paused())
             check(prepared()) { "Temporary override erased the base approval" }

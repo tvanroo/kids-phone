@@ -321,8 +321,9 @@ class KioskSupervisor internal constructor(
                     .putStringSet(REMOVED,removed).commit())
             }
             val optional=eligible((retained+ask)-essential)
-            val desired=if(guarded) essential+optional else essential
-            if(!guarded && !parent)checkAgain(15000L)
+            val networkReady=parent || NetworkPolicy(c).setupIntact()
+            val desired=if(guarded && networkReady) essential+optional else essential
+            if((!guarded || !networkReady) && !parent)checkAgain(15000L)
             val actual = dpm.getLockTaskPackages(admin).toSet()
             if (actual != desired) {
                 dpm.setLockTaskPackages(admin,desired.toTypedArray())
@@ -330,8 +331,12 @@ class KioskSupervisor internal constructor(
             }
             if(!parent && prefs.contains("studio") && optional.isEmpty())checkAgain(15000L)
             val protectionsOk=runCatching { c.protectRequired(if(parent)null else projection) }.isSuccess
+            // Keep local approvals for recovery, including an app that is already running.
+            val networkPaused=if(networkReady) emptySet() else ((retained+ask)-essential).filterTo(mutableSetOf()) {
+                rules.optString(it) in setOf("allow","ask")
+            }
             val blocked=if(c.active()) emptySet() else
-                removed + rules.keys().asSequence().filter { rules.optString(it)=="block" }.toSet()
+                networkPaused + removed + rules.keys().asSequence().filter { rules.optString(it)=="block" }.toSet()
             val complete=runCatching { AppBlocks(c).apply(blocked) }.getOrDefault(false)
             prefs.edit().putBoolean(BLOCK_FAILED,!complete || !protectionsOk).apply()
             // Android removes withdrawn lock-task packages. Never foreground Home over a call
@@ -366,6 +371,7 @@ class KioskSupervisor internal constructor(
     fun warning(): String? = when {
         !prefs.getBoolean(ENABLED,false) -> null
         prefs.getBoolean(FAILED,false) -> "Kiosk update failed. Check launcher, owner and dialer."
+        !NetworkPolicy(c).setupIntact() -> "Check network settings. Kids apps pause until the saved DNS and VPN setup matches again or a parent restores network settings."
         prefs.getBoolean(GUARD_FAILED,false) -> "Kiosk protections incomplete. Optional apps are paused. Verify the Android restrictions before handoff."
         prefs.getBoolean(BLOCK_FAILED,false) -> "Some app blocks could not be applied or restored. Check app status after sync."
         prefs.getBoolean(LOST,false) -> "Kiosk lock was interrupted. Keep the phone with a parent and review the restrictions."

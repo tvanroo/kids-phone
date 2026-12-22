@@ -80,6 +80,25 @@ class OutageTest {
         val vpn="org.kidsphone.agent.test"
         val p=JSONObject().put("dns",host).put("vpn",vpn)
         check(c.prefs().edit().putString("policy",p.toString()).commit())
+        val phase=InstrumentationRegistry.getArguments().getString("outagePhase","single")
+        check(phase in setOf("single","prepare","resume"))
+        if(phase=="resume"){
+            // Inspect traffic before reopening any parent session or applying any policy.
+            check(!c.active() && network.setupIntact() && c.prefs().contains("networkChange"))
+            agentConnection()
+            check(probe(c)==2) { "Lockdown missing after reboot" }
+            c.session(3)
+            try {
+                check(network.release().startsWith("Automatic DNS restored"))
+            } finally { c.session(0) }
+            check(dpm.getAlwaysOnVpnPackage(admin)==null)
+            check(dpm.getGlobalPrivateDnsMode(admin)==DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC)
+            Thread.sleep(1500)
+            agentConnection()
+            check(probe(c)==1)
+            return
+        }
+        var keepForBoot=false
         c.session(3)
         try {
             if(c.prefs().contains("networkChange"))network.release()
@@ -91,6 +110,7 @@ class OutageTest {
             check(outcome.startsWith("Network settings verified")) { outcome }
             val report=JSONObject()
             network.report(report)
+            check(network.setupIntact())
             check(report.getBoolean("vpnConfigured") && report.getBoolean("networkJournal"))
             check(report.getBoolean("vpn") && report.getBoolean("dns"))
             // A conflicting DNS setting must not cause VPN lockdown to be released first.
@@ -98,6 +118,7 @@ class OutageTest {
             try {
                 val other=JSONObject(saved).put("dns","example.invalid")
                 check(c.prefs().edit().putString("networkChange",other.toString()).commit())
+                check(!network.setupIntact())
                 check(network.release().startsWith("Network settings changed"))
                 val unchanged=JSONObject()
                 network.report(unchanged)
@@ -108,11 +129,13 @@ class OutageTest {
                 agentConnection()
                 check(probe(c)==2) { "Ordinary connection not confirmed blocked" }
             }
+            keepForBoot=phase=="prepare"
         } finally {
             try {
-                if(c.prefs().contains("networkChange"))network.release()
+                if(!keepForBoot && c.prefs().contains("networkChange"))network.release()
             } finally { c.session(0) }
         }
+        if(keepForBoot)return
         check(dpm.getAlwaysOnVpnPackage(admin)==null)
         check(dpm.getGlobalPrivateDnsMode(admin)==DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC)
         Thread.sleep(1500)
