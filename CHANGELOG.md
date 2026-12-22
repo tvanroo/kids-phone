@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Test recovery PIN interruption and automatic kiosk return with Android screen lock enabled, including parent access expiring in forced idle.
+
 * Recheck pending APK and paired update prompts at the earlier of parent session expiry and approval expiry. Tell parents how to dismiss stale Android prompts.
 
 * Recover abandoned paired updates on Agent startup. Discard uncommitted installer sessions and cached APKs, and end the parent session that initiated the interrupted update.

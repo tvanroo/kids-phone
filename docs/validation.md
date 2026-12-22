@@ -603,6 +603,27 @@ Require one passing test, `org.kidsphone.launcher/.Home` resumed and `mLockTaskM
 
 The test presses Parent access from Home, populates the PIN inside the agent process and puts the display to sleep. It checks that wake leaves the entry empty and the kiosk locked. It simulates focus loss during verification and requires a charged retry with no parent session. A successful retry must open a three-minute session, release lock task and expose Return to kids mode without navigation through the stock launcher. Pressing that button must restore locked Home with Phone and Parent access visible and the dialer still eligible. No phone call is placed. The test does not exercise a vendor keyboard, a secure device credential or automatic expiry.
 
+### Secure Android screen lock during parent access
+
+Use **only** a fresh, read-only, disposable KidsPair emulator with snapshots disabled. The test sets a random Android screen credential on the emulator and discards it. Never run this on a phone or a persistent AVD. Start with the managed PIN setup above, no screen credential, a dismissed lock screen, no accounts and empty Agent data. Enable Alarms & reminders for the Agent for the timeout variants. Use a fresh emulator for each mode.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e managedPin yes -e secureScreen idle \
+  -e class org.kidsphone.agent.ManagedPinTest \
+  org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+python3 scripts/check_locked_home.py 5586
+```
+
+Use the actual disposable emulator port for the second command. Require `OK (1 test)` and the four locked Home observations. Discard the emulator even after failure. The short-lived screen credential and the separate Kids Phone PIN stay inside the emulator. Only the instrumentation package contains this setup code.
+
+| Value for `secureScreen` | Required observations |
+| --- | --- |
+| `yes` | Secure keyguard locks with a populated recovery field. Submission while locked is refused. Unlocking Android leaves an empty field and the kiosk active. An interrupted verification charges one retry. The correct PIN opens parent access and manual return restores locked Home. |
+| `expiry` | After the same interruption checks, the test opens Settings in a one-minute parent session and locks Android. Both system and activity guards and lock task must be active before wake. Unlocking Android returns to Home with the dialer permitted. |
+| `idle` | As for expiry, with simulated battery unplug and Android deep idle observed before and after the deadline. The test restores battery reporting and exits forced idle before wake. |
+
+These observations do not cover vendor keyboards, a real incoming call, first unlock after a cold boot or every screen frame between samples.
+
 ### Managed recovery observations
 
 Android 12 and 16 passed the managed offline unlock test. Before the launcher change, the Android 12 emulator exposed its stock launcher after successful release and lacked a direct return button. The updated build passed the immediate return check with locked Home observed independently after instrumentation exited. The Android 12 run also passed with a clean build of `a696bde`.

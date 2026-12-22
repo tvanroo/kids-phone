@@ -12,6 +12,10 @@ Two ordinary API 36 emulators started with debug APKs from `7fdae19` and a tempo
 
 The [managed replacement drill](docs/platform-updates.md#check-interruption-between-debug-replacements) passed on API 36. Android denied both installs while locked. During parent access the Launcher updated first, then replacing the Agent returned Settings to locked Home. Both installed hashes matched. Dialer permission and parent release passed. Continuous confinement and interrupted storage writes remain unverified.
 
+## Managed PIN with Android screen lock
+
+Android 12 and 16 disposable Device Owner emulators passed the [secure screen lock exercise](docs/validation.md#secure-android-screen-lock-during-parent-access). The Agent cleared entered text on sleep and refused verification under the secure keyguard. Unlocking Android alone retained kids mode. Both manual return and automatic expiry with Settings in front passed. With exact alarms enabled, the screen-off and forced idle runs observed the system and activity restrictions and locked task before wake. The dialer stayed permitted. Four subsequent host samples saw locked Home without an Agent or Launcher crash in the crash buffer. These are sampled emulator results. Cold boot before first unlock, simultaneous app replacement and vendor power management remain separate checks.
+
 ## Android installer consent
 
 On Android 16 two ordinary emulators ran the [installer consent exercise](docs/platform-updates.md#leave-consent-open-through-expiry-and-reboot). The system installer left its Install and Update buttons visible after each one-minute parent session expired. Both expired installer sessions were absent before the test tapped the stale buttons. The fixture stayed absent and the original pair stayed installed. With a fresh approval Android reported a committed paired session with two children. Reboot between the two prompts cleared the sessions without changing either installed file. A new approval then installed version 2 on just the selected device. The managed regression test separately installed a requested fixture and recovered from two pre-commit interruptions.

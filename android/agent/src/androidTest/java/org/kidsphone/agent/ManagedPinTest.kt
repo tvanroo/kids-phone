@@ -1,7 +1,9 @@
 package org.kidsphone.agent
 
 import android.app.ActivityManager
+import android.app.KeyguardManager
 import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
@@ -156,6 +158,99 @@ class ManagedPinTest {
         check(KioskSupervisor(c).warning()==null)
     }
 
+    private val keyguard=c.getSystemService(KeyguardManager::class.java)
+    private val policy=c.getSystemService(DevicePolicyManager::class.java)
+
+    // Disposable test ONLY. Never change an existing Android credential.
+    private fun setupScreenLock():String {
+        check(!keyguard.isDeviceSecure && !keyguard.isKeyguardLocked)
+        val admin=ComponentName(c,Admin::class.java)
+        val random=SecureRandom()
+        val token=ByteArray(32).also { random.nextBytes(it) }
+        val digits=(10000000+random.nextInt(90000000)).toString()
+        check(!policy.isResetPasswordTokenActive(admin))
+        var created=false
+        try {
+            created=policy.setResetPasswordToken(admin,token)
+            check(created)
+            check(policy.isResetPasswordTokenActive(admin))
+            check(policy.resetPasswordWithToken(admin,digits,token,0))
+        } finally {
+            token.fill(0)
+            if(created)check(policy.clearResetPasswordToken(admin))
+        }
+        await("secure screen lock") { keyguard.isDeviceSecure }
+        return digits
+    }
+
+    private fun unlockScreen(digits:String) {
+        check(keyguard.isDeviceSecure && keyguard.isDeviceLocked)
+        shell("wm dismiss-keyguard")
+        val ui="com.android.systemui"
+        await("system PIN pad") {
+            keyguard.isDeviceLocked && nodes().count { it.packageName==ui &&
+                it.text?.toString()?.matches(Regex("[0-9]"))==true }>=10
+        }
+        for(digit in digits) {
+            check(keyguard.isDeviceLocked)
+            await("system keypad input") {
+                check(keyguard.isDeviceLocked)
+                button(ui,digit.toString())?.performAction(AccessibilityNodeInfo.ACTION_CLICK)==true
+            }
+        }
+        if(keyguard.isDeviceLocked) {
+            val enter=nodes().firstOrNull { it.packageName==ui && it.viewIdResourceName?.endsWith("/key_enter")==true }
+            if(enter==null) shell("input keyevent KEYCODE_ENTER")
+            else check(enter.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        }
+        await("Android unlocked") { !keyguard.isDeviceLocked && !keyguard.isKeyguardLocked }
+    }
+
+    private fun expireBehindLock(digits:String,idle:Boolean) {
+        val power=c.getSystemService(PowerManager::class.java)
+        val end=c.prefs().getLong("start",-1)+60000L
+        check(c.active() && !locked() && KioskSupervisor(c).exactAccess())
+        // Android 12 may still be returning from KioskBase when lock task ends.
+        await("parent controls") { button(c.packageName,"Return to kids mode")!=null }
+        shell("am start -W -a android.settings.SETTINGS")
+        await("parent Settings") {
+            shell("dumpsys window").lineSequence().any { "mCurrentFocus" in it && "com.android.settings/" in it }
+        }
+        check(c.active() && end-SystemClock.elapsedRealtime()>30000L)
+        shell("input keyevent KEYCODE_SLEEP")
+        await("parent screen locked") { !power.isInteractive && keyguard.isDeviceLocked }
+        check(c.active() && !locked())
+        try {
+            if(idle) {
+                shell("dumpsys battery unplug")
+                shell("cmd deviceidle force-idle")
+                check(shell("cmd deviceidle get deep")=="IDLE" && c.active())
+            }
+            SystemClock.sleep((end+3000-SystemClock.elapsedRealtime()).coerceAtLeast(0))
+            if(idle)check(shell("cmd deviceidle get deep")=="IDLE")
+            check(!power.isInteractive && keyguard.isDeviceLocked && !c.active())
+            val guards=KioskGuards(c)
+            check(guards.systemGuard() && guards.activityGuard())
+            check(locked())
+        } finally {
+            if(idle) {
+                shell("cmd deviceidle unforce")
+                shell("dumpsys battery reset")
+            }
+        }
+        shell("input keyevent KEYCODE_WAKEUP")
+        await("wake after expiry") { power.isInteractive && keyguard.isKeyguardLocked }
+        check(keyguard.isDeviceLocked && locked())
+        unlockScreen(digits)
+        await("locked Home after Android unlock") {
+            check(locked() && !c.active())
+            val window=inst.uiAutomation.rootInActiveWindow?.packageName?.toString()
+            check(window!="com.android.settings")
+            window==launcher
+        }
+        verifyHome()
+    }
+
     @Test fun interruptedUnlockAndReturn() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("managedPin")=="yes")
         check(Build.MODEL.contains("sdk") && shell("getprop ro.kernel.qemu")=="1")
@@ -163,12 +258,19 @@ class ManagedPinTest {
         check(shell("dumpsys account").lineSequence().map { it.trim() }
             .filter { it.startsWith("Accounts:") }.toList()==listOf("Accounts: 0"))
         check(c.owner() && c.prefs().all.isEmpty() && !c.active())
+        val screenMode=InstrumentationRegistry.getArguments().getString("secureScreen")
+        check(screenMode==null || screenMode in setOf("yes","expiry","idle"))
+        val expire=screenMode=="expiry" || screenMode=="idle"
+        val secure=screenMode=="yes" || expire
+        val screenCode=if(secure)setupScreenLock() else null
         val code=(10000000+SecureRandom().nextInt(90000000)).toString()
+        check(code!=screenCode)
         c.preparePin(code,code).finish()
         val edit=InstrumentationRegistry.getArguments().getString("workspaceParent")=="yes"
         val inbox=InstrumentationRegistry.getArguments().getString("smsParent")=="yes"
         check(!edit || !inbox)
-        val minutes=if(edit || inbox)1 else 3
+        check(!expire || (!edit && !inbox))
+        val minutes=if(edit || inbox || expire)1 else 3
         c.applyPolicy(JSONObject().put("schema",1).put("revision",1)
             .put("numbers",JSONArray()).put("offlineMinutes",minutes))
         val kiosk=KioskSupervisor(c)
@@ -177,6 +279,11 @@ class ManagedPinTest {
         c.session(0)
         verifyHome()
 
+        await("Home focus") {
+            shell("dumpsys window").lineSequence().any {
+                "mCurrentFocus" in it && "$launcher/" in it && ".Home}" in it
+            } && button(launcher,"Parent access")!=null
+        }
         val monitor=inst.addMonitor(Main::class.java.name,null,false)
         val activity=try {
             click(launcher,"Parent access")
@@ -194,12 +301,24 @@ class ManagedPinTest {
         val power=c.getSystemService(PowerManager::class.java)
         try {
             shell("input keyevent KEYCODE_SLEEP")
+            if(secure)await("device locked") { keyguard.isDeviceLocked }
             await("screen off") { !power.isInteractive && !resumed() }
             inst.runOnMainSync { check(activity.pin.isEmpty()) }
             check(locked() && !c.active())
         } finally {
             shell("input keyevent KEYCODE_WAKEUP")
-            shell("wm dismiss-keyguard")
+            if(screenCode==null) shell("wm dismiss-keyguard") else {
+                await("secure keyguard") { power.isInteractive && keyguard.isDeviceLocked && keyguard.isKeyguardLocked }
+                inst.runOnMainSync {
+                    check(activity.pin.isEmpty())
+                    activity.pin=code
+                    activity.submitPin()
+                    check(!activity.busy)
+                    activity.pin=""
+                }
+                check(!c.active() && locked() && !c.prefs().contains("fails"))
+                unlockScreen(screenCode)
+            }
         }
         await("wake") { resumed() }
         // Window focus can return before the first post-wake Compose frame.
@@ -224,7 +343,8 @@ class ManagedPinTest {
         click(c.packageName,"Unlock offline")
         await("parent session") { c.active() && am.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_NONE }
         check(c.prefs().getInt("minutes",0)==minutes && !c.prefs().contains("fails"))
-        if(inbox)expireOpenInbox() else if(edit) {
+        if(expire)expireBehindLock(requireNotNull(screenCode),screenMode=="idle")
+        else if(inbox)expireOpenInbox() else if(edit) {
             val start=c.prefs().getLong("start",-1)
             check(c.workspaceIntent(WorkspaceApp.CONTACTS,start-1)==null)
             val contacts=checkNotNull(c.workspaceIntent(WorkspaceApp.CONTACTS,start))
