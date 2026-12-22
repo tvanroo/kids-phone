@@ -342,6 +342,12 @@ function familyControls(s,kids){
     if(!phones.length)append(card,"p","No phone paired");
     for(const [device,d] of phones){
       append(card,"p",device.slice(-6)+" · "+d.status);
+      if(d.timerAccess===false){
+        const warning=append(card,"p","Alarms & reminders are off. Temporary apps and schedule exceptions need this permission. Automatic return to kids mode may be late. In parent mode, enable Alarms & reminders for Kids Phone Agent, then sync.");
+        warning.className="warning";
+      }else if(d.timerAccess===null){
+        append(card,"p","Timer access unconfirmed. Sync the Agent to check Alarms & reminders.");
+      }
       if(d.network){
         const notice=append(card,"p",networkReport[d.network]);
         if(d.network==="review" || d.network==="setup")notice.className="warning";

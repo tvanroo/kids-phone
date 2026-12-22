@@ -139,7 +139,11 @@ Workspace shortcuts require the same active session at selection and launch. The
 
 ## Loss of alarm access
 
-Keep **Alarms & reminders** enabled for the Agent. [Android can stop the app and cancel its exact alarms](https://developer.android.com/develop/background-work/services/alarms) when this permission is revoked. A managed phone can remain in Settings after a parent session expires. End parent mode manually and verify locked Home before handing the phone back.
+Keep **Alarms & reminders** enabled for the Agent. A managed kiosk closes pending and granted app and schedule requests when it detects permission loss. The Agent refuses new requests until permission returns. This does not affect contact approvals or ordinary installs.
+
+**Known gap during sleep.** Revoking permission can stop the Agent before it can withdraw a package from Android lock task. On two sleeping emulators the package remained allowed past expiry until the host ended forced idle. The dashboard can only show the latest reported permission. After changing access, wake the phone, restore permission in parent mode, sync, return to kids mode and confirm the temporary app is unavailable before handoff.
+
+[Android can stop the app and cancel its exact alarms](https://developer.android.com/develop/background-work/services/alarms) when this permission is revoked. A managed phone can remain in Settings after a parent session expires. End parent mode manually and verify locked Home before handing the phone back.
 
 The Agent schedules a separate inexact fallback. For parent sessions, shared periods and temporary app and schedule grants it also requests a non-waking check before expiry to rebuild local timers after process loss. A sleeping phone can miss this check. Android can delay fallback delivery, particularly under power restrictions. Recheck exact access and actual lock state after changing permissions.
 

@@ -103,6 +103,14 @@ class AlarmRecoveryTest {
                 check(dpm.isLockTaskPermitted(app))
                 c.openFileOutput("timer-deadline",0).use { it.write(deadline.toString().toByteArray()) }
             }
+            "grantDenied" -> {
+                check(p.getBoolean("managedKiosk",false) && !c.canTimeGrants())
+                check(!dpm.isLockTaskPermitted(app))
+                check(!p.contains("appState") && !p.contains("scheduleState"))
+                check(c.askForApp(app).contains("Alarms & reminders"))
+                check(c.askForSchedule().contains("Alarms & reminders"))
+                check(!p.contains("appState") && !p.contains("scheduleState"))
+            }
             "release" -> {
                 check(p.getBoolean("timerFixture",false))
                 c.session(1)

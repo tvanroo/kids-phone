@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Close temporary app and schedule requests when the managed Agent detects missing alarm permission. Explain how to restore access on the phone and in both parent dashboards.
+
 * Request a wake-up alarm at the next temporary app or schedule expiry so Android can remove access while the phone sleeps after both apps exit.
 
 * Close temporary app, SMS and schedule requests when the Agent observes a date or zone change. End a schedule exception when its break ends, even if the clock moves back.

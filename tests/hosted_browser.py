@@ -154,6 +154,15 @@ def run(browser, server, width):
             ticket=json.loads(encoder.call_args.args[0])["ticket"]
         confirmation=sync(server.db,device,proof,{"ticket":ticket},server.clock())["confirmation"]
         owner("confirm",device=device,confirmation=confirmation,**binding)
+        report=dict(owner=True,revision=owner("read")["revision"])
+        for value in (False,True):
+            sync(server.db,device,proof,dict(status=dict(report,exactAlarms=value)),server.clock())
+            page.locator("#refresh").click()
+            if value:
+                expect(page.locator("#people")).not_to_contain_text("Alarms & reminders are off")
+            else:
+                expect(page.locator("#people")).to_contain_text("Alarms & reminders are off")
+            fits()
         companion="io.homeassistant.companion.android"
         sync(server.db,device,proof,dict(studioStatus=dict(period="Everyday",revision=owner("read")["revision"],
              apps={companion:"installed"},checks={companion:"controlMissing"})),server.clock())

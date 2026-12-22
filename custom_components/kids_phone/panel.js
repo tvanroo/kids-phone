@@ -1321,7 +1321,7 @@ class KidsPanel extends HTMLElement {
             el(b,"small",access===true?
               "Alarms & reminders available. This does not confirm on-time enforcement.":
               access===false?
-              "Alarms & reminders unavailable. Android may delay automatic return. In parent mode, open Alarms & reminders for Kids Phone Agent, then sync.":
+              "Alarms & reminders unavailable. Temporary apps and schedule exceptions need this permission. Android may delay automatic return. In parent mode, open Alarms & reminders for Kids Phone Agent, then sync.":
               "Alarms & reminders status unknown. Update the agent and sync to check timer access.");
           }
           if(v.status.owner===true){

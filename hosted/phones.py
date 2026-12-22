@@ -147,6 +147,10 @@ def summary(home, now):
         result[device] = dict(child=record["child"],confirmed=record["confirmed"],status=label)
         if record["confirmed"]:
             result[device]["network"]=network_status(home,record,now)
+            if report.get("owner") is True:
+                access=report.get("exactAlarms")
+                current=0 <= now-record.get("last",0) < 900 and report.get("revision")==home["revision"]
+                result[device]["timerAccess"]=access if current and type(access) is bool else None
         if record["confirmed"] and record["child"] in home.get("studio",{}).get("assignments",{}):
             studio=recent_report(record,now)
             if studio.get("revision")==home["revision"]:

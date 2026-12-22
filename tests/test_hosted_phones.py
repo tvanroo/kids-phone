@@ -173,3 +173,28 @@ def test_owner_requires_current_lock_and_all_safeguards():
         assert not locked()
         record["status"]=dict(status,**{key:4 if key=="revision" else not status[key]})
         assert not locked()
+
+
+def test_alarm_warning_requires_recent_owner_report():
+    from hosted.phones import summary
+    status=dict(revision=5,owner=True,exactAlarms=False)
+    record=dict(child="Demo",confirmed=True,last=1000,status=status)
+    home=dict(revision=5,devices={"demo":record})
+
+    def phone(now=1000):
+        return summary(home,now)["demo"]
+
+    assert phone()["timerAccess"] is False
+    status["exactAlarms"]=True
+    assert phone()["timerAccess"] is True
+    for now in (999,1900):
+        assert phone(now)["timerAccess"] is None
+    status["revision"]=4
+    assert phone()["timerAccess"] is None
+    status["revision"]=5
+    status["exactAlarms"]=1
+    assert phone()["timerAccess"] is None
+    del status["exactAlarms"]
+    assert phone()["timerAccess"] is None
+    status["owner"]=False
+    assert "timerAccess" not in phone()

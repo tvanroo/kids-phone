@@ -899,7 +899,8 @@ class Household:
                 d["challenge"]=digest(confirmation)
                 return {"pending":True,"confirmation":confirmation}
             return {"pending":True}
-        d["last"]=now
+        # Use the same server receipt time for settings and app reports.
+        d["last"]=now if report_at is None else report_at
         status=body.get("status",{})
         require(type(status) is dict)
         reported=reported_settings(status)
@@ -944,7 +945,7 @@ class Household:
             from . import studio
             plan=studio.compile_child(s,d["child"],parent_group=parent_group)
             out["studio"]=plan
-            studio.accept_status(plan,d,body.get("studioStatus"),s["revision"],now if report_at is None else report_at)
+            studio.accept_status(plan,d,body.get("studioStatus"),s["revision"],d["last"])
         if body.get("addressBook") is True:
             out["addressBook"]=directory.sync(s,d["child"],body)
         s["requests"]={k:v for k,v in s["requests"].items() if v["until"]>now}

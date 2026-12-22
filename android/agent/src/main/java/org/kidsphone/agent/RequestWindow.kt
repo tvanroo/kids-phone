@@ -8,6 +8,15 @@ import org.kidsphone.pauses
 
 private val requestLock=Any()
 
+internal fun Context.canTimeGrants() =
+    !prefs().getBoolean("managedKiosk",false) || KioskSupervisor(this).exactAccess()
+
+internal fun Context.closeKioskRequests() {
+    synchronized(requestLock) {
+        check(prefs().edit().remove("scheduleState").remove("appState").commit())
+    }
+}
+
 // A late response or clock check must never overwrite a newer request or revive a closed one.
 internal fun Context.writeRequest(key:String,value:JSONObject?,expected:String?=null) {
     synchronized(requestLock) {
@@ -22,6 +31,10 @@ internal fun Context.writeRequest(key:String,value:JSONObject?,expected:String?=
 internal fun Context.currentRequest(key:String,now:ZonedDateTime=ZonedDateTime.now(),
                                     schedule:JSONObject?=null):JSONObject? {
     val raw=prefs().getString(key,null) ?: return null
+    if((key=="scheduleState" || key=="appState") && !canTimeGrants()) {
+        closeKioskRequests()
+        return null
+    }
     val saved=JSONObject(raw)
     val currentBoot=boot()
     val inWindow=if(key=="scheduleState") {

@@ -215,7 +215,13 @@ class KioskSupervisor internal constructor(
             // earliest grant boundary, then re-evaluate any remaining exception.
             val grantDelay=minOf(untilException,untilApp)
             if(grantDelay==Long.MAX_VALUE) grantEnd.cancel()
-            else grantEnd.arm(SystemClock.elapsedRealtime()+grantDelay.coerceAtLeast(1L))
+            else if(!grantEnd.arm(SystemClock.elapsedRealtime()+grantDelay.coerceAtLeast(1L))) {
+                // Permission can disappear between reading the request and arming the alarm.
+                c.closeKioskRequests()
+                policy.remove("localApp")
+                policy.remove("localAppDeadline")
+                policy.remove("localException")
+            }
             val untilPause=c.attachPause(policy)
             val allowed=retained.intersect(policy.availableApps(now,schoolCheck(policy,now)))
             val untilBoundary=org.kidsphone.nextScheduleCheckMillis(policy,now)

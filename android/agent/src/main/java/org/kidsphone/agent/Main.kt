@@ -126,6 +126,10 @@ class Main:ComponentActivity(){
                 }
             }
         }
+        if(choices.isNotEmpty() && !canTimeGrants()) {
+            Text("Temporary apps are paused. Ask a parent to enable Alarms & reminders for Kids Phone Agent.")
+            return
+        }
         if(choices.isNotEmpty()) Text("Temporary apps · School hours still apply")
         for((pkg,name) in choices) {
             if(state!=null && state.pkg!=pkg)continue
@@ -434,6 +438,10 @@ class Main:ComponentActivity(){
                             }
                             scheduleTarget()?.let { pause ->
                                 val state=scheduleState()
+                                if(!canTimeGrants()) {
+                                    Text("Schedule exceptions are paused. Ask a parent to enable Alarms & reminders for Kids Phone Agent.")
+                                    return@let
+                                }
                                 Text(pause.label+" · School rules still apply")
                                 if(state?.granted==true) {
                                     val seconds=(state.deadline-android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0)/1000

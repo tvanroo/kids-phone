@@ -39,6 +39,7 @@ internal fun Context.attachApp(p:JSONObject):Long {
 
 internal fun Context.askForApp(pkg:String):String = synchronized(transportLock) {
     check(!active())
+    if(!canTimeGrants()) return "Ask a parent to enable Alarms & reminders for Kids Phone Agent."
     require(supportsAppRequests() && pkg in requestableApps())
     val state=appState()
     if(state!=null) {

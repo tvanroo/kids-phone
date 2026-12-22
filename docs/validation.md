@@ -429,7 +429,16 @@ adb -s emulator-5586 shell am instrument -w \
 
 Use a fresh emulator per scenario if a test is interrupted. The reboot case actually restarts the disposable emulator and checks for the locked fallback task and local cutoff. The exit case opens Settings before entering kids mode and terminates Home, then fails if it samples Settings or an unlocked state before Home recovers. The Android 12 test image disallowed the debug process signal. Use the reboot case there and keep process-death coverage separate. Never disable platform protections to run the test.
 
-The four revocation tests keep the screen on. The app and schedule variants exercise the same temporary approvals as the idle tests. Each requires an exact alarm, a separately scheduled fallback and an earlier check. The harness stops the main Launcher, revokes exact alarm access, checks that the Agent exited and the fallback survived, then watches for an Agent restart before expiry. It requires locked Home within ten seconds of the deadline. It restores exact access before checking the dialer and releasing the kiosk. These tests do not establish a maximum delay.
+The four `--revoke` tests keep the screen on. The app and schedule variants exercise the same temporary approvals as the idle tests. Each requires an exact alarm, a separately scheduled fallback and an earlier check. The harness stops the main Launcher, revokes exact alarm access, checks that the Agent exited and the fallback survived, then watches for an Agent restart before expiry. For grants, require early withdrawal and refusal of new requests. For parent sessions and shared periods, require locked Home within ten seconds of the deadline. It restores exact access before checking the dialer and releasing the kiosk. These tests do not establish a maximum delay.
+
+For the **known failing** deep idle revocation checks, run each command on a fresh disposable owner emulator with exact access enabled.
+
+```sh
+python3 scripts/check_alarm_recovery.py --idle-revoke app
+python3 scripts/check_alarm_recovery.py --idle-revoke schedule
+```
+
+The host revokes access after sleep starts, checks that Android removed the exact alarm and stopped the Agent, then observes lock-task permission. If still allowed eight seconds after expiry, it records recovery on wake and fails the cutoff check even if locked Home recovers. Do not count recovery as on-time removal.
 
 The denied phase expects one passing test. It checks the native setting target, the child access gate and the agent report. The process-death checks require exact access and observe the scheduled alarm before terminating debug processes under their own Android identities. The two-process case targets the main launcher and agent. The separate restricted fallback activity can remain alive. They sample the foreground app, lock state and process list, require locked Home within six seconds of the original deadline and check dialer eligibility. The parent case starts a real one-minute parent session and opens Android Settings. The child case uses a synthetic local closing time 50 seconds ahead. Omitting `--both` leaves the launcher running, which can restart the agent through a policy read. This exercise covers process death with the screen on. The parent test allows an early Agent restart for its scheduled check. Force-stop, permission loss during deep idle and OEM battery policies still need separate checks.
 

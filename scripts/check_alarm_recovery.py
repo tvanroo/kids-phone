@@ -93,7 +93,28 @@ def reboot_check():
     print("PASS reboot, locked fallback, local cutoff, dialer and parent release")
 
 
-def sleep_through_cutoff(deadline):
+def pending(action, suffix):
+    tag = re.escape(AGENT + "." + action + suffix)
+    return re.search(r"tag=\S*" + tag + r"\s+type=", adb("shell", "dumpsys", "alarm"))
+
+
+def permission(mode):
+    adb("shell", "appops", "set", AGENT, "SCHEDULE_EXACT_ALARM", mode)
+
+
+def revoke_exact(action):
+    require(pending(action, "") and pending(action, ".FALLBACK") and pending(action, ".RECHECK"), "Expected independent alarms")
+    permission("deny")
+    for _ in range(30):
+        if not pending(action, ""):
+            break
+        time.sleep(.2)
+    require(not pending(action, "") and pending(action, ".FALLBACK"), "Expected only fallback after revocation")
+    require(AGENT not in adb("shell", "ps", "-A", "-o", "NAME").splitlines(),
+            "Agent survived revocation")
+
+
+def sleep_through_cutoff(deadline, revoke_action=None):
     def permitted():
         tasks = adb("shell", "dumpsys", "activity", "activities")
         require("mLockTaskModeState=LOCKED" in tasks, "Kiosk lock lost")
@@ -107,68 +128,85 @@ def sleep_through_cutoff(deadline):
         adb("shell", "cmd", "deviceidle", "force-idle")
         require(adb("shell", "cmd", "deviceidle", "get", "deep") == "IDLE", "Idle mode unavailable")
         require(permitted(), "App unavailable before idle cutoff")
+        if revoke_action:
+            require(AGENT in adb("shell", "ps", "-A", "-o", "NAME").splitlines(),
+                    "Agent exited before permission loss")
+            revoke_exact(revoke_action)
+            require(deadline - elapsed() > 10000, "Revocation too close to deadline")
+            print("PASS revoked in idle, Agent exited and fallback survived", flush=True)
         time.sleep(max(0, (deadline - elapsed() - 3000) / 1000))
-        require(permitted(), "App withdrawn early")
-        processes = adb("shell", "ps", "-A", "-o", "NAME").splitlines()
-        require(AGENT not in processes and "org.kidsphone.launcher" not in processes,
-                "Agent or Launcher restarted before cutoff")
+        if not revoke_action:
+            require(permitted(), "App withdrawn early")
+            processes = adb("shell", "ps", "-A", "-o", "NAME").splitlines()
+            require(AGENT not in processes and "org.kidsphone.launcher" not in processes,
+                    "Agent or Launcher restarted before cutoff")
         while permitted():
-            require(elapsed() < deadline + 8000, "App remained allowed after idle cutoff")
+            now = elapsed()
+            if revoke_action and now >= deadline + 8000:
+                print("LATE fixture still allowed eight seconds after idle cutoff", flush=True)
+                break
+            require(now < deadline + 8000, "App remained allowed after idle cutoff")
             time.sleep(.25)
         delta = elapsed() - deadline
-        require(-100 <= delta <= 8500, "Unexpected idle withdrawal time")
+        late = permitted()
+        if not late:
+            require((revoke_action or delta >= -100) and delta <= 8500, "Unexpected idle withdrawal time")
         require("mWakefulness=Asleep" in adb("shell", "dumpsys", "power"), "Screen awake during cutoff")
         require(adb("shell", "cmd", "deviceidle", "get", "deep") == "IDLE", "Idle ended before cutoff")
-        print("PASS app withdrawn while asleep, observed delay in ms", delta)
+        if not late:
+            print("PASS app withdrawn while asleep, observed delay in ms", delta)
     finally:
+        wake = elapsed()
         adb("shell", "cmd", "deviceidle", "unforce")
         adb("shell", "dumpsys", "battery", "reset")
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
         adb("shell", "wm", "dismiss-keyguard")
     foreground(HOME, 10)
+    if revoke_action:
+        require(not permitted(), "App still allowed after waking")
+        print("Locked Home and app withdrawn after leaving idle, ms", elapsed() - wake, flush=True)
+        phase("grantDenied")
+        permission("allow")
     phase("verify")
     print("PASS locked Home, dialer retention and fixture release")
+    require(not late, "Recovered only after leaving idle")
 
 
 def check_revocation(action, target, deadline, parent):
-    def pending(suffix):
-        tag = re.escape(AGENT + "." + action + suffix)
-        return re.search(r"tag=\S*" + tag + r"\s+type=", adb("shell", "dumpsys", "alarm"))
-
-    def permission(mode):
-        adb("shell", "appops", "set", AGENT, "SCHEDULE_EXACT_ALARM", mode)
-
-    require(pending("") and pending(".FALLBACK") and pending(".RECHECK"), "Expected independent alarms")
     try:
-        permission("deny")
-        for _ in range(30):
-            if not pending(""):
-                break
-            time.sleep(.2)
-        require(not pending("") and pending(".FALLBACK"), "Expected only fallback after revocation")
-        require(AGENT not in adb("shell", "ps", "-A", "-o", "NAME").splitlines(),
-                "Agent survived revocation")
+        revoke_exact(action)
         foreground(target, 3, parent=parent)
         require(deadline - elapsed() > 10000, "Revocation too close to deadline")
         print("PASS exact alarm removed, Agent absent, fallback pending", flush=True)
-        recovered = False
-        while elapsed() < deadline - 2000:
-            processes = adb("shell", "ps", "-A", "-o", "NAME").splitlines()
-            require("org.kidsphone.launcher" not in processes, "Unexpected Launcher restart")
-            if AGENT in processes and not recovered:
-                recovered = True
-                print("Agent restarted before deadline, remaining ms", deadline - elapsed(), flush=True)
-            foreground(target, 2, parent=parent)
-            time.sleep(.5)
-        foreground(HOME, (deadline - elapsed()) / 1000 + 10, starting=parent)
-        require(recovered, "No early recovery observed")
-        delta = elapsed() - deadline
-        require(delta >= -100, "Early withdrawal")
-        print("PASS locked Home after revocation, observed delay in ms", delta, flush=True)
+        if action == "GRANT_END":
+            foreground(HOME, (deadline - elapsed()) / 1000)
+            require(elapsed() < deadline, "Grant not withdrawn early after permission loss")
+            print("PASS grant closed early on permission loss, remaining ms", deadline - elapsed(), flush=True)
+            phase("grantDenied")
+        else:
+            observe_restart(target, deadline, parent)
     finally:
         permission("allow")
     phase("verify")
-    require(not pending("") and not pending(".FALLBACK") and not pending(".RECHECK"), "Alarm retained after release")
+    require(not any(pending(action, suffix) for suffix in ("", ".FALLBACK", ".RECHECK")),
+            "Alarm retained after release")
+
+
+def observe_restart(target, deadline, parent):
+    recovered = False
+    while elapsed() < deadline - 2000:
+        processes = adb("shell", "ps", "-A", "-o", "NAME").splitlines()
+        require("org.kidsphone.launcher" not in processes, "Unexpected Launcher restart")
+        if AGENT in processes and not recovered:
+            recovered = True
+            print("Agent restarted before deadline, remaining ms", deadline - elapsed(), flush=True)
+        foreground(target, 2, parent=parent)
+        time.sleep(.5)
+    foreground(HOME, (deadline - elapsed()) / 1000 + 10, starting=parent)
+    require(recovered, "No early recovery observed")
+    delta = elapsed() - deadline
+    require(delta >= -100, "Early withdrawal")
+    print("PASS locked Home after revocation, observed delay in ms", delta, flush=True)
 
 
 def main(both, parent, exit_test, reboot, period=False, revoke=False, grant=None):
@@ -239,7 +277,13 @@ def main(both, parent, exit_test, reboot, period=False, revoke=False, grant=None
         # re-arming an in-process timer before the fallback is delivered.
         terminate_debug_process("org.kidsphone.launcher", deadline)
         foreground(target, 3, parent=parent)
-        check_revocation(action, target, deadline, parent)
+        if revoke=="idle":
+            try:
+                sleep_through_cutoff(deadline, action)
+            finally:
+                permission("allow")
+        else:
+            check_revocation(action, target, deadline, parent)
         return
     if both:
         terminate_debug_process("org.kidsphone.launcher", deadline)
@@ -287,9 +331,16 @@ if __name__ == "__main__":
                         help="Revoke exact alarms with Settings or the test app open on an awake emulator")
     parser.add_argument("--idle-grant", choices=("app","schedule"),
                         help="Stop both processes and sleep through a temporary grant")
+    parser.add_argument("--idle-revoke", choices=("app", "schedule"),
+                        help="Revoke exact alarms after the managed emulator enters deep idle")
     parser.add_argument("--port", type=int, choices=(5586,5594), default=5586)
     args = parser.parse_args()
     SERIAL = f"emulator-{args.port}"
+    if args.idle_revoke:
+        if args.parent or args.both or args.idle_period or args.reboot or args.exit_test or args.revoke or args.idle_grant:
+            parser.error("Use --idle-revoke alone")
+        main(False, False, False, False, revoke="idle", grant=args.idle_revoke)
+        raise SystemExit(0)
     if args.idle_grant:
         if args.parent or args.both or args.idle_period or args.reboot or args.exit_test or args.revoke:
             parser.error("Use --idle-grant alone")

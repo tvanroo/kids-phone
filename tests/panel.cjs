@@ -623,7 +623,7 @@ test("alarm capability distinguishes unavailable, stale and ordinary devices",as
   const phone={child:"Demo",confirmed:true,freshness:"recent",status:{owner:true,exactAlarms:false}};
   const data={revision:1,rights:["devices"],devices:{one:phone},children:{}};
   const message=async()=> (await render(data)).root.textContent;
-  assert.match(await message(),/Alarms & reminders unavailable/);
+  assert.match(await message(),/Alarms & reminders unavailable.*Temporary apps and schedule exceptions/);
   phone.status.exactAlarms=true;
   assert.match(await message(),/Alarms & reminders available/);
   phone.freshness="stale";
