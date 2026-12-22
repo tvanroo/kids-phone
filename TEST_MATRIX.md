@@ -1,5 +1,9 @@
 # Acceptance matrix
 
+## Local app opening
+
+On an awake Android 16 Device Owner emulator with exact alarms, the original Agent kept a prepared fixture outside the lock-task allowlist for more than ten seconds after a five-second opening was scheduled. The [updated test](docs/validation.md#temporary-app-overrides-and-removal) schedules opening six seconds ahead. Require Home to show the opening notice before permission returns, then restore the shortcut and Android lock-task permission within ten seconds of setup without a server or a policy edit. The updated test passed with exact alarms enabled and again with access denied while the emulator was awake. Both runs exercised the separate School override and kiosk release. It does not measure delivery during deep sleep or on vendor hardware.
+
 ## Outgoing SMS line
 
 Check the SMS details with a selected line, no selection and an older Launcher. Expect Yes, No and Unknown respectively. Withdraw the SMS role and verify the previous selection disappears. Stale or mismatched reports must never confirm a line. Receive-only and off modes should show no prompt to choose a SIM.

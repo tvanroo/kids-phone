@@ -178,7 +178,7 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w -e periodApps disposable \
   org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-Require one passing test. Check that a temporary Required list suspends the inherited app and that the app returns when the period ends without another policy update. Removing the last assignment must suspend the eligible app in kids mode. A permanent exclusion must clear local approval. The test also checks re-adding, local preparation, parent access and release.
+Require one passing test. Use English for the Launcher text checks. The fixture starts with a local opening time six seconds ahead and no active period. Check that Home displays the pause notice, Android allows the app at opening and the shortcut returns before the 15-second retry. Check that a temporary Required list suspends the inherited app and that the app returns when the period ends without another policy update. Removing the last assignment must suspend the eligible app in kids mode. A permanent exclusion must clear local approval. The test also checks re-adding, local preparation, parent access and release.
 
 ### Automatic reports at period changes
 

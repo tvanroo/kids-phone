@@ -5,6 +5,7 @@ import android.app.admin.DevicePolicyManager
 import org.kidsphone.parentOnly
 import org.kidsphone.permitsApp
 import org.kidsphone.schedulePause
+import org.kidsphone.nextScheduleCheckMillis
 import java.time.ZonedDateTime
 import android.app.role.RoleManager
 import android.content.*
@@ -125,8 +126,10 @@ class Home:ComponentActivity(){
         }
     }
     override fun onResume(){super.onResume();refresh()}
+    private var homeFocused by mutableStateOf(false)
     override fun onWindowFocusChanged(hasFocus:Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        homeFocused=hasFocus
         // Direct-boot Home may already be resumed behind the secure keyguard.
         // Re-read policy on focus instead of waiting for the periodic refresh.
         if(hasFocus && !isFinishing && !isDestroyed &&
@@ -188,16 +191,20 @@ class Home:ComponentActivity(){
                 }
             }
             val scope=rememberCoroutineScope()
-            var available by remember(state.parent,state.settings.optLong("revision")) {
+            // A local period change can replace the assigned apps without a sync.
+            val policyRevision=state.settings.optLong("revision")
+            val period=state.settings.optString("currentPeriod")
+            var available by remember(state.parent,policyRevision,period,homeFocused,page) {
                 mutableStateOf(emptySet<String>())
             }
-            var pause by remember(state.parent,state.settings.optLong("revision")) { mutableStateOf<String?>(null) }
-            LaunchedEffect(state.parent,state.settings.optLong("revision"),state.settings.optString("localApp"),state.settings.optString("localPause"),page) {
-                while(page=="Home" && !state.parent) {
+            var pause by remember(state.parent,policyRevision,period,homeFocused,page) { mutableStateOf<String?>(null) }
+            LaunchedEffect(state.parent,policyRevision,period,homeFocused,state.settings.optString("localApp"),state.settings.optString("localPause"),page) {
+                while(page=="Home" && homeFocused && !state.parent) {
+                    val checkedAt=ZonedDateTime.now()
                     if(hasWindowFocus()) {
                         val (apps,reason)=withContext(Dispatchers.IO) {
                             val current=snapshot()
-                            val now=ZonedDateTime.now()
+                            val now=checkedAt
                             runCatching {
                                 val message=when {
                                     current.parent || current.settings.optJSONObject("apps")?.let { apps -> apps.keys().asSequence().none { current.settings.permitsApp(it) } }!=false -> null
@@ -210,17 +217,21 @@ class Home:ComponentActivity(){
                         available=apps
                         pause=reason
                     }
-                    delay(10000)
+                    // Refresh at local opening and closing times even while offline.
+                    val wait=runCatching {
+                        nextScheduleCheckMillis(state.settings,checkedAt) -
+                            java.time.Duration.between(checkedAt,ZonedDateTime.now()).toMillis()
+                    }.getOrDefault(10000L)
+                    delay(wait.coerceIn(100L,10000L))
                 }
             }
             // Handler resolution can involve many package-manager calls. Keep it out of
             // the clock recomposition. A tap always checks the current state again.
-            val policyRevision=state.settings.optLong("revision")
-            var visible by remember(state.parent,state.owner,policyRevision,page) {
+            var visible by remember(state.parent,state.owner,policyRevision,period,homeFocused,page) {
                 mutableStateOf(emptySet<String>())
             }
-            LaunchedEffect(state.parent,state.owner,policyRevision,page) {
-                while(page=="Home") {
+            LaunchedEffect(state.parent,state.owner,policyRevision,period,homeFocused,page) {
+                while(page=="Home" && homeFocused) {
                     if(hasWindowFocus()){
                         val current=state
                         visible=withContext(Dispatchers.IO){

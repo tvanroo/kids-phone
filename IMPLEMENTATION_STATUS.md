@@ -1,5 +1,7 @@
 # Implementation checklist
 
+[Local app opening](TEST_MATRIX.md#local-app-opening) uses the earlier of scheduled changes and recovery checks. The Launcher checks the schedule while visible and refreshes on focus. Verify wake timing on physical devices.
+
 Encrypted family transfers preserve online and offline parent timers. Shared profile edits become child overrides when moving to hosted management. See the [transfer checks](TEST_MATRIX.md#hosted-backup-into-home-assistant).
 
 [SMS line status](docs/hosted.md#check-texting-on-a-phone) is available with updated Agent and Launcher builds. A current report can confirm the default selection. Carrier service still needs a physical test.

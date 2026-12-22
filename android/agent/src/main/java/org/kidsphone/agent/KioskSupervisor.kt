@@ -260,9 +260,16 @@ class KioskSupervisor internal constructor(
         return grantEnd.arm(at,at-lead)
     }
 
-    private fun eligible(retained:Set<String>):Set<String> {
+    private fun eligible(retained:Set<String>,retryProtection:Boolean):Set<String> {
+        // Each arm replaces the previous alarm. A recovery poll must never
+        // postpone a closer opening, break, pause or temporary grant boundary.
+        fun retry(available:Set<String>)=retryProtection || (available.isEmpty() && prefs.contains("studio"))
+        fun recheck(available:Set<String>,delay:Long=60000L){
+            checkAgain(if(retry(available)) minOf(delay,15000L) else delay)
+        }
         if(retained.isEmpty() || c.active()) {
             cancelBudget()
+            if(retry(retained) && !c.active())checkAgain(15000L)
             return retained
         }
         return runCatching {
@@ -285,10 +292,10 @@ class KioskSupervisor internal constructor(
             val untilPause=c.attachPause(policy)
             val allowed=retained.intersect(policy.availableApps(now,schoolCheck(policy,now)))
             val untilBoundary=org.kidsphone.nextScheduleCheckMillis(policy,now)
-            checkAgain(minOf(untilBoundary,60000L,untilException,untilApp,untilPause))
+            recheck(allowed,minOf(untilBoundary,untilException,untilApp,untilPause))
             allowed
         }.getOrElse {
-            runCatching { checkAgain(60000L) }
+            runCatching { recheck(emptySet()) }
             emptySet()
         }
     }
@@ -394,18 +401,16 @@ class KioskSupervisor internal constructor(
                 check(prefs.edit().putStringSet(APPROVED,retained).putStringSet(PREPARED_ASK,ask)
                     .putStringSet(REMOVED,removed).commit())
             }
-            val optional=eligible((retained+ask)-essential)
             watchVpn(if(!parent && prefs.contains("networkChange"))
                 projection.optString("vpn").takeIf { it.isNotEmpty() } else null)
             val networkReady=parent || NetworkPolicy(c).setupIntact()
+            val optional=eligible((retained+ask)-essential,!guarded || !networkReady)
             val desired=if(guarded && networkReady) essential+optional else essential
-            if((!guarded || !networkReady) && !parent)checkAgain(15000L)
             val actual = dpm.getLockTaskPackages(admin).toSet()
             if (actual != desired) {
                 dpm.setLockTaskPackages(admin,desired.toTypedArray())
                 check(dpm.getLockTaskPackages(admin).toSet()==desired)
             }
-            if(!parent && prefs.contains("studio") && optional.isEmpty())checkAgain(15000L)
             val protectionsOk=runCatching { c.protectRequired(if(parent)null else projection) }.isSuccess
             // Keep local approvals for recovery, including an app that is already running.
             val networkPaused=if(networkReady) emptySet() else ((retained+ask)-essential).filterTo(mutableSetOf()) {

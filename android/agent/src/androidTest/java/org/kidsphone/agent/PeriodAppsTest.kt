@@ -1,6 +1,7 @@
 package org.kidsphone.agent
 
 import android.app.admin.DevicePolicyManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.os.Build
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
@@ -26,10 +27,10 @@ class PeriodAppsTest {
         check(!c.packageManager.isPackageSuspended(app))
         val kiosk=KioskSupervisor(c)
         check(prefs.edit().putBoolean("periodFixture",true).commit())
-        fun apply(rule:String?, plan:JSONObject?=null) {
+        fun apply(rule:String?, plan:JSONObject?=null, start:String="00:00") {
             val policy=JSONObject().put("schema",1).put("revision",c.policy().optLong("revision")+1)
                 .put("numbers",JSONArray()).put("apps",JSONObject().put(app,rule))
-                .put("weekdayStart","00:00").put("weekendStart","00:00").put("end","23:59:59")
+                .put("weekdayStart",start).put("weekendStart",start).put("end","23:59:59")
             c.applyPolicy(policy,response=JSONObject().put("studio",plan))
         }
         fun allowed()=dpm.isLockTaskPermitted(app)
@@ -74,6 +75,31 @@ class PeriodAppsTest {
             } finally {
                 check(prefs.edit().remove("networkChange").commit())
             }
+            // An assigned policy without an active period must still observe
+            // opening time before the ordinary 15-second retry.
+            val everyday=school().put("periods",JSONArray())
+            val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
+            val label=c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(app,0)).toString()
+            fun shown(text:String,node:AccessibilityNodeInfo?=automation.rootInActiveWindow):Boolean {
+                if(node==null || node.packageName!="org.kidsphone.launcher")return false
+                return node.text?.toString()==text || (0 until node.childCount).any { shown(text,node.getChild(it)) }
+            }
+            val ready=SystemClock.elapsedRealtime()+20000
+            while(!shown(label) && SystemClock.elapsedRealtime()<ready)Thread.sleep(150)
+            check(shown(label)) { "Missing initial fixture shortcut" }
+            val opens=ZonedDateTime.now().plusSeconds(6)
+            apply("allow",everyday,opens.toLocalTime().toString())
+            check(!allowed() && prepared())
+            val limit=SystemClock.elapsedRealtime()+10000
+            var sawPause=false
+            while(!allowed() && SystemClock.elapsedRealtime()<limit){
+                if(!sawPause)sawPause=shown("Optional apps paused · Available from ${opens.toLocalTime()}")
+                Thread.sleep(100)
+            }
+            check(sawPause) { "Missing opening time on Home" }
+            check(allowed() && !ZonedDateTime.now().isBefore(opens)) { "Opening time lost to retry" }
+            while(!shown(label) && SystemClock.elapsedRealtime()<limit)Thread.sleep(100)
+            check(shown(label)) { "Home did not restore the app at opening time" }
             apply("allow",school())
             check(!allowed() && paused())
             check(prepared()) { "Temporary override erased the base approval" }

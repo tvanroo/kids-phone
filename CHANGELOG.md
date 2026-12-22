@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+- Fixed a delay at opening time when a recovery check replaced a sooner schedule alarm. Home now refreshes shortcuts and pause notices at local schedule changes and when it regains focus.
+
 - Fixed family backup restore for children with customized online or offline parent timers. Home Assistant can export those settings to hosted management.
 
 - Parents can check whether Android has a default SIM for texts in the hosted console and Home Assistant. The check sends no phone number or SIM identifier.
