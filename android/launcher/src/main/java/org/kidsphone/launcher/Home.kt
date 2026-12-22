@@ -34,7 +34,7 @@ class Home:ComponentActivity(){
     internal var dark by mutableStateOf(false)
     private var page by mutableStateOf("Home")
     private var state by mutableStateOf(Snapshot())
-    private var lines by mutableStateOf(emptyList<String>())
+    private var lines by mutableStateOf(emptyList<ViewRow>())
     private var providerChange by mutableIntStateOf(0)
     private fun canRead(view:String)=checkSelfPermission("android.permission.READ_"+view.uppercase())==0
     private fun permittedShortcut(current:Snapshot,pkg:String):Boolean {
@@ -119,13 +119,15 @@ class Home:ComponentActivity(){
         refresh()
     }
     override fun onStop(){closeView();super.onStop()}
-    private fun readView(name:String,expected:Snapshot):List<String> = when(name) {
-        "Messages" -> messages(expected)
-        "Contacts" -> contactRows(expected)
-        "Calendar" -> if(expected.sameWorkspace(snapshot(),name))
-            calendarRows(if(expected.parent)null else expected.settings.optJSONObject("calendarRules"))
-            else emptyList()
-        else -> emptyList()
+    private fun readView(name:String,expected:Snapshot):List<ViewRow> {
+        if(name=="Messages")return messages(expected)
+        return when(name) {
+            "Contacts" -> contactRows(expected)
+            "Calendar" -> if(expected.sameWorkspace(snapshot(),name))
+                calendarRows(if(expected.parent)null else expected.settings.optJSONObject("calendarRules"))
+                else emptyList()
+            else -> emptyList()
+        }.map { ViewRow(it) }
     }
     override fun onCreate(b:Bundle?){
         super.onCreate(b)
@@ -230,7 +232,7 @@ class Home:ComponentActivity(){
                     val generation=viewGeneration
                     val request=providerChange
                     val expected=state
-                    val result=withContext(Dispatchers.IO){runCatching{readView(title,expected)}.getOrElse{listOf("Access required in parent setup")}}
+                    val result=withContext(Dispatchers.IO){runCatching{readView(title,expected)}.getOrElse{listOf(ViewRow("Access required in parent setup"))}}
                     refresh()
                     if(generation==viewGeneration && page==title && request==providerChange && (title!="Messages" || expected.sameMessageAccess(state)))lines=result
                     delay(if(title=="Messages")2000 else 30000)
@@ -242,7 +244,8 @@ class Home:ComponentActivity(){
                     2 -> if(dark)Color(0xff3a2139) else Color(0xffffe8fa)
                     else -> MaterialTheme.colorScheme.background
                 }){
-                    Column(Modifier.systemBarsPadding().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement=Arrangement.spacedBy(12.dp)){
+                    val scroll=rememberScrollState()
+                    Column(Modifier.systemBarsPadding().verticalScroll(scroll).padding(22.dp), verticalArrangement=Arrangement.spacedBy(12.dp)){
                         Text(if(state.parent)"PARENT MODE" else "KIDS PHONE",letterSpacing=2.sp)
                         Text(if(title=="Home")clock else title,fontSize=44.sp)
                         if(title=="Home"){
@@ -325,11 +328,24 @@ class Home:ComponentActivity(){
                             }
                             if(title=="Messages" && state.texting.read && !state.texting.send)
                                 Text("Read only · Approved numbers")
-                            if(title=="Messages" && state.texting.send){
+                            var reply:((String)->Unit)?=null
+                            val composer=title=="Messages" && state.texting.send
+                            if(composer && !hasSendPermission()){
+                                Text("Read only · Ask a parent to check SMS permissions")
+                            }else if(composer){
                                 val generation=viewGeneration
                                 val draft=remember(generation) {state}
                                 var address by remember(generation) {mutableStateOf("")}
                                 var body by remember(generation) {mutableStateOf("")}
+                                if(!draft.parent && body.isEmpty())reply={number->
+                                    val current=snapshot()
+                                    if(page=="Messages" && generation==viewGeneration && hasWindowFocus() &&
+                                        hasSmsRole() && hasSendPermission() && draft.sameMessageAccess(current) && current.allows(number)){
+                                        address=number
+                                        notice=""
+                                        scope.launch { scroll.scrollTo(0) }
+                                    }else closeView()
+                                }
                                 val contacts=draft.settings.optJSONObject("localNames")
                                 if(!draft.parent && contacts!=null){
                                     val choices=remember(generation){
@@ -355,13 +371,14 @@ class Home:ComponentActivity(){
                                         keyboardType=androidx.compose.ui.text.input.KeyboardType.Phone),
                                     label={Text("Phone number")},supportingText={
                                         Text(when {
+                                            destination!=null && !draft.allows(destination) -> "You can’t text this number right now"
                                             destination!=null -> "To "+ContactNumber.display(destination)
                                             address.isBlank() || draft.homeCountry==null -> ContactNumber.hint(draft.homeCountry)
                                             else -> "Check the number and area code"
                                         })
                                     })
                                 OutlinedTextField(body,{body=it},label={Text("Text message")})
-                                Button(enabled=destination!=null && body.isNotBlank() && body.length<=1000,
+                                Button(enabled=destination!=null && draft.allows(destination) && body.isNotBlank() && body.length<=1000,
                                     onClick={runCatching{
                                     check(page=="Messages" && generation==viewGeneration && hasWindowFocus())
                                     send(address,body,draft)
@@ -369,7 +386,15 @@ class Home:ComponentActivity(){
                                 Text(notice)
                             }
                             if(lines.isEmpty())Text("Nothing to show")
-                            lines.forEach { entry -> Text(entry,modifier=Modifier.padding(vertical=8.dp));HorizontalDivider() }
+                            lines.forEach { entry ->
+                                Row(Modifier.fillMaxWidth()){
+                                    Text(entry.text,modifier=Modifier.weight(1f).padding(vertical=8.dp))
+                                    val target=entry.replyTo
+                                    val choose=reply
+                                    if(target!=null && choose!=null)TextButton(onClick={choose(target)}){Text("Reply")}
+                                }
+                                HorizontalDivider()
+                            }
                         }
                     }
                 }

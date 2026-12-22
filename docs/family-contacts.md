@@ -1,5 +1,7 @@
 # Family contacts preview
 
+In **Messages**, children see approved names alongside numbers when available. **Reply** fills in the verified sender and leaves the message blank. It appears only on incoming texts when the child can also send to that number and the draft body is empty. Receive-only contacts can still appear in the inbox. Typing a blocked number shows a warning and disables **Send**. A change to the visible contact names closes an open draft.
+
 Use synthetic contacts on isolated test phones. Update both Android apps and Home Assistant, then sync. Choose **Contacts** at the top of Kids Phone, choose **Family list** for contacts shared with every child or select a child for personal additions, then choose **Add contact**. Save a name, a phone number and an optional postal address. Sharing with all children makes the complete entry visible to all of them. Group names are shared and membership is per child.
 
 In the **hosted console**, open **Contacts → Home country**. Choose your country before entering local numbers, or enter the first number with its international prefix. Check the suggested country before saving. Existing families without a setting may see a suggestion based on the majority of distinct recognizable numbers. The next numbered card saves that suggestion. A later country change preserves saved numbers and converts valid national numbers in open forms to international format. Re-enter any incomplete numbers.

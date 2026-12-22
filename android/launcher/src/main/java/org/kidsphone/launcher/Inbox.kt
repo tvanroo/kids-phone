@@ -32,6 +32,7 @@ data class Snapshot(val parent:Boolean=false,val settings:JSONObject=JSONObject(
     }
     fun allows(number:String) = number.isNotBlank() && (parent || (texting.send && grant(number,true)>0))
     fun sameMessageAccess(other:Snapshot) = parent==other.parent && homeCountry==other.homeCountry &&
+        settings.optJSONObject("localNames")?.toString()==other.settings.optJSONObject("localNames")?.toString() &&
         parentStart==other.parentStart && parentDeadline==other.parentDeadline && texting==other.texting && access?.toString()==other.access?.toString() &&
         audience?.toString()==other.audience?.toString() &&
         periods.toString()==other.periods.toString() && settings.optLong("revision")==other.settings.optLong("revision")
@@ -98,7 +99,9 @@ internal fun Context.hasSmsRole():Boolean = runCatching {
         checkSelfPermission(android.Manifest.permission.READ_SMS)==PackageManager.PERMISSION_GRANTED
 }.getOrDefault(false)
 
-fun Context.messages(expected:Snapshot?=null):List<String>{
+internal data class ViewRow(val text:String,val replyTo:String?=null)
+
+internal fun Context.messages(expected:Snapshot?=null):List<ViewRow>{
     check(hasSmsRole())
     val p=snapshot()
     if(!p.texting.read || (expected!=null && !expected.sameMessageAccess(p)))return emptyList()
@@ -109,12 +112,18 @@ fun Context.messages(expected:Snapshot?=null):List<String>{
                 val sender=cursor.getString(1).orEmpty()
                 val body=cursor.getString(2).orEmpty()
                 val type=cursor.getInt(3)
+                var replyTo:String?=null
+                var label=sender
                 if(!p.parent){
                     val binding=history.getString("row/$id",null) ?: continue
                     val canonical=number(sender)
                     if(canonical.isEmpty()) continue
                     val fingerprint=smsFingerprint(id,cursor.getLong(4),sender,canonical,body,type!=Sms.MESSAGE_TYPE_INBOX)
                     if(!matchesGrant(binding,p.grant(canonical,type!=Sms.MESSAGE_TYPE_INBOX),fingerprint))continue
+                    val name=p.settings.optJSONObject("localNames")?.optString(canonical).orEmpty()
+                    if(name.isNotBlank())label=name+" · "+ContactNumber.display(canonical)
+                    // Bind replies only to the verified row address, never to the displayed text.
+                    if(type==Sms.MESSAGE_TYPE_INBOX && p.allows(canonical))replyTo=canonical
                 }
                 val prefix=when(type){
                     Sms.MESSAGE_TYPE_INBOX -> "From "
@@ -123,7 +132,7 @@ fun Context.messages(expected:Snapshot?=null):List<String>{
                     Sms.MESSAGE_TYPE_FAILED -> "Send failed · To "
                     else -> continue
                 }
-                add(prefix+sender+"\n"+body)
+                add(ViewRow(prefix+label+"\n"+body,replyTo))
             }
         }
     }
@@ -174,8 +183,11 @@ class SmsResult : BroadcastReceiver() {
     }
 }
 
+internal fun Context.hasSendPermission() =
+    checkSelfPermission(android.Manifest.permission.SEND_SMS)==PackageManager.PERMISSION_GRANTED
+
 internal fun Context.authorizeSms(raw:String,text:String,expected:Snapshot?=null):Pair<String,Snapshot> {
-    check(checkSelfPermission(android.Manifest.permission.SEND_SMS)==PackageManager.PERMISSION_GRANTED)
+    check(hasSendPermission())
     val p=snapshot()
     val n=requireNotNull(ContactNumber.normalize(raw,p.homeCountry))
     require(hasSmsRole() && p.allows(n) && text.isNotBlank() && text.length<=1000)

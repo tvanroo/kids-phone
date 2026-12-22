@@ -118,8 +118,14 @@ def silent_delivery(sender, marker):
     deadline=time.monotonic()+20
     retained=None
     while time.monotonic()<deadline:
-        if notification_keys()-baseline:
-            raise RuntimeError("New active notification during restricted delivery")
+        added=notification_keys()-baseline
+        if added:
+            # Never print raw notification keys. Tags can contain phone numbers.
+            sources={key.split("|")[1] for key in added}
+            known={LAUNCHER:"Launcher",AGENT:"Agent","com.google.android.apps.messaging":"Google Messages",
+                   "android":"Android","com.android.systemui":"System UI"}
+            labels=sorted({known.get(pkg,"another app") for pkg in sources})
+            raise RuntimeError("New active notification during restricted delivery from "+", ".join(labels))
         rows=adb("shell",f"""content query --uri content://sms/inbox --projection _id:read:seen --where "body='{marker}'" """)
         if "_id=" in rows:
             if rows.count("_id=")!=1 or "read=1" not in rows or "seen=1" not in rows:
@@ -134,6 +140,21 @@ def silent_delivery(sender, marker):
     raise RuntimeError("Restricted delivery did not stabilize")
 
 
+def check_send_permission():
+    """On a disposable SMS holder, remove only sending and check the child UI."""
+    permission="android.permission.SEND_SMS"
+    if LAUNCHER not in sms_holder().split(","):
+        raise RuntimeError("Expected test SMS role holder")
+    adb("shell","pm","revoke",LAUNCHER,permission)
+    try:
+        open_messages()
+        screen("Read only", "check SMS permissions", forbidden=("Reply","Send","Text message","Phone number"))
+    finally:
+        adb("shell","pm","grant",LAUNCHER,permission)
+    open_messages()
+    screen("Send","Text message","Phone number",forbidden=("check SMS permissions",))
+
+
 def check_shared_contacts():
     second="+1"+"2025550101"
     suffix=secrets.token_hex(3)
@@ -146,7 +167,20 @@ def check_shared_contacts():
     allowed="Included"+suffix
     adb("emu","sms","send",second,allowed)
     open_messages()
-    screen("KIDS PHONE","Send",allowed,forbidden=(hidden,))
+    screen("KIDS PHONE","From Second","Send",allowed,forbidden=(hidden,"Reply","Waiting"))
+    # A visible sender can still be receive-only. Check the actual composer hint.
+    fields=[n for n in screen("Phone number") if n.get("class")=="android.widget.EditText"]
+    x,y,right,bottom=map(int,re.findall(r"\d+",fields[0].get("bounds")))
+    adb("shell","input","tap",str((x+right)//2),str((y+bottom)//2))
+    for _ in range(5):
+        fields=[n for n in screen("Phone number") if n.get("class")=="android.widget.EditText"]
+        if fields and fields[0].get("focused")=="true":
+            break
+        time.sleep(.25)
+    else:
+        raise RuntimeError("Recipient field did not take focus")
+    adb("shell","input","text","00"+second[1:])
+    screen("can’t text this number",forbidden=(hidden,"Reply"))
     check_directory("base")
 
 
@@ -167,10 +201,19 @@ def main():
     visible,private,later=[name+suffix for name in ("Visible","Private","Later")]
     first,second="+1"+"2025550100","+1"+"2025550101"
     print("Stage child inbox",flush=True)
-    adb("emu","sms","send",first,visible)
+    # Isolate the restricted stimulus from any approved delivery.
     silent_delivery(second,private)
+    adb("emu","sms","send",first,visible)
     open_messages()
-    screen("KIDS PHONE",visible,forbidden=(private,))
+    nodes=screen("KIDS PHONE",visible,"Reply",forbidden=(private,))
+    button,=(n for n in nodes if n.get("text")=="Reply")
+    x,y,right,bottom=map(int,re.findall(r"\d+",button.get("bounds")))
+    adb("shell","input","tap",str((x+right)//2),str((y+bottom)//2))
+    fields=[n for n in screen(first,forbidden=(private,)) if n.get("class")=="android.widget.EditText"]
+    if len(fields)!=2 or fields[0].get("text")!=first or fields[1].get("text"):
+        raise RuntimeError("Reply should select only the verified sender")
+    # Reopen with no destination before typing a synthetic draft.
+    open_messages()
     draft="Unsent"+suffix
     type_draft(draft)
     print("Stage family country change with open draft",flush=True)
@@ -256,7 +299,7 @@ def main():
     adb("emu","sms","send",first,readonly)
     open_messages()
     screen("KIDS PHONE","Read only",readonly,later,
-           forbidden=("Text message","Phone number","Send",private,temporary,draft))
+           forbidden=("Text message","Phone number","Send","Reply",private,temporary,draft))
     print("Stage texting disabled with silent retention",flush=True)
     fixture("InboxFixture","-e","demoStep","off")
     time.sleep(2)
@@ -288,6 +331,7 @@ def main():
     open_messages()
     screen("KIDS PHONE","Send",fresh,forbidden=(retained,*history))
     check_shared_contacts()
+    check_send_permission()
     print("PASS recipient checks, role loss, texting modes, parent review, approval history and shared Contacts")
 
 

@@ -43,3 +43,15 @@ def test_reject_new_alert_and_invalid_observer(monkeypatch):
         observe(monkeypatch, ROW, [BASE, BASE, BASE + "\n0|fixture|1|null|1001"])
     with pytest.raises(RuntimeError, match="notification list format"):
         observe(monkeypatch, ROW, ["Unknown command"])
+
+
+@pytest.mark.parametrize("source,label", [
+    ("com.google.android.apps.messaging", "Google Messages"),
+    (probe.LAUNCHER, "Launcher"),
+    (probe.AGENT, "Agent"),
+    ("other.private.app", "another app"),
+])
+def test_failure_identifies_source_without_exposing_notification_keys(monkeypatch, source, label):
+    with pytest.raises(RuntimeError) as error:
+        observe(monkeypatch, ROW, [BASE, f"0|{source}|1|privateTag|1001"])
+    assert str(error.value) == "New active notification during restricted delivery from " + label
