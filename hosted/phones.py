@@ -6,7 +6,7 @@ import re
 import sqlite3
 import time
 
-from custom_components.kids_phone.policy import Household, digest, require
+from custom_components.kids_phone.policy import Household, agent_texting, digest, require
 from custom_components.kids_phone.studio import recent_report
 
 
@@ -170,6 +170,8 @@ def summary(home, now):
                 "missing" if type(report.get("revision")) is not int else
                 "pending" if report["revision"] != home["revision"] else
                 "current" if current else "stale")
+            if current and (mode:=agent_texting(report)):
+                result[device]["agentTexting"]=mode
             result[device]["smsAccess"]={
                 key:report[key] if current and type(report.get(key)) is bool else None
                 for key in ("sms","smsRead","smsReceive","smsSend")

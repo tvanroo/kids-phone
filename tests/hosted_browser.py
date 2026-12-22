@@ -199,12 +199,17 @@ def run(browser, server, width):
         people=page.locator("#people")
         locked=dict(report,managed=True,home=True,kiosk=True,activityGuard=True,
                     systemGuard=True,parent=False,lockInterrupted=False,sms=True,
-                    smsRead=True,smsReceive=True,smsSend=True,exactAlarms=True)
+                    smsRead=True,smsReceive=True,smsSend=False,exactAlarms=True,
+                    textingModes=True,agentTexting="receive")
         sync(server.db,device,proof,dict(status=locked),server.clock())
         expect(people).to_contain_text("Phone reported a locked kiosk",timeout=13000)
+        expect(people).to_contain_text("Agent reported · Receive only")
+        expect(people).to_contain_text("Inbox permissions reported")
+        expect(people).not_to_contain_text("Sending permission missing")
         server.clock=lambda: start+900
         expect(people).to_contain_text("Waiting for a recent report",timeout=13000)
         expect(people).not_to_contain_text("Phone reported a locked kiosk")
+        expect(people).not_to_contain_text("Agent reported ·")
         expect(page.get_by_text("Receive — Unknown",exact=True)).to_be_visible()
         expect(page.locator("#contactSync")).to_contain_text("No recent settings report")
         server.clock=lambda: start

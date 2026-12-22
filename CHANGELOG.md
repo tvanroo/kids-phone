@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Show the texting mode selected by the Agent at its last current check-in. Review SMS permissions for that mode, including receive-only and off schedules.
+
 * Hide third-party floating windows over the Agent, Launcher and kiosk fallback. Verify both preview APKs request overlay protection and reject draw-over access.
 
 * Let parents withdraw a recent parent mode approval in either dashboard. Refresh Home Assistant requests during edits and respect zone permissions in live school reports.

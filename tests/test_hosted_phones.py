@@ -394,3 +394,19 @@ def test_settings_receipts_distinguish_download_from_confirmation():
     assert receipt(899, 8) == "current"
     assert receipt(900, 8) == receipt(-1, 8) == "stale"
     assert receipt(1, 8, True) == "hold"
+
+
+def test_agent_texting_is_independent_of_sms_grants_and_expires():
+    from hosted.phones import summary
+    status = dict(revision=3, parent=False, textingModes=True, agentTexting="receive", sms=False)
+    phone = dict(confirmed=True, child="Demo", last=1000, status=status)
+    home = dict(devices={"one":phone}, revision=3)
+    assert summary(home,1899)["one"]["agentTexting"]=="receive"
+    assert summary(home,1899)["one"]["smsAccess"]["sms"] is False
+    for now in (999,1900):
+        assert "agentTexting" not in summary(home,now)["one"]
+    for change in (dict(parent=True),dict(revision=2),dict(textingModes=False),dict(agentTexting=1)):
+        phone["status"]=status | change
+        assert "agentTexting" not in summary(home,1000)["one"]
+    phone.update(status=status,rollbackDetected=True)
+    assert "agentTexting" not in summary(home,1000)["one"]

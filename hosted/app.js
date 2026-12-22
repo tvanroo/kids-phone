@@ -463,17 +463,27 @@ function phoneReport(card,s,device,d){
   }
   if(d.smsAccess){
     const access=d.smsAccess;
+    const modes={approved:"Send and receive",receive:"Receive only",off:"Off"};
+    const mode=Object.hasOwn(modes,d.agentTexting)?d.agentTexting:null;
+    if(mode)append(card,"p","Agent reported · "+modes[mode]);
+    else if(d.settingsReceipt==="current" && d.status!=="Parent mode")
+      append(card,"p","Texting mode unconfirmed. Update both apps and sync.");
     const detail=append(card,"details","");
     detail.dataset.report="sms";
     const state=access.sms===false?"Kids Phone isn’t the default":
       access.sms!==true?"Awaiting phone report":
       access.smsRead!==true || access.smsReceive!==true?"Inbox access incomplete":
-      access.smsSend===true?"Default app and permissions reported":"Sending permission unconfirmed";
+      mode==="receive" || mode==="off"?"Inbox permissions reported":
+      access.smsSend===true?"Default app and permissions reported":
+      access.smsSend===false?"Sending permission missing":"Sending permission unconfirmed";
     append(detail,"summary","SMS · "+state);
     const labels={sms:"Kids Phone is the default SMS app",smsRead:"Read",smsReceive:"Receive",smsSend:"Send"};
     for(const [key,label] of Object.entries(labels)){
       append(detail,"p",label+" — "+(access[key]===true?"Yes":access[key]===false?"No":"Unknown"));
     }
+    if(mode==="off" || mode==="receive")
+      append(detail,"p","This mode does not require sending permission. Read and receive access are still needed to retain private messages for parent review.");
+    if(mode)append(detail,"p","The Agent selected this mode at the last sync. A schedule can change it. Check the phone before handoff.");
     append(detail,"p",access.sms===false?
       "Kids Phone cannot filter alerts from another messaging app.":
       "These are Android permissions. Contacts and Messages policies control who can text and how. Carrier delivery is unverified.");

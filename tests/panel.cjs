@@ -2522,3 +2522,21 @@ test("parent request refresh keeps an edited duration and clears withdrawn appro
   await tick();
   assert.doesNotMatch(root.textContent,/Withdraw approval|requests parent access/);
 });
+
+test("phone-reported texting mode changes the SMS permission review",async()=>{
+  const data=contactData(),phone=data.devices.phone12345678;
+  phone.textingMode="approved";
+  phone.freshness="recent";
+  phone.status={revision:data.revision,textingModes:true,parent:false,sms:true,
+    smsRead:true,smsReceive:true,smsSend:false,agentTexting:"receive"};
+  const text=async()=>(await render(data)).root.textContent;
+  const receive=await text();
+  assert.match(receive,/Requested texting · Send and receive/);
+  assert.match(receive,/Agent reported · Receive only/);
+  assert.match(receive,/differs from the base rule/);
+  assert.doesNotMatch(receive,/Missing SMS permissions · send/);
+  phone.status.agentTexting="approved";
+  assert.match(await text(),/Missing SMS permissions · send/);
+  phone.freshness="stale";
+  assert.doesNotMatch(await text(),/Agent reported ·/);
+});

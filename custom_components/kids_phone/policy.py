@@ -240,12 +240,23 @@ def reported_settings(status, *, include_sms=True):
             or (k in ("revision", "agent", "launcher") and type(v) is int and 0 <= v < 2**53)}
 
 
+def agent_texting(raw):
+    """Mode selected by the Agent, independent of SMS grants or delivery."""
+    if (raw.get("parent") is False and raw.get("textingModes") is True
+            and raw.get("agentTexting") in ("approved", "receive", "off")):
+        return raw["agentTexting"]
+    return None
+
+
 def phone_observation(raw, rights, policy, health):
     """Use the same permission and freshness filters for reads and live reports."""
     if raw is None:
         return {"status": None}
     status = reported_settings(raw, include_sms="contacts" in rights)
     view = {"status": status}
+    if ("contacts" in rights and health=="recent" and status.get("revision")==policy["revision"]
+            and (mode:=agent_texting(raw))):
+        status["agentTexting"]=mode
     if "manage" in rights and "profiles" in rights and (apps := app_report(raw, policy)):
         status["apps"] = apps
     if "location" in rights and policy["school"]["zone"] and status.get("owner") is True:
@@ -966,6 +977,8 @@ class Household:
                     d.pop(field,None)
             return {"restoreHold":True}
         d["status"]=reported
+        if reported.get("revision")==s["revision"] and (mode:=agent_texting(status)):
+            reported["agentTexting"]=mode
         reward=status.get("activeReward")
         if isinstance(reward,str) and re.fullmatch("[0-9a-f]{32}",reward):
             d["rewardReceipt"]=reward

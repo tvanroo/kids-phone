@@ -1,5 +1,7 @@
 # Implementation checklist
 
+[Texting reports](TEST_MATRIX.md#reported-texting-mode) separate the Agent’s local policy selection from Android SMS permissions. Carrier delivery, alert privacy and other messaging clients require additional acceptance.
+
 [Floating window protection](TEST_MATRIX.md#overlay-protection) passed on ordinary API 31 and 36 emulators. All four preview variants passed package checks. Repeat on supervised target devices.
 
 [Approval withdrawal](TEST_MATRIX.md#withdraw-parent-approval) blocks subsequent checks in both editions. A card represents a recent approval, not confirmation of an active session.

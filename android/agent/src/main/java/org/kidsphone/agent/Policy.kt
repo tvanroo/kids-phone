@@ -443,7 +443,9 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             return "App request expired"
         message.put("request",app).put("kind","app").put("package",pending.pkg)
     }
-    val report=JSONObject().put("installRequests",true).put("appRequests",supportsAppRequests()).put("contactRequests",true).put("scheduleExceptions",supportsExceptions()).put("owner",owner()).put("revision",policy().optLong("revision",0)).put("agent",packageManager.getPackageInfo(packageName,0).longVersionCode)
+    // Report the mode and revision from one local projection, before downloading changes.
+    val observedPolicy=policy()
+    val report=JSONObject().put("installRequests",true).put("appRequests",supportsAppRequests()).put("contactRequests",true).put("scheduleExceptions",supportsExceptions()).put("owner",owner()).put("revision",observedPolicy.optLong("revision",0)).put("agent",packageManager.getPackageInfo(packageName,0).longVersionCode)
     report.put("textingModes",supportsTextingModes())
     val launcher="org.kidsphone.launcher"
     val home=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -469,6 +471,9 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     }
     NetworkPolicy(this).report(report)
     KioskSupervisor(this).report(report)
+    if(report.opt("parent")==false && report.opt("textingModes")==true) {
+        report.put("agentTexting",observedPolicy.textingMode().name.lowercase())
+    }
     if(install!=null) {
         val pending=installState()
         if(active() || pending?.id!=install || pending.granted) return "Installation request expired"

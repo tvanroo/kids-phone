@@ -573,6 +573,25 @@ async def run(db, server, ca, cold_apks=()):
                     print("PASS staging SMS role, excluded delivery and fresh-only read access")
                 result=command("read")
                 assert set(result["phones"])=={device}
+            if not upgrade:
+                await step(port,"hostedGroup",included=True)
+                assert command("read")["phones"][device]["agentTexting"]=="receive"
+            if not upgrade and os.getenv("KIDS_PHONE_OFFLINE_TEST")!="1":
+                # Cover the full local day without relying on the host or phone time zone.
+                # Only Messages changes. Contacts must fall back to Everyday.
+                rows={"everyday":{"contacts":policy,"messages":"0"}}
+                for name,start,end,priority in (("Morning","00:00","12:00",40),("Afternoon","12:00","00:00",41)):
+                    result=command("period",item=dict(name=name,start=start,end=end,priority=priority,
+                                                     days=list(range(1,8))))
+                    key,=[k for k,v in result["studio"]["periods"].items() if v["name"]==name]
+                    rows[key]={"messages":"1"}
+                result=command("assign",child="Demo",rows=rows)
+                for _ in range(2):
+                    await step(port,"hostedGroup",included=True,scheduled=True)
+                observed=command("read")["phones"][device]
+                assert observed["agentTexting"]=="receive"
+                assert observed["studioStatus"]["period"] in ("Morning","Afternoon")
+                print("PASS scheduled receive-only mode reported over Everyday send and receive")
             print("PASS custom contact group grant, removal and reapproval with receive-only messaging")
             if sms_bundle:
                 for module in reversed(order):

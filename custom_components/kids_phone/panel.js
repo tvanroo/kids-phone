@@ -1298,6 +1298,13 @@ class KidsPanel extends HTMLElement {
           }
           if(v.confirmed && can("contacts") && Object.hasOwn(textingModes,v.textingMode)){
             el(b,"p","Requested texting · "+textingModes[v.textingMode]);
+            const observed=current && Object.hasOwn(textingModes,v.status?.agentTexting)?v.status.agentTexting:null;
+            if(observed){
+              el(b,"p","Agent reported · "+textingModes[observed]);
+              if(observed!==v.textingMode)
+                el(b,"small","The last report differs from the base rule. Check Messages schedules and sync before handoff.");
+            }else if(current && v.status.parent!==true)
+              el(b,"small","Texting mode unconfirmed. Update both apps and sync.");
             if(!current)
               el(b,"small","Waiting for a recent report for this policy. Sync before relying on texting restrictions.");
             if(v.status?.textingModes!==true)
@@ -1307,7 +1314,7 @@ class KidsPanel extends HTMLElement {
               el(b,"small","Phone reports texting mode support. Check restrictions on the phone in kids mode.");
             if(current){
               const required={smsRead:"read",smsReceive:"receive"};
-              if(v.textingMode==="approved")required.smsSend="send";
+              if((observed??v.textingMode)==="approved")required.smsSend="send";
               const missing=[],unknown=[];
               for(const [key,label] of Object.entries(required)){
                 if(v.status[key]===false)missing.push(label);
@@ -3274,8 +3281,10 @@ class KidsPanel extends HTMLElement {
                   "Phone reported a locked kiosk":"Kiosk safeguards unconfirmed");
               el(card,"p",state);
               if(!waiting && can("contacts") && Object.hasOwn(textingModes,v.textingMode)){
+                const mode=Object.hasOwn(textingModes,report.agentTexting)?report.agentTexting:null;
+                if(mode)el(card,"small","Agent reported · "+textingModes[mode]);
                 const ready=report.sms===true && report.textingModes===true && report.smsRead===true &&
-                  report.smsReceive===true && (v.textingMode!=="approved" || report.smsSend===true);
+                  report.smsReceive===true && ((mode??v.textingMode)!=="approved" || report.smsSend===true);
                 el(card,"small",ready?"SMS role and permissions reported":"Check SMS setup in Phone details");
               }
               if(v.last)el(card,"small","Last report "+new Date(v.last*1000).toLocaleString());

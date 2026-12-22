@@ -39,6 +39,12 @@ Use Edit rules to change a child's texting mode, opening hours, bedtime and app 
 
 The browser-only preview deliberately disables enrollment. The TLS harness enables it with isolated addresses. With two disposable KidsPair AVDs running on 5586 and 5588, install the debug Agent, Launcher and Agent instrumentation packages. Run `PYTHONPATH=. python tests/hosted_android.py` with the test dependencies and adb available. The test starts its own short-lived TLS endpoint, pairs separate households, confirms each challenge and checks the Agent's applied revision. No HA process or real device is required.
 
+### Check texting on a phone
+
+Open **Family** and find the phone. **Agent reported** shows the mode selected at the last current check-in, including Messages schedule overrides. After editing a policy, wait for the phone to download it and report back. Check again after a schedule boundary. A parent session or an older app can leave the mode unconfirmed.
+
+Expand **SMS** to see the default app and each permission. Receive only and Off still need inbox access to retain private messages for parent review. The report contains no message text. It cannot verify carrier delivery, notification privacy or other messaging apps.
+
 ### Approve parent mode on a paired staging phone
 
 1. Hold the phone and select **Request parent access** in the Agent. Keep the phone with you.

@@ -1448,7 +1448,10 @@ class PairingTest {
                     }
                     check(!policy.textingMode().send)
                     check(policy.getString("texting")=="receive")
-                    check(policy.getString("currentPeriod")=="Everyday")
+                    val period=policy.getString("currentPeriod")
+                    if(fixture.optBoolean("scheduled"))
+                        check(period=="Morning" || period=="Afternoon")
+                    else check(period=="Everyday")
                 }
                 "manualText","offlineText" -> {
                     val online=op=="manualText"

@@ -429,3 +429,32 @@ async def test_parent_cards_require_unlock_on_read_and_refresh(family):
                 assert response["parentRequests"][request]["device"] == f.device
             else:
                 assert "parentRequests" not in response
+
+
+async def test_agent_texting_report_replaced_and_scoped_on_live_refresh(family):
+    f = family
+    f.home.state["permissions"]["admin"] = ["unlock"]
+    status = dict(revision=f.rev, parent=False, textingModes=True, agentTexting="receive")
+
+    async def poll(actor):
+        view = await f.manage(actor=actor)
+        live = await f.manage("access", actor=actor, reports=True, phoneStamp="0"*64)
+        assert view["devices"][f.device]["status"] == live["phoneReports"][f.device]["status"]
+        return live["phoneReports"][f.device]["status"].get("agentTexting"), live["reportStamp"]
+
+    await f.phone({"status":status}, f.old)
+    mode, before = await poll("owner")
+    assert mode == "receive"
+    hidden, stamp = await poll("admin")
+    assert hidden is None
+    await f.phone({"status":dict(status, agentTexting="off")}, f.old)
+    mode, after = await poll("owner")
+    assert mode == "off" and after != before
+    assert await poll("admin") == (None, stamp)
+    f.clock[0] += 86400
+    assert (await poll("owner"))[0] is None
+    for change in (dict(parent=True), dict(textingModes=1), dict(revision=f.rev-1),
+                   dict(agentTexting="other"), dict(agentTexting={}), dict(parent=0)):
+        await f.phone({"status":status | change}, f.old)
+        assert (await poll("owner"))[0] is None
+        assert "agentTexting" not in f.home.state["devices"][f.device]["status"]

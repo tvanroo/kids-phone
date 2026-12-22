@@ -1,5 +1,11 @@
 # Acceptance matrix
 
+## Reported texting mode
+
+Check send and receive, receive only and off across a shared profile and a sibling override. Require a second check-in after a download. Confirm the Agent reports the scheduled selection over the Everyday default. In Home Assistant compare a parent with contacts access to an unlock-only user, including change indicators. In hosted staging verify that receive-only access with no send grant shows inbox permissions and that stale data disappears while editing a contact.
+
+The observation must disappear on parent mode, recovery hold, missing capability, missing data, obsolete revision or expired report. A phone can report its selected policy even when another app holds the SMS role.
+
 ## Overlay protection
 
 Disposable Android 12 and 16 emulators each showed one continuous non-interactive test marker before and after the Agent, Home and kiosk fallback. WindowManager reported the secure flag, overlay suppression and a forced-hidden marker surface on each focused screen. The test restored the marker app operation. [Repeat the check](docs/validation.md#check-floating-window-protection) on other supported system images. The ordinary installation held no management roles. Manufacturer windows, keyboards and accessibility services need separate review.

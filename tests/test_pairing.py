@@ -1025,8 +1025,16 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
             await profile_texting("receive")
             await step(a, "texting", mode="receive", history="same")
             await step(b, "texting", mode="approved", history="same")
+            # A download is not an observation of the new settings.
+            for port,mode in ((a,"receive"),(b,"approved")):
+                await step(port, "texting", mode=mode, history="same")
+            observed=(await admin("read"))["devices"]
+            assert observed[devices["A"]]["status"]["agentTexting"]=="receive"
+            assert observed[devices["B"]]["status"]["agentTexting"]=="approved"
             await profile_texting("off")
             await step(a, "texting", mode="off")
+            await step(a, "texting", mode="off")
+            assert (await admin("read"))["devices"][devices["A"]]["status"]["agentTexting"]=="off"
             await step(b, "texting", mode="approved", history="same")
             await child_texting()
             snapshot = await admin("read")
