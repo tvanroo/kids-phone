@@ -92,7 +92,43 @@ def reboot_check():
     print("PASS reboot, locked fallback, local cutoff, dialer and parent release")
 
 
-def main(both, parent, exit_test, reboot):
+def sleep_through_period(deadline):
+    def permitted():
+        tasks = adb("shell", "dumpsys", "activity", "activities")
+        require("mLockTaskModeState=LOCKED" in tasks, "Kiosk lock lost")
+        packages = tasks.partition("mLockTaskPackages")[2].partition("\n\n")[0]
+        require(HOME.partition("/")[0] in packages, "Missing locked Home allowlist")
+        return APP.partition("/")[0] in packages
+
+    try:
+        adb("shell", "dumpsys", "battery", "unplug")
+        adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+        adb("shell", "cmd", "deviceidle", "force-idle")
+        require(adb("shell", "cmd", "deviceidle", "get", "deep") == "IDLE", "Idle mode unavailable")
+        require(permitted(), "App unavailable before scheduled period")
+        time.sleep(max(0, (deadline - elapsed() - 3000) / 1000))
+        require(permitted(), "App withdrawn early")
+        processes = adb("shell", "ps", "-A", "-o", "NAME").splitlines()
+        require(AGENT not in processes and "org.kidsphone.launcher" not in processes,
+                "Agent or Launcher restarted before period")
+        while permitted():
+            require(elapsed() < deadline + 8000, "App remained allowed after idle cutoff")
+            time.sleep(.25)
+        delta = elapsed() - deadline
+        require(-100 <= delta <= 8500, "Unexpected idle withdrawal time")
+        require("mWakefulness=Asleep" in adb("shell", "dumpsys", "power"), "Screen awake during cutoff")
+        print("PASS app withdrawn while asleep, observed delay in ms", delta)
+    finally:
+        adb("shell", "cmd", "deviceidle", "unforce")
+        adb("shell", "dumpsys", "battery", "reset")
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+        adb("shell", "wm", "dismiss-keyguard")
+    foreground(HOME, 10)
+    phase("verify")
+    print("PASS locked Home, dialer retention and fixture release")
+
+
+def main(both, parent, exit_test, reboot, idle_period=False):
     require(adb("emu", "avd", "name").splitlines()[0] == "KidsPair", "Use a disposable KidsPair AVD")
     require(adb("shell", "getprop", "ro.kernel.qemu") == "1", "Expected emulator")
     require([s.strip() for s in adb("shell", "dumpsys", "account").splitlines()
@@ -101,7 +137,7 @@ def main(both, parent, exit_test, reboot):
     if exit_test:
         adb("shell", "am", "start", "-W", "-a", "android.settings.SETTINGS")
         foreground("com.android.settings/", 6, parent=True)
-    phase("parent" if parent else "arm")
+    phase("period" if idle_period else "parent" if parent else "arm")
     deadline = int(adb("shell", "run-as", AGENT, "cat", "files/timer-deadline"))
     if parent:
         adb("shell", "am", "start", "-n", HOME)
@@ -109,7 +145,7 @@ def main(both, parent, exit_test, reboot):
     if reboot:
         reboot_check()
         return
-    action = "END_SESSION" if parent else "CHECK_BUDGET"
+    action = "PERIOD_CHANGE" if idle_period else "END_SESSION" if parent else "CHECK_BUDGET"
     # The fixture registers the alarm before it exits. Home can be resumed
     # before its first provider read, so observe the agent before leaving Home.
     for _ in range(40):
@@ -166,6 +202,10 @@ def main(both, parent, exit_test, reboot):
     print("Replacement agent observed after one second:", early, flush=True)
     foreground(target, 2, parent=parent)
     print("PASS agent exited with expected foreground task and lock state", flush=True)
+    if idle_period:
+        require(not early, "Agent already running after exit")
+        sleep_through_period(deadline)
+        return
     if both:
         require(not early, "Agent already running after exit")
         while elapsed() < deadline - 2000:
@@ -190,9 +230,12 @@ if __name__ == "__main__":
     parser.add_argument("--parent", action="store_true", help="Check return from Android Settings at parent expiry")
     parser.add_argument("--exit-test", action="store_true", help="Terminate the child Home process above the locked fallback")
     parser.add_argument("--reboot", action="store_true", help="Restart the disposable owner emulator")
+    parser.add_argument("--idle-period", action="store_true", help="Check a shared period in forced idle after both processes exit")
     args = parser.parse_args()
+    if args.idle_period and (args.both or args.parent or args.exit_test or args.reboot):
+        parser.error("Use --idle-period alone")
     if args.reboot and (args.exit_test or args.parent or args.both):
         parser.error("Use --reboot alone")
     if args.exit_test and (args.parent or args.both):
         parser.error("Use --exit-test alone")
-    main(args.both, args.parent, args.exit_test, args.reboot)
+    main(args.both or args.idle_period, args.parent, args.exit_test, args.reboot, args.idle_period)

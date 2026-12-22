@@ -370,6 +370,17 @@ python3 scripts/check_alarm_recovery.py --reboot
 python3 scripts/check_alarm_recovery.py --exit-test
 python3 scripts/check_alarm_recovery.py --both
 python3 scripts/check_alarm_recovery.py --both --parent
+python3 scripts/check_alarm_recovery.py --idle-period
+```
+
+The idle case also runs independently with the fixture, Device Owner and exact alarms. It needs no usage permission. Use a disposable emulator with no accounts. Allow up to two minutes away from midnight and clock changes. The fixture keeps ordinary hours open and starts a five-minute shared period at a whole minute. It ends both main processes, simulates battery use and forces deep idle. Require the test app in the locked allowlist before the cutoff and absent while still asleep afterward. The script restores power state, checks locked Home and dialer access and releases the test kiosk. Discard the emulator after any interrupted run.
+
+Run the boundary tests with the installed Agent instrumentation APK.
+
+```sh
+adb -s emulator-5586 shell am instrument -w \
+  -e class 'org.kidsphone.agent.StudioTest#wakeupAcrossClockChanges' \
+  org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 Use a fresh emulator per scenario if a test is interrupted. The reboot case actually restarts the disposable emulator and checks for the locked fallback task and local cutoff. The exit case opens Settings before entering kids mode and terminates Home, then fails if it samples Settings or an unlocked state before Home recovers. The Android 12 test image disallowed the debug process signal. Use the reboot case there and keep process-death coverage separate. Never disable platform protections to run the test.

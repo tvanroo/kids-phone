@@ -109,6 +109,30 @@ class KioskSupervisor internal constructor(
         if (!exact) alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,deadline,pending())
     }
 
+    private fun periodAlarm() = PendingIntent.getBroadcast(c,75,
+        Intent(c,KioskReceiver::class.java).setAction("org.kidsphone.agent.PERIOD_CHANGE"),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    // Schedule before reading the active policy so a boundary crossed during
+    // reconciliation still triggers a second pass. Never wake for polling.
+    private fun schedulePeriod(parent:Boolean) {
+        val next=if(parent)null else prefs.getString("studio",null)?.let {
+            JSONObject(it).nextStudioCheck(ZonedDateTime.now())
+        }
+        val alarm=periodAlarm()
+        if(next==null) {
+            alarms.cancel(alarm)
+            return
+        }
+        if(exactAccess())try {
+            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,next,alarm)
+            return
+        } catch (_:SecurityException) {
+            // Exact alarm access may have changed between the check and the call.
+        }
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,next,alarm)
+    }
+
     private fun budgetAlarm() = PendingIntent.getBroadcast(c,74,
         Intent(c,KioskReceiver::class.java).setAction(KioskReceiver.BUDGET),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -176,6 +200,7 @@ class KioskSupervisor internal constructor(
             check(prefs.edit().remove(ENABLED).remove(APPROVED).remove(PREPARED_ASK).remove(EXACT).remove(LOST).remove(BLOCK_FAILED).remove(GUARD_FAILED).remove(FAILED).commit())
             cancel()
             cancelBudget()
+            alarms.cancel(periodAlarm())
             return@synchronized "Test restrictions released. Check the default home app."
         }
         val filter=IntentFilter(Intent.ACTION_MAIN).apply {
@@ -227,6 +252,7 @@ class KioskSupervisor internal constructor(
             check(c.owner())
             val parent=c.active()
             if(parent)schedule() else cancel()
+            val periodScheduled=runCatching { schedulePeriod(parent) }.isSuccess
             // A non-allowlisted screen already on the agent's parent task can otherwise
             // resurface when the allowlisted root is reopened, even with the activity guard.
             val am=c.getSystemService(ActivityManager::class.java)
@@ -240,7 +266,7 @@ class KioskSupervisor internal constructor(
                 true
             }.getOrDefault(false)
             val guards=KioskGuards(c)
-            val guarded=runCatching { if(parent)guards.restore() else guards.enforce() }.getOrDefault(false) && cleared
+            val guarded=runCatching { if(parent)guards.restore() else guards.enforce() }.getOrDefault(false) && cleared && periodScheduled
             prefs.edit().putBoolean(GUARD_FAILED,!guarded).apply()
             val old = prefs.getStringSet(APPROVED,emptySet()).orEmpty()
             val retained = old.intersect(packages())

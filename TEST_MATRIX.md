@@ -2,6 +2,12 @@
 
 The baseline includes the current emulator and packaged integration runs. Requirement IDs refer to [implementation status](IMPLEMENTATION_STATUS.md). **Observed** means a specific behavior was seen in the indicated environment. **Partial** means the result leaves a material part of the scenario open. **Open** means no qualifying evidence is recorded here. Neither a test file nor a successful build proves runtime behavior.
 
+## Shared period in deep idle
+
+On a disposable API 36 Device Owner emulator, the [alarm rehearsal](docs/validation.md) used a local plan without a server connection, an open ordinary schedule and an optional app. With exact alarm access, both main processes were absent at the pre-deadline sample. The test observed Android withdraw the app while the screen was asleep, then verified locked Home, dialer access and release. Boundary tests also covered overnight weekday rollover, fractional timestamps and both daylight-saving transitions.
+
+The observation covers one boundary per run. It does not establish a maximum delay, consecutive alarms under power throttling, behavior after permission revocation or vendor battery restrictions. If exact access is unavailable at scheduling time, the Agent requests an inexact wake-up.
+
 ## Managed reboot
 
 On the disposable pilot emulator, Home previously crashed before first unlock while reading appearance preferences. Android still reported a locked task on the fallback screen. After deferring the read, the [reboot check](docs/validation.md#check-home-after-a-managed-reboot) observed locked Home four times and found no Kids Phone crash in the buffer. Physical cold boot and uninterrupted protection throughout startup remain open.
@@ -16,7 +22,7 @@ All three runs passed. Android reported each expected signature result. Missing 
 
 HACS 2.0.5 installed the component from public commit `d4c08a7` in a clean test configuration. The repository client matched every installed file to the local integration ZIP, completed setup and retained both a child and their policy assignments after restart. Interactive HACS sign-in and point-and-click repository setup remain open. The separate historical upgrade test loaded the original component, saved shared policies after upgrading, retained them across restart and restored the original matched code and household snapshot.
 
-The packaged dashboard at 375 px saved a Required list, Everyday assignment and School override. Two ordinary Android emulators paired over HTTPS. Only the assigned phone received the plan. With both routes disconnected, Android projected cached policies at injected times before, during and after school. This verifies rule selection. Automatic wake-up, background timing, real carrier messages and physical enforcement require separate tests.
+The packaged dashboard at 375 px saved a Required list, Everyday assignment and School override. Two ordinary Android emulators paired over HTTPS. Only the assigned phone received the plan. With both routes disconnected, Android projected cached policies at injected times before, during and after school. This verifies rule selection. The separate idle rehearsal below covers one managed withdrawal. Real carrier messages and physical enforcement remain open.
 
 ## Hosted staging and managed pilot
 

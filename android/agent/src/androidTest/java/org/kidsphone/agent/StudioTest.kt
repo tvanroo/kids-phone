@@ -95,6 +95,24 @@ class StudioTest {
         } finally { c.protectRequired(null) }
     }
 
+    @Test fun wakeupAcrossClockChanges(){
+        val plan=JSONObject("""{"periods":[{"days":[7],"start":"20:00","end":"07:00"}]}""")
+        fun edge(from:String,to:String){
+            check(plan.nextStudioCheck(ZonedDateTime.parse(from))==ZonedDateTime.parse(to).toInstant().toEpochMilli())
+        }
+        edge("2026-01-04T19:59:04.123456Z","2026-01-04T20:00Z")
+        edge("2026-01-04T19:59Z","2026-01-04T20:00Z")
+        edge("2026-01-04T20:00Z","2026-01-05T00:00Z")
+        edge("2026-01-05T00:00Z","2026-01-05T07:00Z")
+        edge("2026-01-05T07:00Z","2026-01-06T00:00Z")
+        val day=plan.getJSONArray("periods").getJSONObject(0)
+        day.put("start","01:30").put("end","02:30")
+        edge("2026-03-08T01:40-08:00[America/Los_Angeles]","2026-03-08T10:00Z")
+        edge("2026-11-01T01:40-07:00[America/Los_Angeles]","2026-11-01T09:00Z")
+        edge("2026-11-01T01:00-08:00[America/Los_Angeles]","2026-11-01T09:30Z")
+        check(JSONObject("""{"periods":[]}""").nextStudioCheck(ZonedDateTime.now())==null)
+    }
+
     @Test fun singleWinnerAndReturn(){
         val studio=JSONObject("""{
           "version":1,"tags":{"first":["family"],"other":[]},

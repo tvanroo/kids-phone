@@ -29,10 +29,10 @@ class AlarmRecoveryTest {
         kiosk.report(report)
         check(!c.active() && c.alarmSettings()==null)
         when(phase) {
-            "denied","arm","parent" -> {
+            "denied","arm","parent","period" -> {
                 val exact=phase!="denied"
                 check(report.getBoolean("exactAlarms")==exact)
-                check(c.hasBudgetAccess() && dpm.getLockTaskPackages(admin).isEmpty())
+                check((phase=="period" || c.hasBudgetAccess()) && dpm.getLockTaskPackages(admin).isEmpty())
                 check(p.edit().putBoolean("timerFixture",true).commit())
                 c.session(2)
                 val settings=requireNotNull(c.alarmSettings())
@@ -43,14 +43,24 @@ class AlarmRecoveryTest {
                 }
                 val start=SystemClock.elapsedRealtime()
                 val now=ZonedDateTime.now()
-                val end=now.plusSeconds(50)
+                val end=if(phase=="period")now.plusSeconds(95).withSecond(0).withNano(0) else now.plusSeconds(50)
                 check(now.toLocalDate()==end.toLocalDate() && now.offset==end.offset)
                 val policy=JSONObject().put("schema",1).put("numbers",JSONArray()).put("revision",c.policy().optLong("revision")+1)
                     .put("apps",JSONObject().put(app,"allow"))
                     .put("weekdayStart","00:00").put("weekendStart","00:00")
                     .put("end",end.toLocalTime().toString())
                     .put("weekday",1440).put("weekend",1440).put("individual",0)
-                c.applyPolicy(policy)
+                if(phase=="period"){
+                    // Keep the ordinary schedule open. Only the cached shared period removes access.
+                    policy.put("end","23:59:59")
+                    val studio=JSONObject("""{
+                        "version":1,"periods":[{"id":"school","name":"School","days":[1,2,3,4,5,6,7],
+                        "start":"${end.toLocalTime()}","end":"${end.plusMinutes(5).toLocalTime()}"}],
+                        "rows":{"everyday":{"optional":"games"},"school":{"optional":"none"}},
+                        "policies":{"optional":{"games":["$app"],"none":[]},"required":{},"background":{}}
+                    }""")
+                    c.applyPolicy(policy,response=JSONObject().put("studio",studio))
+                } else c.applyPolicy(policy,response=JSONObject())
                 kiosk.configure(true)
                 val deadline=if(phase=="parent") {
                     c.session(1)
@@ -58,7 +68,7 @@ class AlarmRecoveryTest {
                     p.getLong("start",0)+60000L
                 } else {
                     c.session(0)
-                    start+50000L
+                    start+java.time.Duration.between(now,end).toMillis()
                 }
                 check(dpm.isLockTaskPermitted(app))
                 c.openFileOutput("timer-deadline",0).use { it.write(deadline.toString().toByteArray()) }

@@ -1,11 +1,38 @@
 package org.kidsphone.agent
 
 import android.content.Context
+import java.time.LocalTime
 import java.time.ZonedDateTime
+import org.kidsphone.nextLocalCheckMillis
 import org.json.JSONArray
 import org.json.JSONObject
 
 private fun JSONArray.values() = (0 until length()).map { getString(it) }.toSet()
+
+// Re-evaluate at midnight and clock changes too. The end of a period that
+// spans midnight belongs to the day after its selected start day.
+internal fun JSONObject.nextStudioCheck(now:ZonedDateTime):Long? {
+    val periods=getJSONArray("periods")
+    if(periods.length()==0)return null
+    val times=mutableSetOf<LocalTime>()
+    val today=now.dayOfWeek
+    for(i in 0 until periods.length()){
+        val period=periods.getJSONObject(i)
+        val days=period.getJSONArray("days")
+        val start=LocalTime.parse(period.getString("start"))
+        val end=LocalTime.parse(period.getString("end"))
+        val endSource=if(end>start)today else today.minus(1)
+        for(j in 0 until days.length()){
+            val day=days.getInt(j)
+            if(day==today.value)times.add(start)
+            if(day==endSource.value)times.add(end)
+        }
+    }
+    // AlarmManager accepts milliseconds. Truncating the duration and the
+    // origin separately can schedule one millisecond before the boundary.
+    val origin=now.truncatedTo(java.time.temporal.ChronoUnit.MILLIS)
+    return origin.toInstant().toEpochMilli()+nextLocalCheckMillis(origin,times.toList())
+}
 
 /** Project a fresh copy on each access. Never mutate the signed-in user's cached wire body. */
 internal fun JSONObject.projectStudio(studio:JSONObject?, now:ZonedDateTime = ZonedDateTime.now()):JSONObject {
