@@ -313,7 +313,7 @@ On the ordinary API 36 sibling, recipient filtering, synthetic inbound SMS, role
 
 ## Weekly pauses and school-zone fallback
 
-Use a fresh disposable Device Owner KidsPair emulator with no Android accounts, paired household or existing kiosk policy. Install both debug apps and the agent test APK. With the screen unlocked, run the following from a shell with the disposable serial selected. Avoid starting within three minutes of local midnight or a clock change.
+Use a fresh disposable Device Owner KidsPair emulator with no Android accounts, paired household or existing kiosk policy. Install both debug apps and the agent test APK. Build the disposable fixture with `(cd android && gradle -PwithInstallFixture :fixture:assembleDebug)`. With the screen unlocked, run the following from a shell with the disposable serial selected. Avoid starting within three minutes of local midnight or a clock change.
 
 ```sh
 set -e
@@ -321,14 +321,14 @@ test "${ANDROID_SERIAL:?Select the disposable owner emulator}" = emulator-5586
 adb -s "$ANDROID_SERIAL" emu avd name | tr -d '\r' | grep -qx KidsPair
 adb -s "$ANDROID_SERIAL" shell dumpsys account | grep -q 'Accounts: 0$'
 adb -s "$ANDROID_SERIAL" shell dpm list-owners | grep -q org.kidsphone.agent
-adb -s "$ANDROID_SERIAL" shell appops set org.kidsphone.agent GET_USAGE_STATS allow
+adb -s "$ANDROID_SERIAL" install -r android/fixture/build/outputs/apk/debug/fixture-debug.apk
 adb -s "$ANDROID_SERIAL" shell am instrument -w -e class org.kidsphone.agent.SchoolZoneTest -e schoolTest disposable org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
 adb -s "$ANDROID_SERIAL" shell am instrument -w -e class org.kidsphone.agent.LiveBudgetTest -e budgetTest break org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 Expect two separate one-test passes. The zone test uses an injected weekday clock and synthetic Android location samples. It observes a real foreground test activity leave the kiosk, checks that the launcher returns and verifies that missing, stale or uncertain observations restore eligibility. It does not test GPS acquisition. The weekly test uses the running phone clock and a real one-minute pause. It requires removal within ten seconds of the boundary, checks that extra minutes cannot open the app, and waits for eligibility to return without reapplying the policy. Discard the emulators after testing.
 
-Both tests passed on Android 12. The paired HTTPS test checks the break on both phones and reports missing agent location permission on the owner. The mobile browser test saves a profile break, changes it for one child, then restores inheritance. The launcher instrumentation checks the same schedule with usage access granted and checks that missing access withholds app time. No real school or household is involved.
+Both tests passed on Android 12. The paired HTTPS test checks the break on both phones and reports missing agent location permission on the owner. The mobile browser test saves a profile break, changes it for one child, then restores inheritance. These schedule and zone tests run without Usage access. Daily quotas are deferred. No real school or household is involved.
 
 ## Temporary schedule exceptions
 
@@ -360,7 +360,6 @@ Use a fresh, disposable, unlocked KidsPair emulator on port 5586 with no account
 (cd android && gradle -PwithInstallFixture :fixture:assembleDebug :agent:assembleDebugAndroidTest)
 adb -s emulator-5586 install -r android/fixture/build/outputs/apk/debug/fixture-debug.apk
 adb -s emulator-5586 install -r android/agent/build/outputs/apk/androidTest/debug/agent-debug-androidTest.apk
-adb -s emulator-5586 shell appops set org.kidsphone.agent GET_USAGE_STATS allow
 adb -s emulator-5586 shell appops set org.kidsphone.agent SCHEDULE_EXACT_ALARM deny
 adb -s emulator-5586 shell am instrument -w \
   -e class org.kidsphone.agent.AlarmRecoveryTest -e timerPhase denied \
@@ -373,7 +372,7 @@ python3 scripts/check_alarm_recovery.py --both --parent
 python3 scripts/check_alarm_recovery.py --idle-period
 ```
 
-The idle case also runs independently with the fixture, Device Owner and exact alarms. It needs no usage permission. Use a disposable emulator with no accounts. Allow up to two minutes away from midnight and clock changes. The fixture keeps ordinary hours open and starts a five-minute shared period at a whole minute. It ends both main processes, simulates battery use and forces deep idle. Require the test app in the locked allowlist before the cutoff and absent while still asleep afterward. The script restores power state, checks locked Home and dialer access and releases the test kiosk. Discard the emulator after any interrupted run.
+These recovery tests need no Usage access. The idle case also runs independently with the fixture, Device Owner and exact alarms. Use a disposable emulator with no accounts. Allow up to two minutes away from midnight and clock changes. The fixture keeps ordinary hours open and starts a five-minute shared period at a whole minute. It ends both main processes, simulates battery use and forces deep idle. Require the test app in the locked allowlist before the cutoff and absent while still asleep afterward. The script restores power state, checks locked Home and dialer access and releases the test kiosk. Discard the emulator after any interrupted run.
 
 Run the boundary tests with the installed Agent instrumentation APK.
 

@@ -2,6 +2,10 @@
 
 The baseline includes the current emulator and packaged integration runs. Requirement IDs refer to [implementation status](IMPLEMENTATION_STATUS.md). **Observed** means a specific behavior was seen in the indicated environment. **Partial** means the result leaves a material part of the scenario open. **Open** means no qualifying evidence is recorded here. Neither a test file nor a successful build proves runtime behavior.
 
+## Schedule tests without Usage access
+
+On API 36, a real one-minute weekly break withdrew the foreground activity, kept Home and dialer available, then restored eligibility without a policy refresh. Injected school observations withdrew a separate fixture activity and returned focus to Home. Uncertain, stale and missing readings restored eligibility. The timer and parent expiry tests returned to locked Home after both main processes stopped. The managed PIN test waited for the Home heading before interacting with parent controls and passed, followed by a locked reboot. These observations do not cover physical GPS or a carrier call.
+
 ## Shared period in deep idle
 
 On a disposable API 36 Device Owner emulator, the [alarm rehearsal](docs/validation.md) used a local plan without a server connection, an open ordinary schedule and an optional app. With exact alarm access, both main processes were absent at the pre-deadline sample. The test observed Android withdraw the app while the screen was asleep, then verified locked Home, dialer access and release. Boundary tests also covered overnight weekday rollover, fractional timestamps and both daylight-saving transitions.

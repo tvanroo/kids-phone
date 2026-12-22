@@ -10,7 +10,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import org.kidsphone.hasBudgetAccess
 
 /** Paired with scripts/check_alarm_recovery.py on a disposable, unpaired owner AVD. */
 class AlarmRecoveryTest {
@@ -32,7 +31,7 @@ class AlarmRecoveryTest {
             "denied","arm","parent","period" -> {
                 val exact=phase!="denied"
                 check(report.getBoolean("exactAlarms")==exact)
-                check((phase=="period" || c.hasBudgetAccess()) && dpm.getLockTaskPackages(admin).isEmpty())
+                check(dpm.getLockTaskPackages(admin).isEmpty())
                 check(p.edit().putBoolean("timerFixture",true).commit())
                 c.session(2)
                 val settings=requireNotNull(c.alarmSettings())

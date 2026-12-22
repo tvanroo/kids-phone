@@ -146,6 +146,8 @@ class ManagedPinTest {
 
     private fun verifyHome() {
         await("locked") { locked() && !c.active() }
+        // KioskBase shares the package and both buttons with Home.
+        await("launcher home") { nodes().any { it.packageName==launcher && it.text?.toString()=="KIDS PHONE" } }
         await("phone button") { button(launcher,"Phone")!=null }
         await("parent button") { button(launcher,"Parent access")!=null }
         check(locked() && !c.active())

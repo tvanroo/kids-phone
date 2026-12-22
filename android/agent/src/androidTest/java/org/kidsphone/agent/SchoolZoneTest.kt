@@ -15,7 +15,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import org.kidsphone.hasBudgetAccess
 import org.kidsphone.schoolApplies
 
 /** The observation and school clock are synthetic. The foreground app and DPM are real. */
@@ -24,7 +23,7 @@ class SchoolZoneTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("schoolTest")=="disposable")
         val i=InstrumentationRegistry.getInstrumentation()
         val c=i.targetContext
-        check(Build.MODEL.contains("sdk") && c.owner() && c.hasBudgetAccess())
+        check(Build.MODEL.contains("sdk") && c.owner())
         val prefs=c.prefs()
         check(prefs.all.isEmpty() || prefs.getBoolean("fixture",false))
         check(!prefs.contains("hosts") && !prefs.contains("managedKiosk"))
@@ -33,7 +32,7 @@ class SchoolZoneTest {
         check(dpm.getLockTaskPackages(admin).isEmpty())
         val dialer=requireNotNull(c.getSystemService(TelecomManager::class.java).defaultDialerPackage)
         val launcher="org.kidsphone.launcher"
-        val app=i.context.packageName
+        val app="org.example.kidsfixture"
         check(app!=c.packageName)
         val policy=JSONObject().put("schema",1).put("numbers",JSONArray())
             .put("revision",c.policy().optLong("revision")+1)
@@ -58,7 +57,14 @@ class SchoolZoneTest {
         fun awaitWindow(pkg:String) {
             val deadline=SystemClock.elapsedRealtime()+8000
             do {
-                if(i.uiAutomation.rootInActiveWindow?.packageName?.toString()==pkg)return
+                // KioskBase and Home share the launcher package. Verify the
+                // actual focused activity before starting or withdrawing an app.
+                val component=if(pkg==launcher)"$launcher/$launcher.Home" else "$pkg/android.app.Activity"
+                val windows=android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                    i.uiAutomation.executeShellCommand("dumpsys window"))
+                if(windows.bufferedReader().use { reader ->
+                    reader.readLines().any { "mCurrentFocus=" in it && component in it }
+                })return
                 SystemClock.sleep(150)
             } while(SystemClock.elapsedRealtime()<deadline)
             error("Expected foreground app unavailable")
@@ -78,7 +84,7 @@ class SchoolZoneTest {
             c.session(0)
             awaitWindow(launcher)
             verify(true)
-            val activity=ComponentName(app,BudgetFixtureActivity::class.java.name)
+            val activity=ComponentName(app,"android.app.Activity")
             c.startActivity(Intent().setComponent(activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 ActivityOptions.makeBasic().setLockTaskEnabled(true).toBundle())
             awaitWindow(app)

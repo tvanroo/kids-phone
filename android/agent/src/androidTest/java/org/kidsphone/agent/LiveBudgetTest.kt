@@ -13,6 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import org.kidsphone.availableApps
 import org.kidsphone.budgetSeconds
 import org.kidsphone.hasBudgetAccess
 import java.time.ZonedDateTime
@@ -25,7 +26,7 @@ class LiveBudgetTest {
         val i=InstrumentationRegistry.getInstrumentation()
         val c=i.targetContext
         check(Build.MODEL.contains("sdk") && c.owner())
-        check(c.hasBudgetAccess()==(mode!="deny"))
+        if(mode!="break")check(c.hasBudgetAccess()==(mode!="deny"))
         val prefs=c.prefs()
         check(prefs.all.isEmpty() || prefs.getBoolean("fixture",false))
         check(!prefs.contains("hosts") && !prefs.contains("managedKiosk"))
@@ -218,7 +219,7 @@ class LiveBudgetTest {
                           SystemClock.elapsedRealtime()<returned) SystemClock.sleep(100)
                     check(i.uiAutomation.rootInActiveWindow?.packageName?.toString()=="org.kidsphone.launcher")
                 }
-                if(mode!="pause") check(c.budgetSeconds(policy,ZonedDateTime.now(),false).getValue(app)==0L)
+                if(mode!="pause" && mode!="break") check(c.budgetSeconds(policy,ZonedDateTime.now(),false).getValue(app)==0L)
             }
             if(mode=="package") {
                 val returned=SystemClock.elapsedRealtime()+8000
@@ -253,7 +254,7 @@ class LiveBudgetTest {
             }
             if(mode=="break") {
                 check(ZonedDateTime.now()>=start && ZonedDateTime.now()<start.plusSeconds(10))
-                check(c.budgetSeconds(policy.put("extraMinutes",15),ZonedDateTime.now(),false).getValue(app)==0L)
+                check(app !in policy.put("extraMinutes",15).availableApps(ZonedDateTime.now(),false))
                 val deadline=SystemClock.elapsedRealtime()+75000L
                 SystemClock.sleep(2000)
                 check(i.uiAutomation.rootInActiveWindow?.packageName?.toString()=="org.kidsphone.launcher")
