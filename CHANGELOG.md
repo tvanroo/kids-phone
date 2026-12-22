@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Exercise VPN service loss while a child app is open. Compare Android task and suspension state with the Agent report and verify locked Home during recovery.
+
 * Recheck managed apps when Android reports a change to the selected VPN package. Keep scheduled checks as a fallback.
 
 * Check the selected VPN service before changing DNS. Flag unavailable providers during managed checks and retain parent rollback when the saved lockdown settings match.

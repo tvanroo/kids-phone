@@ -48,6 +48,10 @@ def instrument(phase):
             if len(observed) != 1 or int(observed[0]) > 12000:
                 raise SystemExit(f"Missing or late managed VPN observation {name}")
             print(name, int(observed[0]))
+        samples = re.findall(r"^INSTRUMENTATION_STATUS: lockSamples=([0-9]+)\s*$", result, re.M)
+        if len(samples) != 1 or int(samples[0]) < 10:
+            raise SystemExit("Missing lock task observations")
+        print("PASS active app returned to locked Home, lock and dialer samples", int(samples[0]))
 
 
 def check_target():

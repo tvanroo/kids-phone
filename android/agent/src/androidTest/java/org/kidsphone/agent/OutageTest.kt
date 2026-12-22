@@ -53,6 +53,22 @@ class OutageTest {
         }
     }
 
+    private fun shell(command:String)=android.os.ParcelFileDescriptor.AutoCloseInputStream(
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+    ).bufferedReader().use { it.readText() }
+
+    private fun waitForTask(component:String) {
+        val until=android.os.SystemClock.elapsedRealtime()+8000
+        do {
+            val tasks=shell("dumpsys activity activities")
+            if("mLockTaskModeState=LOCKED" in tasks && tasks.lineSequence().any {
+                "ResumedActivity" in it && "$component " in it
+            })return
+            Thread.sleep(100)
+        } while(android.os.SystemClock.elapsedRealtime()<until)
+        error("Expected locked foreground activity")
+    }
+
     private fun reconnect(c:Context,network:NetworkPolicy,managed:Boolean) {
         val component=ComponentName("org.kidsphone.agent.test","org.kidsphone.agent.TestTunnel\$Control")
         bound(c,component) { remote ->
@@ -89,6 +105,27 @@ class OutageTest {
             val dpm=c.getSystemService(DevicePolicyManager::class.java)
             val app="org.example.kidsfixture"
             fun available()=dpm.isLockTaskPermitted(app) && !c.packageManager.isPackageSuspended(app)
+            val home="org.kidsphone.launcher/.Home"
+            val dialer=requireNotNull(c.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage)
+            val am=c.getSystemService(android.app.ActivityManager::class.java)
+            val samples=java.util.concurrent.atomic.AtomicInteger()
+            val stop=java.util.concurrent.atomic.AtomicBoolean()
+            val monitor=java.util.concurrent.FutureTask<Unit> {
+                while(!stop.get()) {
+                    check(am.lockTaskModeState==android.app.ActivityManager.LOCK_TASK_MODE_LOCKED)
+                    check(!c.active() && dpm.isLockTaskPermitted(dialer))
+                    samples.incrementAndGet()
+                    Thread.sleep(50)
+                }
+            }
+            fun verifyReport(expected:String) {
+                val status=JSONObject()
+                kiosk.report(status)
+                for(key in listOf("managed","kiosk","systemGuard","activityGuard"))
+                    check(status.getBoolean(key))
+                check(!status.getBoolean("lockInterrupted") && !status.getBoolean("parent"))
+                check(status.getJSONObject("apps").getString(app)==expected)
+            }
             fun awaitCondition(start:Long,label:String,condition:()->Boolean) {
                 val end=start+12000L
                 while(!condition() && android.os.SystemClock.elapsedRealtime()<end)Thread.sleep(200)
@@ -103,6 +140,11 @@ class OutageTest {
                     kiosk.configure(true)
                     c.session(0)
                     check(available())
+                    waitForTask(home)
+                    shell("am start -W -n $app/android.app.Activity")
+                    waitForTask("$app/android.app.Activity")
+                    verifyReport("allowed")
+                    Thread(monitor,"outage-lock-observer").start()
                 }
                 val disabledAt=android.os.SystemClock.elapsedRealtime()
                 change(false,availability=true)
@@ -116,14 +158,24 @@ class OutageTest {
                 if(managed) {
                     // Only observe here. Calling reconcile would mask a missed timer.
                     awaitCondition(disabledAt,"suspendMs") { !dpm.isLockTaskPermitted(app) && c.packageManager.isPackageSuspended(app) }
-                    val dialer=c.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage
+                    waitForTask(home)
+                    verifyReport("suspended")
                     check(dpm.getLockTaskPackages(ComponentName(c,Admin::class.java)).toSet()==
                         setOf(c.packageName,"org.kidsphone.launcher",dialer))
                     val enabledAt=android.os.SystemClock.elapsedRealtime()
                     change(true,availability=true)
                     awaitCondition(enabledAt,"restoreMs") { network.setupIntact() && available() }
+                    waitForTask(home)
+                    verifyReport("allowed")
+                    stop.set(true)
+                    monitor.get(2,TimeUnit.SECONDS)
+                    check(samples.get()>=10)
+                    InstrumentationRegistry.getInstrumentation().sendStatus(2,android.os.Bundle().apply {
+                        putInt("lockSamples",samples.get())
+                    })
                 } else check(network.release().startsWith("Automatic DNS restored"))
             } finally {
+                stop.set(true)
                 try { change(true,availability=true) } finally {
                     if(managed) {
                         c.session(2)
