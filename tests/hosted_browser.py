@@ -234,6 +234,21 @@ def run(browser, server, width):
     expect(page.locator("#contactNumberHint")).to_contain_text("Will save as +1 202 555 0100")
     click("Save contact")
     expect(page.locator("#book")).to_contain_text("Whole family")
+    if width==768:
+        delivery=page.locator("#contactSync")
+        expect(delivery).to_contain_text("Waiting for 1 phone")
+        expect(delivery).to_contain_text("Demo")
+        before=owner("read")["revision"]
+        sync(server.db,device,proof,dict(status=dict(revision=before-1)),server.clock())
+        expect(delivery).to_contain_text("Still reporting earlier settings",timeout=13000)
+        draft=page.locator('#contact input[name="name"]')
+        draft.fill("Unsaved")
+        sync(server.db,device,proof,dict(status=dict(revision=before)),server.clock())
+        expect(delivery).to_contain_text("Phone reported the latest settings",timeout=13000)
+        expect(draft).to_have_value("Unsaved")
+        draft.fill("")
+    else:
+        expect(page.locator("#contactSync")).to_be_empty()
     ordinary=page.locator("#book article").filter(has_text="Example")
     ordinary.get_by_text("Edit contact").click()
     edit=page.locator("#editContact")

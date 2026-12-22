@@ -84,6 +84,9 @@ async function refreshIfChanged(){
     const changed=["familyCards","revision","available","phones","members","suggestions","unlocks","plan","linkStatus"]
       .some(field=>JSON.stringify(next[field])!==JSON.stringify(state[field]));
     el("activity").textContent="";
+    // Keep delivery feedback current even while the parent is typing.
+    // Never refresh the form or advance its revision behind their back.
+    renderContactSync(next);
     if(!changed)return;
     const awaitingScan=state.action?.qr && !Object.entries(next.phones).some(([id,d])=>
       !state.phones[id] && !d.confirmed && d.child===state.action.child);
@@ -181,6 +184,7 @@ function render(s) {
       return card;
     }));
   }
+  renderContactSync(s);
   familyControls(s,kids);
   renderStudio(s);
   const linked=new Set();
@@ -572,6 +576,30 @@ function editPerson(key){
   };
   el("cancelEdit").onclick=()=>dialog.close();
   dialog.showModal();
+}
+
+function renderContactSync(s){
+  const region=el("contactSync");
+  const box=document.createDocumentFragment();
+  contactSyncDetails(box,s);
+  // Avoid repeating an unchanged announcement on every background poll.
+  if(region.textContent!==box.textContent)region.replaceChildren(box);
+}
+function contactSyncDetails(box,s){
+  const phones=Object.entries(s.phones).filter(([,d])=>d.confirmed);
+  if(!phones.length)return;
+  const pending=phones.filter(([,d])=>d.settingsReceipt!=="current");
+  if(!pending.length){
+    append(box,"p",phones.length===1?"Phone reported the latest settings.":"All "+phones.length+" phones reported the latest settings.");
+    return;
+  }
+  const card=append(box,"article","");
+  append(card,"strong","Waiting for "+pending.length+(pending.length===1?" phone":" phones"));
+  const labels={pending:"Still reporting earlier settings",missing:"No settings report yet",
+    stale:"No recent settings report",hold:"Recovery required"};
+  for(const [id,d] of pending)
+    append(card,"p",d.child+" · "+id.slice(-6)+" · "+(labels[d.settingsReceipt]||"Receipt unconfirmed"));
+  append(card,"p","A phone may still use earlier texting rules. Open Kids Phone with an internet connection to check for updates.");
 }
 
 function editContact(contact,revision){

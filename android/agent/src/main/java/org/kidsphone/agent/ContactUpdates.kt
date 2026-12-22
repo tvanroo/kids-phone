@@ -67,7 +67,8 @@ internal object ContactUpdates {
                     runCatching {
                         synchronized(transportLock) {
                             if (!app.active() && pref.contains("policy") && pref.getString("contactStamp", null)==stamp)
-                                app.sync()
+                                // Report the new revision even if this edit clears the last pending request.
+                                app.catchUp()
                         }
                     }
                     if (pref.getString("contactStamp", null)==stamp) {

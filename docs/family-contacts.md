@@ -4,6 +4,10 @@ In **Messages**, children see approved names alongside numbers when available. *
 
 Use synthetic contacts on isolated test phones. Update both Android apps and Home Assistant, then sync. Choose **Contacts** at the top of Kids Phone, choose **Family list** for contacts shared with every child or select a child for personal additions, then choose **Add contact**. Save a name, a phone number and an optional postal address. Sharing with all children makes the complete entry visible to all of them. Group names are shared and membership is per child.
 
+The hosted **Contacts** page shows whether paired phones have reported the latest household settings. After a change, check the child name and phone suffix on each waiting row. Open the updated Launcher on a connected, unlocked phone to check for changes. The Agent reports again after it applies a new revision. A missing or older report leaves the phone unconfirmed. A report at least 15 minutes old also needs a new check. An unrelated household edit can put all phones back on this list.
+
+A current report confirms that the phone reported the latest revision. Check **Family** for separate kiosk and SMS permission reports. An offline phone can still be using earlier rules.
+
 In the **hosted console**, open **Contacts → Other contacts**. Choose **Edit contact** to correct a name, address or number. **Share with** can expand a child's contact to the whole family or narrow a family contact to one child. Confirm the change after reviewing who will see the address. A private contact cannot move directly to a different child. Create a separate entry for that child.
 
 Keeping the same number preserves group choices for children who retain access. Newly added children start without groups. A replacement number starts with no groups for anyone. Policies such as **All approved** may still allow texting. **Remove contact** removes the approval from the displayed list after phones sync. Separate entries for other children stay in place. Manage linked parent and child cards under **Family**.

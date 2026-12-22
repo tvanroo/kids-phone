@@ -1,5 +1,9 @@
 # Acceptance matrix
 
+## Phone reports after contact changes
+
+Two independent hosted emulator households reported the changed settings revision after both removal and reapproval without a manual sync. The packaged Home Assistant check confirmed that the sibling's report stayed on the old revision while the first Agent automatically acknowledged private approval. A separate browser test observed a waiting row change to a current report while preserving an unsaved contact name. Service tests cover missing, stale, current, mismatched and held reports. A revision report alone does not establish kiosk enforcement or SMS role ownership.
+
 ## Automatic updates while the Launcher is visible
 
 Passed on two ordinary Android emulators against separate hosted test households over isolated HTTPS. With no pending contact request, each foreground Launcher kept listening across multiple six-second windows. Immediate unchanged replies were spaced at least about four seconds apart. After a parent removed the only contact, the Agent lost the directory entry and SMS grant without an explicit sync. Returning to Android Home stopped further waits during the observation period. This did not exercise a live SMS conversation or carrier delivery.

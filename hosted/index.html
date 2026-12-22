@@ -36,6 +36,7 @@
 <p>Optional, read-only counts of paired phones, current reports and contact requests. Requires the isolated connector test harness. A code expires in five minutes.</p>
 <button id="link">Create test link</button><code id="linkCode"></code><button id="unlink">Disconnect Home Assistant</button></details></section>
 <section id="contacts" hidden><h1>Contacts</h1>
+<div id="contactSync" role="status" aria-live="polite"></div>
 <details id="countrySettings"><summary id="countrySummary">Family home country</summary>
 <p>Use local numbers at home or abroad. A number starting with + or 00 includes its own country code. Changing this setting leaves saved numbers unchanged.</p>
 <form id="countryForm"><label>Family home country<select id="country" required></select></label><button>Save home country</button></form></details><details><summary>Contact policies and groups</summary><div id="lib-contacts"></div></details><h2>Family</h2>

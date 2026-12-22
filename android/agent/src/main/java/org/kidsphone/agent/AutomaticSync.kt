@@ -78,7 +78,7 @@ private fun Context.refreshSince(trigger:Long):Boolean {
 
 // Never replay a parent unlock or install request. Report a changed revision
 // once so the dashboard can distinguish receipt from a pending change.
-private fun Context.catchUp():Boolean {
+internal fun Context.catchUp():Boolean {
     if(!paired())return true
     return runCatching {
         val before=policy().getLong("revision")

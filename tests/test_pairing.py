@@ -498,6 +498,9 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
                 await submit
             finally:
                 await asyncio.gather(submit,return_exceptions=True)
+            received=await admin("read")
+            assert received["devices"][devices["A"]]["status"]["revision"]==received["revision"]
+            assert received["devices"][devices["B"]]["status"]["revision"]<received["revision"]
             await check_books("US",personal=True)
             snapshot=await admin("read")
             assert not snapshot["suggestions"]

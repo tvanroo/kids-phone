@@ -582,7 +582,10 @@ class PairingTest {
                                 check(android.os.SystemClock.elapsedRealtime()<end)
                                 Thread.sleep(200)
                             }
-                            check(entry()?.getString("address")=="Sample Street")
+                            // Let the listener finish its receipt before instrumentation exits.
+                            synchronized(transportLock) {
+                                check(entry()?.getString("address")=="Sample Street")
+                            }
                         } finally { marker.delete() }
                     }else{
                         check(app.sync().startsWith("Received policy"))

@@ -1,5 +1,7 @@
 # Implementation checklist
 
+[Phone reports](TEST_MATRIX.md#phone-reports-after-contact-changes) now distinguish download from subsequent confirmation in hosted Contacts. The updated Agent follows a changed revision with one report to either parent service. A lost report can leave the dashboard waiting until the next successful sync.
+
 [Open Messages removal](TEST_MATRIX.md#removal-while-messages-is-open) passed on two emulators, including an unsent draft. The physical carrier and notification checks remain open.
 
 [Foreground updates](TEST_MATRIX.md#automatic-updates-while-the-launcher-is-visible) cover removal while the unlocked Launcher is focused. Paired older apps continue to use scheduled sync and the existing Contacts listener. Physical battery, connectivity and carrier behavior remain open.

@@ -103,6 +103,13 @@ async def watch_launcher(port, agent, run, device, step, command, state, *, mess
             await asyncio.sleep(.25)
         raise AssertionError("Launcher observation timed out")
 
+    async def receipt():
+        for _ in range(30):
+            if command("read")["phones"][device]["settingsReceipt"]=="current":
+                return
+            await asyncio.sleep(.25)
+        raise AssertionError("No automatic dashboard receipt")
+
     entry,=state["contacts"]
     if messages:
         from scripts import check_sms_role as sms
@@ -130,8 +137,10 @@ async def watch_launcher(port, agent, run, device, step, command, state, *, mess
                 await asyncio.sleep(.4)
             # More than one six-second lease, with bounded polling on a fast reply.
             assert len(waits)>=3 and waits[2]-waits[0]>=7.8
-            command("removeContact",id=entry["id"])
+            changed=command("removeContact",id=entry["id"])
+            assert changed["phones"][device]["settingsReceipt"]=="pending"
             await marker("withdrawn")
+            await receipt()
             if messages:
                 # Observe the actual automatic transition before launching or tapping anything.
                 sms.screen("Messages","Contacts","Phone",forbidden=(old,draft,"Back home","Text message","Reply"))
@@ -140,6 +149,8 @@ async def watch_launcher(port, agent, run, device, step, command, state, *, mess
                 sms.screen("Back home","Text message",forbidden=(old,draft,hidden,"Reply"))
                 command("contact",child="Demo",family=True,name="Sample",number=entry["number"])
                 await marker("readmitted")
+                await receipt()
+                print("PASS automatic dashboard receipts after withdrawal and reapproval")
                 sms.tap_messages(sms.screen("Messages","Contacts",forbidden=(old,draft,hidden,"Back home")))
                 sms.adb("emu","sms","send",entry["number"],fresh)
                 sms.screen("Text message",fresh,"Reply",forbidden=(old,draft,hidden))

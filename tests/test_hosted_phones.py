@@ -327,3 +327,19 @@ def test_hosted_parent_access_boundary(tmp_path):
     assert decision["request"] in call("read")["unlocks"]
     now+=300  # Advance the account rate-limit clock independently of phone time.
     assert not call("parentAccess",**decision)["unlocks"]
+
+
+def test_settings_receipts_distinguish_download_from_confirmation():
+    from hosted.phones import summary
+    now = 1800000000
+    home = dict(revision=8, devices={}, children={})
+    def receipt(age, revision, held=False):
+        home["devices"]["sample"] = dict(confirmed=True, child="Demo", last=now-age,
+                                         status=dict(revision=revision), rollbackDetected=held)
+        return summary(home, now)["sample"]["settingsReceipt"]
+    assert receipt(0, None) == "missing"
+    assert receipt(1, True) == "missing"
+    assert receipt(0, 7) == receipt(900, 7) == "pending"
+    assert receipt(899, 8) == "current"
+    assert receipt(900, 8) == receipt(-1, 8) == "stale"
+    assert receipt(1, 8, True) == "hold"

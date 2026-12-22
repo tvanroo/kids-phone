@@ -173,6 +173,13 @@ def summary(home, now):
             result[device]["network"]=network_status(home,record,now)
             current=(not record.get("rollbackDetected") and 0 <= now-record.get("last",0) < 900 and
                      type(report.get("revision")) is int and report["revision"]==home["revision"])
+            # A download request reports the previous revision. Only a subsequent
+            # report can confirm receipt, independently of kiosk and SMS readiness.
+            result[device]["settingsReceipt"] = (
+                "hold" if record.get("rollbackDetected") else
+                "missing" if type(report.get("revision")) is not int else
+                "pending" if report["revision"] != home["revision"] else
+                "current" if current else "stale")
             result[device]["smsAccess"]={
                 key:report[key] if current and type(report.get(key)) is bool else None
                 for key in ("sms","smsRead","smsReceive","smsSend")

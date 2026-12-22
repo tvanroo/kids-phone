@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Show outstanding phone reports in hosted Contacts. The foreground listener now reports newly applied settings back to the parent service without waiting for another scheduled sync.
+
 * Add an emulator test for contact removal with Messages open, including draft clearing, silent retention and fresh-only history after reapproval.
 
 * Refresh contact and policy changes automatically while the Kids Phone Launcher is focused and unlocked. Update both Android apps to use this behavior.
