@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Delay loading Launcher appearance preferences until Android unlocks storage after reboot.
 * Check the Agent signer before opening parent access or requesting policies and device changes from the Launcher.
 * Add Phone policies to the self-hosted Home Assistant dashboard, with seven policy types, shared schedules, overrides and recent device reports.
 * Close local contacts and calendar views if the Agent becomes unavailable. In hosted policies, an unassigned calendar list grants no access.

@@ -649,3 +649,13 @@ Run `python tests/live_home.py` separately to exercise simultaneous decisions on
 ### Interrupted profile write
 
 Run `python tests/interrupted_switch.py` without arguments. It creates a temporary household using the same setup and queues two reviews. It exits a disposable server just before the household file is replaced, then starts another process and verifies that both reviews remain pending. It retries one approval and exits just after replacement, before replying. A final server verifies exactly one recorded change and rejects both old approvals. The test uses the pinned Home Assistant storage implementation. It checks abrupt process termination on the test filesystem. Power loss, damaged storage and network filesystems require separate checks.
+
+### Check Home after a managed reboot
+
+Use an empty KidsPair emulator with the managed PIN rehearsal completed. Reboot that emulator, wait for Android to finish booting and dismiss its test keyguard. Run the following read-only check with its emulator port, replacing 5588 if needed. Omit `--pilot` for the standard pair.
+
+```sh
+python3 scripts/check_locked_home.py 5588 --pilot
+```
+
+Require locked Home on all four samples and no Agent or Launcher crash in the crash buffer. A locked fallback activity alone fails. Inspect failures before discarding the emulator. The buffer is bounded and the check samples after startup, so also test cold boot with a physical screen lock before handoff.

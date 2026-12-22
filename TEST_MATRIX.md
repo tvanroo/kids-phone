@@ -2,11 +2,15 @@
 
 The baseline includes the current emulator and packaged integration runs. Requirement IDs refer to [implementation status](IMPLEMENTATION_STATUS.md). **Observed** means a specific behavior was seen in the indicated environment. **Partial** means the result leaves a material part of the scenario open. **Open** means no qualifying evidence is recorded here. Neither a test file nor a successful build proves runtime behavior.
 
+## Managed reboot
+
+On the disposable pilot emulator, Home previously crashed before first unlock while reading appearance preferences. Android still reported a locked task on the fallback screen. After deferring the read, the [reboot check](docs/validation.md#check-home-after-a-managed-reboot) observed locked Home four times and found no Kids Phone crash in the buffer. Physical cold boot and uninterrupted protection throughout startup remain open.
+
 ## Launcher and Agent identity
 
 On a disposable emulator, install the standard Launcher and its instrumentation APK first. Run `org.kidsphone.launcher.AgentAccessTest` with `-e agentState missing`, then with `mismatch` after installing an Agent built with an independent debug signer. Replace only that disposable Agent with the matching build and run with `matched`. Use an empty emulator because switching signing keys requires removing the first Agent.
 
-All three runs passed. Android reported each expected signature result. Missing and mismatched Agents produced an empty restricted snapshot and could not receive the parent launch intent or policy call. The matching Agent returned a policy. This leaves package replacement during an active call and signing key rotation unverified.
+All three runs passed. Android reported each expected signature result. Missing and mismatched Agents produced an empty restricted snapshot and could not receive the parent launch intent or policy call. The matching Agent returned a policy. A separate local TLS rehearsal updated two paired ordinary staging emulators from version code 1 to 2 in opposite orders. After each single-package replacement, the Agent synced and the Launcher read the expected policy. This used temporary instrumentation wired to the disposable app storage. This leaves package replacement during an active call and signing key rotation unverified.
 
 ## Shared policies in self-hosted Home Assistant
 

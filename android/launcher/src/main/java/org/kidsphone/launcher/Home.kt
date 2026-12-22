@@ -53,8 +53,18 @@ class Home:ComponentActivity(){
         lines=emptyList()
         viewGeneration++
     }
+    private var appearanceLoaded=false
     private fun refresh(){
-        val next=if(getSystemService(android.os.UserManager::class.java).isUserUnlocked) snapshot() else Snapshot()
+        val unlocked=getSystemService(android.os.UserManager::class.java).isUserUnlocked
+        // Home can start before the first unlock and stay alive across it.
+        // Keep default colors until credential-protected storage is available.
+        if(unlocked && !appearanceLoaded){
+            val appearance=getSharedPreferences("appearance",MODE_PRIVATE)
+            wallpaper=appearance.getInt("wallpaper",0)
+            dark=appearance.getBoolean("dark",false)
+            appearanceLoaded=true
+        }
+        val next=if(unlocked) snapshot() else Snapshot()
         if(next.settings.optString("currentPeriod")!=state.settings.optString("currentPeriod") ||
             next.settings.optLong("revision")!=state.settings.optLong("revision") ||
             next.parent!=state.parent || next.periods.toString()!=state.periods.toString() ||
@@ -105,8 +115,6 @@ class Home:ComponentActivity(){
     }
     override fun onCreate(b:Bundle?){
         super.onCreate(b)
-        wallpaper=getSharedPreferences("appearance",0).getInt("wallpaper",0)
-        dark=getSharedPreferences("appearance",0).getBoolean("dark",false)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val roles=getSystemService(RoleManager::class.java)
         setContent {
