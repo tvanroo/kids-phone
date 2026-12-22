@@ -274,7 +274,7 @@ The first household enrolled two clients for the same child. The other enrolled 
 
 ## HACS custom repository
 
-Run from a trusted checkout matching the public main branch, in a disposable Python 3.13 environment. This check reaches GitHub without a user token. It starts a temporary Home Assistant instance, uses the actual HACS repository client and installs only in the temporary configuration. It is opt-in because it downloads live public content and depends on GitHub availability and anonymous rate limits.
+Run from a trusted checkout matching the public main branch, in a disposable Python 3.13 environment. For a pushed staging commit, set `export KIDS_PHONE_HACS_REF=$(git rev-parse HEAD)` to test that exact revision. The client registers the public repository and checks every installed component file against the local archive before loading it. The restart check verifies a child and assigned policies. This check reaches GitHub without a user token. It starts a temporary Home Assistant instance, uses the actual HACS repository client and installs only in the temporary configuration. It is opt-in because it downloads live public content and depends on GitHub availability and anonymous rate limits.
 
 ```sh
 set -eu

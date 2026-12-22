@@ -4,6 +4,8 @@ The baseline includes the current emulator and packaged integration runs. Requir
 
 ## Shared policies in self-hosted Home Assistant
 
+HACS 2.0.5 installed the component from public commit `d4c08a7` in a clean test configuration. The repository client matched every installed file to the local integration ZIP, completed setup and retained both a child and their policy assignments after restart. Interactive HACS sign-in and point-and-click repository setup remain open. The separate historical upgrade test loaded the original component, saved shared policies after upgrading, retained them across restart and restored the original matched code and household snapshot.
+
 The packaged dashboard at 375 px saved a Required list, Everyday assignment and School override. Two ordinary Android emulators paired over HTTPS. Only the assigned phone received the plan. With both routes disconnected, Android projected cached policies at injected times before, during and after school. This verifies rule selection. Automatic wake-up, background timing, real carrier messages and physical enforcement require separate tests.
 
 ## Hosted staging and managed pilot

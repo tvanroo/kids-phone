@@ -42,8 +42,14 @@ async def install(hass,root):
         repo=client.repositories.get_by_full_name(REPO)
         assert repo and repo.data.domain=="kids_phone"
         assert Path(repo.localpath).resolve()==target.resolve()
-        print("Stage HACS download",flush=True)
-        await repo.async_download_repository(ref="main")
+        ref=os.environ.get("KIDS_PHONE_HACS_REF","main")
+        if ref!="main":
+            head=await asyncio.to_thread(subprocess.check_output,
+                ["git","rev-parse","HEAD"],cwd=ROOT,text=True)
+            if ref!=head.strip():
+                raise ValueError("Use main or the full commit of the current checkout")
+        print("Stage HACS download",ref,flush=True)
+        await repo.async_download_repository(ref=ref)
         assert repo.data.installed
     _,archive=await asyncio.to_thread(integration,ROOT)
     def verify():
@@ -61,7 +67,10 @@ async def exercise(root,first):
     async with instance(root,installer=install if first else None) as (hass,call,_,_):
         if first:
             await call("child",name="Demo",profile="Young Kids",overrides={"weekday":37})
+            await call("studio",op="assign",expectedRevision=(await call("read"))["revision"],
+                       child="Demo",rows={"everyday":{"settings":"0","messages":"1"}})
         data=await call("read")
+        assert data["studio"]["assignments"]["Demo"]["everyday"]=={"settings":"0","messages":"1"}
         assert data["children"]["Demo"]["overrides"]["weekday"]==37
         assert len(hass.config_entries.async_entries("kids_phone"))==1
     print("PASS HACS installation and active household" if first else "PASS restart and retained child",flush=True)
