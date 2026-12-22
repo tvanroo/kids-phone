@@ -23,11 +23,11 @@ class AppRequestUiTest {
         return null
     }
 
-    private fun waitFor(pkg:String, label:String):AccessibilityNodeInfo {
+    private fun waitFor(pkg:String, label:String, exact:Boolean=false):AccessibilityNodeInfo {
         val end=SystemClock.elapsedRealtime()+35000
         while(SystemClock.elapsedRealtime()<end) {
             val root=inst.uiAutomation.rootInActiveWindow
-            find(root,pkg,label)?.let { return it }
+            find(root,pkg,label)?.let { if(!exact || it.text?.toString()==label)return it }
             SystemClock.sleep(200)
         }
         error("Missing synthetic view $label")
@@ -175,7 +175,8 @@ class AppRequestUiTest {
             c.updateApp(JSONObject().put("serverTime",1000).put("appGrant",grant),SystemClock.elapsedRealtime())
             waitFor(c.packageName,"Disposable APK fixture approved")
             c.startActivity(Intent().setClassName(launcher,"$launcher.Home").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            val shortcut=waitFor(launcher,"Disposable APK fixture · 1 min left")
+            // An exact label excludes the disabled " · Paused" state during refresh.
+            val shortcut=waitFor(launcher,"Disposable APK fixture",exact=true)
             click(shortcut)
             val end=SystemClock.elapsedRealtime()+10000
             while(inst.uiAutomation.rootInActiveWindow?.packageName!=fixture) {
