@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Recheck free space after approval for individual APKs and paired updates. If space runs low, abandon the install and show storage recovery guidance.
+
 * Refresh managed Home when it gains focus after Android unlock. Wait for user storage and device unlock before Home initiates lock task.
 
 * Test recovery PIN interruption and automatic kiosk return with Android screen lock enabled, including parent access expiring in forced idle.

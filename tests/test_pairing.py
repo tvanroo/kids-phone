@@ -719,10 +719,12 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
                 await step(a,"grantInstall")
                 assert "apkApproval" not in (await admin("read"))["devices"][devices["A"]]
                 assert not (await adb(a,"shell","pm","list","packages",pkg)).strip()
-            revision=(await admin("read"))["revision"]
-            await admin("apk_approval",device=devices["A"],package=pkg,version=1,
-                sha256=hashlib.sha256(content).hexdigest(),signer=cert.decode(),expectedRevision=revision,
-                **({} if direct else {"expectedHandoff":rid}))
+            async def approve_fixture():
+                revision=(await admin("read"))["revision"]
+                await admin("apk_approval",device=devices["A"],package=pkg,version=1,
+                    sha256=hashlib.sha256(content).hexdigest(),signer=cert.decode(),expectedRevision=revision,
+                    **({} if direct else {"expectedHandoff":rid}))
+            await approve_fixture()
             if consent:
                 assert direct and consent_reboot
                 await require_disposable(a)
@@ -730,6 +732,11 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
                 assert "apkApproval" not in (await admin("read"))["devices"][devices["A"]]
                 assert not (await adb(a,"shell","pm","list","packages",pkg)).strip()
             else:
+                await step(a,"installFull",apk=base64.b64encode(content).decode())
+                assert "apkApproval" not in (await admin("read"))["devices"][devices["A"]]
+                for port in (a,b):
+                    assert not (await adb(port,"shell","pm","list","packages",pkg)).strip()
+                await approve_fixture()
                 await step(a,"installStop",apk=base64.b64encode(content).decode())
                 assert "apkApproval" in (await admin("read"))["devices"][devices["A"]]
                 assert not (await adb(a,"shell","pm","list","packages",pkg)).strip()
@@ -771,6 +778,11 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
             async def approve():
                 await admin("platform_approval",device=devices["A"],
                             expectedRevision=(await admin("read"))["revision"],**descriptor)
+            await approve()
+            await step(a,"platformFull")
+            assert await pair(a)==before and await pair(b)==before
+            device=(await admin("read"))["devices"][devices["A"]]
+            assert "platformApproval" not in device and device["lastPlatformClaim"]["reported"]
             await approve()
             original=web.json_response
             dropped=False

@@ -152,7 +152,7 @@ class PairingTest {
 
     // Change only the space reading. Keep actual cache files, PackageInstaller
     // sessions, approvals and server communication in the disposable fixture.
-    private fun storageFailures(c:android.content.Context, pair:Boolean,
+    private fun storageFailures(c:android.content.Context, pair:Boolean, claimedId:String?=null,
                                 submit:(android.content.Context)->Unit) {
         val installer=c.packageManager.packageInstaller
         val original=installer.mySessions.map { it.sessionId }.toSet()
@@ -163,12 +163,18 @@ class PairingTest {
             dir.listFiles().orEmpty().filter { it.name.startsWith("approved-") && it.name.endsWith(".apk") }
                 .sumOf { it.length() }
         check(staged()==0L)
-        for(afterSession in listOf(false,true)) {
+        val submitted=if(pair)"submittedPlatform" else "submittedApk"
+        val phases=if(claimedId==null)listOf("cache","session") else listOf("claimed")
+        for(phase in phases) {
             var refused=false
             val limited=object:ContextWrapper(c) {
                 override fun getCacheDir():java.io.File=object:java.io.File(dir.path) {
                     override fun getUsableSpace():Long {
-                        val underPressure=if(afterSession)opened() else staged()>0
+                        val underPressure=when(phase) {
+                            "claimed" -> opened() && c.prefs().getString(submitted,null)==claimedId
+                            "session" -> opened()
+                            else -> staged()>0
+                        }
                         if(underPressure) {
                             refused=true
                             return INSTALL_RESERVE-1
@@ -180,7 +186,13 @@ class PairingTest {
             val failure=runCatching { submit(limited) }.exceptionOrNull()
             check(refused && failure is InstallSpaceUnavailable && failure.installFailure("")==STORAGE_MESSAGE)
             check(!c.installPrefs().contains("installSession") && !c.installPrefs().contains("platformSession"))
-            if(pair && afterSession)check(c.installPrefs().getString("platformState",null)==STORAGE_MESSAGE)
+            if(phase=="claimed") {
+                check(c.prefs().getString(submitted,null)==claimedId)
+                check(c.installPrefs().getString(if(pair)"platformState" else "installState",null)==STORAGE_MESSAGE)
+                check(c.sync().startsWith("Received policy"))
+                check(c.apkApproval()==null && c.platformApproval()==null)
+            }
+            if(pair && phase=="session")check(c.installPrefs().getString("platformState",null)==STORAGE_MESSAGE)
             check(staged()==0L && !java.io.File(parts,"agent.apk").exists() && !java.io.File(parts,"launcher.apk").exists())
             val deadline=android.os.SystemClock.elapsedRealtime()+5000
             while(opened() && android.os.SystemClock.elapsedRealtime()<deadline)Thread.sleep(100)
@@ -634,7 +646,7 @@ class PairingTest {
                     }
                     check(dpm.getLockTaskPackages(admin).isEmpty())
                 }
-                "platformInterrupted", "platformInstall", "platformCancel", "platformStop", "platformPause", "platformExpiry" -> {
+                "platformFull", "platformInterrupted", "platformInstall", "platformCancel", "platformStop", "platformPause", "platformExpiry" -> {
                     val interrupt=op=="platformPause" || op=="platformExpiry"
                     check((op!="platformCancel" && !interrupt) || consent)
                     check(c.owner()!=consent && !c.active())
@@ -655,7 +667,9 @@ class PairingTest {
                         }
                         check(runCatching { submit(true) }.isFailure)
                         check(!c.installPrefs().contains("platformSession") && c.platformApproval()==grant)
-                        if(op=="platformInterrupted") {
+                        if(op=="platformFull") {
+                            storageFailures(c,true,grant.id) { submit(false,it) }
+                        } else if(op=="platformInterrupted") {
                             storageFailures(c,true) { submit(false,it) }
                             check(c.platformApproval()==grant)
                             check(runCatching { submit(false) }.isFailure)
@@ -827,7 +841,7 @@ class PairingTest {
                     checkExpiredPrompt(c,single=true)
                     check(c.installedApp(grant.pkg)==null)
                 }
-                "installStop", "install" -> {
+                "installFull", "installStop", "install" -> {
                     check(c.owner() && !c.active())
                     val marker=c.getSharedPreferences("staging-test",0)
                     if(op=="install") {
@@ -848,6 +862,11 @@ class PairingTest {
                         check(grant.pkg=="org.example.kidsfixture" && grant.version==1L)
                         val apk=Base64.decode(fixture.getString("apk"),Base64.DEFAULT)
                         val start=prefs.getLong("start",-1)
+                        if(op=="installFull") {
+                            storageFailures(c,false,grant.id) { it.installApproved(apk.inputStream(),grant,start) }
+                            check(c.installedApp(grant.pkg)==null)
+                            return
+                        }
                         if(op=="installStop") {
                             c.stageApproved(apk.inputStream(),grant,start) { file ->
                                 c.session(0)

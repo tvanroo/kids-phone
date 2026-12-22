@@ -33,7 +33,7 @@ The tool checks both signatures and package names and requires matching version 
 
 ## Check available storage
 
-Leave space for both APKs in the agent cache and another copy in the Android installer. The agent checks free space as files arrive, before opening installer sessions and before claiming approval. It aims to leave at least 64 MiB available on the cache volume. This is a preview safeguard. Android may need additional space for installation. Another process can consume space between checks.
+Leave space for both APKs in the agent cache and another copy in the Android installer. The agent checks free space as files arrive, before opening installer sessions, before claiming approval and again just before asking Android to commit. If storage falls below the reserve during the approval request, the Agent abandons the install and the parent must approve a new attempt. It aims to leave at least 64 MiB available on the cache volume. This is a preview safeguard. Android may need additional space for installation. Another process can consume space between checks.
 
 If the agent reports a storage problem, keep the phone with a parent. Check the installed versions, free space without clearing Kids Phone data and sync. Review the approval on the dashboard. A failure before the claim can leave the original approval available until expiry. If it was consumed or expired, verify both files again and obtain fresh approval. Confirm both versions and the kiosk state after retrying.
 

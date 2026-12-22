@@ -217,6 +217,7 @@ internal fun Context.installApproved(input:InputStream,grant:ApprovedApk,session
                         .putString("installHandoff",prefs().getString("apkHandoff",null))
                         .putLong("installEnd",end).putInt("installBoot",bootId)
                         .putString("installState","Waiting for Android").commit())
+                    requireInstallSpace(0)
                     check(validInstall(sessionStart,end,bootId))
                     session.commit(result.intentSender)
                 }
@@ -224,7 +225,7 @@ internal fun Context.installApproved(input:InputStream,grant:ApprovedApk,session
         } catch(e:Exception) {
             runCatching { installer.abandonSession(id) }
             if(journal.getInt("installSession",-1)==id)
-                journal.edit().remove("installSession").putString("installState","Submission failed. Review the approval.").apply()
+                journal.edit().remove("installSession").putString("installState",e.installFailure("Submission failed. Review the approval.")).apply()
             throw e
         }
     }

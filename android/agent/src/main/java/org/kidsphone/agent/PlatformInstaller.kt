@@ -221,6 +221,8 @@ internal fun Context.installPlatform(
                 requireInstallSpace(0)
                 check(consumePlatformApproval(grant,sessionStart))
                 check(journal.edit().putString(STATE,"Waiting for Android.").commit())
+                // Available space can change while the server consumes the approval.
+                requireInstallSpace(0)
                 check(platformWindow(journal) && !journal.contains("installSession"))
                 parent.commit(pending.intentSender)
                 committed = true
