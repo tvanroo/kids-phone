@@ -80,6 +80,9 @@ async def run_phase(tmp_path,phase):
 async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
     a, b = 5586, 5588
     relock=os.getenv("KIDS_PHONE_UPDATE_RELOCK")=="1"
+    reboot_update=os.getenv("KIDS_PHONE_UPDATE_REBOOT")=="1"
+    if reboot_update and (not relock or not __debug__):
+        raise RuntimeError("Update reboot requires managed relock and enabled checks")
     consent=os.getenv("KIDS_PHONE_UPDATE_CONSENT")=="1"
     live=os.getenv("KIDS_PHONE_EXCEPTION_TEST")=="1"
     idle=os.getenv("KIDS_PHONE_EXCEPTION_IDLE")=="1"
@@ -191,8 +194,8 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         result = await adb(port, "shell", "am", "instrument", "-w", "-e", "class",
                            "org.kidsphone.agent.PairingTest", "-e", "pairStep", op,
                            "org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner")
-        if op in ("repairStop", "installStop"):
-            # The next process checks the committed marker, PID and retained state.
+        if op in ("repairStop", "installStop", "platformStop"):
+            # Recovery checks the persisted interruption marker in a new process.
             assert b"Process crashed" in result and b"OK (1 test)" not in result
             return
         if b"OK (1 test)" not in result:
@@ -778,6 +781,54 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
                 await step(a,"platformCancel")
                 assert await pair(a)==before and await pair(b)==before
                 assert "platformApproval" not in (await admin("read"))["devices"][devices["A"]]
+            async def interrupt_update(reboot):
+                await require_disposable(a)
+                if b"org.kidsphone.agent/.Admin" not in await adb(a,"shell","dpm","list-owners"):
+                    raise RuntimeError("Expected disposable KidsPair owner")
+                await approve()
+                await step(a,"platformStop")
+                assert "platformApproval" not in (await admin("read"))["devices"][devices["A"]]
+                assert await pair(a)==before
+                routes=[endpoint for port,endpoint in forwarded if port==a]
+                for endpoint in routes:
+                    await disconnect(a,endpoint)
+                await require_disposable(a)
+                if reboot:
+                    await adb(a,"reboot")
+                    for _ in range(90):
+                        await asyncio.sleep(2)
+                        try:
+                            if (await adb(a,"shell","getprop","sys.boot_completed")).strip()==b"1":
+                                break
+                        except RuntimeError:
+                            continue
+                    else:
+                        raise AssertionError("Owner emulator failed to restart")
+                    await require_disposable(a)
+                    await adb(a,"shell","input","keyevent","KEYCODE_WAKEUP")
+                    await adb(a,"shell","wm","dismiss-keyguard")
+                else:
+                    await adb(a,"shell","am","start","-n","org.kidsphone.launcher/.Home")
+                await locked_foreground(b"org.kidsphone.launcher/.Home",30)
+                assert await pair(a)==before and await pair(b)==before
+                # Instrumentation would restart the Agent and could mask or interrupt boot cleanup.
+                probe=("run-as org.kidsphone.agent sh -c '"
+                       "test -f shared_prefs/install.xml && "
+                       "test ! -f cache/platform-pair/agent.apk && "
+                       "test ! -f cache/platform-pair/launcher.apk && "
+                       "grep -q \"Update not verified\" shared_prefs/install.xml && echo ready || echo waiting'")
+                for _ in range(60):
+                    if (await adb(a,"shell",probe)).strip()==b"ready":
+                        break
+                    await asyncio.sleep(.5)
+                else:
+                    raise AssertionError("Staged update did not reconcile on recovery")
+                for endpoint in routes:
+                    await forward(a,endpoint)
+                await step(a,"platformRestarted",rebooted=reboot)
+            if reboot_update:
+                await interrupt_update(False)
+                await interrupt_update(True)
             await approve()
             await step(a,"platformInstall")
             for _ in range(90):

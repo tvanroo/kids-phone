@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Recover abandoned paired updates on Agent startup. Discard uncommitted installer sessions and cached APKs, and end the parent session that initiated the interrupted update.
+
 * End parent access and invalidate pending unlock requests when the Agent changes, even before Android delivers its replacement notice. Keep the existing recovery password and phone pairing.
 
 * Review two-minute parent access requests in the hosted Family tab. Match the phone suffix, confirm a duration with your passphrase and collect the decision on the phone.

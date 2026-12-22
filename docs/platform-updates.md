@@ -79,6 +79,18 @@ KIDS_PHONE_GUARD_TEST=0 KIDS_PHONE_UPDATE_RELOCK=1 KIDS_PHONE_PAIR_TEST=1 .venv/
 
 The agent prepares the managed kiosk in an active three-minute parent session. After both package hashes change, the host checks for Android lock task mode and the resumed Kids Phone Home activity before starting another instrumentation step. The test then checks that the session was explicitly closed and both safeguards are present. It releases the managed kiosk for teardown. Discard both emulators even if a check fails. This checks the resulting state and cannot exclude a brief unprotected interval during process replacement.
 
+### Interrupt an approved update before Android commit
+
+Follow the automatic return setup above with a fresh disposable KidsPair pair and a version 2 target. The test restarts **only** the account-free owner emulator on port 5586. Keep the packaged ZIP and target directory variables set.
+
+```sh
+KIDS_PHONE_GUARD_TEST=0 KIDS_PHONE_UPDATE_RELOCK=1 KIDS_PHONE_UPDATE_REBOOT=1 KIDS_PHONE_PAIR_TEST=1 .venv/bin/python -m pytest -q tests/test_pairing.py
+```
+
+The Android instrumentation stops its own process twice after Home Assistant consumes an approval and both child sessions are written, just before the parent session commits. The first recovery starts Home on the same boot. The second reboots the emulator. The host checks locked Home, unchanged APK hashes on both devices and cleanup before instrumentation resumes. The Agent checks both kiosk guards, all three installer session IDs and the absence of a reusable approval. A fresh approval then exercises the paired upgrade and version report.
+
+For an interrupted update, keep the phone with a parent. Confirm both versions, sync, and review the latest claim before approving again. A consumed approval cannot be replayed. If versions differ or the kiosk fails to return, follow the recovery precautions above. This exercise does not interrupt Android while it writes the committed pair to storage.
+
 ### Check interruption between debug replacements
 
 This lab check uses separate ADB installs to reproduce a partially updated pair. Family updates still require the approved paired installer. Use a fresh disposable KidsPair emulator on port 5586 with no accounts. Install earlier compatible debug APKs (tested with `7fdae19`), the current Agent test APK and the debug install fixture. Set the Agent as Device Owner only on this emulator. Grant exact alarm and usage access as in the [timer test](validation.md). Build both candidate debug APKs using the original signing key and leave them in the normal Gradle output directories.

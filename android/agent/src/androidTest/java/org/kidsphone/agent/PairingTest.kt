@@ -598,7 +598,7 @@ class PairingTest {
                     }
                     check(dpm.getLockTaskPackages(admin).isEmpty())
                 }
-                "platformInterrupted", "platformInstall", "platformCancel" -> {
+                "platformInterrupted", "platformInstall", "platformCancel", "platformStop" -> {
                     check(op!="platformCancel" || consent)
                     check(c.owner()!=consent && !c.active())
                     c.session(3)
@@ -636,11 +636,60 @@ class PairingTest {
                                 i.startActivitySync(intent)
                                 i.waitForIdleSync()
                             }
+                            if(op=="platformStop") {
+                                check(relock && c.owner())
+                                val journal=c.installPrefs()
+                                // Stop at the final session check after both APK writes and the real claim.
+                                submit(false,object:ContextWrapper(c) {
+                                    override fun getSharedPreferences(name:String,mode:Int):SharedPreferences {
+                                        val store=super.getSharedPreferences(name,mode)
+                                        if(name=="private" && journal.getString("platformState",null)=="Waiting for Android.") {
+                                            check(store.getString("submittedPlatform",null)==grant.id)
+                                            val id=journal.getInt("platformSession",-1)
+                                            val info=requireNotNull(packageManager.packageInstaller.getSessionInfo(id))
+                                            check(info.isMultiPackage && !info.isCommitted && info.childSessionIds.size==2)
+                                            check(c.getSharedPreferences("update-test",0).edit()
+                                                .putInt("boot",c.boot()).putInt("parent",id)
+                                                .putInt("first",info.childSessionIds[0])
+                                                .putInt("second",info.childSessionIds[1]).commit())
+                                            android.os.Process.killProcess(android.os.Process.myPid())
+                                            error("Expected process exit before commit")
+                                        }
+                                        return store
+                                    }
+                                })
+                                error("Expected interception")
+                            }
                             submit(false)
                             submitted=true
                             if(consent) consentPrompts(op=="platformCancel",c)
                         }
                     } finally { if(!submitted) c.session(0) }
+                }
+                "platformRestarted" -> {
+                    val marker=c.getSharedPreferences("update-test",0)
+                    val prior=marker.getInt("boot",-1)
+                    check(relock && c.owner() && !c.active() && prior>=0)
+                    if(fixture.getBoolean("rebooted"))check(c.boot()>prior)
+                    else check(c.boot()==prior && prefs.getInt("minutes",-1)==0)
+                    val report=JSONObject()
+                    KioskSupervisor(c).report(report)
+                    for(key in listOf("managed","kiosk","activityGuard","systemGuard"))
+                        check(report.getBoolean(key))
+                    val journal=c.installPrefs()
+                    check(!journal.contains("platformSession"))
+                    check(journal.getString("platformState",null)=="Update not verified. Check both installed versions before retrying.")
+                    for(key in listOf("parent","first","second")) {
+                        val id=marker.getInt(key,-1)
+                        check(id>=0 && c.packageManager.packageInstaller.getSessionInfo(id)==null)
+                    }
+                    for(file in listOf("agent.apk","launcher.apk"))
+                        check(!java.io.File(c.cacheDir,"platform-pair/"+file).exists())
+                    c.session(1)
+                    try {
+                        check(c.platformApproval()==null)
+                        check(c.sync().startsWith("Received policy") && c.platformApproval()==null)
+                    } finally { c.session(0) }
                 }
                 "platformVerified" -> {
                     if(relock) {

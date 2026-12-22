@@ -12,6 +12,12 @@ Two ordinary API 36 emulators started with debug APKs from `7fdae19` and a tempo
 
 The [managed replacement drill](docs/platform-updates.md#check-interruption-between-debug-replacements) passed on API 36. Android denied both installs while locked. During parent access the Launcher updated first, then replacing the Agent returned Settings to locked Home. Both installed hashes matched. Dialer permission and parent release passed. Continuous confinement and interrupted storage writes remain unverified.
 
+## Interrupted Home Assistant updates
+
+On account-free Android 12 and 16 Device Owner emulators, the [pre-commit test](docs/platform-updates.md#interrupt-an-approved-update-before-android-commit) killed the Agent after a real online approval claim with both child APKs staged. The host observed locked Home and cleanup before restarting instrumentation, once on the same boot and once after reboot. Each recovery retained the original two APK hashes on both phones, discarded both staging files and all three PackageInstaller sessions, and required a fresh approval. The final version 1 to 2 update verified both installed hashes, relock and version reporting. The ordinary sibling stayed on version 1.
+
+The first Android 12 retry returned to locked Home but retained a stale parent timer record. The startup check now removes stale records even when the replacement broadcast is delayed. Actual loss of power during Android’s commit and data migration remain untested.
+
 ## Android app observations
 
 On a disposable API 36 owner emulator with exact alarms enabled, two grants expired 20 seconds apart in forced idle. With both processes initially stopped, Android removed the app requiring individual approval about 0.51 seconds after its cutoff. The foreground fixture remained allowed until the schedule exception ended, then left the allowlist about 0.18 seconds after its cutoff. Locked Home and dialer checks passed. This sample does not establish behavior across devices or repeated alarm quotas.

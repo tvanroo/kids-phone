@@ -74,6 +74,23 @@ fun Context.pendingRequest():String? = prefs().run {
 
 @Synchronized fun Context.session(minutes:Int) = saveSession(minutes,offline=false)
 
+// The replacement receiver can run after Home first reopens the provider.
+@Synchronized internal fun Context.clearReplacedAccess() {
+    val saved=prefs()
+    if(saved.getInt("minutes",0)>0 && !sameInstall(saved.getString("sessionInstall",null))) {
+        session(0)
+    } else if(saved.contains("request") && !sameInstall(saved.getString("requestInstall",null))) {
+        check(saved.edit().remove("request").remove("requestBoot").remove("requestStart")
+            .remove("requestInstall").commit())
+    }
+}
+
+@Synchronized internal fun Context.closeInterruptedUpdate(start:Long,bootId:Int) {
+    if(start>=0 && bootId>=0 && prefs().getLong("start",-1)==start &&
+        prefs().getInt("boot",-1)==bootId && prefs().getInt("minutes",0)>0)
+        session(0)
+}
+
 private fun Context.saveSession(minutes:Int,offline:Boolean) {
     require(minutes in 0..1440)
     val currentBoot=boot()
@@ -111,7 +128,10 @@ class PolicyProvider:ContentProvider(){
         // alarm. Rebuild the in-process timers from persisted deadlines.
         val app=requireNotNull(context).applicationContext
         KioskReceiver.worker.execute {
+            runCatching { app.clearReplacedAccess() }
             if(app.prefs().getBoolean("managedKiosk",false)) KioskSupervisor(app).reconcile()
+            // Home can restart the process without a boot broadcast or Agent activity.
+            runCatching { app.reconcilePlatform() }
         }
         return true
     }

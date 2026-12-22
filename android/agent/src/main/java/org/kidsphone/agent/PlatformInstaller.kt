@@ -117,6 +117,14 @@ internal fun Context.reconcilePlatform() = synchronized(journalLock) {
     if (info != null && info.installerPackageName == AGENT && info.isMultiPackage &&
         info.isCommitted && platformWindow(p)) return@synchronized
     if (info == null || (info.installerPackageName == AGENT && info.isMultiPackage)) {
+        if(info!=null && !info.isCommitted) {
+            // No submitter in this process owns the unfinished pair. Close only the
+            // initiating session, outside the journal lock and after cleanup.
+            val start=p.getLong("platformParent",-1)
+            val bootId=p.getInt("platformBootId",-1)
+            val app=applicationContext
+            KioskReceiver.worker.execute { runCatching { app.closeInterruptedUpdate(start,bootId) } }
+        }
         installer.abandonPair(p,id)
         if (installer.getSessionInfo(id) != null) {
             p.edit().putString(STATE,"Waiting for Android to finish or cancel the update.").apply()
