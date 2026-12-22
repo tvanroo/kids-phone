@@ -121,7 +121,15 @@ private fun Context.recoverPreparingApk(expected:Int?=null, retries:Int=4) {
     val info=installer.getSessionInfo(id)
     if(info!=null) {
         if(info.installerPackageName!=packageName || info.isMultiPackage ||
-            info.parentSessionId>=0 || info.isCommitted || info.isStaged)return
+            info.parentSessionId>=0 || info.isStaged)return
+        if(info.isCommitted) {
+            // Android accepted the submission before the Agent stopped.
+            // Keep its callback and any outstanding confirmation intact.
+            synchronized(stagingLock) {
+                if(journal.getInt(PREPARING,-1)==id)journal.edit().remove(PREPARING).commit()
+            }
+            return
+        }
         if(expected==null)installer.abandonSession(id)
         // Android may remove an abandoned session asynchronously. Leave the
         // journal in place until removal is observable, without blocking boot.
@@ -137,8 +145,25 @@ private fun Context.recoverPreparingApk(expected:Int?=null, retries:Int=4) {
     }
     synchronized(stagingLock) {
         if(journal.getInt(PREPARING,-1)==id) {
-            check(journal.edit().remove(PREPARING)
-                .putString("installState","Preparation interrupted. Sync and review approval before retrying.").commit())
+            val claimed=journal.getInt("installSession",-1)==id
+            val start=journal.getLong("installParent",-1)
+            val bootId=journal.getInt("installBoot",-1)
+            val edit=journal.edit().remove(PREPARING)
+            if(claimed)edit.remove("installSession")
+            val message=if(claimed)
+                "Installation interrupted. Check the installed version and request fresh approval before retrying."
+            else "Preparation interrupted. Sync and review approval before retrying."
+            // A handled failure already recorded its message and removed
+            // the parent reference while waiting for Android to clean up.
+            if(start<0) {
+                check(edit.commit())
+                return
+            }
+            check(edit.putString("installState",message).commit())
+            // Reconcile can also run from the kiosk worker. Close only the
+            // parent session that began this submission, outside the locks.
+            val app=applicationContext
+            KioskReceiver.worker.execute { runCatching { app.closeInterruptedUpdate(start,bootId) } }
         }
     }
 }
@@ -234,7 +259,8 @@ internal fun Context.installApproved(input:InputStream,grant:ApprovedApk,session
         if(!owner())params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
         val id=installer.createSession(params)
         try {
-            check(journal.edit().putInt(PREPARING,id).commit())
+            check(journal.edit().putInt(PREPARING,id).putLong("installParent",sessionStart)
+                .putInt("installBoot",boot()).commit())
             installer.openSession(id).use { session->
                 session.openWrite("base.apk",0,file.length()).use { output->
                     file.inputStream().use { it.copyTo(output) }
@@ -252,22 +278,25 @@ internal fun Context.installApproved(input:InputStream,grant:ApprovedApk,session
                     val end=prefs().getLong("apkEnd",0)
                     val bootId=prefs().getInt("apkBoot",-1)
                     check(prefs().edit().putString("submittedApk",grant.id).remove("apkApproval").commit())
-                    check(journal.edit().remove(PREPARING).putInt("installSession",id).putLong("installParent",sessionStart)
+                    check(journal.edit().putInt("installSession",id).putLong("installParent",sessionStart)
                         .putString("installHandoff",prefs().getString("apkHandoff",null))
                         .putLong("installEnd",end).putInt("installBoot",bootId)
                         .putString("installState","Waiting for Android").commit())
                     requireInstallSpace(0)
                     check(validInstall(sessionStart,end,bootId))
                     session.commit(result.intentSender)
+                    // Keep the recovery marker through Android's commit call.
+                    journal.edit().remove(PREPARING).apply()
                 }
             }
         } catch(e:Exception) {
             runCatching { installer.abandonSession(id) }
-            if(journal.getInt(PREPARING,-1)==id && runCatching { installer.getSessionInfo(id)==null }.getOrDefault(false))
-                journal.edit().remove(PREPARING).putString("installState",
-                    e.installFailure("Preparation failed. Review the approval.")).commit()
-            if(journal.getInt("installSession",-1)==id)
-                journal.edit().remove("installSession").putString("installState",e.installFailure("Submission failed. Review the approval.")).apply()
+            if(journal.getInt(PREPARING,-1)==id) {
+                val edit=journal.edit().remove("installParent").remove("installBoot")
+                if(journal.getInt("installSession",-1)==id)edit.remove("installSession")
+                if(runCatching { installer.getSessionInfo(id)==null }.getOrDefault(false))edit.remove(PREPARING)
+                edit.putString("installState",e.installFailure("Submission failed. Review the approval.")).commit()
+            }
             throw e
         }
     }
@@ -279,6 +308,7 @@ class InstallResult:BroadcastReceiver(){
         val id=p.getInt("installSession",-1)
         if(id<0 || intent.dataString!="kidsphone:install/$id" ||
             intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1)!=id)return
+        if(p.getInt(PREPARING,-1)==id)p.edit().remove(PREPARING).apply()
         val status=intent.getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE)
         if(status==PackageInstaller.STATUS_PENDING_USER_ACTION) {
             val opened=runCatching {

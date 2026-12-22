@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Recover unfinished single-app installs after approval and close the originating parent session. Preserve the Android confirmation flow for submitted installs.
+
 * Record single-APK installer sessions before streaming data. Recover interrupted preparation on startup and show parents how to retry.
 
 * Recheck free space after approval for individual APKs and paired updates. If space runs low, abandon the install and show storage recovery guidance.

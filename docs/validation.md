@@ -194,6 +194,14 @@ KIDS_PHONE_PAIR_TEST=1 KIDS_PHONE_GUARD_TEST=1 KIDS_PHONE_INSTALL_FIXTURE=1 \
 
 Keep `KIDS_PHONE_PLATFORM_DIR` and `KIDS_PHONE_ZIP` set. The agent copies a verified fixture APK to Android, flushes the write and ends parent access before claiming approval. Cleanup must leave the active file and installer session intact while the submitting process owns them. The instrumentation process then stops itself. The server must retain the approval and the fixture app must remain absent. A different process checks that startup reconciliation removes the staged file and recorded unfinished session before retrying.
 
+Run the same rehearsal on a fresh pair with the following flags to include the managed recovery check. Keep the fixture, target directory and ZIP from above. The reboot step restarts only the account-free owner emulator.
+
+```sh
+KIDS_PHONE_PAIR_TEST=1 KIDS_PHONE_INSTALL_FIXTURE=1 KIDS_PHONE_UPDATE_RELOCK=1 KIDS_PHONE_UPDATE_REBOOT=1 .venv/bin/python -m pytest -q tests/test_pairing.py
+```
+
+The single APK exercise also stops the Agent after the server consumes approval and before Android commit. Verify that Home returns to lock task before the next test process starts, both guards are active, the old parent session is closed, the installer session and staged file are gone and the fixture is absent on both devices. The Agent must have no remaining approval after sync. Issue a new approval for the retry. The paired upgrade then repeats its own interruption and reboot checks.
+
 The fixture overrides only the free-space reading for three attempts per path. One drops below the 64 MiB reserve after data reaches the cache, during the second file for paired updates. The second drops after Android opens the installer sessions. Both must report a storage failure, leave no new sessions or staged APKs, and preserve approval for a retry. The third drops after Home Assistant consumes the approval. Both paths must save the storage message, abandon all new sessions, remove staged files and show no reusable approval after sync. The host verifies the fixture is absent and both phones retain the original platform hashes before issuing fresh approvals. The successful retry uses real Android installation and isolated Home Assistant approvals. A separate assertion checks nested ENOSPC error handling. These checks do not fill the disk or reproduce flash failure.
 
 ## Local APK installation rehearsal

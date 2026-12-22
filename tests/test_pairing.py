@@ -197,7 +197,7 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         result = await adb(port, "shell", "am", "instrument", "-w", "-e", "class",
                            "org.kidsphone.agent.PairingTest", "-e", "pairStep", op,
                            "org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner")
-        if op in ("repairStop", "installStop", "platformStop"):
+        if op in ("repairStop", "installStop", "installClaimStop", "platformStop"):
             # Recovery checks the persisted interruption marker in a new process.
             assert b"Process crashed" in result and b"OK (1 test)" not in result
             return
@@ -734,6 +734,15 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
             else:
                 await step(a,"installFull",apk=base64.b64encode(content).decode())
                 assert "apkApproval" not in (await admin("read"))["devices"][devices["A"]]
+                for port in (a,b):
+                    assert not (await adb(port,"shell","pm","list","packages",pkg)).strip()
+                await approve_fixture()
+                await step(a,"installClaimStop",apk=base64.b64encode(content).decode())
+                assert "apkApproval" not in (await admin("read"))["devices"][devices["A"]]
+                if relock:
+                    await adb(a,"shell","am","start","-n","org.kidsphone.launcher/.Home")
+                    await locked_foreground(b"org.kidsphone.launcher/.Home",30)
+                await step(a,"installClaimRecovered")
                 for port in (a,b):
                     assert not (await adb(port,"shell","pm","list","packages",pkg)).strip()
                 await approve_fixture()

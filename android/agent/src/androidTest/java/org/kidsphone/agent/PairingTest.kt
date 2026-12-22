@@ -197,6 +197,11 @@ class PairingTest {
             val deadline=android.os.SystemClock.elapsedRealtime()+5000
             while(opened() && android.os.SystemClock.elapsedRealtime()<deadline)Thread.sleep(100)
             check(!opened())
+            if(!pair) {
+                c.reconcilePlatform()
+                check(!c.installPrefs().contains("preparingApk") && c.active())
+                if(phase!="cache")check(c.installPrefs().getString("installState",null)==STORAGE_MESSAGE)
+            }
         }
         val full=android.system.ErrnoException("write",android.system.OsConstants.ENOSPC)
         check(java.io.IOException(full).installFailure("other")==STORAGE_MESSAGE)
@@ -841,7 +846,33 @@ class PairingTest {
                     checkExpiredPrompt(c,single=true)
                     check(c.installedApp(grant.pkg)==null)
                 }
-                "installFull", "installStop", "install" -> {
+                "installClaimRecovered" -> {
+                    val marker=c.getSharedPreferences("staging-test",0)
+                    val previous=marker.getInt("pid",-1)
+                    val id=marker.getInt("session",-1)
+                    check(previous>0 && previous!=android.os.Process.myPid() && id>=0)
+                    val until=android.os.SystemClock.elapsedRealtime()+6000
+                    val journal=c.installPrefs()
+                    while(journal.contains("preparingApk") && android.os.SystemClock.elapsedRealtime()<until)
+                        Thread.sleep(100)
+                    check(!journal.contains("preparingApk") && !journal.contains("installSession"))
+                    check(journal.getString("installState","")!!.startsWith("Installation interrupted"))
+                    check(c.packageManager.packageInstaller.getSessionInfo(id)==null)
+                    check(!java.io.File(c.cacheDir,requireNotNull(marker.getString("name",null))).exists())
+                    if(relock) {
+                        check(!c.active() && prefs.getInt("minutes",-1)==0)
+                        val report=JSONObject()
+                        KioskSupervisor(c).report(report)
+                        for(key in listOf("managed","kiosk","activityGuard","systemGuard"))
+                            check(report.getBoolean(key))
+                    }
+                    c.session(2)
+                    try {
+                        check(c.apkApproval()==null)
+                        check(c.sync().startsWith("Received policy") && c.apkApproval()==null)
+                    } finally { c.session(0) }
+                }
+                "installFull", "installStop", "installClaimStop", "install" -> {
                     check(c.owner() && !c.active())
                     val marker=c.getSharedPreferences("staging-test",0)
                     if(op=="install") {
@@ -872,18 +903,23 @@ class PairingTest {
                             check(c.installedApp(grant.pkg)==null)
                             return
                         }
-                        if(op=="installStop") {
-                            // Interrupt after the installer write and fsync but before claim.
+                        if(op=="installStop" || op=="installClaimStop") {
+                            val afterClaim=op=="installClaimStop"
+                            if(relock && afterClaim)KioskSupervisor(c).configure(true)
+                            // Stop at the free-space check on either side of the claim.
                             val dir=c.cacheDir
                             val stopping=object:ContextWrapper(c) {
                                 override fun getCacheDir():java.io.File=object:java.io.File(dir.path) {
                                     override fun getUsableSpace():Long {
                                         val id=c.installPrefs().getInt("preparingApk",-1)
-                                        if(id<0)return dir.usableSpace
+                                        if(id<0 || afterClaim!=(c.installPrefs().getInt("installSession",-1)==id))
+                                            return dir.usableSpace
+                                        if(afterClaim)check(prefs.getString("submittedApk",null)==grant.id)
                                         val installer=c.packageManager.packageInstaller
                                         val file=dir.listFiles().orEmpty().single { it.name.startsWith("approved-") }
-                                        c.session(0)
+                                        if(!afterClaim)c.session(0)
                                         c.reconcilePlatform()
+                                        if(afterClaim)check(c.active())
                                         check(file.length()==apk.size.toLong())
                                         check(c.installPrefs().getInt("preparingApk",-1)==id)
                                         val info=requireNotNull(installer.getSessionInfo(id))
