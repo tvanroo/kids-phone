@@ -35,11 +35,11 @@ internal fun JSONObject.nextStudioCheck(now:ZonedDateTime):Long? {
 }
 
 /** Project a fresh copy on each access. Never mutate the signed-in user's cached wire body. */
-internal fun JSONObject.projectStudio(studio:JSONObject?, now:ZonedDateTime = ZonedDateTime.now()):JSONObject {
+internal fun JSONObject.projectStudio(studio:JSONObject?, now:ZonedDateTime? = ZonedDateTime.now()):JSONObject {
     if(studio==null)return this
     require(studio.getInt("version")==1)
     val periods=studio.getJSONArray("periods")
-    val active=(0 until periods.length()).map { periods.getJSONObject(it) }.firstOrNull { period ->
+    val active=if(now==null)null else (0 until periods.length()).map { periods.getJSONObject(it) }.firstOrNull { period ->
         val days=period.getJSONArray("days")
         (0 until days.length()).any { matchesDay(now,days.getInt(it).toString(),period.getString("start"),period.getString("end")) }
     }

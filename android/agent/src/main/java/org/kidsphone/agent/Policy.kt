@@ -84,7 +84,13 @@ private fun Context.saveSession(minutes:Int,offline:Boolean) {
     if(minutes==0 && installPrefs().contains("platformSession")) runCatching { reconcilePlatform() }
 }
 private fun Context.rawPolicy()=JSONObject(prefs().getString("policy","{}")!!)
-fun Context.policy()=rawPolicy().projectStudio(prefs().getString("studio",null)?.let { JSONObject(it) })
+private fun Context.cachedStudio()=prefs().getString("studio",null)?.let { JSONObject(it) }
+fun Context.policy()=rawPolicy().projectStudio(cachedStudio())
+
+// Only for preparing the local kiosk. Temporary periods cannot revoke
+// Everyday preparation. Active access still uses policy() on each check.
+internal fun Context.preparationPolicy()=rawPolicy().projectStudio(cachedStudio(),now=null)
+
 fun randomHex(bytes:Int)=ByteArray(bytes).also { SecureRandom().nextBytes(it) }.joinToString(""){"%02x".format(it)}
 
 class PolicyProvider:ContentProvider(){

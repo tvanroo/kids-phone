@@ -151,6 +151,21 @@ done
 
 Both suites passed on both emulators. The owner run checked package suspension through Android's package manager, parent restoration, reapplication, Hide, preservation of a pre-existing suspension and dialer access. The ordinary run checked that the requested block left the test app unsuspended. The app details action resolved to an explicit system target only during a valid parent session for an eligible configured package. The emulator image supplied a license checker without a Play listing handler. A store installation, uninstallation, publisher verification and third-party behavior remain separate tests.
 
+### Temporary app overrides and removal
+
+Use a separate fresh, unpaired KidsPair Device Owner emulator with both debug apps, the Agent instrumentation APK and the disposable fixture. Select its serial using the checks above, enable exact alarms and keep the screen awake away from midnight. The test uses an accelerated period and real Android time.
+
+```sh
+(cd android && gradle -PwithInstallFixture :fixture:assembleDebug)
+adb -s "$ANDROID_SERIAL" install -r android/fixture/build/outputs/apk/debug/fixture-debug.apk
+adb -s "$ANDROID_SERIAL" shell appops set org.kidsphone.agent SCHEDULE_EXACT_ALARM allow
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e periodApps disposable \
+  -e class org.kidsphone.agent.PeriodAppsTest \
+  org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Require one passing test. Check that a temporary Required list suspends the inherited app and that the app returns when the period ends without another policy update. Removing the last assignment must suspend the eligible app in kids mode. A permanent exclusion must clear local approval. The test also checks re-adding, local preparation, parent access and release.
+
 ## Low storage during installation
 
 Prepare the two [paired update emulators](platform-updates.md#prepare-a-test-pair), including the version 1 APKs, target pair directory, ZIP and Device Owner on port 5586 only. Build the fixture and run from the repository root.

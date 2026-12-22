@@ -54,6 +54,7 @@ class KioskSupervisor internal constructor(
         const val LAUNCHER = "org.kidsphone.launcher"
         const val ENABLED = "managedKiosk"
         const val APPROVED = "preparedApps"
+        const val REMOVED = "removedPreparedApps"
         const val EXACT = "exactReturn"
         const val BLOCK_FAILED = "appBlockFailure"
         const val GUARD_FAILED = "guardFailure"
@@ -67,7 +68,7 @@ class KioskSupervisor internal constructor(
     }
 
     private fun packages(): Set<String> {
-        val policy=c.policy()
+        val policy=c.preparationPolicy()
         val apps = policy.optJSONObject("apps") ?: return emptySet()
         val prepared=policy.optJSONArray("scheduledApps")
         val scheduled=if(prepared==null)emptySet() else (0 until prepared.length()).map { prepared.getString(it) }.toSet()
@@ -228,7 +229,7 @@ class KioskSupervisor internal constructor(
             dpm.clearPackagePersistentPreferredActivities(admin,LAUNCHER)
             dpm.setLockTaskPackages(admin,emptyArray())
             check(dpm.getLockTaskPackages(admin).isEmpty())
-            check(prefs.edit().remove(ENABLED).remove(APPROVED).remove(PREPARED_ASK).remove(EXACT).remove(LOST).remove(BLOCK_FAILED).remove(GUARD_FAILED).remove(FAILED).commit())
+            check(prefs.edit().remove(ENABLED).remove(REMOVED).remove(APPROVED).remove(PREPARED_ASK).remove(EXACT).remove(LOST).remove(BLOCK_FAILED).remove(GUARD_FAILED).remove(FAILED).commit())
             cancel()
             cancelBudget()
             cancelPeriod()
@@ -301,12 +302,24 @@ class KioskSupervisor internal constructor(
             prefs.edit().putBoolean(GUARD_FAILED,!guarded).apply()
             val old = prefs.getStringSet(APPROVED,emptySet()).orEmpty()
             val retained = old.intersect(packages())
-            if (retained != old) check(prefs.edit().putStringSet(APPROVED,retained).commit())
             val essential=base()
             // Keep both preparations separate. Changing ask to allow requires a fresh parent setup.
             val previousAsk=prefs.getStringSet(PREPARED_ASK,emptySet()).orEmpty()
             val ask=previousAsk.intersect(c.askCandidates())
-            if(ask!=previousAsk) check(prefs.edit().putStringSet(PREPARED_ASK,ask).commit())
+            // Keep installed apps suspended when the last assignment disappears.
+            // Do not inventory unrelated apps or turn a re-add into an approval.
+            val previousRemoved=prefs.getStringSet(REMOVED,emptySet()).orEmpty()
+            val projection=c.policy()
+            val rules=projection.optJSONObject("apps") ?: JSONObject()
+            val removed=((previousRemoved+old+previousAsk)-retained-ask).filterTo(mutableSetOf()) { pkg ->
+                val rule=rules.optString(pkg)
+                (rule.isEmpty() || (pkg in previousRemoved && rule in setOf("allow","ask","block"))) &&
+                    pkg !in essential && !c.protectedPackage(pkg)
+            }
+            if(retained!=old || ask!=previousAsk || removed!=previousRemoved) {
+                check(prefs.edit().putStringSet(APPROVED,retained).putStringSet(PREPARED_ASK,ask)
+                    .putStringSet(REMOVED,removed).commit())
+            }
             val optional=eligible((retained+ask)-essential)
             val desired=if(guarded) essential+optional else essential
             if(!guarded && !parent)checkAgain(15000L)
@@ -316,11 +329,9 @@ class KioskSupervisor internal constructor(
                 check(dpm.getLockTaskPackages(admin).toSet()==desired)
             }
             if(!parent && prefs.contains("studio") && optional.isEmpty())checkAgain(15000L)
-            val projection=c.policy()
             val protectionsOk=runCatching { c.protectRequired(if(parent)null else projection) }.isSuccess
-            val rules=projection.optJSONObject("apps") ?: JSONObject()
             val blocked=if(c.active()) emptySet() else
-                rules.keys().asSequence().filter { rules.optString(it)=="block" }.toSet()
+                removed + rules.keys().asSequence().filter { rules.optString(it)=="block" }.toSet()
             val complete=runCatching { AppBlocks(c).apply(blocked) }.getOrDefault(false)
             prefs.edit().putBoolean(BLOCK_FAILED,!complete || !protectionsOk).apply()
             // Android removes withdrawn lock-task packages. Never foreground Home over a call
