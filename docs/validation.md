@@ -266,6 +266,21 @@ The test passed on both owner and ordinary emulators. The owner emulator started
 
 The expanded checks require the second phone number to remain visible without its email-like name, private and confidential events to show Busy, a public title with an address to show Calendar event and a public all-day event to keep its label. Hidden calendars and canceled events must stay absent. While each view is open, a synthetic provider edit must replace the old number or remove the former event title within eight seconds. Other free text remains visible. These checks use local provider data. Workspace account synchronization, parent editing and the contents of other apps still need separate verification.
 
+### Calendar write permissions
+
+Use a separate, fresh KidsPair emulator with zero accounts, no owner, both debug apps and their instrumentation APKs. Confirm the target with the checks above. The synthetic policy grants editing on Demo and read access on Reference. Both local calendars grant owner access at the provider level.
+
+```sh
+serial=emulator-5586
+for permission in READ_CALENDAR WRITE_CALENDAR; do
+  adb -s "$serial" shell pm grant org.kidsphone.launcher android.permission.$permission
+done
+adb -s "$serial" shell am instrument -w -e calendarWrite disposable -e class 'org.kidsphone.agent.WorkspaceFixture#calendarPolicy' org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
+adb -s "$serial" shell am instrument -w -e calendarWrite disposable -e class 'org.kidsphone.launcher.WorkspaceTest#allowedEvent' org.kidsphone.launcher.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Require one pass per command. Verify creation, duration-preserving edits, rejection of stale edits, read-only access, address-like title rejection and title-free reminders. Adding a guest must remove the event from the edit list and invalidate the earlier selection while keeping the event readable. Discard the emulator. This covers the Android local provider only.
+
 ### Read-only lists in locked kids mode
 
 Use a separate fresh KidsPair emulator with no accounts, a newly provisioned Device Owner and both matching apps. Install the agent instrumentation APK. Leave the launcher process running. Starting instrumentation against the launcher directly can stop the task under test. The agent test first exercises [managed offline recovery](#managed-offline-unlock-and-immediate-return), then observes the launcher through Android accessibility.

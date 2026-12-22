@@ -1,6 +1,8 @@
 package org.kidsphone.launcher
 
+import android.content.ContentProviderOperation
 import android.content.ContentValues
+import android.provider.CalendarContract
 import android.content.Context
 import android.provider.CalendarContract.Attendees
 import android.provider.CalendarContract.Calendars
@@ -34,6 +36,8 @@ internal fun Context.selectedCalendars(rules:JSONObject,writing:Boolean=false):M
     }.toMap()
 }
 
+private fun String.validEventTitle()=length<=100 && safeLabel()!=null && none { it.isISOControl() }
+
 internal data class EditableEvent(val id:Long,val calendar:Long,val title:String,val start:Long,val end:Long)
 
 private val editableWhere=listOf(
@@ -53,23 +57,34 @@ internal fun Context.editableEvents(name:String):List<EditableEvent>{
     val id=selectedCalendars(rules,writing=true).getValue(name)
     val now=System.currentTimeMillis()
     val columns=arrayOf(Events._ID,Events.TITLE,Events.DTSTART,Events.DTEND)
-    return contentResolver.query(Events.CONTENT_URI,columns,
+    val candidates=contentResolver.query(Events.CONTENT_URI,columns,
         "$editableWhere AND ${Events.VISIBLE}=1 AND ${Events.DTSTART}<?",
         arrayOf(id.toString(),now.toString(),(now+30L*86400000).toString()),Events.DTSTART+" ASC").use { c->
         checkNotNull(c)
         buildList {
             while(c.moveToNext()){
                 val title=c.getString(1) ?: continue
-                if(title.safeLabel()==null || title.length>100 || title.any { it.isISOControl() })continue
+                if(!title.validEventTitle())continue
                 add(EditableEvent(c.getLong(0),id,title,c.getLong(2),c.getLong(3)))
             }
         }
     }
+    // Local providers can leave HAS_ATTENDEE_DATA unset after adding guests.
+    val invited=mutableSetOf<Long>()
+    for(batch in candidates.chunked(200)){
+        val ids=batch.map { it.id.toString() }.toTypedArray()
+        val where="${Attendees.EVENT_ID} IN ("+ids.joinToString(",") { "?" }+")"
+        contentResolver.query(Attendees.CONTENT_URI,arrayOf(Attendees.EVENT_ID),where,ids,null).use { rows->
+            checkNotNull(rows)
+            while(rows.moveToNext())invited.add(rows.getLong(0))
+        }
+    }
+    return candidates.filterNot { it.id in invited }
 }
 
 internal fun Context.createCalendarEvent(name:String,title:String,whenLocal:LocalDateTime,
                                          original:EditableEvent?=null){
-    require(title.isNotBlank() && title.length<=100 && title.none { it.isISOControl() })
+    require(title.validEventTitle())
     val zone=ZoneId.systemDefault()
     require(zone.rules.getValidOffsets(whenLocal).size==1)
     val start=whenLocal.atZone(zone).toInstant().toEpochMilli()
@@ -99,7 +114,13 @@ internal fun Context.createCalendarEvent(name:String,title:String,whenLocal:Loca
         val where="$editableWhere AND ${Events._ID}=? AND ${Events.TITLE}=? AND ${Events.DTSTART}=? AND ${Events.DTEND}=?"
         val args=arrayOf(id.toString(),System.currentTimeMillis().toString(),original.id.toString(),
             original.title,original.start.toString(),original.end.toString())
-        check(contentResolver.update(Events.CONTENT_URI,values,where,args)==1)
+        contentResolver.applyBatch(CalendarContract.AUTHORITY,arrayListOf(
+            ContentProviderOperation.newAssertQuery(Attendees.CONTENT_URI)
+                .withSelection("${Attendees.EVENT_ID}=?",arrayOf(original.id.toString()))
+                .withExpectedCount(0).build(),
+            ContentProviderOperation.newUpdate(Events.CONTENT_URI)
+                .withValues(values).withSelection(where,args).withExpectedCount(1).build()
+        ))
     }
 }
 
@@ -168,9 +189,11 @@ internal fun Context.createCalendarEvent(name:String,title:String,whenLocal:Loca
     }else{
         Text((if(editing==null)"One-hour event · " else "Edit event · ")+selected)
         OutlinedTextField(title,{title=it.take(100)},enabled=!saving,label={Text("Title")},singleLine=true)
+        if(title.isNotEmpty() && !title.validEventTitle())
+            Text("Use a short event name without email addresses or @ signs.")
         OutlinedTextField(date,{date=it},enabled=!saving,label={Text("Date (YYYY-MM-DD)")},singleLine=true)
         OutlinedTextField(time,{time=it},enabled=!saving,label={Text("Time (24-hour HH:mm)")},singleLine=true)
-        Button(enabled=!saving && title.isNotBlank(),onClick={
+        Button(enabled=!saving && title.validEventTitle(),onClick={
             saving=true
             scope.launch{
                 val success=withContext(Dispatchers.IO){

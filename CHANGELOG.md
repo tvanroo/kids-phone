@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Keep events with guests out of the child editor even when Android leaves the attendee flag unset. Reject titles the calendar would hide and explain how to correct them.
+
 * Hide suspended apps from kids and check Android again before opening a shortcut. Restored apps reappear when policy allows them.
 
 * Exercise VPN service loss while a child app is open. Compare Android task and suspension state with the Agent report and verify locked Home during recovery.
