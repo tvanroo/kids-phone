@@ -383,6 +383,22 @@ function familyControls(s,kids){
         const notice=append(card,"p",networkReport[d.network]);
         if(d.network==="review" || d.network==="setup")notice.className="warning";
       }
+      if(d.smsAccess){
+        const access=d.smsAccess;
+        const detail=append(card,"details","");
+        const state=access.sms===false?"Kids Phone isn’t the default":
+          access.sms!==true?"Awaiting phone report":
+          access.smsRead!==true || access.smsReceive!==true?"Inbox access incomplete":
+          access.smsSend===true?"Default app and permissions reported":"Sending permission unconfirmed";
+        append(detail,"summary","SMS · "+state);
+        const labels={sms:"Kids Phone is the default SMS app",smsRead:"Read",smsReceive:"Receive",smsSend:"Send"};
+        for(const [key,label] of Object.entries(labels)){
+          append(detail,"p",label+" — "+(access[key]===true?"Yes":access[key]===false?"No":"Unknown"));
+        }
+        append(detail,"p",access.sms===false?
+          "Kids Phone cannot filter alerts from another messaging app.":
+          "These are Android permissions. Contacts and Messages policies control who can text and how. Carrier delivery is unverified.");
+      }
       if(d.studioStatus){
         const report=append(card,"details","");
         append(report,"summary","Last phone report · "+d.studioStatus.period);

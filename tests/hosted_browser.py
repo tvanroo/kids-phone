@@ -154,10 +154,16 @@ def run(browser, server, width):
             ticket=json.loads(encoder.call_args.args[0])["ticket"]
         confirmation=sync(server.db,device,proof,{"ticket":ticket},server.clock())["confirmation"]
         owner("confirm",device=device,confirmation=confirmation,**binding)
+        page.locator("#refresh").click()
+        expect(page.locator("#people")).to_contain_text("SMS · Awaiting phone report")
         report=dict(owner=True,revision=owner("read")["revision"])
         for value in (False,True):
-            sync(server.db,device,proof,dict(status=dict(report,exactAlarms=value)),server.clock())
+            sync(server.db,device,proof,dict(status=dict(report,exactAlarms=value,sms=value,
+                 smsRead=value,smsReceive=value,smsSend=value)),server.clock())
             page.locator("#refresh").click()
+            label="Default app and permissions reported" if value else "Kids Phone isn’t the default"
+            page.get_by_text("SMS · "+label,exact=True).click()
+            expect(page.get_by_text("Receive — "+("Yes" if value else "No"),exact=True)).to_be_visible()
             if value:
                 expect(page.locator("#people")).not_to_contain_text("Alarms & reminders are off")
             else:

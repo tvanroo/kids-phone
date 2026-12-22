@@ -175,6 +175,32 @@ def test_owner_requires_current_lock_and_all_safeguards():
         assert not locked()
 
 
+def test_sms_report_requires_fresh_confirmed_phone_and_explicit_booleans():
+    from hosted.phones import summary
+    keys=dict(sms=True,smsRead=True,smsReceive=True,smsSend=False)
+    report=dict(keys,revision=5)
+    phone=dict(confirmed=True,child="Demo",status=report,last=1000)
+    home=dict(devices={"one":phone},revision=5)
+    def read(now=1000):
+        return summary(home,now)["one"]["smsAccess"]
+    unknown=dict.fromkeys(keys)
+    assert read()==keys and read(1899)==keys
+    assert read(999)==read(1900)==unknown
+    for key in keys:
+        report[key]=1
+        assert read()[key] is None
+        del report[key]
+        assert read()[key] is None
+        report[key]=keys[key]
+    phone["rollbackDetected"]=True
+    assert read()==unknown
+    phone["rollbackDetected"]=False
+    report["revision"]=4
+    assert read()==unknown
+    phone.update(confirmed=False,expires=1200)
+    assert "smsAccess" not in summary(home,1000)["one"]
+
+
 def test_alarm_warning_requires_recent_owner_report():
     from hosted.phones import summary
     status=dict(revision=5,owner=True,exactAlarms=False)

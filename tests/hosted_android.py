@@ -411,6 +411,11 @@ async def run(db, server, ca, cold_apks=()):
                 result=command("groups",child="Demo",id=result["contacts"][0]["id"],groups=groups)
                 await step(port,"hostedGroup",included="Team" in groups)
                 if sms_bundle and groups==["Friends"]:
+                    # Report the just-applied revision before reading the dashboard.
+                    await step(port,"hostedGroup",included=False)
+                    result=command("read")
+                    access=result["phones"][device]["smsAccess"]
+                    assert access==dict(sms=True,smsRead=True,smsReceive=True,smsSend=True)
                     probe.silent_delivery(sender,hidden)
                 if sms_bundle and groups==["Team"]:
                     fresh="Fresh"+secrets.token_hex(3)
@@ -430,6 +435,10 @@ async def run(db, server, ca, cold_apks=()):
                     await verify_installed(port,module,apk)
                 await step(port,"upgradeEnd",beforeAgent=False)
                 assert probe.sms_holder()==original_holder
+                result=command("read")
+                assert result["phones"][device]["smsAccess"]==dict(
+                    sms=False,smsRead=False,smsReceive=False,smsSend=False)
+                print("PASS hosted SMS role and permission reports during use and after rollback")
                 probe.adb("shell","am","start","-W","-n",probe.LAUNCHER+"/.Home")
                 probe.screen("KIDS PHONE","Phone",forbidden=("Messages",fresh,hidden))
                 print("PASS original staging pair, role holder, credentials and policy sync restored")

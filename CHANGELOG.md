@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Show the last reported SMS role and individual Android permissions on hosted phone cards. Stale, missing and mismatched reports show unknown access.
+
 * Add an opt-in SMS build for paired staging phones. Hide unavailable SMS and Home setup controls and verify the requested role declarations during packaging.
 
 * Check restricted SMS retention and active notifications on disposable Android phones. Add a physical two-phone procedure that tracks SMS and RCS results separately.

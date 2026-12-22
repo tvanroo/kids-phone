@@ -100,6 +100,10 @@ Pin the Python runtime and source revision, validate every packaged file against
 
 Run `python3 scripts/staging_android.py NEW_DIRECTORY` from a clean checkout to generate separate Android sources. Build both debug APKs in that directory and verify their signing identities. The staging package IDs, providers and application labels are distinct. These copies omit the Home and messaging intent handlers, admin receiver and selected sensitive permissions. They exercise ordinary-mode pairing, contact approvals and policy delivery. They cannot validate kiosk enforcement, location or SMS filtering. Never install instrumentation on a real phone.
 
+### Check SMS access
+
+On the child's phone card, expand **SMS** to see whether Kids Phone is the default messaging app and has permission to read, receive or send. A phone can have sending permission while a receive-only Messages policy still blocks sending. The card shows the last phone report. It cannot confirm carrier delivery. Missing values and reports at least 15 minutes old, from a different policy revision or flagged for rollback show unknown access when refreshed.
+
 ### Staging SMS upgrade and rollback
 
 Use **Kids Phone Staging SMS** only for an explicit SMS test. It replaces the ordinary staging launcher under the same package ID. It cannot become Home or Device Owner. The Agent keeps the ordinary staging identity. The build includes Android's SMS role handlers. It has no RCS client or full MMS support. Keep the original default messaging app for normal use. Never combine this option with the managed pilot.
