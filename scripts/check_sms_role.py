@@ -416,7 +416,7 @@ def main(managed=False,country=False):
     finally:
         role(True)
     print("Stage contact request privacy",flush=True)
-    fixture("ContactPrivacyTest","-e","syntheticInbox","yes")
+    fixture("ContactPrivacyTest#requestDoesNotRevealPriorTraffic","-e","syntheticInbox","yes")
     print("Stage parent review",flush=True)
     fixture("InboxFixture","-e","demoStep","parent")
     try:
