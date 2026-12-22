@@ -1,5 +1,7 @@
 # Supervised phone acceptance
 
+**Outgoing SMS line.** On a separately approved dual-SIM pilot, open a synthetic draft, change the default SMS line and return to Messages. Require a blank draft and no automatic submission. Where Android permits clearing the default, check that the inbox stays readable without a composer or SIM picker. Verify the originating line only during a separately authorized carrier send.
+
 **Incoming SMS country.** Only during an explicitly approved SMS pilot with dedicated lines, compare a national address and an international address for the same approved sender. Test both receiving SIMs, a different default SIM and a visited network where available. Record only format and outcome. Check silent retention, parent visibility and correct reply targeting. Mark unobserved carrier formats untested.
 
 **Floating windows.** During an authorized pilot, if a non-sensitive floating control already exists, check whether it disappears over Kids Phone and returns after leaving it. Record its type, Android version and any effect on the dialer or accessibility controls. Skip if unavailable. Never install the emulator marker on a real phone.

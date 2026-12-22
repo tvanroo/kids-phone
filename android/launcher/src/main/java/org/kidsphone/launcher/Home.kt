@@ -50,7 +50,10 @@ class Home:ComponentActivity(){
     }
 
     private var viewGeneration by mutableIntStateOf(0)
+    private var draftLine by mutableStateOf<Int?>(null)
+    private fun availableLine()=if(hasSendPermission())selectedSmsLine() else null
     private fun closeView() {
+        draftLine=null
         page="Home"
         lines=emptyList()
         viewGeneration++
@@ -95,7 +98,8 @@ class Home:ComponentActivity(){
             next.settings.optLong("revision")!=state.settings.optLong("revision") ||
             next.parent!=state.parent || next.periods.toString()!=state.periods.toString() ||
             ((page=="Contacts" || page=="Calendar") && (!canRead(page) || !state.sameWorkspace(next,page))) ||
-            (page=="Messages" && (!smsCapable || !hasSmsRole() || !next.sameMessageAccess(state) || !next.texting.read))){
+            (page=="Messages" && (!smsCapable || !hasSmsRole() || !next.sameMessageAccess(state) || !next.texting.read ||
+                (next.texting.send && draftLine!=availableLine())))){
             closeView()
         }
         state=next
@@ -289,7 +293,10 @@ class Home:ComponentActivity(){
                                             runCatching { startActivity(agentIntent()
                                                 .putExtra("showContacts",true)) }.onFailure { notice="Contacts unavailable" }
                                         }else if(item=="Messages" && !state.sameMessageAccess(snapshot()))refresh()
-                                        else if(granted)page=item
+                                        else if(granted){
+                                            draftLine=if(item=="Messages" && state.texting.send)availableLine() else null
+                                            page=item
+                                        }
                                         else if(!state.parent || !snapshot().parent)notice="Ask a parent to finish setup"
                                         else if(item=="Messages")role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_SMS))
                                         else permissions.launch(arrayOf("android.permission.READ_"+item.uppercase()))
@@ -351,9 +358,12 @@ class Home:ComponentActivity(){
                                 Text("Read only · Approved numbers")
                             var reply:((String)->Unit)?=null
                             val composer=title=="Messages" && state.texting.send
+                            val line=draftLine
                             if(composer && !hasSendPermission()){
                                 Text("Read only · Ask a parent to check SMS permissions")
-                            }else if(composer){
+                            }else if(composer && line==null){
+                                Text("Read only · Ask a parent to choose a default SIM for texts")
+                            }else if(composer && line!=null){
                                 val generation=viewGeneration
                                 val draft=remember(generation) {state}
                                 var address by remember(generation) {mutableStateOf("")}
@@ -361,7 +371,7 @@ class Home:ComponentActivity(){
                                 if(!draft.parent && body.isEmpty())reply={number->
                                     val current=snapshot()
                                     if(page=="Messages" && generation==viewGeneration && hasWindowFocus() &&
-                                        hasSmsRole() && hasSendPermission() && draft.sameMessageAccess(current) && current.allows(number)){
+                                        hasSmsRole() && availableLine()==line && draft.sameMessageAccess(current) && current.allows(number)){
                                         address=number
                                         notice=""
                                         scope.launch { scroll.scrollTo(0) }
@@ -402,7 +412,7 @@ class Home:ComponentActivity(){
                                 Button(enabled=destination!=null && draft.allows(destination) && body.isNotBlank() && body.length<=1000,
                                     onClick={runCatching{
                                     check(page=="Messages" && generation==viewGeneration && hasWindowFocus())
-                                    send(address,body,draft)
+                                    send(address,body,draft,line)
                                 }.onSuccess{body="";notice="Submitted"}.onFailure{notice="Unable to send. Check the approved number."}}){Text("Send")}
                                 Text(notice)
                             }

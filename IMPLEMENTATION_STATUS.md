@@ -1,5 +1,7 @@
 # Implementation checklist
 
+[Outgoing SMS](TEST_MATRIX.md#outgoing-sms-line) checks the selected subscription before creating the outbox entry and again before dispatch. Carrier sending and physical dual-SIM changes remain unverified.
+
 [Incoming SMS country checks](TEST_MATRIX.md#incoming-sms-country) passed on Android 12 and 16 emulators. Carrier-specific number formats, roaming and dual-SIM acceptance remain open.
 
 [Texting reports](TEST_MATRIX.md#reported-texting-mode) separate the Agent’s local policy selection from Android SMS permissions. Carrier delivery, alert privacy and other messaging clients require additional acceptance.

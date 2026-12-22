@@ -66,10 +66,12 @@ private val columns = arrayOf("_id","address","body","type","date")
 private val Context.history get() = getSharedPreferences("sms-bindings-v2", Context.MODE_PRIVATE)
 
 private fun Context.record(address:String,body:String,outgoing:Boolean,policy:Snapshot,
-                           date:Long=System.currentTimeMillis(),delivery:Intent?=null):Long {
+                           date:Long=System.currentTimeMillis(),delivery:Intent?=null,
+                           line:Int?=null):Long {
     val canonical=receivedNumber(address,policy.homeCountry,delivery).orEmpty()
     val period=if(policy.parent || !policy.texting.read || canonical.isEmpty()) 0L else policy.grant(canonical,outgoing)
     val values=ContentValues().apply{
+        if(outgoing)put(Sms.SUBSCRIPTION_ID,requireNotNull(line))
         put("address",address);put("body",body);put("date",date)
         put("read",1);put("seen",1)
     }
@@ -203,14 +205,31 @@ internal fun Context.authorizeSms(raw:String,text:String,expected:Snapshot?=null
     return n to p
 }
 
-fun Context.send(raw:String,text:String, draft:Snapshot?=null){
+/** A missing default must never fall back to a different SIM or launch a SIM picker. */
+internal fun selectedSmsLine():Int? = runCatching {
+    SubscriptionManager.getDefaultSmsSubscriptionId().takeIf {
+        SubscriptionManager.isValidSubscriptionId(it) && it!=SubscriptionManager.DEFAULT_SUBSCRIPTION_ID
+    }
+}.getOrNull()
+
+internal fun Context.send(raw:String,text:String,draft:Snapshot,line:Int){
+    submitSms(raw,text,draft,line) { sms,number,parts,callbacks ->
+        sms.sendMultipartTextMessage(number,null,parts,callbacks,null)
+    }
+}
+
+/** The transport is mandatory so instrumentation can exercise real rows without carrier traffic. */
+internal fun Context.submitSms(raw:String,text:String,draft:Snapshot,line:Int,
+                              dispatch:(SmsManager,String,ArrayList<String>,ArrayList<PendingIntent>)->Unit){
     val (n,p)=authorizeSms(raw,text,draft)
-    val sms=getSystemService(SmsManager::class.java)
+    check(selectedSmsLine()==line)
+    val sms=getSystemService(SmsManager::class.java).createForSubscriptionId(line)
+    check(sms.subscriptionId==line)
     val parts=sms.divideMessage(text)
     require(parts.isNotEmpty())
     val job=UUID.randomUUID().toString()
     val date=System.currentTimeMillis()
-    val id=record(n,text,true,p,date)
+    val id=record(n,text,true,p,date,line=line)
     try {
         val record=JSONObject().put("job",job).put("date",date)
             .put("fingerprint",smsFingerprint(id,date,n,n,text,true))
@@ -222,8 +241,8 @@ fun Context.send(raw:String,text:String, draft:Snapshot?=null){
             PendingIntent.getBroadcast(this,0,intent,PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE)
         }
         val (verified,_)=authorizeSms(n,text,p)
-        check(verified==n)
-        sms.sendMultipartTextMessage(n,null,parts,callbacks,null)
+        check(verified==n && selectedSmsLine()==line)
+        dispatch(sms,n,parts,callbacks)
     } catch(failure:Exception){
         setState(id,date,SendState.FAILED)
         throw failure

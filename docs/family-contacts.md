@@ -16,6 +16,8 @@ In the **hosted console**, open **Contacts → Home country**. Choose your count
 
 After sync, the phone uses the same country for contact requests and outgoing SMS. Check the international preview before sending. You can start with + or 00 to use another country. Changing the country closes an open SMS draft to prevent sending to a different destination. Incoming carrier numbers still use the receiving network for interpretation. Update both ends before transferring encrypted archives with a country setting. Older archives without it can still be imported.
 
+On phones with multiple SIMs, choose the default line for SMS in Android before handing over the phone. If Android reports no default, the inbox is read-only. Changing the line while composing closes the draft. Reopen Messages and check the recipient before typing again.
+
 If a text from an approved contact is missing, check the inbox in parent mode. Some carriers deliver the sender as local digits. Kids Phone keeps that message private unless the receiving SIM and network both match the family country. This can happen when traveling or using a second SIM. Changing the country later does not release such a message. A complete international sender beginning with + can still match an approved contact. Leave the family country set to home when traveling.
 
 Each child sees their own additions plus the Family list. Editing a shared entry affects every child. To change group membership, select a child first. Texting rules still apply.

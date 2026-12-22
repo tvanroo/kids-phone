@@ -1,5 +1,11 @@
 # Acceptance matrix
 
+## Outgoing SMS line
+
+The [multipart submission test](docs/validation.md#check-outgoing-sms-without-a-carrier) uses the real Android message store, platform message splitting and one-shot sent callbacks with a local test transport. Require a wrong line or unauthorized recipient to fail before record creation. Require all parts before success, terminal failure after one failed part, no second use of a callback and a matching subscription on every row.
+
+Android 12 and 16 emulators passed the individual and burst callback checks. An earlier Android 12 run timed out waiting for the final state. The revised test waits for Android broadcast completion and checks the provider independently. These observations do not establish carrier acceptance, delivery, callback timing on hardware or dual-SIM switching.
+
 ## Incoming SMS country
 
 Android 12 and 16 disposable US emulators each retained a local SMS while the family country was GB. The marker appeared once as read and seen, with no new active notification observed during sampling. A second delivery with the approved international sender appeared with the correct reply target. After changing the family country to US, only a new domestic delivery and the explicit international message appeared in the child inbox. All three were available in parent mode. The original SMS role holder was restored.

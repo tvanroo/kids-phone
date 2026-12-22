@@ -356,7 +356,27 @@ def sender_country():
             raise RuntimeError("Original emulator SMS role was not restored")
 
 
-def main(managed=False,country=False):
+def submission():
+    """Use only the fake transport on an unpaired emulator with an SMS default."""
+    holder=sms_holder()
+    if LAUNCHER in holder.split(","):
+        raise RuntimeError("Expected a fresh SMS role")
+    fixture("OfflineTest")
+    try:
+        role(True)
+        result=adb("shell","am","instrument","-w","-e","class",LAUNCHER+".SubmissionTest",
+                   "-e","submission","disposable",LAUNCHER+".test/androidx.test.runner.AndroidJUnitRunner")
+        if "OK (1 test)" not in result:
+            lines=re.findall(r"(?:SubmissionTest|Inbox)[.]kt:[0-9]+",result)
+            raise RuntimeError(f"SMS submission check failed at {lines[:4]}")
+    finally:
+        role(False)
+        if sms_holder()!=holder:
+            raise RuntimeError("Original emulator SMS role was not restored")
+    print("PASS line and recipient checks, multipart success, failure, callback replay and role restoration")
+
+
+def main(managed=False,country=False,submit=False):
     if adb("emu","avd","name").splitlines()[0]!="KidsPair":
         raise RuntimeError("Expected disposable KidsPair AVD")
     if adb("shell","getprop","ro.kernel.qemu").strip()!="1":
@@ -368,6 +388,8 @@ def main(managed=False,country=False):
         return managed_delivery()
     if "no owners" not in adb("shell","dpm","list-owners"):
         raise RuntimeError("Expected ordinary test installation")
+    if submit:
+        return submission()
     if country:
         return sender_country()
     fixture("OfflineTest")
@@ -516,6 +538,7 @@ if __name__=="__main__":
     parser.add_argument("--port",type=int,choices=(5586,5588,5590),default=5588)
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument("--managed",action="store_true",help="Exercise and reboot a fresh disposable Kids Phone owner emulator")
+    mode.add_argument("--submission",action="store_true",help="Exercise multipart submission with a fake transport")
     mode.add_argument("--sender-country",action="store_true",help="Check domestic sender identity on a fresh US emulator")
     mode.add_argument("--stage-sms",action="store_true",help="Exercise the opt-in staging SMS build")
     args=parser.parse_args()
@@ -523,4 +546,4 @@ if __name__=="__main__":
     if args.stage_sms:
         AGENT="org.kidsphone.stage.agent"
         LAUNCHER="org.kidsphone.stage.launcher"
-    main(args.managed,args.sender_country)
+    main(args.managed,args.sender_country,args.submission)

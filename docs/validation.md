@@ -873,3 +873,9 @@ Keep the emulator unlocked and awake. The check temporarily allows a non-interac
 Use a fresh disposable KidsPair emulator at port 5588 or 5590 with US SIM and network countries, zero accounts and no Device Owner. Install the debug Agent and Launcher plus both matching instrumentation APKs. Keep the emulator awake and unlocked. Run `python3 scripts/check_sms_role.py --sender-country --port 5588` with the chosen port. Use a separate fresh image for the ordinary SMS suite.
 
 This temporarily changes the emulator SMS role, injects three synthetic inbound messages and reads the full Launcher inbox in child and parent mode. It checks the original role holder after cleanup. Discard the emulator after testing. No carrier send is attempted.
+
+## Check outgoing SMS without a carrier
+
+Use a fresh disposable KidsPair emulator with a default SMS subscription, no accounts, no Device Owner and no prior pairing. Install the debug Agent and Launcher and both matching instrumentation APKs. Run `python3 scripts/check_sms_role.py --submission --port 5588` with the emulator's port. Use a separate clean emulator for the normal inbox checks.
+
+The test temporarily selects the Launcher as SMS holder. It passes an in-process test transport to the submission function, exercises local outbox records and simulates individual and burst callbacks. It never calls the carrier send method. Require a passing result and restoration of the original role holder. Discard the test image afterward. Never use these fixtures on a physical device.
