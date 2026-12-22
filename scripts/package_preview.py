@@ -81,7 +81,7 @@ def sdk_tool(command, *args):
     return proc.stdout.decode("utf-8")
 
 
-VARIANTS = {"standard":"org.kidsphone", "stage":"org.kidsphone.stage", "pilot":"org.kidsphone.pilot"}
+VARIANTS = {"standard":"org.kidsphone", "stage":"org.kidsphone.stage", "stage-sms":"org.kidsphone.stage", "pilot":"org.kidsphone.pilot"}
 
 
 def inspect_apk(path, module, version, variant="standard"):
@@ -96,14 +96,24 @@ def inspect_apk(path, module, version, variant="standard"):
         app = xml.partition("E: application ")[2]
         require(app, "Missing Android application")
         managed = variant=="pilot"
+        sms = variant=="stage-sms" and module=="launcher"
         if module=="agent":
             for marker in (VARIANTS[variant]+".agent.Admin", "android.permission.BIND_DEVICE_ADMIN"):
                 require((f'"{marker}"' in app)==managed, "Unexpected admin declaration")
         else:
             require(('"android.intent.category.HOME"' in app)==managed, "Unexpected Home eligibility")
-            require('"android.intent.action.SENDTO"' not in app, "Unexpected messaging handler")
+            for marker in ("android.intent.action.SENDTO","android.provider.Telephony.SMS_DELIVER",
+                           "android.provider.Telephony.WAP_PUSH_DELIVER","android.intent.action.RESPOND_VIA_MESSAGE",
+                           "android.permission.BROADCAST_SMS","android.permission.BROADCAST_WAP_PUSH",
+                           "android.permission.SEND_RESPOND_VIA_MESSAGE"):
+                require((f'"{marker}"' in app)==sms, "Unexpected messaging handler")
         for permission in ("READ_SMS","SEND_SMS","RECEIVE_SMS","RECEIVE_MMS","RECEIVE_WAP_PUSH"):
-            require(f'"android.permission.{permission}"' not in xml, "Unexpected messaging permission")
+            expected=sms and permission in ("READ_SMS","SEND_SMS","RECEIVE_SMS")
+            require((f'"android.permission.{permission}"' in xml)==expected, "Unexpected messaging permission")
+        if not managed:
+            for permission in ("REQUEST_INSTALL_PACKAGES","ACCESS_FINE_LOCATION","ACCESS_COARSE_LOCATION",
+                               "ACCESS_BACKGROUND_LOCATION"):
+                require(f'"android.permission.{permission}"' not in xml, "Unexpected managed permission")
     code = int(fields["versionCode"])
     require(code > 0, "Invalid Android version code")
     report = sdk_tool("apksigner", "verify", "--print-certs", path)

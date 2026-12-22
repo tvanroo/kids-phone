@@ -77,19 +77,38 @@ async def run(db, server, ca, cold_apks=()):
     if reconnect and any(os.getenv(name)=="1" for name in
                          ("KIDS_PHONE_MIGRATION_TEST","KIDS_PHONE_NETWORK_TEST","KIDS_PHONE_OFFLINE_TEST")):
         raise ValueError("Use fresh ordinary emulators for the reconnect test")
-    upgrade=os.getenv("KIDS_PHONE_UPGRADE_TEST")=="1"
+    sms_bundle=os.getenv("KIDS_PHONE_STAGE_SMS_BUNDLE")
+    namespace="org.kidsphone.stage" if sms_bundle else "org.kidsphone"
+    agent=namespace+".agent"
+    if sms_bundle:
+        from scripts import package_preview as pkg
+        from scripts import check_sms_role as probe
+        version,archive=pkg.integration(pkg.ROOT)
+        pkg.verify(Path(sms_bundle),version,archive,"stage-sms")
+        names=pkg.filenames(version,"stage-sms")
+        baseline_dir=Path(os.environ["KIDS_PHONE_STAGE_BASE_BUNDLE"])
+        pkg.verify(baseline_dir,version,archive,"stage")
+        baseline_names=pkg.filenames(version,"stage")
+    upgrade=bool(sms_bundle) or os.getenv("KIDS_PHONE_UPGRADE_TEST")=="1"
     if upgrade and (not __debug__ or reconnect or period_report or any(os.getenv(name)=="1" for name in
             ("KIDS_PHONE_MIGRATION_TEST","KIDS_PHONE_NETWORK_TEST","KIDS_PHONE_OFFLINE_TEST"))):
         raise ValueError("Use two fresh ordinary emulators for the upgrade test")
     async def step(port, op, **kwargs):
         payload = json.dumps(dict(run=test_run,reconnect=reconnect or upgrade,upgrade=upgrade,periodReport=period_report,ca=ca.cert_pem.bytes().decode(),**kwargs)).encode()
-        await adb(port,"exec-in","run-as org.kidsphone.agent sh -c 'umask 077; mkdir -p files && cat > files/pair-test'",data=payload)
-        result = await adb(port,"shell","am","instrument","-w","-e","class","org.kidsphone.agent.PairingTest",
-                           "-e","pairStep",op,"org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner")
+        await adb(port,"exec-in",f"run-as {agent} sh -c 'umask 077; mkdir -p files && cat > files/pair-test'",data=payload)
+        result = await adb(port,"shell","am","instrument","-w","-e","class",agent+".PairingTest",
+                           "-e","pairStep",op,agent+".test/androidx.test.runner.AndroidJUnitRunner")
         if b"OK (1 test)" not in result:
             import re
             lines = re.findall(rb"PairingTest.kt:[0-9]+",result)
             raise RuntimeError(f"Hosted Android step {op} failed {lines[:2]}")
+
+    async def verify_installed(port,module,apk):
+        installed=await adb(port,"shell","pm","path",namespace+"."+module)
+        path=installed.decode().strip().removeprefix("package:")
+        assert path.startswith("/data/app/") and path.endswith("/base.apk")
+        digest=await adb(port,"shell","sha256sum",path)
+        assert digest.split()[0].decode()==hashlib.sha256(apk.read_bytes()).hexdigest()
 
     migration=os.getenv("KIDS_PHONE_MIGRATION_TEST")=="1"
     if migration and os.getenv("KIDS_PHONE_NETWORK_TEST")=="1":
@@ -106,8 +125,10 @@ async def run(db, server, ca, cold_apks=()):
                 assert (await adb(port,"shell","dpm","list-owners")).strip()==b"no owners"
             if upgrade:
                 for module in ("agent","launcher"):
-                    installed=await adb(port,"shell","pm","path","org.kidsphone."+module)
+                    installed=await adb(port,"shell","pm","path",namespace+"."+module)
                     assert installed.startswith(b"package:"), "Install both baseline debug APKs first"
+                    if sms_bundle:
+                        await verify_installed(port,module,baseline_dir/baseline_names[module])
             if reconnect or upgrade:
                 accounts_on_device=await adb(port,"shell","dumpsys","account")
                 assert [v.strip() for v in accounts_on_device.splitlines() if v.strip().startswith(b"Accounts:")]==[b"Accounts: 0"]
@@ -137,7 +158,7 @@ async def run(db, server, ca, cold_apks=()):
             result = command("contact",child="Demo",name="Sample",family=True,number="+1"+"20255501"+str(port)[-2:])
             result = command("pair",child="Demo")
             await step(port,"pair",png=result["action"]["qr"].split(",",1)[1])
-            confirmation = await adb(port,"exec-out","run-as","org.kidsphone.agent","cat","files/fixture-confirm")
+            confirmation = await adb(port,"exec-out","run-as",agent,"cat","files/fixture-confirm")
             result = command("read")
             device, = result["phones"]
             result = command("confirm",device=device,confirmation=confirmation.decode())
@@ -357,15 +378,21 @@ async def run(db, server, ca, cold_apks=()):
             assert not result["unlocks"]
             if upgrade:
                 await step(port,"upgradeStart")
+                if sms_bundle:
+                    probe.SERIAL=f"emulator-{port}"
+                    probe.LAUNCHER=namespace+".launcher"
+                    original_holder=probe.sms_holder()
+                    assert original_holder and original_holder!=probe.LAUNCHER
+                    probe.adb("shell","am","start","-W","-n",probe.LAUNCHER+"/.Home")
+                    probe.screen("PARENT MODE","SMS is unavailable on this build or device.",
+                                 forbidden=("Set home app","Messages"))
                 order=("agent","launcher") if port==5586 else ("launcher","agent")
                 for module,stage in zip(order,("upgradeCheck","upgradeEnd")):
                     apk=Path(__file__).resolve().parents[1]/"android"/module/"build/outputs/apk/debug"/f"{module}-debug.apk"
+                    if sms_bundle:
+                        apk=Path(sms_bundle)/names[module]
                     assert b"Success" in await adb(port,"install","-r",str(apk))
-                    installed=await adb(port,"shell","pm","path","org.kidsphone."+module)
-                    path=installed.decode().strip().removeprefix("package:")
-                    assert path.startswith("/data/app/") and path.endswith("/base.apk")
-                    digest=await adb(port,"shell","sha256sum",path)
-                    assert digest.split()[0].decode()==hashlib.sha256(apk.read_bytes()).hexdigest()
+                    await verify_installed(port,module,apk)
                     await step(port,stage,beforeAgent=module=="launcher" and stage=="upgradeCheck")
                 print("PASS parent access closed on Agent replacement, pairing and recovery verifier retained", *order)
             else:
@@ -376,12 +403,36 @@ async def run(db, server, ca, cold_apks=()):
             policy,=[key for key,item in result["studio"]["policies"]["contacts"].items()
                      if item["name"]=="Practice"]
             result=command("assign",child="Demo",rows={"everyday":{"contacts":policy,"messages":"1"}})
+            if sms_bundle:
+                probe.role(True)
+                sender="+1"+"20255501"+str(port)[-2:]
+                hidden="Excluded"+secrets.token_hex(3)
             for groups in (["Team","Friends"],["Friends"],["Team"]):
                 result=command("groups",child="Demo",id=result["contacts"][0]["id"],groups=groups)
                 await step(port,"hostedGroup",included="Team" in groups)
+                if sms_bundle and groups==["Friends"]:
+                    probe.silent_delivery(sender,hidden)
+                if sms_bundle and groups==["Team"]:
+                    fresh="Fresh"+secrets.token_hex(3)
+                    probe.adb("emu","sms","send",sender,fresh)
+                    probe.open_messages()
+                    probe.screen("KIDS PHONE","Read only",fresh,forbidden=(hidden,"Send","Text message"))
+                    probe.role(False)
+                    assert probe.sms_holder()==original_holder
+                    print("PASS staging SMS role, excluded delivery and fresh-only read access")
                 result=command("read")
                 assert set(result["phones"])=={device}
             print("PASS custom contact group grant, removal and reapproval with receive-only messaging")
+            if sms_bundle:
+                for module in reversed(order):
+                    apk=baseline_dir/baseline_names[module]
+                    assert b"Success" in await adb(port,"install","-r",str(apk))
+                    await verify_installed(port,module,apk)
+                await step(port,"upgradeEnd",beforeAgent=False)
+                assert probe.sms_holder()==original_holder
+                probe.adb("shell","am","start","-W","-n",probe.LAUNCHER+"/.Home")
+                probe.screen("KIDS PHONE","Phone",forbidden=("Messages",fresh,hidden))
+                print("PASS original staging pair, role holder, credentials and policy sync restored")
             if os.getenv("KIDS_PHONE_OFFLINE_TEST")=="1":
                 await step(port,"historySave")
                 routes=[local for target,local in forwarded if target==port]

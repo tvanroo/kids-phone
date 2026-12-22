@@ -37,7 +37,7 @@ The copy includes child settings, approved numbers, contact groups and shared po
 
 ## Choose a test build
 
-Use the standard local bundle below for self-hosted testing. For [hosted staging](docs/hosted.md), use the ordinary staging variant by default. The managed pilot is a separate opt-in for disposable owner emulators. Neither hosted variant handles SMS. Use the same SDK and Gradle prerequisites as the standard build. From the repository root, run the following in Bash.
+Use the standard local bundle below for self-hosted testing. For [hosted staging](docs/hosted.md), use the ordinary staging variant by default. The managed pilot is a separate opt-in for disposable owner emulators. Both omit SMS. The separate [SMS rehearsal](docs/hosted.md#staging-sms-upgrade-and-rollback) explicitly opts the ordinary staging launcher into SMS eligibility. Use the same SDK and Gradle prerequisites as the standard build. From the repository root, run the following in Bash.
 
 ```bash
 set -euo pipefail

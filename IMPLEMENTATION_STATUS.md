@@ -10,7 +10,7 @@ Temporary app, SMS and schedule requests now close on observed clock boundaries.
 
 **Self-hosted policies** · [Phone policies](docs/family-setup.md#phone-policies-in-home-assistant) supports seven types, shared periods, per-child assignments and current revision reports. App search stays local. Test physical enforcement and background transitions separately.
 
-**Managed pilot** · The [separate pilot packages](docs/hosted.md#managed-emulator-pilot) support Device Owner and Home testing on disposable emulators. Both staging variants omit SMS handlers and permissions. Ordinary staging cannot enforce kiosk restrictions. Owner status alone leaves kiosk safeguards unconfirmed.
+**Managed pilot** · The [separate pilot packages](docs/hosted.md#managed-emulator-pilot) support Device Owner and Home testing on disposable emulators. Ordinary staging and the managed pilot omit SMS handlers and permissions by default. The [optional staging SMS launcher](docs/hosted.md#staging-sms-upgrade-and-rollback) can take the SMS role without changing package identity. Ordinary staging cannot enforce kiosk restrictions. Owner status alone leaves kiosk safeguards unconfirmed.
 
 | ID | Requirement | Available at baseline | Remaining acceptance |
 | --- | --- | --- | --- |

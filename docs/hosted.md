@@ -100,6 +100,44 @@ Pin the Python runtime and source revision, validate every packaged file against
 
 Run `python3 scripts/staging_android.py NEW_DIRECTORY` from a clean checkout to generate separate Android sources. Build both debug APKs in that directory and verify their signing identities. The staging package IDs, providers and application labels are distinct. These copies omit the Home and messaging intent handlers, admin receiver and selected sensitive permissions. They exercise ordinary-mode pairing, contact approvals and policy delivery. They cannot validate kiosk enforcement, location or SMS filtering. Never install instrumentation on a real phone.
 
+### Staging SMS upgrade and rollback
+
+Use **Kids Phone Staging SMS** only for an explicit SMS test. It replaces the ordinary staging launcher under the same package ID. It cannot become Home or Device Owner. The Agent keeps the ordinary staging identity. The build includes Android's SMS role handlers. It has no RCS client or full MMS support. Keep the original default messaging app for normal use. Never combine this option with the managed pilot.
+
+Use the [local tooling](../DEPLOYMENT.md#build-a-matched-local-bundle) and the isolated Python test environment. In Bash, start two fresh ordinary KidsPair emulators on ports 5586 and 5588 without accounts or personal data. Confirm both booted. The commands install instrumentation on emulators only.
+
+```bash
+set -euo pipefail
+work="$(mktemp -d)"
+for variant in stage stage-sms; do
+  project="$work/$variant/android"
+  flags=()
+  if [[ "$variant" == stage-sms ]]; then flags+=(--sms); fi
+  python3 scripts/staging_android.py "${flags[@]}" "$project"
+  gradle -p "$project" assembleDebug assembleDebugAndroidTest
+  bundle="$(python3 scripts/package_preview.py --android "$project" --variant "$variant")"
+  python3 scripts/package_preview.py --verify "$bundle" --variant "$variant"
+  if [[ "$variant" == stage ]]; then
+    export KIDS_PHONE_STAGE_BASE_BUNDLE="$bundle"
+  else
+    export KIDS_PHONE_STAGE_SMS_BUNDLE="$bundle"
+  fi
+done
+for serial in emulator-5586 emulator-5588; do
+  adb -s "$serial" emu avd name | tr -d '\r' | grep -qx KidsPair
+  adb -s "$serial" shell dpm list-owners | grep -qx 'no owners'
+  adb -s "$serial" shell dumpsys account | grep -q 'Accounts: 0$'
+  for module in agent launcher; do
+    adb -s "$serial" install "$KIDS_PHONE_STAGE_BASE_BUNDLE"/kids-phone-stage-"$module"-*.apk
+    adb -s "$serial" install "$work/stage/android/$module/build/outputs/apk/androidTest/debug/$module-debug-androidTest.apk"
+  done
+done
+PYTHONPATH=. python tests/hosted_android.py
+unset KIDS_PHONE_STAGE_BASE_BUNDLE KIDS_PHONE_STAGE_SMS_BUNDLE
+```
+
+The test checks both replacement orders against isolated hosted households, compares installed APK hashes and verifies the pairing and recovery verifier across replacement. Require silent retention for an excluded group and only fresh messages after reapproval. Require restoration of the original SMS holder, baseline APKs and a successful sync. This is a same-version variant switch. Discard both emulators even if the run stops early. For physical testing, use the [two-phone procedure](../PHYSICAL_DEVICE_TESTING.md#two-phone-texting-check) and restore the prior messaging default before replacing the SMS launcher with the ordinary build.
+
 ### Family contacts
 
 Children and active parent accounts appear under Contacts → Family. Pending invitations and viewers do not appear. Edit a child from Family or Contacts. Profile changes preserve individual overrides. Parents can change their own display name without changing their sign-in username. The owner can edit all parent contacts.

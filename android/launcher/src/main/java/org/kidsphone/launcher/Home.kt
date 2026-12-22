@@ -130,6 +130,13 @@ class Home:ComponentActivity(){
         super.onCreate(b)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val roles=getSystemService(RoleManager::class.java)
+        // Side-by-side test builds deliberately omit some role handlers.
+        val smsCapable=roles.isRoleAvailable(RoleManager.ROLE_SMS) &&
+            runCatching { packageManager.getReceiverInfo(ComponentName(this,Inbox::class.java),0).enabled }
+                .getOrDefault(false)
+        val homeCapable=roles.isRoleAvailable(RoleManager.ROLE_HOME) &&
+            packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .setPackage(packageName),0).any { it.activityInfo.name==Home::class.java.name }
         setContent {
             val role=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){refresh()}
             val permissions=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){refresh()}
@@ -244,7 +251,7 @@ class Home:ComponentActivity(){
                             Button(onClick={runCatching{startActivity(Intent(Intent.ACTION_DIAL))}.onFailure{notice="Dialer unavailable"}},modifier=Modifier.fillMaxWidth().height(68.dp)){Text("Phone",fontSize=22.sp)}
                             listOf("Messages","Contacts","Calendar").forEach { item->
                                 if(item!="Messages" && !state.workspaceAllowed(item))return@forEach
-                                if(item=="Messages" && !state.texting.read)return@forEach
+                                if(item=="Messages" && (!smsCapable || !state.texting.read))return@forEach
                                 OutlinedButton(modifier=Modifier.fillMaxWidth().height(58.dp),shape=RoundedCornerShape(18.dp),
                                     onClick={
                                         notice=""
@@ -305,7 +312,8 @@ class Home:ComponentActivity(){
                                     if(snapshot().parent)permissions.launch(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION,
                                         android.Manifest.permission.ACCESS_FINE_LOCATION))
                                 }){Text("Enable local school zone check")}
-                            if(state.parent && !roles.isRoleHeld(RoleManager.ROLE_HOME))TextButton(onClick={role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))}){Text("Set home app")}
+                            if(state.parent && !smsCapable)Text("SMS is unavailable on this build or device.")
+                            if(state.parent && homeCapable && !roles.isRoleHeld(RoleManager.ROLE_HOME))TextButton(onClick={role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))}){Text("Set home app")}
                             TextButton(onClick={runCatching{startActivity(agentIntent()
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))}.onFailure{notice="Install Kids Phone Agent to manage this phone"}}){Text("Parent access")}
                             Text(notice)

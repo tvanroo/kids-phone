@@ -49,10 +49,11 @@ jobs:
       - name: Check ordinary staging and managed pilot bundles
         run: |
           set -euo pipefail
-          for variant in stage pilot; do
+          for variant in stage stage-sms pilot; do
             project="$RUNNER_TEMP/$variant/android"
             flags=()
             if [[ "$variant" == pilot ]]; then flags+=(--managed); fi
+            if [[ "$variant" == stage-sms ]]; then flags+=(--sms); fi
             python3 scripts/staging_android.py "${flags[@]}" "$project"
             "$RUNNER_TEMP/gradle-9.5.1/bin/gradle" --no-daemon -p "$project" assembleDebug
             bundle="$(python3 scripts/package_preview.py --android "$project" --variant "$variant")"

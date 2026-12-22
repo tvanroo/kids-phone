@@ -6,6 +6,7 @@ import subprocess
 import time
 from xml.etree import ElementTree
 
+AGENT="org.kidsphone.agent"
 LAUNCHER="org.kidsphone.launcher"
 ROLE="android.app.role.SMS"
 SERIAL="emulator-5588"
@@ -19,8 +20,8 @@ def adb(*args):
 
 
 def fixture(name, *args):
-    output=adb("shell","am","instrument","-w","-e","class","org.kidsphone.agent."+name,
-               *args,"org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner")
+    output=adb("shell","am","instrument","-w","-e","class",AGENT+"."+name,
+               *args,AGENT+".test/androidx.test.runner.AndroidJUnitRunner")
     if "OK (1 test)" not in output:
         raise RuntimeError("Expected a clean agent test fixture")
 
@@ -32,12 +33,18 @@ def access(phase):
         raise RuntimeError("SMS access check failed in "+phase)
 
 
+def sms_holder():
+    dump=adb("shell","dumpsys","role")
+    match=re.search(r"name=android[.]app[.]role[.]SMS\s+(?:fallback_enabled=(?:true|false)\s+)?holders=([^\n]*)",dump)
+    if not match:
+        raise RuntimeError("Cannot determine SMS role holder")
+    return match[1].strip()
+
+
 def role(enable):
     adb("shell","cmd","role","add-role-holder" if enable else "remove-role-holder",ROLE,LAUNCHER)
     for _ in range(10):
-        dump=adb("shell","dumpsys","role")
-        match=re.search(r"name=android[.]app[.]role[.]SMS\s+(?:fallback_enabled=(?:true|false)\s+)?holders=([^\n]*)",dump)
-        if match and (LAUNCHER in match[1].split(","))==enable:
+        if (LAUNCHER in sms_holder().split(","))==enable:
             return
         time.sleep(.5)
     raise RuntimeError("Could not confirm SMS role state")
@@ -276,5 +283,10 @@ def main():
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",type=int,choices=(5586,5588,5590),default=5588)
-    SERIAL=f"emulator-{parser.parse_args().port}"
+    parser.add_argument("--stage-sms",action="store_true",help="Exercise the opt-in staging SMS build")
+    args=parser.parse_args()
+    SERIAL=f"emulator-{args.port}"
+    if args.stage_sms:
+        AGENT="org.kidsphone.stage.agent"
+        LAUNCHER="org.kidsphone.stage.launcher"
     main()
