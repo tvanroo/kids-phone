@@ -855,7 +855,7 @@ Expect one passing test. Android suspends the fixture outside the Agent's tracki
 
 ## Check floating window protection
 
-Use a fresh disposable KidsPair API 36 emulator on port 5588 with no accounts, owners, personal data or other third-party packages. Verify the target before installing anything. Build from the repository root with the project Gradle version.
+Use a fresh disposable KidsPair API 31 or 36 emulator on port 5588 with no accounts, owners, personal data or other third-party packages. Verify the target before installing anything. Build from the repository root with the project Gradle version.
 
 ```sh
 gradle -p android -PwithWindowMarker assembleDebug :launcher:assembleDebugAndroidTest

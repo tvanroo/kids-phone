@@ -2,7 +2,7 @@
 
 ## Overlay protection
 
-A disposable Android 16 emulator showed one continuous non-interactive test marker before and after the Agent, Home and kiosk fallback. WindowManager reported the secure flag, overlay suppression and a forced-hidden marker surface on each focused screen. The test restored the marker app operation. [Repeat the check](docs/validation.md#check-floating-window-protection) on other supported system images. The ordinary installation held no management roles. Manufacturer windows, keyboards and accessibility services need separate review.
+Disposable Android 12 and 16 emulators each showed one continuous non-interactive test marker before and after the Agent, Home and kiosk fallback. WindowManager reported the secure flag, overlay suppression and a forced-hidden marker surface on each focused screen. The test restored the marker app operation. [Repeat the check](docs/validation.md#check-floating-window-protection) on other supported system images. The ordinary installation held no management roles. Manufacturer windows, keyboards and accessibility services need separate review.
 
 ## Withdraw parent approval
 

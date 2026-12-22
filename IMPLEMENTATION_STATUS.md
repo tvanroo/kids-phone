@@ -1,6 +1,6 @@
 # Implementation checklist
 
-[Floating window protection](TEST_MATRIX.md#overlay-protection) passed on an ordinary API 36 emulator. All four preview variants passed package checks. Repeat on Android 12 and supervised target devices.
+[Floating window protection](TEST_MATRIX.md#overlay-protection) passed on ordinary API 31 and 36 emulators. All four preview variants passed package checks. Repeat on supervised target devices.
 
 [Approval withdrawal](TEST_MATRIX.md#withdraw-parent-approval) blocks subsequent checks in both editions. A card represents a recent approval, not confirmation of an active session.
 
