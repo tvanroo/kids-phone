@@ -24,7 +24,21 @@ internal fun Home.ChildTools(policy:JSONObject){
         OutlinedButton(onClick={apps=!apps}) { Text(if(apps)"Close app list" else "Add apps") }
         if(apps)for(pkg in choices){
             Text(pkg)
-            Text("Ask a parent to install this app from Google Play.")
+            val queue=policy.optJSONArray("queuedApps")
+            val queued=queue!=null && (0 until queue.length()).any { queue.getString(it)==pkg }
+            var result by remember(token,pkg){mutableStateOf("")}
+            if(queued)Text("Waiting for parent installation")
+            else {
+                TextButton(onClick={
+                    result=runCatching {
+                        val reply=contentResolver.call(android.net.Uri.parse("content://org.kidsphone.policy"),
+                            "requestOptional",pkg,null)
+                        check(reply?.getBoolean("queued")==true)
+                        "Saved. Waiting for sync."
+                    }.getOrDefault("Unavailable. Check with a parent.")
+                }){Text("Ask a parent to install")}
+                if(result.isNotEmpty())Text(result)
+            }
         }
     }
     if(controls.isEmpty())return

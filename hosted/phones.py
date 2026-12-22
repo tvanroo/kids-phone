@@ -68,7 +68,19 @@ def sync(db, device, proof, body, now):
         if "policy" in reply and "studio" in state["home"]:
             from .studio import compile_child
             home=state["home"]
-            reply["studio"]=compile_child(home,home["devices"][device]["child"])
+            record=home["devices"][device]
+            plan=compile_child(home,record["child"])
+            reply["studio"]=plan
+            status=body.get("studioStatus")
+            if plan and isinstance(status,dict) and status.get("revision")==home["revision"]:
+                periods={"Everyday",*(p["name"] for p in plan["periods"])}
+                allowed={pkg for kind in ("required","optional","background")
+                         for packages in plan["policies"][kind].values() for pkg in packages}
+                apps=status.get("apps")
+                if status.get("period") in periods and isinstance(apps,dict) and len(apps)<=40:
+                    record["studioStatus"]=dict(revision=home["revision"],period=status["period"],
+                        apps={k:v for k,v in apps.items() if k in allowed and
+                              v in ("installed","paused","missing","requested","available")})
         if "addressBook" in reply:
             reply["contactStamp"] = stamp()
         if lookup[0] == "ticket":
@@ -101,4 +113,10 @@ def summary(home, now):
         else:
             label = "Kiosk safeguards unconfirmed"
         result[device] = dict(child=record["child"],confirmed=record["confirmed"],status=label)
+        if record["confirmed"] and record["child"] in home.get("studio",{}).get("assignments",{}):
+            studio=record.get("studioStatus",{})
+            if studio.get("revision")==home["revision"]:
+                result[device]["studioStatus"]=studio
+            else:
+                result[device]["status"]+=" · Schedule unconfirmed. Check Agent version and sync."
     return result

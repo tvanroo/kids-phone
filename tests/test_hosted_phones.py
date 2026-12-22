@@ -61,6 +61,10 @@ def test_phone_lifecycle(tmp_path):
     assert admin("read")["phones"][device]["status"] == "Settings pending"
     sync(db,*second,dict(status={"revision":state["revision"],"owner":False}),now)
     assert "Ordinary" in admin("read")["phones"][device]["status"]
+    state = admin("assign",child="Demo",rows={"everyday":{"optional":"1"}})
+    sync(db,*second,dict(studioStatus=dict(period="Everyday",revision=state["revision"],
+        apps={"com.apple.android.music":"requested","org.example.private":"installed"})),now)
+    assert admin("read")["phones"][device]["studioStatus"]["apps"]=={"com.apple.android.music":"requested"}
     state = admin("revoke",device=device)
     with pytest.raises(ValueError):
         sync(db,*second,{},now)

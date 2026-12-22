@@ -378,6 +378,21 @@ class Main:ComponentActivity(){
                             OutlinedButton(enabled=!busy,onClick={task{restartPairing()}}){Text("Restart pairing")}
                         }
                         if(code==null)Button(enabled=!busy,onClick={task{sync()}}){Text("Sync now")}
+                        if(active() && pref.contains("studio")){
+                            val report=studioReport()?.optJSONObject("apps")
+                            if(report!=null)for(pkg in report.keys()){
+                                if(report.optString(pkg) !in setOf("requested","missing"))continue
+                                OutlinedButton(enabled=!busy,onClick={
+                                    if(active() && studioReport()?.optJSONObject("apps")?.optString(pkg) in setOf("requested","missing")){
+                                        runCatching {
+                                            startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse("market://details?id="+android.net.Uri.encode(pkg)))
+                                                .setPackage("com.android.vending"))
+                                        }.onFailure { status="Google Play unavailable. Check the app in parent setup." }
+                                    }
+                                }){Text("Open in Google Play · "+pkg)}
+                            }
+                        }
                         if(active() && pref.contains("policy")){
                             Text("If the phone credential stays unavailable after unlocking Android and retrying sync, scan the owner’s repair QR for this phone. Confirm the code in Home Assistant, then sync again.")
                             OutlinedButton(enabled=!busy,onClick={

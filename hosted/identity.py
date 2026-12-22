@@ -6,6 +6,7 @@ import secrets
 import sqlite3
 
 from custom_components.kids_phone.policy import require
+from . import catalog
 from .service import transact, DAY
 
 
@@ -104,7 +105,7 @@ def dispatch(db, cookie, data, now, hosts=()):
             current = transact(con,tenant,{"op":"read"},now)
             require(data["period"] == current["plan"]["id"])
         require(op != "tick")
-        require(role == "owner" or op == "read" or role == "parent" and op in ("child","editChild","contact","review","rules","parentContact","assign","policy","period","groups"))
+        require(role == "owner" or op == "read" or role == "parent" and op in ("child","editChild","contact","review","rules","parentContact","assign","policy","period","groups","listing"))
         if op == "parentContact":
             require(role == "owner" or data["parent"] == name)
         removed = None
@@ -143,7 +144,17 @@ def dispatch(db, cookie, data, now, hosts=()):
             data = {"op":"read"}
         parents = [row[0] for row in con.execute(
             "SELECT name FROM parents WHERE tenant=? AND role IN ('owner','parent') ORDER BY name", (tenant,))]
+        con.execute("CREATE TABLE IF NOT EXISTS public_apps (package TEXT PRIMARY KEY, title TEXT)")
+        if op=="listing":
+            current=transact(con,tenant,{"op":"read"},now)
+            require(current["available"] and data["period"]==current["plan"]["id"])
+            pkg=data["package"]
+            if pkg not in current["catalog"] and not con.execute("SELECT 1 FROM public_apps WHERE package=?",(pkg,)).fetchone():
+                require(con.execute("SELECT count(*) FROM public_apps").fetchone()[0]<1000)
+                con.execute("INSERT INTO public_apps VALUES(?,?)",(pkg,catalog.verify(pkg)))
+            data={"op":"read"}
         result = transact(con,tenant,data,now,hosts,parents=parents,removed=removed)
+        result["catalog"]={**result["catalog"],**dict(con.execute("SELECT package,title FROM public_apps"))}
         result.update(user=name,role=role)
         if role=="viewer":
             result.pop("suggestions",None)

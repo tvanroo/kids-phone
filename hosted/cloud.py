@@ -129,6 +129,10 @@ def application(store, origin, front, networks):
                 counts[(source,"account")]+=1
                 if counts[(source,"account")]>15:
                     raise web.HTTPTooManyRequests()
+            if path!=SYNC and data.get("op")=="listing":
+                counts[(source,"listing")]+=1
+                if counts[(source,"listing")]>6:
+                    raise web.HTTPTooManyRequests()
             async def execute():
                 async with lock:
                     return await asyncio.to_thread(process,path,request.cookies.get("kp_stage",""),data,

@@ -158,7 +158,7 @@ function appPicker(root,s,value){
     if(!list.childElementCount&&q)append(list,"p","No other matches. Paste the full Google Play listing link.");
   }
   search.oninput=draw;draw();
-  append(root,"p","Search uses the starter catalog. New links stay private. Installation may require a parent.");
+  append(root,"p","Links entered here stay private. Use Add public listing on the Apps page to share a verified listing.");
   return ()=>[...set];
 }
 function policyEditor(s,kind,id,policy){
@@ -221,6 +221,42 @@ function renderStudio(s){
   }
   const apps=el("lib-apps");apps.replaceChildren();
   append(apps,"p","One list of each type can apply. Background apps take priority over required apps, then optional apps.");
+  if(edit)control(apps,"Add public listing",()=>{
+    const root=openBuilder("Add public listing","Verify and share",async()=>{
+      let url;
+      try{url=new URL(link.value.trim());}catch{throw Error("Paste the app’s Google Play link.");}
+      if(url.origin!=="https://play.google.com"||url.pathname!=="/store/apps/details"||!url.searchParams.get("id"))
+        throw Error("Use a Google Play app listing.");
+      const ok=await send("listing",{package:url.searchParams.get("id")});
+      if(!ok)throw Error("Could not verify this public listing. Try again later or add it privately in a policy.");
+      return true;
+    });
+    const link=field(root,"Google Play link","","url");link.required=true;
+    append(root,"p","Only the package ID goes to Play for verification. All families can find the public title and package. This does not grant access.");
+  });
+  const search=field(apps,"Search shared catalog","","search");
+  const results=append(apps,"div","");
+  search.oninput=()=>{
+    results.replaceChildren();
+    const q=search.value.trim().toLowerCase();
+    if(!q)return;
+    for(const [pkg,title] of Object.entries(s.catalog).filter(pair=>pair.join(" ").toLowerCase().includes(q)).slice(0,20)){
+      const card=append(results,"article","");append(card,"h2",title);append(card,"p",pkg);
+      if(edit)control(card,"Add to policy",()=>{
+        const root=openBuilder("Add "+title,"Save to policy",()=>{
+          const [kind,id]=choice.value.split("/");
+          const p=s.studio.policies[kind][id];
+          return send("policy",{kind,id,item:{name:p.name,value:[...new Set([...p.value,pkg])]}});
+        });
+        const choice=selectField(root,"App policy",["required","background","optional"].flatMap(kind=>
+          Object.entries(s.studio.policies[kind]).map(([id,p])=>[kind+"/"+id,kinds[kind]+" · "+p.name])),"required/0");
+        const note=append(root,"p","");
+        choice.onchange=()=>{const [kind,id]=choice.value.split("/");note.textContent="Used by "+(impacted(s,id,kind).join(", ")||"no children");};
+        choice.onchange();
+      });
+    }
+    if(!results.childElementCount)append(results,"p","No matching apps. Add a public listing or paste a private link in a policy.");
+  };
   for(const [kind,label] of Object.entries(kinds)){
     const root=appTypes.includes(kind)?append(apps,"article",""):el("lib-"+kind);
     if(root!==apps&&!appTypes.includes(kind))root.replaceChildren();

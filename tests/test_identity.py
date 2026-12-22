@@ -148,3 +148,14 @@ def test_parent_card_permissions_and_removal(api):
     removed = api("remove", key, name="guest")[0]
     assert "parent:guest" not in removed["familyCards"]
     assert not removed["contacts"] and not api("read",key)[0]["contacts"]
+
+
+def test_catalog_shared_without_assignment(api,monkeypatch):
+    first,key=register(api)
+    second,other=register(api,"second")
+    pkg="org.example.sample"
+    monkeypatch.setattr("hosted.catalog.verify",lambda p:"Public sample")
+    api("listing",key,package=pkg,period=first["plan"]["id"])
+    current=api("read",other)[0]
+    assert current["catalog"][pkg]=="Public sample" and current["studio"]==second["studio"]
+    assert current["revision"]==second["revision"]

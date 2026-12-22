@@ -290,6 +290,18 @@ function familyControls(s,kids){
     if(!phones.length)append(card,"p","No phone paired");
     for(const [device,d] of phones){
       append(card,"p",device.slice(-6)+" · "+d.status);
+      if(d.studioStatus){
+        const report=append(card,"details","");
+        append(report,"summary","Last phone report · "+d.studioStatus.period);
+        for(const [pkg,status] of Object.entries(d.studioStatus.apps)){
+          const text={installed:"Installed",available:"Available to add",missing:"Needs installation",requested:"Child requested installation",paused:"Outside current list"}[status];
+          append(report,"p",(s.catalog[pkg]||pkg)+" · "+text);
+          if(status==="requested"||status==="missing"){
+            report.open=true;
+            append(report,"p","Open parent mode on the phone, select the Google Play listing and verify the publisher before installing. Sync to check installation.");
+          }
+        }
+      }
       if(!owner) continue;
       if(!d.confirmed){
         const code=append(append(card,"label","Code on phone"),"input","");

@@ -58,6 +58,8 @@ internal fun JSONObject.projectStudio(studio:JSONObject?, now:ZonedDateTime = Zo
     }
     if(all.isNotEmpty())put("scheduledApps",JSONArray(all.toList()))
     put("optionalApps",optional)
+    put("requiredApps",JSONArray((selection("required") as? JSONArray)?.values().orEmpty().toList()))
+    put("backgroundApps",JSONArray((selection("background") as? JSONArray)?.values().orEmpty().toList()))
     return this
 }
 
@@ -71,4 +73,33 @@ internal fun Context.visibleDirectory(current:JSONObject):String? {
         if(row.optBoolean("pending") || allowed.has(row.getString("number")))result.put(row)
     }
     return result.toString()
+}
+
+internal fun Context.studioReport():JSONObject? {
+    if(!prefs().contains("studio"))return null
+    val resolved=policy()
+    val packages=resolved.optJSONArray("scheduledApps") ?: JSONArray()
+    val pending=prefs().getStringSet("requestedPackages",emptySet()).orEmpty().toMutableSet()
+    val rules=resolved.getJSONObject("apps")
+    val report=JSONObject()
+    val current=packages.values()
+    val previous=pending.toSet()
+    pending.retainAll(current)
+    for(pkg in current.sorted()){
+        val installed=try { packageManager.getApplicationInfo(pkg,0).enabled }
+            catch(_:android.content.pm.PackageManager.NameNotFoundException){false}
+        if(installed)pending.remove(pkg)
+        val optional=resolved.optJSONObject("optionalApps")?.has(pkg)==true
+        val result=when {
+            rules.optString(pkg)=="block" -> "paused"
+            installed -> "installed"
+            pkg in pending -> "requested"
+            optional -> "available"
+            else -> "missing"
+        }
+        if(report.length()<40 && report.toString().length<5000)report.put(pkg,result)
+    }
+    if(previous!=pending)prefs().edit().putStringSet("requestedPackages",pending).apply()
+    return JSONObject().put("revision",resolved.getLong("revision"))
+        .put("period",resolved.getString("currentPeriod")).put("apps",report)
 }

@@ -37,3 +37,21 @@ def test_validation():
         plan["policies"][kind]["0"]["value"]=value
         with pytest.raises(ValueError):
             validate(plan,initial("owner"))
+
+
+def test_canonical_listing(monkeypatch):
+    import io
+    from email.message import Message
+    from hosted import catalog
+    class Client:
+        def open(self,url,timeout):
+            response=io.BytesIO(b'<link rel="canonical" href="https://play.google.com/store/apps/details?id=org.example.app"><meta property="og:title" content="Sample - Apps on Google Play">')
+            response.status=200
+            response.headers=Message()
+            response.headers["Content-Type"]="text/html"
+            return response
+    monkeypatch.setattr(catalog.urllib.request,"build_opener",lambda *args:Client())
+    assert catalog.verify("org.example.app")=="Sample"
+    for value in ["org.example.other","https://example.org","org.example.app?extra"]:
+        with pytest.raises(ValueError):
+            catalog.verify(value)

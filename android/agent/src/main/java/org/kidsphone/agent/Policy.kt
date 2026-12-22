@@ -100,7 +100,18 @@ class PolicyProvider:ContentProvider(){
     override fun call(method:String,arg:String?,extras:Bundle?):Bundle {
         val c=requireNotNull(context)
         c.enforceCallingPermission("org.kidsphone.POLICY","Restricted")
-        check(callingPackage=="org.kidsphone.launcher" && method=="read")
+        check(callingPackage=="org.kidsphone.launcher")
+        if(method=="requestOptional"){
+            val pkg=requireNotNull(arg)
+            check(!c.active() && c.policy().optJSONObject("optionalApps")?.has(pkg)==true)
+            val requested=c.prefs().getStringSet("requestedPackages",emptySet()).orEmpty()
+            if(pkg !in requested){
+                check(c.prefs().edit().putStringSet("requestedPackages",requested+pkg).commit())
+                Thread { runCatching { c.sync() } }.start()
+            }
+            return Bundle().apply { putBoolean("queued",true) }
+        }
+        check(method=="read")
         return Bundle().apply {
             val start=c.prefs().getLong("start",0)
             putBoolean("parent",c.active())
@@ -111,6 +122,8 @@ class PolicyProvider:ContentProvider(){
             putBoolean("owner",c.owner())
             val saved=c.prefs().getString("policy","{}")
             val current=c.policy()
+            if(current.has("optionalApps"))current.put("queuedApps",
+                JSONArray(c.prefs().getStringSet("requestedPackages",emptySet()).orEmpty().toList()))
             c.prefs().getString("boundary",null)?.let { current.put("boundary",JSONObject(it)) }
             if(c.prefs().contains("addressBook"))current.put("localDirectory",true)
             c.attachSchedule(current)
@@ -281,6 +294,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     val regular=!renew && platform==null && claim==null && restoreStart==null
     val message=JSONObject()
     if(regular)message.put("addressBook",true)
+    if(regular && qr==null)studioReport()?.let { message.put("studioStatus",it) }
     val suggestion=pref.getString("outgoingContact",null)
     if(regular && suggestion!=null && pref.contains("policy") && !active())
         message.put("suggestContact",JSONObject(suggestion))
