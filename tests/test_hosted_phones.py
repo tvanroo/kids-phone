@@ -226,7 +226,7 @@ def test_restore_hold_withdraws_every_protection_claim_even_when_revisions_match
 
 def test_sms_report_requires_fresh_confirmed_phone_and_explicit_booleans():
     from hosted.phones import summary
-    keys=dict(sms=True,smsRead=True,smsReceive=True,smsSend=False)
+    keys=dict(sms=True,smsRead=True,smsReceive=True,smsSend=False,smsLine=True)
     report=dict(keys,revision=5)
     phone=dict(confirmed=True,child="Demo",status=report,last=1000)
     home=dict(devices={"one":phone},revision=5)
@@ -234,6 +234,11 @@ def test_sms_report_requires_fresh_confirmed_phone_and_explicit_booleans():
         return summary(home,now)["one"]["smsAccess"]
     unknown=dict.fromkeys(keys)
     assert read()==keys and read(1899)==keys
+    report["sms"]=False
+    assert read()["smsLine"] is None
+    report.update(sms=True,smsLine=False)
+    assert read()["smsLine"] is False
+    report.update(keys)
     assert read(999)==read(1900)==unknown
     for key in keys:
         report[key]=1

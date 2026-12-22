@@ -474,12 +474,18 @@ function phoneReport(card,s,device,d){
       access.sms!==true?"Awaiting phone report":
       access.smsRead!==true || access.smsReceive!==true?"Inbox access incomplete":
       mode==="receive" || mode==="off"?"Inbox permissions reported":
-      access.smsSend===true?"Default app and permissions reported":
+      access.smsSend===true && access.smsLine===false?"Read only · Choose a default SIM for texts":
+      access.smsSend===true && access.smsLine!==true?"Default SMS line unconfirmed":
+      access.smsSend===true?"Default app, permissions and line reported":
       access.smsSend===false?"Sending permission missing":"Sending permission unconfirmed";
     append(detail,"summary","SMS · "+state);
-    const labels={sms:"Kids Phone is the default SMS app",smsRead:"Read",smsReceive:"Receive",smsSend:"Send"};
+    const labels={sms:"Kids Phone is the default SMS app",smsRead:"Read",smsReceive:"Receive",smsSend:"Send",smsLine:"Default SIM for texts selected"};
     for(const [key,label] of Object.entries(labels)){
       append(detail,"p",label+" — "+(access[key]===true?"Yes":access[key]===false?"No":"Unknown"));
+    }
+    if(access.sms===true && mode!=="off" && mode!=="receive" && access.smsSend===true){
+      if(access.smsLine===false)append(detail,"p","Choose the default SIM for texts in Android settings in parent mode. Reopen Messages and sync.");
+      else if(access.smsLine!==true)append(detail,"p","Update both Kids Phone apps and sync to check the default SMS line.");
     }
     if(mode==="off" || mode==="receive")
       append(detail,"p","This mode does not require sending permission. Read and receive access are still needed to retain private messages for parent review.");

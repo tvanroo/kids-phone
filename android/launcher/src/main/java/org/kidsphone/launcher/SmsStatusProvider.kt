@@ -21,7 +21,9 @@ class SmsStatusProvider:ContentProvider() {
         try {
             fun granted(permission:String)=c.checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED
             return Bundle().apply {
-                putBoolean("sms",c.holdsSmsRole())
+                val holder=c.holdsSmsRole()
+                putBoolean("sms",holder)
+                if(holder)smsLineSelected()?.let { putBoolean("smsLine",it) }
                 putBoolean("smsRead",granted(Manifest.permission.READ_SMS))
                 putBoolean("smsReceive",granted(Manifest.permission.RECEIVE_SMS))
                 putBoolean("smsSend",granted(Manifest.permission.SEND_SMS))

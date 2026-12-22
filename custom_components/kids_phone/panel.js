@@ -1314,7 +1314,13 @@ class KidsPanel extends HTMLElement {
               el(b,"small","Phone reports texting mode support. Check restrictions on the phone in kids mode.");
             if(current){
               const required={smsRead:"read",smsReceive:"receive"};
-              if((observed??v.textingMode)==="approved")required.smsSend="send";
+              if((observed??v.textingMode)==="approved"){
+                required.smsSend="send";
+                if(v.status.sms===true && v.status.smsSend===true)
+                  el(b,"p",v.status.smsLine===true?"Default SIM for texts selected. Carrier delivery is unverified.":
+                    v.status.smsLine===false?"Read only · Choose a default SIM for texts in Android settings in parent mode, then sync.":
+                    "Default SMS line unconfirmed. Update both Kids Phone apps and sync.");
+              }
               const missing=[],unknown=[];
               for(const [key,label] of Object.entries(required)){
                 if(v.status[key]===false)missing.push(label);
@@ -3284,7 +3290,8 @@ class KidsPanel extends HTMLElement {
                 const mode=Object.hasOwn(textingModes,report.agentTexting)?report.agentTexting:null;
                 if(mode)el(card,"small","Agent reported · "+textingModes[mode]);
                 const ready=report.sms===true && report.textingModes===true && report.smsRead===true &&
-                  report.smsReceive===true && ((mode??v.textingMode)!=="approved" || report.smsSend===true);
+                  report.smsReceive===true && ((mode??v.textingMode)!=="approved" ||
+                    (report.smsSend===true && report.smsLine===true));
                 el(card,"small",ready?"SMS role and permissions reported":"Check SMS setup in Phone details");
               }
               if(v.last)el(card,"small","Last report "+new Date(v.last*1000).toLocaleString());

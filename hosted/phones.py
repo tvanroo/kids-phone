@@ -176,6 +176,9 @@ def summary(home, now):
                 key:report[key] if current and type(report.get(key)) is bool else None
                 for key in ("sms","smsRead","smsReceive","smsSend")
             }
+            access=result[device]["smsAccess"]
+            access["smsLine"]=(report["smsLine"] if access["sms"] is True
+                               and type(report.get("smsLine")) is bool else None)
             if report.get("owner") is True:
                 access=report.get("exactAlarms")
                 result[device]["timerAccess"]=access if current and type(access) is bool else None

@@ -41,6 +41,8 @@ The browser-only preview deliberately disables enrollment. The TLS harness enabl
 
 ### Check texting on a phone
 
+Expand **SMS** and check **Default SIM for texts selected**. If it says **No** and the child can send texts, choose the SIM for texts in Android settings in parent mode. Reopen Messages and wait for the next sync. For **Unknown**, check that both apps are up to date and the Launcher holds the default SMS role. A **Yes** confirms only that Android selected a line. It cannot confirm service or delivery. The check reports no SIM identifier or phone number.
+
 Open **Family** and find the phone. **Agent reported** shows the mode selected at the last current check-in, including Messages schedule overrides. After editing a policy, wait for the phone to download it and report back. Check again after a schedule boundary. A parent session or an older app can leave the mode unconfirmed.
 
 Expand **SMS** to see the default app and each permission. Receive only and Off still need inbox access to retain private messages for parent review. The report contains no message text. It cannot verify carrier delivery, notification privacy or other messaging apps.

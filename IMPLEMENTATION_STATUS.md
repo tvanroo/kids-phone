@@ -1,5 +1,7 @@
 # Implementation checklist
 
+[SMS line status](docs/hosted.md#check-texting-on-a-phone) is available with updated Agent and Launcher builds. A current report can confirm the default selection. Carrier service still needs a physical test.
+
 [Outgoing SMS](TEST_MATRIX.md#outgoing-sms-line) checks the selected subscription before creating the outbox entry and again before dispatch. Carrier sending and physical dual-SIM changes remain unverified.
 
 [Incoming SMS country checks](TEST_MATRIX.md#incoming-sms-country) passed on Android 12 and 16 emulators. Carrier-specific number formats, roaming and dual-SIM acceptance remain open.

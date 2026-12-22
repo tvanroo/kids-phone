@@ -180,15 +180,22 @@ def run(browser, server, width):
         report=dict(owner=True,revision=owner("read")["revision"])
         for value in (False,True):
             sync(server.db,device,proof,dict(status=dict(report,exactAlarms=value,sms=value,
-                 smsRead=value,smsReceive=value,smsSend=value)),server.clock())
+                 smsRead=value,smsReceive=value,smsSend=value,smsLine=value)),server.clock())
             page.locator("#refresh").click()
-            label="Default app and permissions reported" if value else "Kids Phone isn’t the default"
+            label="Default app, permissions and line reported" if value else "Kids Phone isn’t the default"
             page.get_by_text("SMS · "+label,exact=True).click()
             expect(page.get_by_text("Receive — "+("Yes" if value else "No"),exact=True)).to_be_visible()
             if value:
                 expect(page.locator("#people")).not_to_contain_text("Alarms & reminders are off")
             else:
                 expect(page.locator("#people")).to_contain_text("Alarms & reminders are off")
+            fits()
+        for line,label in [(False,"Read only · Choose a default SIM for texts"),(None,"Default SMS line unconfirmed")]:
+            sync(server.db,device,proof,dict(status=dict(report,sms=True,smsRead=True,smsReceive=True,
+                 smsSend=True,smsLine=line,parent=False,textingModes=True,agentTexting="approved")),server.clock())
+            page.locator("#refresh").click()
+            page.get_by_text("SMS · "+label,exact=True).click()
+            expect(page.get_by_text("Default SIM for texts selected — "+("No" if line is False else "Unknown"),exact=True)).to_be_visible()
             fits()
         # Background polls must withdraw stale or unreachable evidence even
         # while a parent edit prevents the whole dashboard from refreshing.
@@ -200,12 +207,13 @@ def run(browser, server, width):
         locked=dict(report,managed=True,home=True,kiosk=True,activityGuard=True,
                     systemGuard=True,parent=False,lockInterrupted=False,sms=True,
                     smsRead=True,smsReceive=True,smsSend=False,exactAlarms=True,
-                    textingModes=True,agentTexting="receive")
+                    textingModes=True,agentTexting="receive",smsLine=False)
         sync(server.db,device,proof,dict(status=locked),server.clock())
         expect(people).to_contain_text("Phone reported a locked kiosk",timeout=13000)
         expect(people).to_contain_text("Agent reported · Receive only")
         expect(people).to_contain_text("Inbox permissions reported")
         expect(people).not_to_contain_text("Sending permission missing")
+        expect(people).not_to_contain_text("Choose a default SIM")
         server.clock=lambda: start+900
         expect(people).to_contain_text("Waiting for a recent report",timeout=13000)
         expect(people).not_to_contain_text("Phone reported a locked kiosk")

@@ -255,6 +255,9 @@ def phone_observation(raw, rights, policy, health):
     status = reported_settings(raw, include_sms="contacts" in rights)
     view = {"status": status}
     if ("contacts" in rights and health=="recent" and status.get("revision")==policy["revision"]
+            and status.get("sms") is True and type(raw.get("smsLine")) is bool):
+        status["smsLine"]=raw["smsLine"]
+    if ("contacts" in rights and health=="recent" and status.get("revision")==policy["revision"]
             and (mode:=agent_texting(raw))):
         status["agentTexting"]=mode
     if "manage" in rights and "profiles" in rights and (apps := app_report(raw, policy)):
@@ -977,6 +980,9 @@ class Household:
                     d.pop(field,None)
             return {"restoreHold":True}
         d["status"]=reported
+        if (reported.get("revision")==s["revision"] and reported.get("sms") is True
+                and type(status.get("smsLine")) is bool):
+            reported["smsLine"]=status["smsLine"]
         if reported.get("revision")==s["revision"] and (mode:=agent_texting(status)):
             reported["agentTexting"]=mode
         reward=status.get("activeReward")

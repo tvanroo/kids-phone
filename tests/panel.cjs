@@ -2430,7 +2430,7 @@ test("family protection reports expire in place and never mix settings revisions
   const {panel,data}=await sessionPanel(t);
   const status={revision:1,owner:true,managed:true,home:true,kiosk:true,parent:false,
     lockInterrupted:false,activityGuard:true,systemGuard:true,sms:true,textingModes:true,
-    smsRead:true,smsReceive:true,smsSend:true};
+    smsRead:true,smsReceive:true,smsSend:true,smsLine:true};
   const phone={child:"Demo",confirmed:true,freshness:"recent",textingMode:"approved",status};
   Object.assign(data,enrollmentData,{devices:{demo:phone},reportStamp:"first-report",livePhoneReports:true});
   await panel.refresh();
@@ -2466,12 +2466,13 @@ test("family protection reports expire in place and never mix settings revisions
 test("family card distinguishes pairing, kiosk safeguards and SMS setup",async t=>{
   const status={revision:1,owner:true,managed:true,home:true,kiosk:true,parent:false,
     lockInterrupted:false,activityGuard:true,systemGuard:true,sms:true,textingModes:true,
-    smsRead:true,smsReceive:true,smsSend:true};
+    smsRead:true,smsReceive:true,smsSend:true,smsLine:true};
   for(const [patch,label] of [
     [{},/Phone reported a locked kiosk/],[{owner:false},/kids can leave/],
     [{parent:true},/Parent mode/],[{lockInterrupted:true},/lock interrupted/],
     [{home:false},/unconfirmed/],[{activityGuard:false},/unconfirmed/],
     [{systemGuard:undefined},/unconfirmed/],[{revision:0},/Waiting for updated/],
+    [{smsLine:false},/Check SMS setup/],[{smsLine:undefined},/Check SMS setup/],
     [{smsSend:false},/Check SMS setup/]
   ]){
     const device={child:"Demo",confirmed:true,freshness:"recent",textingMode:"approved",status:{...status,...patch}};
@@ -2539,4 +2540,23 @@ test("phone-reported texting mode changes the SMS permission review",async()=>{
   assert.match(await text(),/Missing SMS permissions · send/);
   phone.freshness="stale";
   assert.doesNotMatch(await text(),/Agent reported ·/);
+});
+
+test("default SMS line guidance applies to outgoing texts only",async()=>{
+  const data=contactData(),phone=data.devices.phone12345678;
+  phone.textingMode="approved";
+  phone.freshness="recent";
+  phone.status={revision:data.revision,textingModes:true,parent:false,sms:true,
+    smsRead:true,smsReceive:true,smsSend:true,agentTexting:"approved"};
+  const text=async()=>(await render(data)).root.textContent;
+  assert.match(await text(),/Default SMS line unconfirmed/);
+  phone.status.smsLine=false;
+  assert.match(await text(),/Choose a default SIM for texts/);
+  phone.status.agentTexting="receive";
+  assert.doesNotMatch(await text(),/Choose a default SIM/);
+  phone.status.agentTexting="approved";
+  phone.status.smsLine=true;
+  assert.match(await text(),/Default SIM for texts selected/);
+  phone.freshness="stale";
+  assert.doesNotMatch(await text(),/Default SIM for texts selected/);
 });

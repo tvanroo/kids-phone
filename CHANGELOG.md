@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+- Parents can check whether Android has a default SIM for texts in the hosted console and Home Assistant. The check sends no phone number or SIM identifier.
+
 * Bind SMS drafts to Android’s selected SMS line. Keep the inbox read-only without a default line and close the draft when the selection changes.
 
 * Keep ambiguous local SMS senders private when the family country, receiving SIM and registered network do not agree. Check international senders independently of roaming.

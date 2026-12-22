@@ -206,11 +206,15 @@ internal fun Context.authorizeSms(raw:String,text:String,expected:Snapshot?=null
 }
 
 /** A missing default must never fall back to a different SIM or launch a SIM picker. */
-internal fun selectedSmsLine():Int? = runCatching {
+private fun readSmsLine():Int? =
     SubscriptionManager.getDefaultSmsSubscriptionId().takeIf {
         SubscriptionManager.isValidSubscriptionId(it) && it!=SubscriptionManager.DEFAULT_SUBSCRIPTION_ID
     }
-}.getOrNull()
+
+internal fun selectedSmsLine():Int? = runCatching { readSmsLine() }.getOrNull()
+
+// An unavailable telephony service is unknown, distinct from a confirmed missing default.
+internal fun smsLineSelected():Boolean? = runCatching { readSmsLine()!=null }.getOrNull()
 
 internal fun Context.send(raw:String,text:String,draft:Snapshot,line:Int){
     submitSms(raw,text,draft,line) { sms,number,parts,callbacks ->

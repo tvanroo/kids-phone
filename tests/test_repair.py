@@ -458,3 +458,32 @@ async def test_agent_texting_report_replaced_and_scoped_on_live_refresh(family):
         await f.phone({"status":status | change}, f.old)
         assert (await poll("owner"))[0] is None
         assert "agentTexting" not in f.home.state["devices"][f.device]["status"]
+
+
+async def test_line_report_is_current_boolean_and_contacts_scoped(family):
+    f = family
+    f.home.state["permissions"]["admin"] = ["unlock"]
+
+    async def read(actor):
+        initial = await f.manage(actor=actor)
+        live = await f.manage("access", actor=actor, reports=True, phoneStamp="0"*64)
+        status = live["phoneReports"][f.device]["status"]
+        assert initial["devices"][f.device]["status"] == status
+        assert "subscriptionId" not in status
+        return status.get("smsLine"), live["reportStamp"]
+
+    base = dict(revision=f.rev, sms=True, smsLine=True, subscriptionId=7)
+    await f.phone({"status":base}, f.old)
+    assert (await read("owner"))[0] is True
+    hidden, stamp = await read("admin")
+    assert hidden is None
+    await f.phone({"status":dict(base, smsLine=False)}, f.old)
+    assert (await read("owner"))[0] is False
+    assert await read("admin") == (None, stamp)
+    f.clock[0] += 86400
+    assert (await read("owner"))[0] is None
+    for change in (dict(sms=False), dict(revision=f.rev-1), dict(smsLine=1), dict(smsLine=None)):
+        await f.phone({"status":base | change}, f.old)
+        assert (await read("owner"))[0] is None
+        stored = f.home.state["devices"][f.device]["status"]
+        assert "smsLine" not in stored and "subscriptionId" not in stored

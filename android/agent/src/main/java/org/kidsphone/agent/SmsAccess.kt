@@ -38,6 +38,8 @@ internal fun Context.reportSmsAccess(report:JSONObject) {
             val after=grants()
             buildMap {
                 (result.get("sms") as? Boolean)?.let { put("sms",it) }
+                if(result.get("sms")==true)
+                    (result.get("smsLine") as? Boolean)?.let { put("smsLine",it) }
                 for(key in smsGrants.keys) {
                     val reported=result.get(key) as? Boolean ?: continue
                     put(key,reported && before.getValue(key) && after.getValue(key))
