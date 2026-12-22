@@ -65,12 +65,19 @@ async def run(db, server, ca, cold_apks=()):
     server.authorities = {url.split("://")[1] for url in hosts}
     test_run = secrets.token_hex(8)
     accounts = []
+    period_mode=os.getenv("KIDS_PHONE_PERIOD_REPORT","")
+    if period_mode not in ("","1","offline"):
+        raise ValueError("Choose 1 or offline for period reporting")
+    period_report=bool(period_mode)
     reconnect=bool(cold_apks) or os.getenv("KIDS_PHONE_RECONNECT_TEST")=="1"
+    if period_report and (not __debug__ or reconnect or any(os.getenv(name)=="1" for name in
+            ("KIDS_PHONE_MIGRATION_TEST","KIDS_PHONE_NETWORK_TEST","KIDS_PHONE_OFFLINE_TEST"))):
+        raise ValueError("Use a fresh disposable owner emulator for period reports")
     if reconnect and any(os.getenv(name)=="1" for name in
                          ("KIDS_PHONE_MIGRATION_TEST","KIDS_PHONE_NETWORK_TEST","KIDS_PHONE_OFFLINE_TEST")):
         raise ValueError("Use fresh ordinary emulators for the reconnect test")
     async def step(port, op, **kwargs):
-        payload = json.dumps(dict(run=test_run,reconnect=reconnect,ca=ca.cert_pem.bytes().decode(),**kwargs)).encode()
+        payload = json.dumps(dict(run=test_run,reconnect=reconnect,periodReport=period_report,ca=ca.cert_pem.bytes().decode(),**kwargs)).encode()
         await adb(port,"exec-in","run-as org.kidsphone.agent sh -c 'umask 077; mkdir -p files && cat > files/pair-test'",data=payload)
         result = await adb(port,"shell","am","instrument","-w","-e","class","org.kidsphone.agent.PairingTest",
                            "-e","pairStep",op,"org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner")
@@ -83,6 +90,7 @@ async def run(db, server, ca, cold_apks=()):
     if migration and os.getenv("KIDS_PHONE_NETWORK_TEST")=="1":
         raise ValueError("Use separate disposable emulators for migration and network tests")
     forwarded = []
+    restore_radios=False
     try:
         for port in (5586,5588):
             assert (await adb(port,"emu","avd","name")).splitlines()[0] == b"KidsPair"
@@ -100,7 +108,7 @@ async def run(db, server, ca, cold_apks=()):
                         raise RuntimeError("Cold test requires fresh disposable AVDs and enabled checks")
                     for apk in cold_apks:
                         assert b"Success" in await adb(port,"install",str(apk))
-            if network_test:
+            if network_test or period_report:
                 assert (await adb(port,"shell","getprop","ro.kernel.qemu")).strip()==b"1"
                 accounts_on_device=await adb(port,"shell","dumpsys","account")
                 assert [v.strip() for v in accounts_on_device.splitlines() if v.strip().startswith(b"Accounts:")]==[b"Accounts: 0"]
@@ -124,6 +132,75 @@ async def run(db, server, ca, cold_apks=()):
             device, = result["phones"]
             result = command("confirm",device=device,confirmation=confirmation.decode())
             assert result["action"]["ok"]
+            if period_report:
+                from datetime import datetime, timedelta
+                from scripts.check_alarm_recovery import foreground, APP, HOME
+                offline=period_mode=="offline"
+                result=command("rules",child="Demo",changes=dict(weekdayStart="00:00",weekendStart="00:00",end="23:59"))
+                assert (await adb(port,"shell","cmd","connectivity","airplane-mode")).strip()==b"disabled"
+                pkg="org.example.kidsfixture"
+                result=command("policy",kind="required",item=dict(name="Reader",value=[pkg]))
+                reader,=[key for key,v in result["studio"]["policies"]["required"].items() if v["name"]=="Reader"]
+                # Leave enough time to activate the kiosk and observe Everyday.
+                while True:
+                    clock=(await adb(port,"shell","date","+%H:%M:%S")).decode().strip()
+                    current=datetime.strptime(clock,"%H:%M:%S")
+                    if current.second<=30:
+                        break
+                    await asyncio.sleep(61-current.second)
+                result=command("period",item=dict(name="School",days=list(range(1,8)),priority=10,
+                    start=(current+timedelta(minutes=1)).strftime("%H:%M"),
+                    end=(current+timedelta(minutes=4)).strftime("%H:%M")))
+                school,=result["studio"]["periods"]
+                result=command("assign",child="Demo",rows={"everyday":{"required":reader},school:{"required":"0"}})
+                probe=asyncio.create_task(step(port,"periodReport",revision=result["revision"]))
+                baseline=False
+                restored=False
+                while not probe.done():
+                    phone=command("read")["phones"][device]
+                    status=phone.get("studioStatus",{})
+                    if status.get("revision")==result["revision"]:
+                        check=status.get("checks",{}).get(pkg)
+                        if status["period"]=="Everyday" and check=="removalBlocked":
+                            if not baseline:
+                                await asyncio.to_thread(foreground,APP,10,True)
+                            if offline and not baseline:
+                                for route in ("tcp:18463","tcp:18464"):
+                                    await adb(port,"reverse","--remove",route)
+                                    forwarded.remove((port,route))
+                                restore_radios=True
+                                await adb(port,"shell","cmd","connectivity","airplane-mode","enable")
+                                for _ in range(40):
+                                    if b"Active default network: none" in await adb(port,"shell","dumpsys","connectivity"):
+                                        break
+                                    await asyncio.sleep(0.25)
+                                else:
+                                    raise AssertionError("Default network still available")
+                                before=await adb(port,"shell","dumpsys","package",pkg)
+                                assert b"suspended=false" in before
+                            baseline=True
+                            if offline and not restored:
+                                state=await adb(port,"shell","dumpsys","package",pkg)
+                                if b"suspended=true" in state:
+                                    await asyncio.to_thread(foreground,HOME,8)
+                                    assert command("read")["phones"][device]["studioStatus"]==status
+                                    await adb(port,"reverse","--no-rebind","tcp:18464",f"tcp:{server.server_port}")
+                                    forwarded.append((port,"tcp:18464"))
+                                    await adb(port,"shell","cmd","connectivity","airplane-mode","disable")
+                                    restore_radios=False
+                                    restored=True
+                        if status["period"]=="School" and check=="suspended":
+                            await asyncio.to_thread(foreground,HOME,8)
+                            await adb(port,"shell","run-as","org.kidsphone.agent","touch","files/period-received")
+                            break
+                    await asyncio.sleep(0.5)
+                await probe
+                assert baseline and status["apps"][pkg]=="paused" and (not offline or restored)
+                if offline:
+                    print("PASS restriction applied offline before report through secondary route")
+                print("PASS locked foreground app withdrawal, Home return and dialer permission")
+                print("PASS same-revision managed period switch, Android suspension and automatic service receipt")
+                return
             await step(port,"sync",expected=60)
             await step(port,"sync",expected=60)
             result = command("read")
@@ -297,6 +374,8 @@ async def run(db, server, ca, cold_apks=()):
         assert len(set(accounts)) == 2
         print("PASS two hosted household QR enrollments, confirmations and policy reports over TLS")
     finally:
+        if restore_radios:
+            await adb(5586,"shell","cmd","connectivity","airplane-mode","disable")
         for port,local in forwarded:
             await adb(port,"reverse","--remove",local)
 

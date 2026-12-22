@@ -42,6 +42,29 @@ private fun Context.waitForNetwork(){
     }
 }
 
+// Called under the kiosk monitor. Never perform transport work on that lock.
+// Remember the last applied period across process death. A new server revision
+// already has its own acknowledgement, so compare only within one revision.
+internal fun Context.recordPeriod(projection:org.json.JSONObject,parent:Boolean){
+    val store=prefs()
+    if(!projection.has("currentPeriod") || !paired())return
+    val period=projection.getString("currentPeriod")
+    val revision=projection.getLong("revision")
+    val previous=store.getString("appliedPeriod",null)
+    val previousRevision=store.getLong("appliedPeriodRevision",-1)
+    val wasParent=store.getBoolean("appliedPeriodParent",false)
+    if(previousRevision==revision && previous==period && wasParent==parent)return
+    store.edit().putString("appliedPeriod",period).putLong("appliedPeriodRevision",revision)
+        .putBoolean("appliedPeriodParent",parent).apply()
+    if(parent || previousRevision!=revision || previous==null)return
+    val app=applicationContext
+    val trigger=SystemClock.elapsedRealtimeNanos()
+    automaticWorker.execute {
+        if(!app.paired() || app.active() || !app.prefs().getBoolean("managedKiosk",false))return@execute
+        if(!app.refreshSince(trigger))runCatching { app.waitForNetwork() }
+    }
+}
+
 // Accessed only by automaticWorker. A job and a callback can arrive together.
 // Only share a receipt if the request started after the triggering event.
 private var lastSuccess=-1L

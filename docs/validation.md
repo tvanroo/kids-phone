@@ -170,6 +170,18 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w -e periodApps disposable \
 
 Require one passing test. Check that a temporary Required list suspends the inherited app and that the app returns when the period ends without another policy update. Removing the last assignment must suspend the eligible app in kids mode. A permanent exclusion must clear local approval. The test also checks re-adding, local preparation, parent access and release.
 
+### Automatic reports at period changes
+
+Start a fresh, disposable, account-free KidsPair emulator on port 5586 for each run. Use the debug Agent as Device Owner, install its matching instrumentation APK, Launcher and disposable fixture, and enable exact alarms as above. Leave the Agent unpaired with an empty data directory. Use the repository Python test environment with ADB on the path.
+
+```sh
+PYTHONPATH=. KIDS_PHONE_PERIOD_REPORT=1 python tests/hosted_android.py
+# Discard the first emulator and repeat setup on a fresh image.
+PYTHONPATH=. KIDS_PHONE_PERIOD_REPORT=offline python tests/hosted_android.py
+```
+
+The harness pairs with a temporary TLS service and sets School to begin at the next minute boundary. It first requires a report showing uninstall blocked for the Everyday app and checks that Android resumed the fixture in a locked task. Run away from midnight because the fixture uses a 00:00–23:59 access window. With the same revision, it then waits for Android suspension, removal from lock-task permissions and an automatic School report. In the offline run, it removes both management routes, enables airplane mode and checks Android suspension and return to the locked launcher before restoring only the secondary route and the radios. The dialer must retain lock-task permission. The server must receive the changed status without a manual sync. Discard the emulator after each run, including on failure.
+
 ## Low storage during installation
 
 Prepare the two [paired update emulators](platform-updates.md#prepare-a-test-pair), including the version 1 APKs, target pair directory, ZIP and Device Owner on port 5586 only. Build the fixture and run from the repository root.

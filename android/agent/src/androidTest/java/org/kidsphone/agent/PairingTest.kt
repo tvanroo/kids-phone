@@ -166,13 +166,14 @@ class PairingTest {
         check(run.matches(Regex("[a-f0-9]{16}")))
         val relock=fixture.optBoolean("relock")
         val consent=fixture.optBoolean("consent")
-        val live=fixture.optBoolean("scheduleLive")
+        val periodReport=fixture.optBoolean("periodReport")
+        val live=fixture.optBoolean("scheduleLive") || periodReport
         val reconnect=fixture.optBoolean("reconnect")
         val c = if(relock || consent || live || reconnect) {
             // System callbacks must use the same preferences as the test.
             check(target.owner()==(relock || live) && listOf(relock,consent,live,reconnect).count { it }==1)
             val real=target.prefs()
-            if(op=="interrupted" || (reconnect && op=="pair")) {
+            if(op=="interrupted" || ((reconnect || periodReport) && op=="pair")) {
                 check(real.all.isEmpty())
                 check(real.edit().putString("fixtureRun",run).commit())
             }
@@ -916,6 +917,52 @@ class PairingTest {
                     } finally { c.session(0) }
                     check(saved==c.policy().toString() && original==prefs.getString("id",null))
                     check(prefs.contains("proof") && !c.active())
+                }
+                "periodReport" -> {
+                    check(periodReport && !c.active() && c.owner() && !prefs.getBoolean("managedKiosk",false))
+                    val kiosk=KioskSupervisor(c)
+                    val pkg="org.example.kidsfixture"
+                    val admin=android.content.ComponentName(c,Admin::class.java)
+                    val dpm=c.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+                    check(kiosk.exactAccess() && !c.packageManager.isPackageSuspended(pkg))
+                    check(!dpm.isUninstallBlocked(admin,pkg) && dpm.getLockTaskPackages(admin).isEmpty())
+                    val revision=fixture.getLong("revision")
+                    try {
+                        check(c.sync().startsWith("Received policy"))
+                        check(c.policy().getLong("revision")==revision && c.policy().getString("currentPeriod")=="Everyday")
+                        c.session(1)
+                        kiosk.configure(true)
+                        c.session(0)
+                        check(dpm.isUninstallBlocked(admin,pkg) && dpm.isLockTaskPermitted(pkg))
+                        val am=c.getSystemService(android.app.ActivityManager::class.java)
+                        val locked=android.app.ActivityManager.LOCK_TASK_MODE_LOCKED
+                        val ready=android.os.SystemClock.elapsedRealtime()+5000
+                        while(am.lockTaskModeState!=locked && android.os.SystemClock.elapsedRealtime()<ready)Thread.sleep(100)
+                        check(am.lockTaskModeState==locked)
+                        val activity=android.content.Intent().setClassName(pkg,"android.app.Activity")
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        c.startActivity(activity,android.app.ActivityOptions.makeBasic().setLockTaskEnabled(true).toBundle())
+                        check(c.sync().startsWith("Received policy"))
+                        // From here on the test only watches. The parent service
+                        // signals receipt after seeing Android's new suspension.
+                        val receipt=target.getFileStreamPath("period-received")
+                        val deadline=android.os.SystemClock.elapsedRealtime()+75000
+                        while(!receipt.exists() && android.os.SystemClock.elapsedRealtime()<deadline)Thread.sleep(200)
+                        check(receipt.exists() && receipt.delete())
+                        synchronized(transportLock){
+                            check(c.policy().getLong("revision")==revision && !c.active())
+                            check(c.policy().getString("currentPeriod")=="School")
+                            check(c.packageManager.isPackageSuspended(pkg) && !dpm.isLockTaskPermitted(pkg))
+                            check(!dpm.isUninstallBlocked(admin,pkg) && am.lockTaskModeState==locked)
+                            val dialer=c.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage
+                            check(dpm.isLockTaskPermitted(requireNotNull(dialer)))
+                        }
+                    } finally {
+                        c.session(1)
+                        if(prefs.getBoolean("managedKiosk",false))kiosk.configure(false)
+                        c.session(0)
+                    }
+                    check(!c.packageManager.isPackageSuspended(pkg) && dpm.getLockTaskPackages(admin).isEmpty())
                 }
                 "coldOffline","coldReceipt" -> {
                     check(reconnect && target.applicationContext is AgentApplication && !c.active())

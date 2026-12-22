@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Send an updated phone report after the managed kiosk changes periods or returns to kids mode, even when the policy revision stays the same.
 * Show Android suspension, uninstall and force-stop checks for assigned apps. Retire app reports after 15 minutes even if other check-ins continue.
 * Queue a network recovery job so Android can restart a paired Agent after process eviction during an outage.
 * Recheck the saved policy automatically when Android reconnects, retry delayed management routes and report newly applied revisions. Keep the existing background job when reopening the Agent.

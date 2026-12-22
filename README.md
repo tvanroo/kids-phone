@@ -52,6 +52,8 @@ A paired Agent keeps the last saved policy when it cannot reach management. Whil
 
 If the paired Agent sees the network disappear or starts offline, it schedules a one-time check for when connectivity returns. Android can wake the Agent for this check even if it closed the process during the outage.
 
+When a managed kiosk switches scheduled periods or returns to kids mode under the same assignment, the Agent requests a fresh report after applying the local rules. It can enforce saved rules offline. Parents see the last received report until the phone checks in or the report expires.
+
 Opening the Agent registers a persistent network-dependent job with a 15-minute interval. Reopening it leaves the job in place. Android controls background execution and may delay these checks. After a sensitive change, verify the current phone report before handing the phone back. Use **Sync now** if the report is still pending.
 
 ## Companion and device reports

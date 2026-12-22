@@ -364,6 +364,7 @@ class KioskSupervisor internal constructor(
                             edit.putLong("usageClosed",sessionStart)
                     }.apply()
             }
+            c.recordPeriod(projection,parent)
         }
         prefs.edit().putBoolean(FAILED,result.isFailure).apply()
     }
