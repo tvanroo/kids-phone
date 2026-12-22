@@ -123,6 +123,12 @@ The parent must explicitly choose Ask for a package. The owner stores its prepar
 
 Workspace shortcuts require the same active session at selection and launch. The agent targets an explicit enabled activity in a known preinstalled or updated system package. It passes no account, message or record. Normal editors use their own privileges and may retain drafts, notifications and recent task previews. The launcher and agent reserve supported native contact and calendar editors from child shortcuts. This does not cover every vendor editor or paths through the dialer. Test these separately. A timer cannot enforce confinement on an ordinary installation.
 
+## Loss of alarm access
+
+Keep **Alarms & reminders** enabled for the Agent. [Android can stop the app and cancel its exact alarms](https://developer.android.com/develop/background-work/services/alarms) when this permission is revoked. A managed phone can remain in Settings after a parent session expires. End parent mode manually and verify locked Home before handing the phone back.
+
+The Agent schedules a separate inexact fallback. For parent sessions and shared periods it also requests a non-waking check before expiry to rebuild local timers after process loss. A sleeping phone can miss this check. Android can delay fallback delivery, particularly under power restrictions. Recheck exact access and actual lock state after changing permissions.
+
 ## Repeat timeout delivery
 
 The elapsed timer, backup alarm and a delayed boot broadcast can all request a return to kids mode. After a successful return, the agent records the session start on the phone. A repeat callback for that start in the same boot rechecks policy and lock state. It can leave the current locked task in front when the guard baseline is present and the previous enforcement checks reported no kiosk or guard error. An unlocked phone still enters the recovery path. A new session clears the marker. The marker never grants parent access.

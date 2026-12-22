@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Keep a fallback alarm for managed deadlines when Android removes exact alarms. Recheck awake phones before parent expiry and shared period changes.
 * Schedule shared policy changes in managed kids mode while the screen sleeps. Recheck overnight periods and clock changes locally.
 * Delay loading Launcher appearance preferences until Android unlocks storage after reboot.
 * Check the Agent signer before opening parent access or requesting policies and device changes from the Launcher.

@@ -6,6 +6,10 @@ The baseline includes the current emulator and packaged integration runs. Requir
 
 On API 36, a real one-minute weekly break withdrew the foreground activity, kept Home and dialer available, then restored eligibility without a policy refresh. Injected school observations withdrew a separate fixture activity and returned focus to Home. Uncertain, stale and missing readings restored eligibility. The timer and parent expiry tests returned to locked Home after both main processes stopped. The managed PIN test waited for the Home heading before interacting with parent controls and passed, followed by a locked reboot. These observations do not cover physical GPS or a carrier call.
 
+## Exact alarm revocation with the screen on
+
+On a disposable API 36 Device Owner emulator, revocation removed the parent alarm and left Settings unlocked ten seconds after expiry. With only an inexact backup and both main processes stopped, recovery took about 45 seconds past the deadline. After adding an earlier non-waking check, the Agent restarted before expiry. Locked Home appeared 280 ms after parent expiry and 747 ms after the shared period began. Both tests also checked dialer eligibility and fixture release. These individual observations do not bound delays after late revocation, repeated termination or sleep.
+
 ## Shared period in deep idle
 
 On a disposable API 36 Device Owner emulator, the [alarm rehearsal](docs/validation.md) used a local plan without a server connection, an open ordinary schedule and an optional app. With exact alarm access, both main processes were absent at the pre-deadline sample. The test observed Android withdraw the app while the screen was asleep, then verified locked Home, dialer access and release. Boundary tests also covered overnight weekday rollover, fractional timestamps and both daylight-saving transitions.

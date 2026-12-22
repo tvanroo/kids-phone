@@ -63,6 +63,7 @@ class KioskSupervisor internal constructor(
         val timer = Handler(Looper.getMainLooper())
         var callback: Runnable? = null
         var budgetTimer: Runnable? = null
+        var periodTimer: Runnable? = null
     }
 
     private fun packages(): Set<String> {
@@ -80,14 +81,59 @@ class KioskSupervisor internal constructor(
         return setOf(c.packageName, LAUNCHER, dialer)
     }
 
-    private fun pending(): PendingIntent = PendingIntent.getBroadcast(c, 73,
-        Intent(c, KioskReceiver::class.java).setAction("org.kidsphone.agent.END_SESSION"),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    // Android can stop the process and remove all exact alarms on revocation.
+    // Arm a distinct inexact operation first. Each delivery rechecks current
+    // policy, so a delayed fallback can never replay a previous decision.
+    private inner class Deadline(val code:Int, val action:String, val type:Int) {
+        private fun operation(suffix:String) = PendingIntent.getBroadcast(c,code,
+            Intent(c,KioskReceiver::class.java).setAction(action+suffix),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+        fun cancel(){
+            alarms.cancel(operation(""))
+            alarms.cancel(operation(KioskReceiver.FALLBACK))
+            if(type!=AlarmManager.ELAPSED_REALTIME) alarms.cancel(operation(".RECHECK"))
+        }
+
+        fun arm(at:Long):Boolean {
+            val backup=operation(KioskReceiver.FALLBACK)
+            val exact=operation("")
+            val wake=type!=AlarmManager.ELAPSED_REALTIME
+            if(wake) alarms.setAndAllowWhileIdle(type,at,backup)
+            else alarms.set(type,at,backup)
+            if(wake) {
+                // Inexact delivery can be late. On an awake device restore
+                // in-process timers ahead of expiry even if the Agent died.
+                // Never wake a sleeping phone for this preliminary check.
+                val wall=type==AlarmManager.RTC_WAKEUP
+                val now=if(wall)System.currentTimeMillis() else SystemClock.elapsedRealtime()
+                val check=operation(".RECHECK")
+                val remaining=at-now
+                if(remaining>=20000L) alarms.set(
+                    if(wall)AlarmManager.RTC else AlarmManager.ELAPSED_REALTIME,
+                    now+remaining/2,check)
+                else alarms.cancel(check)
+            }
+            if(exactAccess())try {
+                if(wake) alarms.setExactAndAllowWhileIdle(type,at,exact)
+                else alarms.setExact(type,at,exact)
+                return true
+            } catch (_:SecurityException) {
+                // Permission changed between checking and scheduling.
+            }
+            alarms.cancel(exact)
+            return false
+        }
+    }
+
+    private val sessionEnd=Deadline(73,KioskReceiver.END_SESSION,AlarmManager.ELAPSED_REALTIME_WAKEUP)
+    private val appCheck=Deadline(74,KioskReceiver.BUDGET,AlarmManager.ELAPSED_REALTIME)
+    private val periodChange=Deadline(75,"org.kidsphone.agent.PERIOD_CHANGE",AlarmManager.RTC_WAKEUP)
 
     private fun cancel() {
         callback?.let { timer.removeCallbacks(it) }
         callback = null
-        alarms.cancel(pending())
+        sessionEnd.cancel()
     }
 
     internal fun exactAccess()=runCatching { alarms.canScheduleExactAlarms() }.getOrDefault(false)
@@ -99,19 +145,14 @@ class KioskSupervisor internal constructor(
         val task = Runnable { KioskSupervisor(app).reconcileReturn() }
         callback = task
         timer.postDelayed(task, (deadline-SystemClock.elapsedRealtime()).coerceAtLeast(0))
-        val exact = runCatching {
-            if (alarms.canScheduleExactAlarms()) {
-                alarms.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,deadline,pending())
-                true
-            } else false
-        }.getOrDefault(false)
-        prefs.edit().putBoolean(EXACT,exact).apply()
-        if (!exact) alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,deadline,pending())
+        prefs.edit().putBoolean(EXACT,sessionEnd.arm(deadline)).apply()
     }
 
-    private fun periodAlarm() = PendingIntent.getBroadcast(c,75,
-        Intent(c,KioskReceiver::class.java).setAction("org.kidsphone.agent.PERIOD_CHANGE"),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    private fun cancelPeriod() {
+        periodTimer?.let { timer.removeCallbacks(it) }
+        periodTimer=null
+        periodChange.cancel()
+    }
 
     // Schedule before reading the active policy so a boundary crossed during
     // reconciliation still triggers a second pass. Never wake for polling.
@@ -119,28 +160,21 @@ class KioskSupervisor internal constructor(
         val next=if(parent)null else prefs.getString("studio",null)?.let {
             JSONObject(it).nextStudioCheck(ZonedDateTime.now())
         }
-        val alarm=periodAlarm()
-        if(next==null) {
-            alarms.cancel(alarm)
-            return
+        if(next==null) return cancelPeriod()
+        periodTimer?.let { timer.removeCallbacks(it) }
+        periodTimer=null
+        if(!periodChange.arm(next)){
+            val app=c.applicationContext
+            val task=Runnable { KioskReceiver.worker.execute { KioskSupervisor(app).reconcile() } }
+            periodTimer=task
+            timer.postDelayed(task,(next-System.currentTimeMillis()).coerceAtLeast(0))
         }
-        if(exactAccess())try {
-            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,next,alarm)
-            return
-        } catch (_:SecurityException) {
-            // Exact alarm access may have changed between the check and the call.
-        }
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,next,alarm)
     }
-
-    private fun budgetAlarm() = PendingIntent.getBroadcast(c,74,
-        Intent(c,KioskReceiver::class.java).setAction(KioskReceiver.BUDGET),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     private fun cancelBudget() {
         budgetTimer?.let { timer.removeCallbacks(it) }
         budgetTimer=null
-        alarms.cancel(budgetAlarm())
+        appCheck.cancel()
     }
 
     // The handler covers a running process. The elapsed alarm survives ordinary process death.
@@ -155,13 +189,7 @@ class KioskSupervisor internal constructor(
         budgetTimer=task
         timer.postDelayed(task,delay)
         val deadline=SystemClock.elapsedRealtime()+delay
-        val exact=runCatching {
-            if(alarms.canScheduleExactAlarms()) {
-                alarms.setExact(AlarmManager.ELAPSED_REALTIME,deadline,budgetAlarm())
-                true
-            } else false
-        }.getOrDefault(false)
-        if(!exact) alarms.set(AlarmManager.ELAPSED_REALTIME,deadline,budgetAlarm())
+        appCheck.arm(deadline)
     }
 
     private fun eligible(retained:Set<String>):Set<String> {
@@ -200,7 +228,7 @@ class KioskSupervisor internal constructor(
             check(prefs.edit().remove(ENABLED).remove(APPROVED).remove(PREPARED_ASK).remove(EXACT).remove(LOST).remove(BLOCK_FAILED).remove(GUARD_FAILED).remove(FAILED).commit())
             cancel()
             cancelBudget()
-            alarms.cancel(periodAlarm())
+            cancelPeriod()
             return@synchronized "Test restrictions released. Check the default home app."
         }
         val filter=IntentFilter(Intent.ACTION_MAIN).apply {
@@ -356,6 +384,8 @@ class KioskSupervisor internal constructor(
 
 class KioskReceiver : BroadcastReceiver() {
     companion object {
+        const val FALLBACK=".FALLBACK"
+        const val END_SESSION="org.kidsphone.agent.END_SESSION"
         const val BUDGET="org.kidsphone.agent.CHECK_BUDGET"
         internal val worker=Executors.newSingleThreadExecutor()
     }
@@ -364,11 +394,12 @@ class KioskReceiver : BroadcastReceiver() {
         val pending=goAsync()
         worker.execute {
             try {
-                val home=intent.action in setOf(Intent.ACTION_BOOT_COMPLETED,Intent.ACTION_MY_PACKAGE_REPLACED,
-                    "org.kidsphone.agent.END_SESSION")
+                val returning=intent.action==END_SESSION || intent.action==END_SESSION+FALLBACK
+                val home=returning || intent.action==Intent.ACTION_BOOT_COMPLETED ||
+                    intent.action==Intent.ACTION_MY_PACKAGE_REPLACED
                 if(intent.action==Intent.ACTION_MY_PACKAGE_REPLACED && context.active()) {
                     context.session(0)
-                } else if(intent.action=="org.kidsphone.agent.END_SESSION" || intent.action==Intent.ACTION_BOOT_COMPLETED) {
+                } else if(returning || intent.action==Intent.ACTION_BOOT_COMPLETED) {
                     KioskSupervisor(context.applicationContext).reconcileReturn()
                 } else KioskSupervisor(context.applicationContext).reconcile(forceHome=home)
                 if(home)runCatching { context.reconcilePlatform() }
