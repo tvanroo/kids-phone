@@ -4,7 +4,9 @@ The baseline includes the current emulator and packaged integration runs. Requir
 
 ## Android app observations
 
-On a disposable API 36 Device Owner emulator, RequestClockTest observed the manifest receiver remove only the schedule record after opening time and all three temporary records after a day change. Restoring the clock and attempting stale writes did not recover pending or granted access. Zone input was simulated. Vendor broadcast timing remains open.
+On a disposable API 36 Device Owner emulator, RequestClockTest observed the manifest receiver remove only the schedule record after opening time and all three temporary records after a day change. Restoring the clock and attempting stale writes did not recover pending or granted access. Android system time-zone changes with the local date held fixed also cleared all three records before the original zone was restored. Vendor broadcast timing remains open.
+
+Two isolated Home Assistant pairing runs on API 36 covered a managed phone and an ordinary phone. In the second run, a one-minute temporary app approval expired offline with the managed emulator asleep in forced deep idle. The fixture was allowed on idle entry. Android withdrew the package while retaining the dialer and lock task before wake. Locked Home returned after wake. This exercise keeps instrumentation running and places no calls.
 
 A disposable API 36 Device Owner emulator ran `StudioTest#ownerProtections` and `PeriodAppsTest`. The Agent observed uninstall protection being removed and reapplied, removal of user-control restrictions when changing from Background to Required, and Android suspension of an optional app excluded during School. The tests read framework state. They do not prove continuous background execution or vendor settings behavior. The dashboard tests use synthetic reports.
 

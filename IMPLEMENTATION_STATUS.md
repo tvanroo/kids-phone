@@ -1,6 +1,6 @@
 # Implementation checklist
 
-Temporary app, SMS and schedule requests now close on observed clock boundaries. See the [disposable emulator check](docs/validation.md#offline-pin-restart-and-interruption). Physical broadcast delivery remains unverified.
+Temporary app, SMS and schedule requests now close on observed clock boundaries. See the [disposable emulator check](docs/validation.md#offline-pin-restart-and-interruption). Offline temporary app expiry passed on an instrumented emulator in forced deep idle. Physical broadcast delivery and vendor power saving remain unverified.
 
 **Development preview.** This checklist covers the development preview, including packaged integration and kiosk recovery tests. The numbered rows match the product requirements. Each open row includes the next acceptance condition. A working subfeature does not close a whole requirement. Update this record alongside [test evidence](TEST_MATRIX.md) when behavior changes.
 

@@ -19,6 +19,15 @@ class RequestClockTest {
         val dpm=c.getSystemService(DevicePolicyManager::class.java)
         val admin=ComponentName(c,Admin::class.java)
         val automatic=dpm.getAutoTimeEnabled(admin)
+        val automaticZone=dpm.getAutoTimeZoneEnabled(admin)
+        val zone=java.util.TimeZone.getDefault().id
+        fun switchZone(id:String) {
+            check(dpm.setTimeZone(admin,id))
+            val until=SystemClock.elapsedRealtime()+10000
+            while(java.util.TimeZone.getDefault().id!=id && SystemClock.elapsedRealtime()<until)
+                SystemClock.sleep(100)
+            check(java.util.TimeZone.getDefault().id==id)
+        }
         val baseline=System.currentTimeMillis()
         val start=SystemClock.elapsedRealtime()
         fun expected()=baseline+SystemClock.elapsedRealtime()-start
@@ -30,6 +39,7 @@ class RequestClockTest {
         val keys=listOf("appState","contactState","scheduleState")
         try {
             dpm.setAutoTimeEnabled(admin,false)
+            dpm.setAutoTimeZoneEnabled(admin,false)
             val morning=ZonedDateTime.now().withHour(10).withMinute(10).withSecond(0)
             val time=morning.toInstant().toEpochMilli()
             check(dpm.setTime(admin,time))
@@ -67,15 +77,24 @@ class RequestClockTest {
                 values.forEach { (key,value) -> c.writeRequest(key,value,value.toString()) }
                 check(keys.none { store.contains(it) })
                 seed()
-                val other=now.withZoneSameInstant(java.time.ZoneId.of(
-                    if(now.zone.id=="Europe/Paris") "Europe/Berlin" else "Europe/Paris"))
-                for(key in keys) check(c.currentRequest(key,other,p)==null)
+                // Pick a nearby zone so the date stays fixed and cannot explain expiry.
+                val other=listOf("Europe/Paris","Europe/Berlin","America/Chicago","Asia/Tokyo")
+                    .first { id -> id!=zone &&
+                        now.withZoneSameInstant(java.time.ZoneId.of(id)).toLocalDate()==now.toLocalDate() }
+                switchZone(other)
+                awaitRemoval(keys)
+                switchZone(zone)
                 check(keys.none { store.contains(it) })
             }
         } finally {
             try {
-                check(dpm.setTime(admin,expected()))
+                try {
+                    if(java.util.TimeZone.getDefault().id!=zone) switchZone(zone)
+                } finally {
+                    check(dpm.setTime(admin,expected()))
+                }
             } finally {
+                dpm.setAutoTimeZoneEnabled(admin,automaticZone)
                 dpm.setAutoTimeEnabled(admin,automatic)
                 val edit=store.edit().remove("policy")
                 keys.forEach { edit.remove(it) }

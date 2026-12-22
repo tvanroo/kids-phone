@@ -82,6 +82,9 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
     relock=os.getenv("KIDS_PHONE_UPDATE_RELOCK")=="1"
     consent=os.getenv("KIDS_PHONE_UPDATE_CONSENT")=="1"
     live=os.getenv("KIDS_PHONE_EXCEPTION_TEST")=="1"
+    idle=os.getenv("KIDS_PHONE_EXCEPTION_IDLE")=="1"
+    if idle and not live:
+        raise RuntimeError("Idle expiry needs the managed exceptions exercise")
     assert sum((live,consent,relock))<=1
     if live:
         assert os.getenv("KIDS_PHONE_GUARD_TEST")!="1" and os.getenv("KIDS_PHONE_INSTALL_FIXTURE")!="1"
@@ -142,15 +145,18 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         for app in apps:
             assert await installed(port, app) == before[app]
 
-    async def replace_pair(port):
-        # Disposable AVDs only. The Android installer approval path has a separate test.
-        apps = ("agent", "launcher")
+    async def require_disposable(port):
         if (await adb(port, "shell", "getprop", "ro.kernel.qemu")).strip() != b"1" or (
             await adb(port, "emu", "avd", "name")).splitlines()[:1] != [b"KidsPair"]:
             raise RuntimeError("Expected disposable KidsPair emulator")
         accounts = await adb(port, "shell", "dumpsys", "account")
         if [line.strip() for line in accounts.splitlines() if line.strip().startswith(b"Accounts:")] != [b"Accounts: 0"]:
             raise RuntimeError("Expected account-free emulator")
+
+    async def replace_pair(port):
+        # The Android installer approval path has a separate test.
+        apps = ("agent", "launcher")
+        await require_disposable(port)
         await abandon_pair(port, update, apps)
         await adb(port, "install-multi-package", "-r", *(str(update/f"{app}.apk") for app in apps))
         for app in apps:
@@ -209,6 +215,40 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
                 return
             await asyncio.sleep(.2)
         raise AssertionError("Expected locked foreground activity")
+
+    async def offline_app():
+        fixture=b"org.example.kidsfixture/"
+        if not idle:
+            await asyncio.gather(step(a,"offlineApp"),locked_foreground(fixture,20))
+            return
+        await require_disposable(a)
+        if b"org.kidsphone.agent/.Admin" not in await adb(a,"shell","dpm","list-owners"):
+            raise RuntimeError("Expected disposable Agent owner")
+        async def shell(*args):
+            return (await adb(a,"shell",*args)).strip()
+
+        # The Agent step checks permission, dialer retention and lock task at expiry.
+        # Leave the screen off until the step has finished so waking cannot cause expiry.
+        task=asyncio.create_task(step(a,"offlineApp"))
+        try:
+            await locked_foreground(fixture,20)
+            await shell("dumpsys","battery","unplug")
+            await shell("input","keyevent","KEYCODE_SLEEP")
+            await shell("cmd","deviceidle","force-idle")
+            assert await shell("cmd","deviceidle","get","deep")==b"IDLE"
+            tasks=await shell("dumpsys","activity","activities")
+            packages=tasks.partition(b"mLockTaskPackages")[2].partition(b"\n\n")[0]
+            assert b"mLockTaskModeState=LOCKED" in tasks and fixture.partition(b"/")[0] in packages
+            assert not task.done()
+            await task
+            assert await shell("cmd","deviceidle","get","deep")==b"IDLE"
+            assert b"mWakefulness=Asleep" in await shell("dumpsys","power")
+        finally:
+            await asyncio.gather(task,return_exceptions=True)
+            await shell("cmd","deviceidle","unforce")
+            await shell("dumpsys","battery","reset")
+            await shell("input","keyevent","KEYCODE_WAKEUP")
+            await shell("wm","dismiss-keyguard")
 
     async def code(child):
         qr = await admin("pair", child=child, hosts=["https://127.0.0.1:18463","https://127.0.0.1:18464"])
@@ -639,8 +679,7 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
             await admin("decision",id=rid,approve=True,minutes=1)
             await step(a,"grantApp")
             await disconnect(a,"tcp:18463")
-            await asyncio.gather(step(a,"offlineApp"),
-                                 locked_foreground(b"org.example.kidsfixture/",20))
+            await offline_app()
             await locked_foreground(b"org.kidsphone.launcher/.Home",5)
             await forward(a,"tcp:18463")
             await admin("child",name="A",profile="Young Kids",overrides=dict(settings,apps={app:"allow"}))
