@@ -15,6 +15,7 @@ import android.os.SystemClock
 import java.util.concurrent.Executors
 
 private const val PERIODIC = 72
+private const val RECOVERY = 73
 private val automaticWorker = Executors.newSingleThreadExecutor()
 
 internal fun Context.ensurePeriodicSync() {
@@ -28,6 +29,29 @@ internal fun Context.ensurePeriodicSync() {
 }
 
 private fun Context.paired()=prefs().run { contains("policy") && contains("hosts") && contains("proof") }
+
+// Keep a single network wait across process eviction or reboot. No credentials
+// or policy data belong in JobScheduler.
+private fun Context.waitForNetwork(){
+    if(!paired())return
+    val jobs=getSystemService(JobScheduler::class.java)
+    if(jobs.getPendingJob(RECOVERY)==null){
+        jobs.schedule(JobInfo.Builder(RECOVERY,ComponentName(this,SyncJob::class.java))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true)
+            .build())
+    }
+}
+
+// Accessed only by automaticWorker. A job and a callback can arrive together.
+// Only share a receipt if the request started after the triggering event.
+private var lastSuccess=-1L
+private fun Context.refreshSince(trigger:Long):Boolean {
+    if(!paired() || lastSuccess>=trigger)return true
+    val started=SystemClock.elapsedRealtimeNanos()
+    if(!catchUp())return false
+    lastSuccess=started
+    return true
+}
 
 // Never replay a parent unlock or install request. Report a changed revision
 // once so the dashboard can distinguish receipt from a pending change.
@@ -55,6 +79,7 @@ internal class ReconnectSync(private val app:Context):ConnectivityManager.Networ
     private val networks=app.getSystemService(ConnectivityManager::class.java)
     private var current:Network?=null
     private var nextAttempt=0L
+    private var availableAt=0L
     private var running=false
     private val checkNetwork=object:Runnable {
         override fun run(){
@@ -65,10 +90,14 @@ internal class ReconnectSync(private val app:Context):ConnectivityManager.Networ
             }
             running=true
             nextAttempt=SystemClock.elapsedRealtime()+30000
+            val trigger=availableAt
             automaticWorker.execute {
-                val ok=app.catchUp()
+                val ok=app.refreshSince(trigger)
                 main.post {
                     running=false
+                    if(ok && current!=null && trigger==availableAt){
+                        app.getSystemService(JobScheduler::class.java).cancel(RECOVERY)
+                    }
                     if(!ok && current!=null && !main.hasCallbacks(this)){
                         // A network may become available before its route to HA.
                         if(retries<3)main.postDelayed(this,30000L shl retries++)
@@ -78,9 +107,17 @@ internal class ReconnectSync(private val app:Context):ConnectivityManager.Networ
         }
     }
     private var retries=0
-    fun start()=networks.registerDefaultNetworkCallback(this,main)
+    fun start(){
+        networks.registerDefaultNetworkCallback(this,main)
+        // A cold process can briefly see no route before the first callback.
+        // Avoid queuing another job during startup on an already online phone.
+        main.postDelayed({
+            if(current==null && networks.activeNetwork==null)runCatching { app.waitForNetwork() }
+        },1000L)
+    }
     override fun onAvailable(network:Network){
         current=network
+        availableAt=SystemClock.elapsedRealtimeNanos()
         retries=0
         main.removeCallbacks(checkNetwork)
         if(app.paired())main.postDelayed(checkNetwork,2000L)
@@ -88,21 +125,25 @@ internal class ReconnectSync(private val app:Context):ConnectivityManager.Networ
     override fun onLost(network:Network){
         if(current==network){
             current=null
+            runCatching { app.waitForNetwork() }
             main.removeCallbacks(checkNetwork)
         }
     }
 }
 
 class SyncJob:JobService(){
-    private var active:JobParameters?=null
+    private val active=java.util.concurrent.ConcurrentHashMap<Int,JobParameters>()
     override fun onStartJob(params:JobParameters):Boolean {
         if(!paired())return false
-        active=params
+        val id=params.jobId
+        val trigger=SystemClock.elapsedRealtimeNanos()
+        active[id]=params
         automaticWorker.execute {
-            val ok=applicationContext.catchUp()
+            if(active[id]!==params)return@execute
+            val ok=applicationContext.refreshSince(trigger)
             mainExecutor.execute {
-                if(active===params){
-                    active=null
+                if(active[id]===params){
+                    active.remove(id)
                     jobFinished(params,!ok)
                 }
             }
@@ -110,7 +151,7 @@ class SyncJob:JobService(){
         return true
     }
     override fun onStopJob(params:JobParameters):Boolean {
-        if(active===params)active=null
+        active.remove(params.jobId)
         return true
     }
 }

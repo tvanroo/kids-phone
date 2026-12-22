@@ -50,6 +50,8 @@ For a test instance, copy the kids_phone directory under Home Assistant's custom
 
 A paired Agent keeps the last saved policy when it cannot reach management. While its process is running, it checks for changes when Android supplies a default network. It also checks when a paired process starts with a network available. If the route is still coming up, it schedules up to three retries with increasing delays. When it receives a new revision, it makes one follow-up request to report the result.
 
+If the paired Agent sees the network disappear or starts offline, it schedules a one-time check for when connectivity returns. Android can wake the Agent for this check even if it closed the process during the outage.
+
 Opening the Agent registers a persistent network-dependent job with a 15-minute interval. Reopening it leaves the job in place. Android controls background execution and may delay these checks. After a sensitive change, verify the current phone report before handing the phone back. Use **Sync now** if the report is still pending.
 
 ## Companion and device reports

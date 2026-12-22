@@ -917,6 +917,25 @@ class PairingTest {
                     check(saved==c.policy().toString() && original==prefs.getString("id",null))
                     check(prefs.contains("proof") && !c.active())
                 }
+                "coldOffline","coldReceipt" -> {
+                    check(reconnect && target.applicationContext is AgentApplication && !c.active())
+                    val jobs=c.getSystemService(android.app.job.JobScheduler::class.java)
+                    val revision=fixture.getLong("revision")
+                    if(op=="coldOffline"){
+                        check(target.getSystemService(android.net.ConnectivityManager::class.java).activeNetwork==null)
+                        check(c.policy().getLong("revision")<revision && c.smsPeriods().length()==1)
+                        val deadline=android.os.SystemClock.elapsedRealtime()+5000
+                        while(jobs.getPendingJob(73)==null && android.os.SystemClock.elapsedRealtime()<deadline)
+                            Thread.sleep(100)
+                        val waiting=requireNotNull(jobs.getPendingJob(73))
+                        check(waiting.isPersisted && !waiting.isPeriodic && waiting.requiredNetwork!=null)
+                        check(waiting.service.className==SyncJob::class.java.name)
+                    }else{
+                        check(c.policy().getLong("revision")==revision)
+                        check(c.smsPeriods().length()==0 && c.policy().getString("texting")=="off")
+                        check(target.getSystemService(android.net.ConnectivityManager::class.java).activeNetwork!=null)
+                    }
+                }
                 "autoReconnect" -> {
                     check(reconnect && target.applicationContext is AgentApplication)
                     val networks=target.getSystemService(android.net.ConnectivityManager::class.java)

@@ -60,12 +60,12 @@ async def migrated_siblings(db, hosts, step):
     print("PASS swapped sibling access on both emulators without re-enrollment")
 
 
-async def run(db, server, ca):
+async def run(db, server, ca, cold_apks=()):
     hosts = ["https://127.0.0.1:18463","https://127.0.0.1:18464"]
     server.authorities = {url.split("://")[1] for url in hosts}
     test_run = secrets.token_hex(8)
     accounts = []
-    reconnect=os.getenv("KIDS_PHONE_RECONNECT_TEST")=="1"
+    reconnect=bool(cold_apks) or os.getenv("KIDS_PHONE_RECONNECT_TEST")=="1"
     if reconnect and any(os.getenv(name)=="1" for name in
                          ("KIDS_PHONE_MIGRATION_TEST","KIDS_PHONE_NETWORK_TEST","KIDS_PHONE_OFFLINE_TEST")):
         raise ValueError("Use fresh ordinary emulators for the reconnect test")
@@ -95,6 +95,11 @@ async def run(db, server, ca):
                 accounts_on_device=await adb(port,"shell","dumpsys","account")
                 assert [v.strip() for v in accounts_on_device.splitlines() if v.strip().startswith(b"Accounts:")]==[b"Accounts: 0"]
                 assert (await adb(port,"shell","cmd","connectivity","airplane-mode")).strip()==b"disabled"
+                if cold_apks:
+                    if not __debug__ or (await adb(port,"shell","pm","list","packages","org.kidsphone.agent")).strip():
+                        raise RuntimeError("Cold test requires fresh disposable AVDs and enabled checks")
+                    for apk in cold_apks:
+                        assert b"Success" in await adb(port,"install",str(apk))
             if network_test:
                 assert (await adb(port,"shell","getprop","ro.kernel.qemu")).strip()==b"1"
                 accounts_on_device=await adb(port,"shell","dumpsys","account")
@@ -171,17 +176,50 @@ async def run(db, server, ca):
                         forwarded.append((port,"tcp:18464"))
                     result=command("assign",child="Demo",rows={"everyday":{"messages":"2"}})
                     assert result["phones"][device]["status"].startswith("Settings pending")
-                    probe=asyncio.create_task(step(port,"autoReconnect",revision=result["revision"]))
-                    for _ in range(50):
-                        if probe.done():
-                            await probe
-                        ready=await adb(port,"shell","run-as org.kidsphone.agent sh -c 'if test -f files/offline-ready;then echo ready;fi'")
-                        if ready.strip()==b"ready":
-                            break
-                        await asyncio.sleep(0.3)
+                    cold=bool(cold_apks) and port==5586
+                    if cold:
+                        await step(port,"coldOffline",revision=result["revision"])
+                        await adb(port,"shell","am","kill","org.kidsphone.agent")
+                        for _ in range(30):
+                            if not (await adb(port,"shell","pidof org.kidsphone.agent || true")).strip():
+                                break
+                            await asyncio.sleep(0.3)
+                        else:
+                            raise AssertionError("Agent process still alive")
+                        state=await adb(port,"shell","cmd","jobscheduler","get-job-state","org.kidsphone.agent","73")
+                        assert b"waiting" in state
                     else:
-                        raise AssertionError("Agent did not verify its offline state")
-                    await airplane("disable")
+                        probe=asyncio.create_task(step(port,"autoReconnect",revision=result["revision"]))
+                        for _ in range(50):
+                            if probe.done():
+                                await probe
+                            ready=await adb(port,"shell","run-as org.kidsphone.agent sh -c 'if test -f files/offline-ready;then echo ready;fi'")
+                            if ready.strip()==b"ready":
+                                break
+                            await asyncio.sleep(0.3)
+                        else:
+                            raise AssertionError("Agent did not verify its offline state")
+                    if cold and os.getenv("KIDS_PHONE_IDLE_TEST")=="1":
+                        try:
+                            await adb(port,"shell","dumpsys","battery","unplug")
+                            await adb(port,"shell","input","keyevent","KEYCODE_SLEEP")
+                            await adb(port,"shell","cmd","deviceidle","force-idle")
+                            assert (await adb(port,"shell","cmd","deviceidle","get","deep")).strip()==b"IDLE"
+                            await airplane("disable")
+                            for _ in range(40):
+                                if b"Active default network: none" not in await adb(port,"shell","dumpsys","connectivity"):
+                                    break
+                                await asyncio.sleep(0.5)
+                            else:
+                                raise AssertionError("No network restored during idle")
+                            assert (await adb(port,"shell","cmd","deviceidle","get","deep")).strip()==b"IDLE"
+                            print("PASS network returned during forced idle")
+                        finally:
+                            await adb(port,"shell","cmd","deviceidle","unforce")
+                            await adb(port,"shell","dumpsys","battery","reset")
+                            await adb(port,"shell","input","keyevent","KEYCODE_WAKEUP")
+                    else:
+                        await airplane("disable")
                     if sink:
                         await asyncio.wait_for(unavailable.wait(),20)
                         assert command("read")["phones"][device]["status"].startswith("Settings pending")
@@ -189,14 +227,15 @@ async def run(db, server, ca):
                         forwarded.remove((port,"tcp:18464"))
                         await adb(port,"reverse","--no-rebind","tcp:18464",f"tcp:{server.server_port}")
                         forwarded.append((port,"tcp:18464"))
-                    await probe
+                    if not cold:
+                        await probe
                 finally:
                     if sink:
                         sink.close()
                         await sink.wait_closed()
                     if (await adb(port,"shell","cmd","connectivity","airplane-mode")).strip()!=b"disabled":
                         await airplane("disable")
-                for _ in range(30):
+                for _ in range(240 if cold else 30):
                     report=command("read")["phones"][device]
                     if ("Ordinary install" in report["status"]
                             and report.get("studioStatus",{}).get("revision")==result["revision"]):
@@ -204,6 +243,22 @@ async def run(db, server, ca):
                     await asyncio.sleep(0.5)
                 else:
                     raise AssertionError("No automatic revision receipt")
+                if cold:
+                    # The server records receipt before Android finishes the job.
+                    # Starting instrumentation too early kills the worker process.
+                    drained=0
+                    for _ in range(90):
+                        state=await adb(port,"shell","cmd jobscheduler get-job-state org.kidsphone.agent 73 2>&1 || true")
+                        drained=drained+1 if b"Could not find job 73" in state else 0
+                        if drained>=5:
+                            break
+                        await asyncio.sleep(0.5)
+                    else:
+                        raise AssertionError("Recovery job did not drain")
+                    await step(port,"coldReceipt",revision=result["revision"])
+                    state=await adb(port,"shell","cmd jobscheduler get-job-state org.kidsphone.agent 73 2>&1 || true")
+                    assert b"Could not find job 73" in state
+                    print("PASS OS-initiated recovery after Agent process exit")
                 print("PASS automatic reconnect, Messages Off and dashboard receipt",port)
                 accounts.append(device)
                 continue
@@ -252,9 +307,13 @@ if __name__ == "__main__":
     ca.issue_cert("127.0.0.1").configure_cert(tls)
     with TemporaryDirectory() as folder:
         db = Path(folder)/"demo.sqlite"
+        cold_apks=()
+        if gradle:=os.getenv("KIDS_PHONE_COLD_GRADLE"):
+            from cold_agent import fixture_build
+            cold_apks=fixture_build(folder,gradle,ca)
         with serve(db,tls=tls) as server:
             Thread(target=server.serve_forever,daemon=True).start()
             try:
-                asyncio.run(run(db,server,ca))
+                asyncio.run(run(db,server,ca,cold_apks))
             finally:
                 server.shutdown()
