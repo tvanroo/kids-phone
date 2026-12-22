@@ -2,6 +2,10 @@
 
 The baseline includes the current emulator and packaged integration runs. Requirement IDs refer to [implementation status](IMPLEMENTATION_STATUS.md). **Observed** means a specific behavior was seen in the indicated environment. **Partial** means the result leaves a material part of the scenario open. **Open** means no qualifying evidence is recorded here. Neither a test file nor a successful build proves runtime behavior.
 
+## Shared Contacts with directional texting rules
+
+On an ordinary API 36 emulator, the original Agent and Launcher both failed tests for an excluded recipient. With the fix, the Agent preserved the original grant epochs and the Launcher rejected the old draft snapshot. The [SMS rehearsal](docs/family-contacts.md#isolated-checks) checked sending to Parents and receiving from Friends through the real provider. With Parents selected, Android retained an incoming synthetic text from a friend. After switching to Friends, only the new text appeared and the former recipient could no longer be selected or authorized. Restoring the base list restored its permissions. No carrier message was sent.
+
 ## Schedule tests without Usage access
 
 On API 36, a real one-minute weekly break withdrew the foreground activity, kept Home and dialer available, then restored eligibility without a policy refresh. Injected school observations withdrew a separate fixture activity and returned focus to Home. Uncertain, stale and missing readings restored eligibility. The timer and parent expiry tests returned to locked Home after both main processes stopped. The managed PIN test waited for the Home heading before interacting with parent controls and passed, followed by a locked reboot. These observations do not cover physical GPS or a carrier call.

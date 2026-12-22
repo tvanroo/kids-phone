@@ -35,14 +35,13 @@ internal fun Context.contactState():ContactState? {
 
 // A temporary approval never enters the durable list or inherits its history.
 // Use a separate range above all server epochs, keyed to this phone's random request.
-@Synchronized internal fun Context.smsPeriods():JSONObject {
+@Synchronized internal fun Context.smsPeriods(resolved:JSONObject=policy()):JSONObject {
     // Older launchers interpret every readable period as permission to send.
-    val resolved=policy()
     val mode=resolved.textingMode()
     if(!mode.read || (!mode.send && !supportsTextingModes()))return JSONObject()
     val result=JSONObject(prefs().getString("periods","{}")!!)
     resolved.optJSONObject("contactAudience")?.let { audience ->
-        for(number in result.keys().asSequence().toList()) if(!audience.has(number))result.remove(number)
+        for(number in result.keys().asSequence().toList()) if(audience.opt(number)!=true)result.remove(number)
         return result
     }
     val state=contactState()?.takeIf { it.granted } ?: return result

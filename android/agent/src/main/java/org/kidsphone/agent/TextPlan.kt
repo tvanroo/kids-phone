@@ -28,7 +28,7 @@ internal fun matchesDay(now:ZonedDateTime, days:String, start:String, end:String
 
 private fun JSONArray.strings()=(0 until length()).map { getString(it) }.toSet()
 
-internal fun resolveText(plan:JSONObject, now:ZonedDateTime, inside:(String)->Boolean):JSONObject {
+internal fun resolveText(plan:JSONObject, now:ZonedDateTime, contacts:JSONObject?=null, inside:(String)->Boolean):JSONObject {
     val rules=plan.getJSONArray("rules")
     val manual=plan.optJSONObject("override")
     val active=if(manual!=null && now.toEpochSecond()<manual.getLong("until"))
@@ -38,7 +38,12 @@ internal fun resolveText(plan:JSONObject, now:ZonedDateTime, inside:(String)->Bo
         matchesDay(now,it.getString("days"),it.getString("start"),it.getString("end")) &&
             (zone.isEmpty() || inside(zone))
     }
-    val grants=plan.getJSONObject("periods")
+    // Apply the shared Contacts selection before either direction, including "all".
+    // A later schedule transition must still have the original approval epochs.
+    val periods=plan.getJSONObject("periods")
+    val grants=if(contacts==null)periods else JSONObject().apply {
+        for(number in periods.keys())if(contacts.opt(number)==true)put(number,periods.getLong(number))
+    }
     val memberships=plan.getJSONObject("members")
     val result=JSONObject().put("name",active.getString("name"))
     for(key in listOf("send","receive")){
@@ -61,7 +66,7 @@ internal fun resolveText(plan:JSONObject, now:ZonedDateTime, inside:(String)->Bo
 
 internal fun Context.textAccess(policy:JSONObject):JSONObject {
     val zones=JSONObject(prefs().getString("textBoundaries",null) ?: "{}")
-    val access=resolveText(policy.getJSONObject("textPlan"),ZonedDateTime.now()) { id ->
+    val access=resolveText(policy.getJSONObject("textPlan"),ZonedDateTime.now(),policy.optJSONObject("contactAudience")) { id ->
         zones.optJSONObject(id)?.let { zoneMatches(id,it,policy.getInt("staleMinutes")) } ?: false
     }
     val mode=policy.textingMode()

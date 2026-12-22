@@ -13,9 +13,17 @@ class DirectoryAccessTest {
         val a="+1"+"2025550100"
         val b="+1"+"2025550101"
         check(!state.parent && state.settings.getBoolean("localDirectory"))
-        check(state.settings.getJSONObject("localNames").length()==2)
-        check(state.periods.length()==0 && state.grant(a,false)==0L && state.grant(b,false)>0L)
-        check(c.authorizeSms(a,"Example",state).first==a)
+        val selection=InstrumentationRegistry.getArguments().getString("contacts")
+        val friendsOnly=selection=="friends"
+        val parentsOnly=selection=="parents"
+        val names=state.settings.getJSONObject("localNames")
+        check(names.has(b)==!parentsOnly && names.has(a)==!friendsOnly)
+        check(names.length()==(if(friendsOnly || parentsOnly)1 else 2))
+        check(state.periods.length()==0 && state.grant(a,false)==0L && state.grant(b,false)==(if(parentsOnly)0L else 2251799813685252L))
+        if(friendsOnly){
+            check(!state.allows(a))
+            check(runCatching { c.authorizeSms(a,"Example",state) }.isFailure)
+        }else check(c.authorizeSms(a,"Example",state).first==a)
         check(runCatching { c.authorizeSms(b,"Example",state) }.isFailure)
         check(!state.allows("+1"+"2025550102"))
     }

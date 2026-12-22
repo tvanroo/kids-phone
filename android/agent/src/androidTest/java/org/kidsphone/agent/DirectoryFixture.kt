@@ -25,8 +25,20 @@ class DirectoryFixture {
         val directory=JSONArray("""[{"name":"First","number":"$a","address":"Sample Street"},
              {"name":"Second","number":"$b","address":"Example Way"},
              {"name":"Waiting","number":"$pending","address":"","pending":true}]""")
-        c.applyPolicy(policy,response=JSONObject().put("addressBook",directory))
+        val response=JSONObject().put("addressBook",directory)
+        val selection=InstrumentationRegistry.getArguments().getString("contacts")
+        val friendsOnly=selection=="friends"
+        val parentsOnly=selection=="parents"
+        if(friendsOnly || parentsOnly){
+            val group=if(friendsOnly)"Friends" else "Parents"
+            policy.put("apps",JSONObject())
+            response.put("studio",JSONObject("""{"version":1,"periods":[],
+                "rows":{"everyday":{"contacts":"selected"}},
+                "policies":{"contacts":{"selected":["$group"]},"required":{},"optional":{},"background":{}},
+                "tags":{"$a":["Parents"],"$b":["Friends"]}}"""))
+        }
+        c.applyPolicy(policy,response=response)
         check(c.smsPeriods().length()==0)
-        check(c.textAccess(c.policy()).getJSONObject("send").has(a))
+        check(c.textAccess(c.policy()).getJSONObject("send").has(a)==!friendsOnly)
     }
 }

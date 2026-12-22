@@ -167,6 +167,7 @@ class PolicyProvider:ContentProvider(){
             }
             putBoolean("owner",c.owner())
             val saved=c.prefs().getString("policy","{}")
+            val studio=c.prefs().getString("studio",null)
             val current=c.policy()
             if(current.has("optionalApps"))current.put("queuedApps",
                 JSONArray(c.prefs().getStringSet("requestedPackages",emptySet()).orEmpty().toList()))
@@ -190,9 +191,10 @@ class PolicyProvider:ContentProvider(){
                 current.put("localNames",names)
             }
             putString("policy",current.toString())
-            putString("periods",c.smsPeriods().toString())
+            putString("periods",c.smsPeriods(current).toString())
             // A concurrent policy change must not pair old send permissions with new grants.
             check(start==c.prefs().getLong("start",0))
+            check(studio==c.prefs().getString("studio",null))
             check(saved==c.prefs().getString("policy","{}") && getBoolean("parent")==c.active())
         }
     }

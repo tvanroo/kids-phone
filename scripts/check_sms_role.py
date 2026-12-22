@@ -86,6 +86,39 @@ def type_draft(marker):
     screen(marker)
 
 
+def check_directory(selection):
+    args=("-e","directoryTest","disposable","-e","contacts",selection)
+    fixture("DirectoryFixture",*args)
+    output=adb("shell","am","instrument","-w","-e","class",LAUNCHER+".DirectoryAccessTest",
+               *args,LAUNCHER+".test/androidx.test.runner.AndroidJUnitRunner")
+    if "OK (1 test)" not in output:
+        raise RuntimeError("Unexpected directory or texting access during "+selection)
+
+
+def check_shared_contacts():
+    second="+1"+"2025550101"
+    suffix=secrets.token_hex(3)
+    print("Stage shared Contacts over directional texting rules",flush=True)
+    check_directory("base")
+    check_directory("parents")
+    hidden="Excluded"+suffix
+    adb("emu","sms","send",second,hidden)
+    # Confirm retention before changing the policy, without reading inbox contents.
+    for _ in range(20):
+        result=adb("shell",f"""content query --uri content://sms/inbox --projection _id --where "body='{hidden}'" """)
+        if "_id=" in result:
+            break
+        time.sleep(.5)
+    else:
+        raise RuntimeError("Excluded synthetic SMS was not retained")
+    check_directory("friends")
+    allowed="Included"+suffix
+    adb("emu","sms","send",second,allowed)
+    open_messages()
+    screen("KIDS PHONE","Send",allowed,forbidden=(hidden,))
+    check_directory("base")
+
+
 def main():
     if adb("emu","avd","name").splitlines()[0]!="KidsPair":
         raise RuntimeError("Expected disposable KidsPair AVD")
@@ -212,7 +245,8 @@ def main():
     adb("emu","sms","send",first,fresh)
     open_messages()
     screen("KIDS PHONE","Send",fresh,forbidden=(retained,*history))
-    print("PASS recipient checks, role loss, read-only and disabled texting, parent review and fresh approval history")
+    check_shared_contacts()
+    print("PASS recipient checks, role loss, texting modes, parent review, approval history and shared Contacts")
 
 
 if __name__=="__main__":

@@ -21,13 +21,17 @@ data class Snapshot(val parent:Boolean=false,val settings:JSONObject=JSONObject(
                     val usageCheckpoint:String?=null) {
     val texting = if(parent) TextingMode.APPROVED else TextingMode.fromWire(settings.opt("texting"))
     private val access=settings.optJSONObject("localTextAccess")
+    private val audience=settings.optJSONObject("contactAudience")
     fun grant(number:String, outgoing:Boolean):Long {
+        // An older Agent may return a wider legacy grant alongside the new audience.
+        if(audience!=null && audience.opt(number)!=true)return 0L
         if(access==null)return periods.optLong(number,0)
         return access.optJSONObject(if(outgoing)"send" else "receive")?.optLong(number,0) ?: 0L
     }
     fun allows(number:String) = number.isNotBlank() && (parent || (texting.send && grant(number,true)>0))
     fun sameMessageAccess(other:Snapshot) = parent==other.parent &&
         parentStart==other.parentStart && parentDeadline==other.parentDeadline && texting==other.texting && access?.toString()==other.access?.toString() &&
+        audience?.toString()==other.audience?.toString() &&
         periods.toString()==other.periods.toString() && settings.optLong("revision")==other.settings.optLong("revision")
 }
 fun Context.snapshot():Snapshot = runCatching {

@@ -34,4 +34,25 @@ class TextPlanTest {
         assertEquals("Everyday",resolveText(plan,morning){true}.getString("name"))
         assertEquals("School",resolveText(plan,morning.plusMinutes(1)){true}.getString("name"))
     }
+
+    @Test fun sharedContactsNarrowBothDirectionsWithoutChangingTheStoredPlan(){
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val policy=JSONObject("""{
+            "texting":"approved","contactAudience":{"a":true,"b":true},
+            "textPlan":{"periods":{"a":11,"b":12,"c":13},"members":{"a":["Team"],"c":["Team"]},
+            "rules":[{"name":"Everyday","zone":"","days":"daily","start":"","end":"",
+              "send":"all","receive":{"groups":["Team"],"numbers":[]}}]}}""")
+        val original=policy.getJSONObject("textPlan").toString()
+        val access=context.textAccess(policy)
+        assertEquals(2,access.getJSONObject("send").length())
+        assertEquals(12L,access.getJSONObject("send").getLong("b"))
+        assertEquals(1,access.getJSONObject("receive").length())
+        assertEquals(11L,access.getJSONObject("receive").getLong("a"))
+        policy.put("contactAudience",JSONObject())
+        val blocked=context.textAccess(policy)
+        for(key in listOf("send","receive"))assertEquals(0,blocked.getJSONObject(key).length())
+        assertEquals(original,policy.getJSONObject("textPlan").toString())
+        policy.remove("contactAudience")
+        assertEquals(13L,context.textAccess(policy).getJSONObject("receive").getLong("c"))
+    }
 }
