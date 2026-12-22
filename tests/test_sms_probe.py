@@ -55,3 +55,101 @@ def test_failure_identifies_source_without_exposing_notification_keys(monkeypatc
     with pytest.raises(RuntimeError) as error:
         observe(monkeypatch, ROW, [BASE, f"0|{source}|1|privateTag|1001"])
     assert str(error.value) == "New active notification during restricted delivery from " + label
+
+
+@pytest.mark.parametrize("field,value,reason", [
+    ("avd", "Different", "KidsPair"),
+    ("qemu", "0", "emulator"),
+    ("accounts", "Accounts: 1", "accounts"),
+    ("owners", "no owners", "Device Owner"),
+    ("owners", "org.kidsphone.agent/.Admin,ProfileOwner", "Device Owner"),
+    ("rows", "Row: 0 type=1", "empty"),
+    ("cache", "managed-sms-ready", "previous"),
+    ("cache", "managed-sms-done", "previous"),
+])
+def test_managed_probe_refuses_unsafe_setup_before_role_change(monkeypatch, field, value, reason):
+    values=dict(avd="KidsPair", qemu="1", accounts="Accounts: 0",
+                owners="org.kidsphone.agent/.Admin,DeviceOwner",
+                rows="No result found.", cache="")
+    values[field]=value
+    reads={
+        ("emu","avd","name"): "avd",
+        ("shell","getprop","ro.kernel.qemu"): "qemu",
+        ("shell","dumpsys","account"): "accounts",
+        ("shell","dpm","list-owners"): "owners",
+        ("shell","content","query","--uri","content://sms","--projection","type"): "rows",
+        ("shell","run-as",probe.AGENT,"ls","cache"): "cache",
+    }
+    monkeypatch.setattr(probe,"adb",lambda *args:values[reads[args]])
+    with pytest.raises(RuntimeError,match=reason):
+        probe.main(managed=True)
+
+
+def test_managed_restart_requires_new_boot_and_existing_home(monkeypatch):
+    from scripts import check_locked_home
+
+    boot=iter(["a"*36,"a"*36,"b"*36])
+    events=[]
+    clock=iter(range(100))
+    monkeypatch.setattr(probe,"time",SimpleNamespace(monotonic=lambda:next(clock),sleep=lambda _:None))
+    monkeypatch.setattr(check_locked_home,"check",lambda port,pilot:events.append(("locked",port,pilot)))
+    monkeypatch.setattr(probe,"SERIAL","emulator-5590")
+    monkeypatch.setattr(probe,"sms_holder",lambda:probe.LAUNCHER)
+    monkeypatch.setattr(probe,"tap_messages",lambda nodes:events.append("tap"))
+    monkeypatch.setattr(probe,"screen",lambda *labels,**kwargs:events.append(labels[0]))
+
+    def emulate(*args):
+        if args==("reboot",):
+            events.append("reboot")
+            return ""
+        if args==("shell","cat","/proc/sys/kernel/random/boot_id"):
+            events.append("boot")
+            return next(boot)
+        if args==("shell","getprop","sys.boot_completed"):
+            return "1"
+        if args==("shell","getprop","ro.build.version.sdk"):
+            return "36"
+        if args==("shell","wm","dismiss-keyguard"):
+            return ""
+        if args[:3]==("shell","content","query"):
+            return "Row: 0 type=1, read=1, seen=1\nRow: 1 type=1, read=1, seen=1"
+        if args[:3]==("emu","sms","send"):
+            events.append("delivery")
+            return "OK"
+        if args==("shell","dumpsys","activity","activities"):
+            return "mLockTaskModeState=LOCKED"
+        raise AssertionError("Unexpected operation during direct-boot verification")
+
+    monkeypatch.setattr(probe,"adb",emulate)
+    probe.managed_restart()
+    assert events==["boot","reboot","boot","boot",("locked",5590,False),"KIDS PHONE","tap",
+                    "Nothing to show","delivery","KIDS PHONE"]
+
+
+@pytest.mark.parametrize("locked,package,message,allowed", [
+    (True,"android","Settings is not available right now.",True),
+    (False,"android","Settings is not available right now.",False),
+    (True,"other","Settings is not available right now.",False),
+    (True,"android","Another app is not available right now.",False),
+])
+def test_acknowledges_only_exact_locked_settings_notice(monkeypatch,locked,package,message,allowed):
+    taps=[]
+    def emulate(*args):
+        if args==("shell","dumpsys","activity","activities"):
+            mode="LOCKED" if locked else "NONE"
+            return f"mLockTaskModeState={mode}\nmResumedActivity android/com.android.internal.app.BlockedAppActivity t9"
+        if args==("exec-out","uiautomator","dump","/dev/tty"):
+            return f"""<hierarchy>
+            <node package="android" resource-id="android:id/alertTitle" text="App is not available"/>
+            <node package="android" resource-id="android:id/message" text="{message}"/>
+            <node package="{package}" resource-id="android:id/button1" text="OK" bounds="[10,20][30,40]"/>
+            </hierarchy>"""
+        taps.append(args)
+    monkeypatch.setattr(probe,"adb",emulate)
+    if allowed:
+        probe.dismiss_blocked_settings()
+        assert taps==[("shell","input","tap","20","30")]
+    else:
+        with pytest.raises(RuntimeError):
+            probe.dismiss_blocked_settings()
+        assert not taps

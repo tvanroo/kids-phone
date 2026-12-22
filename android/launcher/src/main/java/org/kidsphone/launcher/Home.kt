@@ -55,9 +55,30 @@ class Home:ComponentActivity(){
         lines=emptyList()
         viewGeneration++
     }
+    private var smsCapable by mutableStateOf(false)
+    private var nextSmsCheck=0L
+
+    private fun refreshSmsCapability(unlocked:Boolean) {
+        // Direct-boot Home can outlive the locked user. Inbox is only resolvable
+        // after unlock. Staging builds can deliberately omit the receiver.
+        if(!unlocked){
+            smsCapable=false
+            nextSmsCheck=0L
+            return
+        }
+        val now=android.os.SystemClock.elapsedRealtime()
+        if(now<nextSmsCheck)return
+        smsCapable=runCatching {
+            getSystemService(RoleManager::class.java).isRoleAvailable(RoleManager.ROLE_SMS) &&
+                packageManager.getReceiverInfo(ComponentName(this,Inbox::class.java),0).enabled
+        }.getOrDefault(false)
+        nextSmsCheck=now+10000L
+    }
+
     private var appearanceLoaded=false
     private fun refresh(){
         val unlocked=getSystemService(android.os.UserManager::class.java).isUserUnlocked
+        refreshSmsCapability(unlocked)
         // Home can start before the first unlock and stay alive across it.
         // Keep default colors until credential-protected storage is available.
         if(unlocked && !appearanceLoaded){
@@ -71,7 +92,7 @@ class Home:ComponentActivity(){
             next.settings.optLong("revision")!=state.settings.optLong("revision") ||
             next.parent!=state.parent || next.periods.toString()!=state.periods.toString() ||
             ((page=="Contacts" || page=="Calendar") && (!canRead(page) || !state.sameWorkspace(next,page))) ||
-            (page=="Messages" && (!hasSmsRole() || !next.sameMessageAccess(state) || !next.texting.read))){
+            (page=="Messages" && (!smsCapable || !hasSmsRole() || !next.sameMessageAccess(state) || !next.texting.read))){
             closeView()
         }
         state=next
@@ -134,9 +155,6 @@ class Home:ComponentActivity(){
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val roles=getSystemService(RoleManager::class.java)
         // Side-by-side test builds deliberately omit some role handlers.
-        val smsCapable=roles.isRoleAvailable(RoleManager.ROLE_SMS) &&
-            runCatching { packageManager.getReceiverInfo(ComponentName(this,Inbox::class.java),0).enabled }
-                .getOrDefault(false)
         val homeCapable=roles.isRoleAvailable(RoleManager.ROLE_HOME) &&
             packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
                 .setPackage(packageName),0).any { it.activityInfo.name==Home::class.java.name }

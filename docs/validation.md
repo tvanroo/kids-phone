@@ -716,6 +716,22 @@ At the end of the rehearsal, withdraw only SEND_SMS on the disposable emulator. 
 
 During parent review, a replacement session must return to Home even if the approved numbers and policy revision stay the same. Reopen Messages and confirm the retained private text is present and the draft is gone. Leave another unsent draft open through a full one-minute parent timeout. The child must see Home, then only approved messages on reopening. An explicit SMS link while editing must also discard the draft. Inspect the actual launcher before running more launcher instrumentation, which restarts the process. This verifies the resulting screens. It does not measure frame-by-frame timing or keyboard retention.
 
+### SMS delivery while the child inbox is locked
+
+Use a fresh, disposable English KidsPair Device Owner emulator with the regular debug Agent and Launcher and matching Agent instrumentation installed. Use an isolated ADB server when other projects are testing Android. Follow the [managed SMS timeout](#managed-sms-timeout) setup through the exact alarm step only. Leave the SMS database empty. For a test device on port 5590, run
+
+```sh
+python3 scripts/check_sms_role.py --managed --port 5590
+```
+
+This changes the emulator’s SMS role, sets a random offline PIN, enables lock task and reboots the emulator. Discard the emulator after each run. Never use a household phone. The test fails before role assignment if the emulator, account, owner or empty inbox checks fail.
+
+The Agent opens Messages in kids mode. The host samples background notifications for ten seconds before injecting anything. A new active notification key during restricted delivery fails the test, even when a different app posted it. Check that the restricted row is read and seen, the approved sender has Reply and the private text appears only during parent review. The test keeps a parent draft open through automatic relock. It then removes the approved sender while reading and reapproves the number. Neither old row should reappear for the child. The host requires exactly two read and seen inbox rows and locked mode before and after reboot. It checks for Messages on the existing Home without restarting the activity, opens the empty inbox, then injects a third text from the reapproved sender. Only that new text should appear with Reply. The test never presses Send.
+
+Android 12 can try to launch SIM settings after startup. The script acknowledges only the exact English Android blocked Settings notice while lock task is active. The phone app does not dismiss notices or grant Settings access. A different notice requires inspection.
+
+Sampling can miss brief posts and changes to existing notification keys. It does not inspect notification bodies, keyboard history, other readers or external devices. Repeat the notification checks on each intended handset.
+
 ### Managed SMS timeout
 
 Use a fresh English KidsPair emulator without accounts, paired data or personal messages. Follow the [parent editor test setup](#parent-editor-and-timed-return) through Device Owner provisioning, with a fresh agent and both matching preview apps. The following commands change the default SMS handler and inject one local synthetic message. Use the emulator only. Leave the launcher process running throughout.

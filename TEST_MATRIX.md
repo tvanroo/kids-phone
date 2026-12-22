@@ -1,5 +1,11 @@
 # Acceptance matrix
 
+## Locked inbox across restart
+
+On Android 12 and 16, managed Home originally lost Messages after reboot even though the SMS role and both read and seen rows survived. Recreating the activity after unlock brought it back. With the Launcher’s [post-unlock capability check](docs/validation.md#sms-delivery-while-the-child-inbox-is-locked), both emulators displayed Messages after restart. The restricted row was available for timed parent review. Removing and reapproving the other sender left the child inbox empty. A new message from that sender appeared with Reply and both old rows stayed hidden.
+
+Android 12 required acknowledgement of a blocked SIM Settings notice in one run. Lock task remained active. An earlier cold-start notification check failed. Separate startup logs showed Google Search and Google Messages posts before delivery on a subsequent run. Repeat on hardware before accepting notification privacy. No outgoing carrier SMS was submitted.
+
 ## Child inbox replies
 
 Android 12 passed the synthetic SMS rehearsal after startup. Reply selected only the approved sender, with no message body. A separate follow-up verified the receive-only name and recipient warning, send permission withdrawal and composer recovery. Android 12 cold starts raised intermittent notification failures. The event log showed Google Search notifications during one interval. No general guarantee of silent delivery follows from a passing repeat. An Android 16 rehearsal exceeded the 20-second retention deadline under load, with all six rows read and seen on subsequent inspection. These tests never submit outgoing messages.

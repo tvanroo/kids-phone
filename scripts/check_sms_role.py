@@ -68,7 +68,10 @@ def screen(*required, forbidden=()):
 
 def open_messages():
     adb("shell","am","start","-W","-n",LAUNCHER+"/.Home")
-    nodes=screen("Messages")
+    tap_messages(screen("Messages"))
+
+
+def tap_messages(nodes):
     button,=(n for n in nodes if n.get("text")=="Messages")
     x,y,right,bottom=map(int,re.findall(r"\d+",button.get("bounds")))
     adb("shell","input","tap",str((x+right)//2),str((y+bottom)//2))
@@ -109,6 +112,14 @@ def notification_keys():
     return keys
 
 
+def notification_sources(keys):
+    known={LAUNCHER:"Launcher",AGENT:"Agent","com.google.android.apps.messaging":"Google Messages",
+           "com.google.android.googlequicksearchbox":"Google Search","android":"Android",
+           "com.android.systemui":"System UI"}
+    # Never print raw notification keys. Tags can contain phone numbers.
+    return ", ".join(sorted({known.get(key.split("|")[1],"another app") for key in keys}))
+
+
 def silent_delivery(sender, marker):
     """Sample Android's active notifications and verify one read, seen inbox row."""
     if not re.fullmatch("[a-zA-Z0-9]+",marker):
@@ -120,12 +131,7 @@ def silent_delivery(sender, marker):
     while time.monotonic()<deadline:
         added=notification_keys()-baseline
         if added:
-            # Never print raw notification keys. Tags can contain phone numbers.
-            sources={key.split("|")[1] for key in added}
-            known={LAUNCHER:"Launcher",AGENT:"Agent","com.google.android.apps.messaging":"Google Messages",
-                   "android":"Android","com.android.systemui":"System UI"}
-            labels=sorted({known.get(pkg,"another app") for pkg in sources})
-            raise RuntimeError("New active notification during restricted delivery from "+", ".join(labels))
+            raise RuntimeError("New active notification during restricted delivery from "+notification_sources(added))
         rows=adb("shell",f"""content query --uri content://sms/inbox --projection _id:read:seen --where "body='{marker}'" """)
         if "_id=" in rows:
             if rows.count("_id=")!=1 or "read=1" not in rows or "seen=1" not in rows:
@@ -184,7 +190,136 @@ def check_shared_contacts():
     check_directory("base")
 
 
-def main():
+def managed_delivery():
+    owners=adb("shell","dpm","list-owners")
+    if AGENT+"/.Admin,DeviceOwner" not in owners:
+        raise RuntimeError("Expected Kids Phone Device Owner")
+    if adb("shell","content","query","--uri","content://sms","--projection","type").strip()!="No result found.":
+        raise RuntimeError("Expected an empty emulator SMS provider")
+    if {"managed-sms-ready","managed-sms-done"}.intersection(adb("shell","run-as",AGENT,"ls","cache").splitlines()):
+        raise RuntimeError("Discard the previous test emulator")
+    role(True)
+    # Run the monitor inside the Agent. A second UI automation client would interrupt it.
+    args=["adb","-s",SERIAL,"shell","am","instrument","-w","-e","managedPin","yes",
+          "-e","smsParent","locked","-e","class",AGENT+".ManagedPinTest",
+          AGENT+".test/androidx.test.runner.AndroidJUnitRunner"]
+    with subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as test:
+        try:
+            deadline=time.monotonic()+60
+            while test.poll() is None and time.monotonic()<deadline:
+                if "managed-sms-ready" in adb("shell","run-as",AGENT,"ls","cache").splitlines():
+                    break
+                time.sleep(.25)
+            else:
+                raise RuntimeError("Managed inbox did not open")
+            def locked():
+                state=adb("shell","dumpsys","activity","activities")
+                if "mLockTaskModeState=LOCKED" not in state or LAUNCHER not in sms_holder().split(","):
+                    raise RuntimeError("Expected locked SMS holder")
+            locked()
+            # Compare background activity with a no-delivery interval in the same locked inbox.
+            baseline=notification_keys()
+            idle=set()
+            until=time.monotonic()+10
+            while time.monotonic()<until:
+                idle.update(notification_keys()-baseline)
+                time.sleep(.25)
+            print("New active alerts before any SMS",notification_sources(idle) or "none",flush=True)
+            locked()
+            print("Stage restricted delivery inside locked child inbox",flush=True)
+            silent_delivery("+1"+"2025550101","ParentInboxFixture")
+            locked()
+            adb("emu","sms","send","+1"+"2025550100","ChildInboxFixture")
+            adb("shell","run-as",AGENT,"touch","cache/managed-sms-done")
+            output,_=test.communicate(timeout=210)
+            if test.returncode or b"OK (1 test)" not in output:
+                lines=re.findall(rb"ManagedPinTest.kt:[0-9]+",output)
+                raise RuntimeError(f"Managed SMS test failed {lines[:2]}")
+            locked()
+        finally:
+            if test.poll() is None:
+                test.terminate()
+    rows=adb("shell","content","query","--uri","content://sms","--projection","type:read:seen").splitlines()
+    if len(rows)!=2 or not all(row.endswith("type=1, read=1, seen=1") for row in rows):
+        raise RuntimeError("Expected only two read and seen inbox rows")
+    print("PASS locked SMS delivery, private parent review, automatic return and approved-only history")
+    managed_restart()
+
+
+def dismiss_blocked_settings():
+    # Android 12 may try to open its SIM settings after boot. Only acknowledge
+    # the exact Android notice while Settings is still blocked by lock task.
+    state=adb("shell","dumpsys","activity","activities")
+    if "mLockTaskModeState=LOCKED" not in state:
+        raise RuntimeError("Expected lock task before checking blocked Settings")
+    if not any("ResumedActivity" in line and "android/com.android.internal.app.BlockedAppActivity " in line
+               for line in state.splitlines()):
+        return
+    raw=adb("exec-out","uiautomator","dump","/dev/tty")
+    tree=ElementTree.fromstring(raw.split("</hierarchy>")[0]+"</hierarchy>")
+    labels=[n for n in tree.iter("node") if n.get("text")]
+    expected=[("android:id/alertTitle","App is not available"),
+              ("android:id/message","Settings is not available right now."),("android:id/button1","OK")]
+    if any(n.get("package")!="android" for n in labels) or [
+            (n.get("resource-id"),n.get("text")) for n in labels]!=expected:
+        raise RuntimeError("Unexpected blocked application notice")
+    x,y,right,bottom=map(int,re.findall(r"\d+",labels[-1].get("bounds")))
+    adb("shell","input","tap",str((x+right)//2),str((y+bottom)//2))
+    print("Acknowledged Android blocked Settings notice",flush=True)
+
+
+def managed_restart():
+    if __package__:
+        from .check_locked_home import check
+    else:
+        from check_locked_home import check
+    def boot_id():
+        value=adb("shell","cat","/proc/sys/kernel/random/boot_id").strip()
+        if not re.fullmatch("[0-9a-f-]{36}",value):
+            raise RuntimeError("Cannot identify test boot")
+        return value
+
+    print("Stage managed restart and fresh delivery after reapproval",flush=True)
+    previous=boot_id()
+    adb("reboot")
+    deadline=time.monotonic()+240
+    while time.monotonic()<deadline:
+        time.sleep(2)
+        try:
+            if adb("shell","getprop","sys.boot_completed").strip()=="1" and boot_id()!=previous:
+                break
+        except (RuntimeError,subprocess.TimeoutExpired):
+            continue
+    else:
+        raise RuntimeError("Managed restart did not finish")
+    adb("shell","wm","dismiss-keyguard")
+    time.sleep(8)
+    if adb("shell","getprop","ro.build.version.sdk").strip()=="31":
+        # Give delayed SIM initialization time to run before testing the inbox.
+        time.sleep(35)
+        dismiss_blocked_settings()
+        time.sleep(2)
+    check(int(SERIAL.split("-")[1]),False)
+    if LAUNCHER not in sms_holder().split(","):
+        raise RuntimeError("SMS role missing after restart")
+    rows=adb("shell","content","query","--uri","content://sms","--projection","type:read:seen").splitlines()
+    if len(rows)!=2 or not all(row.endswith("type=1, read=1, seen=1") for row in rows):
+        raise RuntimeError("SMS retention changed across restart")
+    # Inspect the existing direct-boot Home before any explicit activity start.
+    hidden=("ParentInboxFixture","ChildInboxFixture")
+    nodes=screen("KIDS PHONE","Messages",forbidden=hidden)
+    tap_messages(nodes)
+    time.sleep(3)
+    screen("Nothing to show",forbidden=hidden)
+    fresh="Fresh"+secrets.token_hex(3)
+    adb("emu","sms","send","+1"+"2025550100",fresh)
+    screen("KIDS PHONE",fresh,"Reply",forbidden=hidden)
+    if "mLockTaskModeState=LOCKED" not in adb("shell","dumpsys","activity","activities"):
+        raise RuntimeError("Inbox lost lock task")
+    print("PASS locked Messages after restart with only the newly delivered SMS")
+
+
+def main(managed=False):
     if adb("emu","avd","name").splitlines()[0]!="KidsPair":
         raise RuntimeError("Expected disposable KidsPair AVD")
     if adb("shell","getprop","ro.kernel.qemu").strip()!="1":
@@ -192,6 +327,8 @@ def main():
     accounts=adb("shell","dumpsys","account").splitlines()
     if [line.strip() for line in accounts if line.strip().startswith("Accounts:")]!=["Accounts: 0"]:
         raise RuntimeError("Use only an emulator without accounts")
+    if managed:
+        return managed_delivery()
     if "no owners" not in adb("shell","dpm","list-owners"):
         raise RuntimeError("Expected ordinary test installation")
     fixture("OfflineTest")
@@ -338,10 +475,12 @@ def main():
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",type=int,choices=(5586,5588,5590),default=5588)
-    parser.add_argument("--stage-sms",action="store_true",help="Exercise the opt-in staging SMS build")
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--managed",action="store_true",help="Exercise and reboot a fresh disposable Kids Phone owner emulator")
+    mode.add_argument("--stage-sms",action="store_true",help="Exercise the opt-in staging SMS build")
     args=parser.parse_args()
     SERIAL=f"emulator-{args.port}"
     if args.stage_sms:
         AGENT="org.kidsphone.stage.agent"
         LAUNCHER="org.kidsphone.stage.launcher"
-    main()
+    main(args.managed)

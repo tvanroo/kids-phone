@@ -89,8 +89,46 @@ class ManagedPinTest {
             it.text?.contains("DemoParent")==true } }
     }
 
-    /** One synthetic inbound SMS is supplied by the emulator before the test. */
-    private fun expireOpenInbox() {
+    private fun lockedDelivery() {
+        click(launcher,"Messages")
+        val ready=c.cacheDir.resolve("managed-sms-ready")
+        val done=c.cacheDir.resolve("managed-sms-done")
+        check(!ready.exists() && !done.exists())
+        fun inspect():Boolean {
+            val screen=nodes()
+            check(locked() && !c.active())
+            check(screen.none { node ->
+                listOf("ParentInboxFixture","5550101","555 0101").any {
+                    node.text?.contains(it)==true || node.contentDescription?.contains(it)==true
+                }
+            })
+            return screen.any { it.packageName==launcher && it.text?.contains("ChildInboxFixture")==true }
+        }
+        await("locked child composer") {
+            inspect()
+            nodes().count { it.packageName==launcher && it.isEditable }==2
+        }
+        try {
+            check(ready.createNewFile())
+            val deadline=SystemClock.elapsedRealtime()+60000
+            while(!inspect() || !done.exists()) {
+                check(SystemClock.elapsedRealtime()<deadline) { "approved delivery in locked inbox" }
+                SystemClock.sleep(120)
+            }
+            val until=SystemClock.elapsedRealtime()+3500
+            while(SystemClock.elapsedRealtime()<until) {
+                check(inspect() && button(launcher,"Reply")!=null)
+                SystemClock.sleep(120)
+            }
+        } finally {
+            ready.delete()
+            done.delete()
+        }
+        click(launcher,"Back home")
+        verifyHome()
+    }
+
+    private fun expireOpenInbox(deliveredLocked:Boolean) {
         val start=c.prefs().getLong("start",-1)
         val privateBody="ParentInboxFixture"
         val draft="UnsentFixture"
@@ -142,6 +180,32 @@ class ManagedPinTest {
         while(SystemClock.elapsedRealtime()<until) {
             check(locked() && !c.active() && !privateContent() && button(launcher,"Back home")!=null)
             SystemClock.sleep(120)
+        }
+        if(deliveredLocked) {
+            await("approved row after timeout") {
+                check(locked() && !c.active() && !privateContent())
+                nodes().any { it.packageName==launcher && it.text?.contains("ChildInboxFixture")==true }
+            }
+            // Withdraw the sender while reading. A new grant must not recover the old row.
+            val approved="+1"+"2025550100"
+            val original=c.smsPeriods().getLong(approved)
+            c.applyPolicy(JSONObject().put("schema",1).put("revision",2).put("numbers",JSONArray()))
+            verifyHome()
+            check(!c.smsPeriods().has(approved))
+            c.applyPolicy(JSONObject().put("schema",1).put("revision",3).put("numbers",JSONArray().put(approved)))
+            check(c.smsPeriods().getLong(approved)!=original)
+            SystemClock.sleep(2000)
+            verifyHome()
+            click(launcher,"Messages")
+            await("reapproved inbox") { button(launcher,"Back home")!=null }
+            val end=SystemClock.elapsedRealtime()+3500
+            while(SystemClock.elapsedRealtime()<end) {
+                check(locked() && !c.active() && !privateContent())
+                val screen=nodes().filter { it.packageName==launcher }
+                check(screen.any { it.text?.toString()=="Nothing to show" })
+                check(screen.none { it.text?.contains("ChildInboxFixture")==true })
+                SystemClock.sleep(120)
+            }
         }
         click(launcher,"Back home")
     }
@@ -267,18 +331,21 @@ class ManagedPinTest {
         check(code!=screenCode)
         c.preparePin(code,code).finish()
         val edit=InstrumentationRegistry.getArguments().getString("workspaceParent")=="yes"
-        val inbox=InstrumentationRegistry.getArguments().getString("smsParent")=="yes"
+        val deliveredLocked=InstrumentationRegistry.getArguments().getString("smsParent")=="locked"
+        val inbox=deliveredLocked || InstrumentationRegistry.getArguments().getString("smsParent")=="yes"
         check(!edit || !inbox)
         check(!expire || (!edit && !inbox))
         val minutes=if(edit || inbox || expire)1 else 3
         c.applyPolicy(JSONObject().put("schema",1).put("revision",1)
-            .put("numbers",JSONArray()).put("offlineMinutes",minutes))
+            .put("numbers",JSONArray().apply { if(deliveredLocked)put("+1"+"2025550100") })
+            .put("offlineMinutes",minutes))
         val kiosk=KioskSupervisor(c)
         c.session(1)
         kiosk.configure(true)
         c.session(0)
         verifyHome()
 
+        if(deliveredLocked)lockedDelivery()
         await("Home focus") {
             shell("dumpsys window").lineSequence().any {
                 "mCurrentFocus" in it && "$launcher/" in it && ".Home}" in it
@@ -344,7 +411,7 @@ class ManagedPinTest {
         await("parent session") { c.active() && am.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_NONE }
         check(c.prefs().getInt("minutes",0)==minutes && !c.prefs().contains("fails"))
         if(expire)expireBehindLock(requireNotNull(screenCode),screenMode=="idle")
-        else if(inbox)expireOpenInbox() else if(edit) {
+        else if(inbox)expireOpenInbox(deliveredLocked) else if(edit) {
             val start=c.prefs().getLong("start",-1)
             check(c.workspaceIntent(WorkspaceApp.CONTACTS,start-1)==null)
             val contacts=checkNotNull(c.workspaceIntent(WorkspaceApp.CONTACTS,start))
