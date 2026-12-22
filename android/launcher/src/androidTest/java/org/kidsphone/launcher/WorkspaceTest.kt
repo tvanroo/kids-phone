@@ -8,6 +8,23 @@ import org.junit.Test
 import org.kidsphone.WorkspaceScenario
 
 class WorkspaceTest {
+    @Test fun workspaceRequiresLivePolicy(){
+        val legacy=Snapshot(settings=org.json.JSONObject("""{"schema":1,"revision":1,"apps":{},"numbers":[]}"""))
+        val studio=Snapshot(settings=org.json.JSONObject(legacy.settings.toString()).put("currentPeriod","Everyday"))
+        for(view in listOf("Calendar","Contacts")){
+            check(!Snapshot().workspaceAllowed(view))
+            check(!legacy.sameWorkspace(Snapshot(),view))
+            check(legacy.workspaceAllowed(view))
+            check(!studio.workspaceAllowed(view))
+            check(Snapshot(parent=true).workspaceAllowed(view))
+        }
+        studio.settings.put("localDirectory",true)
+        check(studio.workspaceAllowed("Contacts"))
+        check(!legacy.sameWorkspace(studio,"Contacts"))
+        studio.settings.put("calendarRules",org.json.JSONObject())
+        check(!studio.workspaceAllowed("Calendar"))
+    }
+
     @Test fun allowedEvent(){
         assumeTrue(InstrumentationRegistry.getArguments().getString("calendarWrite")=="disposable")
         val inst=InstrumentationRegistry.getInstrumentation()

@@ -109,6 +109,7 @@ class StudioTest {
         }""")
         fun at(time:String)=JSONObject().put("apps",JSONObject()).projectStudio(studio,ZonedDateTime.parse("2026-01-05T"+time+":00Z"))
         val night=at("05:59")
+        check(night.getJSONObject("calendarRules").length()==0)
         check(night.getString("texting")=="off")
         check(night.getJSONObject("apps").getString("org.example.reader")=="block")
         val morning=at("06:00")

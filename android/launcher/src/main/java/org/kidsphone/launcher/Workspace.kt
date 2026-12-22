@@ -15,7 +15,29 @@ internal fun String?.safeLabel()=this?.trim()?.takeUnless {
     it.isEmpty() || '@' in it || '＠' in it || it.contains("mailto:",ignoreCase=true)
 }
 
-internal fun Context.contactRows():List<String> {
+// Only a known legacy policy may fall back to the device address book and full agenda.
+internal fun Snapshot.workspaceAllowed(view:String):Boolean {
+    if(parent)return true
+    if(settings.optInt("schema")!=1 || settings.optLong("revision")<=0)return false
+    val legacy=!settings.has("currentPeriod") && settings.optJSONArray("numbers")!=null
+    return when(view){
+        "Contacts" -> settings.optBoolean("localDirectory") || (legacy && !settings.has("localDirectory"))
+        "Calendar" -> if(!settings.has("calendarRules"))legacy else
+            (settings.optJSONObject("calendarRules")?.length() ?: 0)>0
+        else -> false
+    }
+}
+
+internal fun Snapshot.sameWorkspace(other:Snapshot,view:String)=workspaceAllowed(view) &&
+    other.workspaceAllowed(view) && parent==other.parent && parentStart==other.parentStart &&
+    parentDeadline==other.parentDeadline && settings.optLong("revision")==other.settings.optLong("revision") &&
+    settings.optString("currentPeriod")==other.settings.optString("currentPeriod") &&
+    settings.optBoolean("localDirectory")==other.settings.optBoolean("localDirectory") &&
+    settings.optJSONObject("calendarRules")?.toString()==other.settings.optJSONObject("calendarRules")?.toString()
+
+internal fun Context.contactRows(expected:Snapshot):List<String> {
+    if(!expected.sameWorkspace(snapshot(),"Contacts") ||
+        (!expected.parent && expected.settings.optBoolean("localDirectory")))return emptyList()
     val columns=arrayOf(Phone.DISPLAY_NAME,Phone.NUMBER,Phone.DISPLAY_NAME_SOURCE)
     return contentResolver.query(Phone.CONTENT_URI,columns,null,null,Phone.DISPLAY_NAME)?.use { c->
         buildList {

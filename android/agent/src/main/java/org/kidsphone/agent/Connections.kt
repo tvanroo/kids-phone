@@ -48,7 +48,8 @@ internal fun Context.connectionControl(key:String,request:Bundle?):Bundle {
         }
         "bluetooth" -> {
             val adapter=checkNotNull(getSystemService(BluetoothManager::class.java).adapter)
-            if(!adapter.isEnabled){
+            if(adapter.isEnabled)result.putBoolean("alreadyOn",true)
+            else {
                 authorized()
                 check(adapter.enable())
             }

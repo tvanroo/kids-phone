@@ -210,6 +210,10 @@ Use a fresh KidsPair emulator with no accounts, in child mode with the test kios
 serial=emulator-5586
 adb -s "$serial" emu avd name | tr -d '\r' | grep -qx KidsPair || exit 1
 adb -s "$serial" shell dumpsys account | grep -q 'Accounts: 0$' || exit 1
+# Start with empty Agent data and the debug instrumentation APK for each app.
+adb -s "$serial" shell am instrument -w -e workspaceTest disposable \
+  -e class org.kidsphone.agent.WorkspaceFixture \
+  org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
 adb -s "$serial" shell am instrument -w -e workspaceTest disposable \
   -e class org.kidsphone.launcher.WorkspaceTest \
   org.kidsphone.launcher.test/androidx.test.runner.AndroidJUnitRunner

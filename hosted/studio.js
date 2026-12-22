@@ -210,7 +210,7 @@ function policyEditor(s,kind,id,policy){
       return out;
     };
   }else{
-    if(kind==="settings")append(root,"p","The preview supports launcher brightness, media volume, theme, wallpaper and flashlight. Screen timeout requires a managed phone. One-time alarms and built-in ringtones require parent setup. Managed phones can enable Bluetooth for paired headphones and select saved personal Wi-Fi networks. Pair new devices in parent mode.");
+    if(kind==="settings")append(root,"p","The preview supports launcher brightness, media volume, theme, wallpaper and flashlight. Screen timeout requires a managed phone. One-time alarms and built-in ringtones require parent setup. Managed phones can select saved personal Wi-Fi networks. Enabling Bluetooth turns on the radio for all paired devices, including headphones. Parents pair new devices.");
     const items=kind==="settings"?controlNames:{all:"All approved",family:"Family contacts",parents:"Parent accounts",...Object.fromEntries(s.groups.map(g=>[g,"Group · "+g]))};
     const boxes=Object.entries(items).map(([key,label])=>[key,checkBox(root,label,value?.includes(key))]);
     if(kind==="contacts")append(root,"p","Any selected group grants access. No selections means nobody.");

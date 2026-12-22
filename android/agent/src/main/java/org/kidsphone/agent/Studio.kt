@@ -27,7 +27,7 @@ internal fun JSONObject.projectStudio(studio:JSONObject?, now:ZonedDateTime = Zo
     put("currentPeriod",active?.getString("name") ?: "Everyday")
     selection("messages")?.let { put("texting",it) }
     selection("settings")?.let { put("childControls",it) }
-    selection("calendars")?.let { put("calendarRules",it) }
+    put("calendarRules",selection("calendars") as? JSONObject ?: JSONObject())
     (selection("contacts") as? JSONArray)?.let {
         val audiences=it.values()
         val tags=studio.getJSONObject("tags")

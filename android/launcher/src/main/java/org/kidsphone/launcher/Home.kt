@@ -58,7 +58,7 @@ class Home:ComponentActivity(){
         if(next.settings.optString("currentPeriod")!=state.settings.optString("currentPeriod") ||
             next.settings.optLong("revision")!=state.settings.optLong("revision") ||
             next.parent!=state.parent || next.periods.toString()!=state.periods.toString() ||
-            ((page=="Contacts" || page=="Calendar") && !canRead(page)) ||
+            ((page=="Contacts" || page=="Calendar") && (!canRead(page) || !state.sameWorkspace(next,page))) ||
             (page=="Messages" && (!hasSmsRole() || !next.sameMessageAccess(state) || !next.texting.read))){
             closeView()
         }
@@ -85,7 +85,7 @@ class Home:ComponentActivity(){
     }
     override fun onResume(){super.onResume();refresh()}
     override fun onPause(){
-        if(page=="Messages")closeView()
+        if(page=="Messages" || page=="Calendar" || page=="Contacts")closeView()
         super.onPause()
     }
     override fun onNewIntent(intent:Intent){
@@ -97,8 +97,10 @@ class Home:ComponentActivity(){
     override fun onStop(){closeView();super.onStop()}
     private fun readView(name:String,expected:Snapshot):List<String> = when(name) {
         "Messages" -> messages(expected)
-        "Contacts" -> contactRows()
-        "Calendar" -> calendarRows(if(expected.parent)null else expected.settings.optJSONObject("calendarRules"))
+        "Contacts" -> contactRows(expected)
+        "Calendar" -> if(expected.sameWorkspace(snapshot(),name))
+            calendarRows(if(expected.parent)null else expected.settings.optJSONObject("calendarRules"))
+            else emptyList()
         else -> emptyList()
     }
     override fun onCreate(b:Bundle?){
@@ -215,12 +217,12 @@ class Home:ComponentActivity(){
                         Text(if(state.parent)"PARENT MODE" else "KIDS PHONE",letterSpacing=2.sp)
                         Text(if(title=="Home")clock else title,fontSize=44.sp)
                         if(title=="Home"){
-                            if(!state.parent && canRead("Calendar"))
+                            if(!state.parent && state.workspaceAllowed("Calendar") && canRead("Calendar"))
                                 state.settings.optJSONObject("calendarRules")?.let { AgendaReminder(it) }
                             if(state.settings.has("boundary")) Text("School rules use this phone’s location when available")
                             Button(onClick={runCatching{startActivity(Intent(Intent.ACTION_DIAL))}.onFailure{notice="Dialer unavailable"}},modifier=Modifier.fillMaxWidth().height(68.dp)){Text("Phone",fontSize=22.sp)}
                             listOf("Messages","Contacts","Calendar").forEach { item->
-                                if(item=="Calendar" && !state.parent && state.settings.optJSONObject("calendarRules")?.length()==0)return@forEach
+                                if(item!="Messages" && !state.workspaceAllowed(item))return@forEach
                                 if(item=="Messages" && !state.texting.read)return@forEach
                                 OutlinedButton(modifier=Modifier.fillMaxWidth().height(58.dp),shape=RoundedCornerShape(18.dp),
                                     onClick={
@@ -229,7 +231,8 @@ class Home:ComponentActivity(){
                                             "Messages"->hasSmsRole()
                                             else->canRead(item)
                                         }
-                                        if(item=="Contacts" && !state.parent && state.settings.optBoolean("localDirectory")){
+                                        if(item!="Messages" && !state.sameWorkspace(snapshot(),item))refresh()
+                                        else if(item=="Contacts" && !state.parent && state.settings.optBoolean("localDirectory")){
                                             runCatching { startActivity(Intent().setClassName("org.kidsphone.agent","org.kidsphone.agent.Main")
                                                 .putExtra("showContacts",true)) }.onFailure { notice="Contacts unavailable" }
                                         }else if(item=="Messages" && !state.sameMessageAccess(snapshot()))refresh()
@@ -287,7 +290,9 @@ class Home:ComponentActivity(){
                             Text(notice)
                         }else{
                             TextButton(onClick={closeView()}){Text("Back home")}
-                            if(title=="Calendar" && !state.parent)state.settings.optJSONObject("calendarRules")?.let { EventComposer(it) }
+                            if(title=="Calendar" && !state.parent)key(viewGeneration,providerChange){
+                                state.settings.optJSONObject("calendarRules")?.let { EventComposer(it) }
+                            }
                             if(title=="Messages" && state.texting.read && !state.texting.send)
                                 Text("Read only · Approved numbers")
                             if(title=="Messages" && state.texting.send){

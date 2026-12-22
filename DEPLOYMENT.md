@@ -13,6 +13,27 @@ Update both apps together. The current preview pauses [screen time](ROADMAP.md#d
 5. Scan with **Kids Phone Agent**. Keep the agent open. The dashboard switches to confirmation automatically. Check the child, enter the eight digits under **Pairing code** and select **Confirm phone**. Wait for **Phone connected** on the phone. If the form does not appear, choose **Check for phone**. Older agents need **Sync now** after confirmation. Refresh the dashboard to see what the phone has actually reported.
 6. **Advanced settings** contains the original editors, with a section selector for faster navigation. Choose **Family overview** to return. A current report alone cannot verify kiosk enforcement.
 
+## Choose a test build
+
+Use the standard local bundle below for self-hosted testing. For [hosted staging](docs/hosted.md), use the ordinary staging variant by default. The managed pilot is a separate opt-in for disposable owner emulators. Neither hosted variant handles SMS. Use the same SDK and Gradle prerequisites as the standard build. From the repository root, run the following in Bash.
+
+```bash
+set -euo pipefail
+work="$(mktemp -d)"
+for variant in stage pilot; do
+  flags=()
+  if [[ "$variant" == pilot ]]; then flags+=(--managed); fi
+  project="$work/$variant/android"
+  python3 scripts/staging_android.py "${flags[@]}" "$project"
+  gradle -p "$project" assembleDebug
+  bundle="$(python3 scripts/package_preview.py --android "$project" --variant "$variant")"
+  python3 scripts/package_preview.py --verify "$bundle" --variant "$variant"
+  printf '%s\n' "$bundle"
+done
+```
+
+Bundle paths under `.lab/packages` include the version, variant and a checksum identifier. Verification checks the expected app IDs, matching app signatures and version codes, admin and Home declarations, messaging restrictions and the integration archive. These local builds contain debug APKs. Do not distribute them for family use.
+
 ## Build a matched local bundle
 
 Start from a reviewed clean checkout of one commit. Use Python 3.13, JDK 21 and Gradle 9.5.1. Set ANDROID_HOME to an Android SDK with platform 37.0, build tools 37.0.0 and platform tools. Add adb to PATH. Keep both apps on one development signing identity. Never distribute its private key.

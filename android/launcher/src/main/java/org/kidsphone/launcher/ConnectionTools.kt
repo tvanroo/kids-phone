@@ -34,7 +34,11 @@ import kotlinx.coroutines.*
                     else "Ask a parent to check Location and the Agent’s precise location access."
             }else if(reply.getBoolean("requested")){
                 networks=null
-                notice=if(kind=="wifi")"Connection requested" else "Bluetooth is starting. Turn on your paired headphones."
+                notice=when {
+                    kind=="wifi" -> "Connection requested"
+                    reply.getBoolean("alreadyOn") -> "Bluetooth is on. Turn on your paired headphones."
+                    else -> "Bluetooth is starting. Turn on your paired headphones."
+                }
             }else if(kind=="wifi"){
                 networks=reply.keySet().associateWith { reply.getString(it).orEmpty() }
             }

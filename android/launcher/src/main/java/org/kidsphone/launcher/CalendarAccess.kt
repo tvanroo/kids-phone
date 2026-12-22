@@ -2,6 +2,7 @@ package org.kidsphone.launcher
 
 import android.content.ContentValues
 import android.content.Context
+import android.provider.CalendarContract.Attendees
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import androidx.compose.material3.*
@@ -17,7 +18,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** Ignore ambiguous names rather than exposing another account's identically named calendar. */
-internal fun Context.selectedCalendars(rules:JSONObject):Map<String,Long>{
+internal fun Context.selectedCalendars(rules:JSONObject,writing:Boolean=false):Map<String,Long>{
     val candidates=mutableMapOf<String,MutableList<Pair<Long,Int>>>()
     val columns=arrayOf(Calendars._ID,Calendars.CALENDAR_DISPLAY_NAME,Calendars.CALENDAR_ACCESS_LEVEL)
     contentResolver.query(Calendars.CONTENT_URI,columns,null,null,null)?.use { c->
@@ -28,7 +29,7 @@ internal fun Context.selectedCalendars(rules:JSONObject):Map<String,Long>{
     }
     return candidates.mapNotNull { (name,items)->
         val (id,level)=items.singleOrNull() ?: return@mapNotNull null
-        if(level<Calendars.CAL_ACCESS_READ)return@mapNotNull null
+        if(level<(if(writing)Calendars.CAL_ACCESS_CONTRIBUTOR else Calendars.CAL_ACCESS_READ))return@mapNotNull null
         name to id
     }.toMap()
 }
@@ -40,6 +41,7 @@ private val editableWhere=listOf(
     "${Events.DELETED}=0", "${Events.ALL_DAY}=0", "${Events.ACCESS_LEVEL} IN (0,3)",
     "(${Events.STATUS} IS NULL OR ${Events.STATUS}!=${Events.STATUS_CANCELED})",
     "${Events.RRULE} IS NULL", "${Events.RDATE} IS NULL", "${Events.ORIGINAL_ID} IS NULL",
+    "(${Events.SELF_ATTENDEE_STATUS} IS NULL OR ${Events.SELF_ATTENDEE_STATUS}!=${Attendees.ATTENDEE_STATUS_DECLINED})",
     "${Events.HAS_ATTENDEE_DATA}=0"
 ).joinToString(" AND ")
 
@@ -48,7 +50,7 @@ internal fun Context.editableEvents(name:String):List<EditableEvent>{
     check(!state.parent)
     val rules=state.settings.getJSONObject("calendarRules")
     check(rules.getJSONArray(name).getString(0)=="write")
-    val id=selectedCalendars(rules).getValue(name)
+    val id=selectedCalendars(rules,writing=true).getValue(name)
     val now=System.currentTimeMillis()
     val columns=arrayOf(Events._ID,Events.TITLE,Events.DTSTART,Events.DTEND)
     return contentResolver.query(Events.CONTENT_URI,columns,
@@ -149,9 +151,17 @@ internal fun Context.createCalendarEvent(name:String,title:String,whenLocal:Loca
             choices?.forEach { event->
                 val local=java.time.Instant.ofEpochMilli(event.start).atZone(ZoneId.systemDefault())
                 TextButton(onClick={
-                    editing=event;selected=name;title=event.title;notice="";picking=""
-                    date=local.toLocalDate().toString()
-                    time=local.format(DateTimeFormatter.ofPattern("HH:mm"))
+                    scope.launch {
+                        val current=withContext(Dispatchers.IO){
+                            runCatching { event in editableEvents(name) }.getOrDefault(false)
+                        }
+                        if(picking!=name || selected.isNotEmpty())return@launch
+                        picking=""
+                        if(!current){notice="Event changed. Reopen the list.";return@launch}
+                        editing=event;selected=name;title=event.title;notice=""
+                        date=local.toLocalDate().toString()
+                        time=local.format(DateTimeFormatter.ofPattern("HH:mm"))
+                    }
                 }){Text(event.title+" · "+local.format(DateTimeFormatter.ofPattern("MMM d, HH:mm")))}
             }
         }

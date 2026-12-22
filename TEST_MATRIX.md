@@ -2,7 +2,21 @@
 
 The baseline includes the current emulator and packaged integration runs. Requirement IDs refer to [implementation status](IMPLEMENTATION_STATUS.md). **Observed** means a specific behavior was seen in the indicated environment. **Partial** means the result leaves a material part of the scenario open. **Open** means no qualifying evidence is recorded here. Neither a test file nor a successful build proves runtime behavior.
 
+## Hosted staging and managed pilot
+
+| Scenario | IDs | Observed | Still open |
+| --- | --- | --- | --- |
+| Shared schedules | 08–09, 13, 17, 26 | Browser persisted all seven assignments, conflict handling and overrides. Android tests exercised overlapping periods, inheritance and return to Everyday. | Clock changes and prolonged offline use across upgrades. |
+| Enrollment and lock state | 01–05, 12, 31 | Managed pilot paired over HTTPS and reported unconfirmed safeguards outside lock task. Separate owner emulator tests passed kiosk expiry, relock and guard restoration. | Physical recovery and live lock reporting through network loss. Neither staging variant can test SMS. |
+| Apps | 20–21, 28, 34 | Hosted phone request reached the console. Separate isolated HA test installed an approved fixture on the intended owner emulator only. Android tests covered location permission classification. | Play installation, publisher review and background operation. A permission report cannot establish continuous tracking. |
+| Calendars | 18 | Disposable Android provider accepted a one-hour event and a duration-preserving edit. Stale edits failed. Enabled reminders displayed the time without the title. | Real synced accounts, recurring events and provider-specific permission changes. |
+| Child settings | 31 | Emulator allowed and denied alarm scheduling and ringtone selection. Owner emulator requested a saved Wi-Fi network and rejected a renamed selection and withdrawn permission. | Alarm audibility during sleep, real Wi-Fi connectivity, Bluetooth accessories and vendor behavior. |
+
+On a disposable emulator, disabling the Agent while Calendar was open closed the view and removed both Calendar and Contacts. Re-enabling the Agent restored the expected controls. The managed pilot completed hosted pairing and policy delivery. The console reported unconfirmed safeguards while the enrolled pilot was unlocked. Separate managed kiosk tests exercised expiry and restoration.
+
 ## Evidence and gaps
+
+Daily limits and rewards remain paused. Usage and quota results in T12, T12a and T12c describe earlier builds. Weekly schedules and parent timers remain active.
 
 | Test | IDs | Evidence | Acceptance still needed |
 | --- | --- | --- | --- |

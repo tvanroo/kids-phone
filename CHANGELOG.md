@@ -2,6 +2,13 @@
 
 ## Unreleased · development preview
 
+* Close local contacts and calendar views if the Agent becomes unavailable. In hosted policies, an unassigned calendar list grants no access.
+* Assign seven policies per child in hosted staging. Shared periods override Everyday defaults, with one winning period at a time.
+* Search a shared app catalog, review optional installation requests and see background location permission reports. Show the last successful policy sync on the phone.
+* Add time-only calendar reminders and optional editing of upcoming single timed events on writable calendars.
+* Add policy controls for one-time alarms, built-in ringtones and managed Wi-Fi and Bluetooth activation. Parents still pair accessories.
+* Generate separate managed pilot packages with `--managed`. Ordinary staging retains its limited roles. Both builds exclude SMS.
+
 * Move screen time to the roadmap. Remove daily limits, rewards and usage access prompts from the current apps and dashboard. Keep schedules and parent access timers.
 
 * Show one eight-digit pairing code. Open the confirmation form after scanning and fetch settings automatically while the phone stays on the pairing screen.

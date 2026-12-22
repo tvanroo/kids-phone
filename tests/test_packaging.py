@@ -54,10 +54,10 @@ def test_pair_and_checksums(tmp_path, monkeypatch):
         (debug / f"{module}-debug.apk").write_text(module)
     version, archive = pkg.integration(tmp_path)
     names = pkg.filenames(version)
-    monkeypatch.setattr(pkg, "inspect_apk", lambda path, module, v: (1, module))
+    monkeypatch.setattr(pkg, "inspect_apk", lambda path, module, v, variant: (1, module))
     with pytest.raises(pkg.PackageError, match="mismatch"):
         pkg.package(tmp_path)
-    monkeypatch.setattr(pkg, "inspect_apk", lambda path, module, v: (1, "same"))
+    monkeypatch.setattr(pkg, "inspect_apk", lambda path, module, v, variant: (1, "same"))
     bundle = pkg.package(tmp_path)
     assert pkg.package(tmp_path) == bundle
     (bundle / names["integration"]).write_bytes(b"changed")
@@ -80,3 +80,32 @@ def test_reject_invalid_apks(error, monkeypatch):
     monkeypatch.setattr(pkg, "sdk_tool", sdk)
     with pytest.raises(pkg.PackageError):
         pkg.inspect_apk(Path("agent.apk"), "agent", "1.0.0")
+
+
+@pytest.mark.parametrize("variant", ["stage","pilot"])
+@pytest.mark.parametrize("module", ["launcher","agent"])
+def test_variant_identity_and_roles(monkeypatch, variant, module):
+    app_id = f"org.kidsphone.{variant}.{module}"
+    admin = f'"{app_id}.Admin" "android.permission.BIND_DEVICE_ADMIN"'
+    home = '"android.intent.category.HOME"'
+    role = admin if module=="agent" else home
+    marker = role if variant=="pilot" else ""
+
+    def sdk(command, *args):
+        if command=="apksigner":
+            return "V2 Signer: certificate SHA-256 digest: " + "a"*64
+        if "xmltree" in args:
+            return f"E: queries {home} E: application (line=1) {marker}"
+        return f"package: name='{app_id}' versionCode='1' versionName='1.0.0-dev'\napplication-debuggable\n"
+
+    monkeypatch.setattr(pkg,"sdk_tool",sdk)
+    path=Path("test.apk")
+    assert pkg.inspect_apk(path,module,"1.0.0",variant)==(1,"a"*64)
+    with pytest.raises(pkg.PackageError,match="ID"):
+        pkg.inspect_apk(path,module,"1.0.0")
+    marker = "" if variant=="pilot" else role
+    with pytest.raises(pkg.PackageError,match="Home|admin"):
+        pkg.inspect_apk(path,module,"1.0.0",variant)
+    marker = (role if variant=="pilot" else "") + ' "android.permission.READ_SMS"'
+    with pytest.raises(pkg.PackageError,match="messaging"):
+        pkg.inspect_apk(path,module,"1.0.0",variant)
