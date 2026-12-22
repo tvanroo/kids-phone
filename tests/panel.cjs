@@ -2414,3 +2414,17 @@ test("family card distinguishes pairing, kiosk safeguards and SMS setup",async t
     if(patch.revision===0)assert.doesNotMatch(card,/reported a locked kiosk|permissions reported/);
   }
 });
+
+test("show Android app observations only on current phone reports",async()=>{
+  const pkg="io.homeassistant.companion.android";
+  const policies=Object.fromEntries(["required","background","optional","settings","messages","contacts","calendars"].map(k=>[k,{}]));
+  const data={revision:7,rights:["location"],children:{Demo:{profile:"Primary"}},catalog:{[pkg]:"Home Assistant"},
+    devices:{phone:{confirmed:true,child:"Demo",freshness:"recent",status:{}}},
+    studio:{assignments:{Demo:{everyday:{}}},periods:{},policies},groups:[],
+    studioReports:{phone:{period:"Everyday",revision:7,apps:{[pkg]:"installed"},checks:{[pkg]:"controlMissing"}}}};
+  const {root}=await render(data);
+  assert.match(root.textContent,/Home Assistant · Installed · Force stop still allowed/);
+  assert.ok(root.querySelector(".studio details").open);
+  data.studioReports.phone.revision=6;
+  assert.doesNotMatch((await render(data)).root.textContent,/Force stop still allowed/);
+});

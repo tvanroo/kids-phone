@@ -2,6 +2,10 @@
 
 The baseline includes the current emulator and packaged integration runs. Requirement IDs refer to [implementation status](IMPLEMENTATION_STATUS.md). **Observed** means a specific behavior was seen in the indicated environment. **Partial** means the result leaves a material part of the scenario open. **Open** means no qualifying evidence is recorded here. Neither a test file nor a successful build proves runtime behavior.
 
+## Android app observations
+
+A disposable API 36 Device Owner emulator ran `StudioTest#ownerProtections` and `PeriodAppsTest`. The Agent observed uninstall protection being removed and reapplied, removal of user-control restrictions when changing from Background to Required, and Android suspension of an optional app excluded during School. The tests read framework state. They do not prove continuous background execution or vendor settings behavior. The dashboard tests use synthetic reports.
+
 ## Automatic network recovery
 
 Observed on two fresh ordinary API 36 emulators with separate local hosted trials. Airplane mode removed the default network. Each Agent restarted offline with its prior SMS access. The test restored connectivity after assigning Everyday Messages Off. With no explicit sync on either phone, the Agent removed SMS access and the service received a current schedule report. The second phone encountered a failed connection before only the secondary route was restored. Both registered a persistent periodic job. In a separate [cold restart test](docs/hosted.md), the first emulator had a pending one-time job and no Agent process before connectivity returned. The server received the updated revision and the job cleared before instrumentation reopened the app. The saved policy denied SMS and parent mode stayed off. A repeat restored the default network during forced deep idle and verified receipt after wake. Background timing under prolonged idle, real cellular handoff and physical enforcement remain open.

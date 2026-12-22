@@ -573,9 +573,10 @@ class Household:
             if STUDIO_RIGHTS.issubset(rights):
                 from . import studio
                 assignments=s.get("studio",{}).get("assignments",{})
+                observed_at=int(time.time())
                 reports={device:d["studioStatus"] for device,d in s["devices"].items()
                          if d["confirmed"] and not d.get("rollbackDetected") and d["child"] in assignments
-                         and d.get("studioStatus",{}).get("revision")==s["revision"]}
+                         and studio.recent_report(d,observed_at).get("revision")==s["revision"]}
                 response.update(studio=s.get("studio") or studio.defaults(), catalog=studio.CATALOG,
                                 controls=list(studio.CONTROLS), groups=directory.book(s)["groups"],
                                 studioReports=reports)
@@ -858,7 +859,7 @@ class Household:
         s["events"].append({"at":now,"actor":user,"operation":op})
         return {"ok":True}
 
-    def phone(self,device,key,body,*,parent_group=True):
+    def phone(self,device,key,body,*,parent_group=True,report_at=None):
         s=self.state
         now=int(time.time())
         require(re.fullmatch("[a-f0-9]{32}",device) and re.fullmatch("[a-f0-9]{64}",key))
@@ -943,7 +944,7 @@ class Household:
             from . import studio
             plan=studio.compile_child(s,d["child"],parent_group=parent_group)
             out["studio"]=plan
-            studio.accept_status(plan,d,body.get("studioStatus"),s["revision"])
+            studio.accept_status(plan,d,body.get("studioStatus"),s["revision"],now if report_at is None else report_at)
         if body.get("addressBook") is True:
             out["addressBook"]=directory.sync(s,d["child"],body)
         s["requests"]={k:v for k,v in s["requests"].items() if v["until"]>now}

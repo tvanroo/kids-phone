@@ -46,6 +46,7 @@ async def async_setup_entry(hass, entry):
         return digest(json.dumps(scope,separators=(",",":")))
 
     def report_stamp(user, rights, state, snapshot=None):
+        from .studio import recent_report
         # Bind only the agent observations this user can read. Never include
         # Companion data, requests, grant IDs or enrollment credentials.
         now = int(time.time())
@@ -63,7 +64,7 @@ async def async_setup_entry(hass, entry):
                 status["apps"] = app_report(raw, policy)
             if (STUDIO_RIGHTS.issubset(rights) and not record.get("rollbackDetected")
                     and record["child"] in state.get("studio",{}).get("assignments",{})
-                    and record.get("studioStatus",{}).get("revision")==state["revision"]):
+                    and recent_report(record,now).get("revision")==state["revision"]):
                 status["studioStatus"]=record["studioStatus"]
             scope.append([device, last, health, status, record.get("rollbackDetected") is True])
         return digest(json.dumps(scope, sort_keys=True, separators=(",",":")))

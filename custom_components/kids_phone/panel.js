@@ -3422,7 +3422,23 @@ function phonePolicies(root,s,el,field,validPackage,send,initial,child){
             if(recent && Object.keys(report.apps||{}).length){
               const details=el(card,"details");el(details,"summary","App status");
               const status={installed:"Installed",missing:"Needs installation",requested:"Install requested",available:"Available",paused:"Outside current list",locationGranted:"Location granted",locationLimited:"Foreground location only",locationDenied:"Location off"};
-              for(const [pkg,value] of Object.entries(report.apps))el(details,"p",(s.catalog[pkg]||pkg)+" · "+(status[value]||"Unknown"));
+              const checks={
+                both:"Uninstall and force stop blocked",
+                removalBlocked:"Uninstall blocked",
+                controlOnly:"Uninstall still allowed",
+                controlMissing:"Force stop still allowed",
+                removalOpen:"Uninstall still allowed",
+                suspended:"Suspended by Android",
+                notSuspended:"Android has not suspended this app",
+                parent:"Parent mode active",
+                limited:"Managed kiosk needed for app protection",
+                unknown:"Could not check app protection"
+              };
+              for(const [pkg,value] of Object.entries(report.apps)){
+                const code=report.checks?.[pkg];
+                el(details,"p",[(s.catalog[pkg]||pkg),status[value]||"Unknown",checks[code]].filter(Boolean).join(" · "));
+                if(["controlOnly","controlMissing","removalOpen","notSuspended","unknown"].includes(code))details.open=true;
+              }
             }
           }
         }

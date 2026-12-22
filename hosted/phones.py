@@ -6,6 +6,7 @@ import re
 import sqlite3
 
 from custom_components.kids_phone.policy import Household, digest, require
+from custom_components.kids_phone.studio import recent_report
 
 
 def routes(con):
@@ -65,7 +66,7 @@ def sync(db, device, proof, body, now):
                     and not record.get("rollbackDetected")
                     and secrets.compare_digest(digest(proof),record["keyHash"]))
             return {"changed":body["contactWait"] != stamp()}
-        reply = engine.phone(device, proof, body, parent_group=False)
+        reply = engine.phone(device, proof, body, parent_group=False, report_at=now)
         if "policy" in reply and "studio" in state["home"]:
             from .studio import assigned_apps
             plan=reply.get("studio")
@@ -147,7 +148,7 @@ def summary(home, now):
         if record["confirmed"]:
             result[device]["network"]=network_status(home,record,now)
         if record["confirmed"] and record["child"] in home.get("studio",{}).get("assignments",{}):
-            studio=record.get("studioStatus",{})
+            studio=recent_report(record,now)
             if studio.get("revision")==home["revision"]:
                 result[device]["studioStatus"]=studio
             else:

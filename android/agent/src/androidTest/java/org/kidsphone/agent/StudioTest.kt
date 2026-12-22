@@ -83,16 +83,30 @@ class StudioTest {
         check(pkg !in old && !dpm.isUninstallBlocked(admin,pkg))
         val policy=JSONObject().put("backgroundApps",org.json.JSONArray(listOf(pkg)))
         try {
+            fun observation(background:Boolean)=AppChecks(c).observe(pkg,false,background)
+            check(observation(true)=="limited")
+            check(c.prefs().edit().putBoolean("managedKiosk",true).commit())
+            check(observation(true)=="removalOpen")
             c.protectRequired(policy)
+            check(observation(true)=="both")
+            dpm.setUninstallBlocked(admin,pkg,false)
+            check(observation(true)=="controlOnly")
+            c.protectRequired(policy)
+            check(observation(true)=="both")
             check(dpm.isUninstallBlocked(admin,pkg))
             check(pkg in dpm.getUserControlDisabledPackages(admin))
             c.protectRequired(JSONObject().put("requiredApps",org.json.JSONArray(listOf(pkg))).put("backgroundApps",org.json.JSONArray()))
             check(dpm.isUninstallBlocked(admin,pkg))
             check(pkg !in dpm.getUserControlDisabledPackages(admin))
+            check(observation(true)=="controlMissing")
+            check(observation(false)=="removalBlocked")
             c.protectRequired(null)
             check(!dpm.isUninstallBlocked(admin,pkg))
             check(dpm.getUserControlDisabledPackages(admin).toSet()==old)
-        } finally { c.protectRequired(null) }
+        } finally {
+            c.protectRequired(null)
+            check(c.prefs().edit().remove("managedKiosk").commit())
+        }
     }
 
     @Test fun wakeupAcrossClockChanges(){

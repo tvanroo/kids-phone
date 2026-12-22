@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Show Android suspension, uninstall and force-stop checks for assigned apps. Retire app reports after 15 minutes even if other check-ins continue.
 * Queue a network recovery job so Android can restart a paired Agent after process eviction during an outage.
 * Recheck the saved policy automatically when Android reconnects, retry delayed management routes and report newly applied revisions. Keep the existing background job when reopening the Agent.
 * Start fresh child SMS history after Everyday Messages goes Off and back on, even if a phone misses both edits.

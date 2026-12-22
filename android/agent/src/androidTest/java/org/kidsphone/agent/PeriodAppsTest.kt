@@ -86,6 +86,15 @@ class PeriodAppsTest {
             }
             apply(null,list)
             check(allowed() && !paused())
+            val pausedPlan=school().apply {
+                getJSONObject("rows").getJSONObject("everyday").put("optional","reader")
+                getJSONObject("rows").getJSONObject("school").put("optional","none")
+                getJSONObject("policies").getJSONObject("optional")
+                    .put("reader",JSONArray().put(app)).put("none",JSONArray())
+            }
+            apply(null,pausedPlan)
+            check(!allowed() && paused())
+            check(c.studioReport()!!.getJSONObject("checks").getString(app)=="suspended")
             apply(null)
             check(!allowed() && paused() && !prepared()) { "Removed app must remain suspended" }
             c.session(1)

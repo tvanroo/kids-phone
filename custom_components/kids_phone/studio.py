@@ -189,7 +189,14 @@ def assigned_apps(policies):
     return {pkg for kind in APPS for packages in policies[kind].values() for pkg in packages}
 
 
-def accept_status(plan, record, status, revision):
+def recent_report(record, now):
+    # Other messages can refresh the device heartbeat without an app observation.
+    if 0 <= now - record.get("studioObserved", -900) < 900:
+        return record.get("studioStatus", {})
+    return {}
+
+
+def accept_status(plan, record, status, revision, now):
     """Store only current, assigned app reports. Treat phone assertions as advisory."""
     if not plan or not isinstance(status,dict) or type(status.get("revision")) is not int or status["revision"]!=revision:
         return
@@ -204,3 +211,26 @@ def accept_status(plan, record, status, revision):
         apps={k:v for k,v in apps.items() if k in allowed and
               (v in ("installed","paused","missing","requested","available") or
                (k in background and v in ("locationDenied","locationLimited","locationGranted")))})
+    record["studioObserved"]=now
+    checks=status.get("checks")
+    if not isinstance(checks,dict) or len(checks)>40:
+        return
+    required={pkg for packages in plan["policies"]["required"].values() for pkg in packages}
+    observed={}
+    for pkg,value in record["studioStatus"]["apps"].items():
+        if value not in ("installed","paused","locationDenied","locationLimited","locationGranted"):
+            continue
+        codes={"limited","parent","unknown","suspended"}
+        if value=="paused":
+            codes.add("notSuspended")
+        elif pkg in required or pkg in background:
+            codes.update(("removalBlocked","removalOpen"))
+            if pkg in background:
+                codes.update(("both","controlOnly","controlMissing"))
+        else:
+            continue
+        code=checks.get(pkg)
+        if isinstance(code,str) and code in codes:
+            observed[pkg]=code
+    if observed:
+        record["studioStatus"]["checks"]=observed

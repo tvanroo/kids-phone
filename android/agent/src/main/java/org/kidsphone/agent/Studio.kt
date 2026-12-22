@@ -125,6 +125,33 @@ private fun Context.backgroundStatus(pkg:String):String = runCatching {
     locationStatus(names.toSet(),granted)
 }.getOrDefault("installed")
 
+/** Read Android's current restrictions independently of the requested policy and local journal. */
+internal class AppChecks(private val c:Context){
+    private val admin=android.content.ComponentName(c,Admin::class.java)
+    private val dpm=c.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+    private val controls by lazy { dpm.getUserControlDisabledPackages(admin).toSet() }
+
+    fun observe(pkg:String,outside:Boolean,background:Boolean):String = runCatching {
+        when {
+            c.packageManager.isPackageSuspended(pkg) -> "suspended"
+            c.active() -> "parent"
+            !c.owner() || !c.prefs().getBoolean("managedKiosk",false) -> "limited"
+            outside -> "notSuspended"
+            else -> {
+                val removal=dpm.isUninstallBlocked(admin,pkg)
+                val control=background && pkg in controls
+                when {
+                    removal && control -> "both"
+                    control -> "controlOnly"
+                    removal && background -> "controlMissing"
+                    removal -> "removalBlocked"
+                    else -> "removalOpen"
+                }
+            }
+        }
+    }.getOrDefault("unknown")
+}
+
 internal fun Context.studioReport():JSONObject? {
     if(!prefs().contains("studio"))return null
     val resolved=policy()
@@ -135,6 +162,9 @@ internal fun Context.studioReport():JSONObject? {
     val current=packages.values()
     val previous=pending.toSet()
     val background=resolved.optJSONArray("backgroundApps")?.values().orEmpty()
+    val required=resolved.optJSONArray("requiredApps")?.values().orEmpty()
+    val observations=JSONObject()
+    val checks=AppChecks(this)
     pending.retainAll(current)
     for(pkg in current.sorted()){
         val installed=try { packageManager.getApplicationInfo(pkg,0).enabled }
@@ -149,11 +179,17 @@ internal fun Context.studioReport():JSONObject? {
             optional -> "available"
             else -> "missing"
         }
-        if(report.length()<40 && report.toString().length<5000)report.put(pkg,result)
+        if(report.length()<40 && report.toString().length<5000){
+            report.put(pkg,result)
+            if(installed && (pkg in background || pkg in required || result=="paused")){
+                observations.put(pkg,checks.observe(pkg,result=="paused",pkg in background))
+            }
+        }
     }
     if(previous!=pending)prefs().edit().putStringSet("requestedPackages",pending).apply()
     return JSONObject().put("revision",resolved.getLong("revision"))
         .put("period",resolved.getString("currentPeriod")).put("apps",report)
+        .apply { if(observations.length()>0)put("checks",observations) }
 }
 
 /** Only manage restrictions added by this Agent while managed kids mode is active. */

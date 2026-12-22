@@ -349,12 +349,29 @@ function familyControls(s,kids){
       if(d.studioStatus){
         const report=append(card,"details","");
         append(report,"summary","Last phone report · "+d.studioStatus.period);
+        const checks={
+          both:"Uninstall and force stop blocked",
+          removalBlocked:"Uninstall blocked",
+          controlOnly:"Uninstall still allowed",
+          controlMissing:"Force stop still allowed",
+          removalOpen:"Uninstall still allowed",
+          suspended:"Suspended by Android",
+          notSuspended:"Android has not suspended this app",
+          parent:"Parent mode active",
+          limited:"Managed kiosk needed for app protection",
+          unknown:"Could not check app protection"
+        };
         for(const [pkg,status] of Object.entries(d.studioStatus.apps)){
           const text={installed:"Installed",available:"Available to add",missing:"Needs installation",requested:"Child requested installation",paused:"Outside current list",
             locationDenied:"Installed · Location off. Review location permission on the phone in parent mode.",
             locationLimited:"Installed · Location only while open. Review background location in parent mode.",
             locationGranted:"Installed · Location permission granted"}[status];
-          append(report,"p",(s.catalog[pkg]||pkg)+" · "+text);
+          const code=d.studioStatus.checks?.[pkg];
+          const line=append(report,"p",[(s.catalog[pkg]||pkg),text,checks[code]].filter(Boolean).join(" · "));
+          if(["controlOnly","controlMissing","removalOpen","notSuspended","unknown"].includes(code)){
+            line.className="warning";
+            report.open=true;
+          }
           if(status==="requested"||status==="missing"){
             report.open=true;
             append(report,"p","Open parent mode on the phone, select the Google Play listing and verify the publisher before installing. Sync to check installation.");

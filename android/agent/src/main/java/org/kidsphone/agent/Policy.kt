@@ -430,6 +430,10 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
         else message.put("accountCommand",accountCommand)
     }
     message.put("status",report)
+    // Optional observations must never crowd a sync out of the transport budget.
+    message.optJSONObject("studioStatus")?.let {
+        if(it.has("checks") && message.toString().toByteArray().size>16384)it.remove("checks")
+    }
     if(hosts.length()==0)return "Unavailable · keeping saved policy"
     if((pref.contains("repairProof") || pref.contains("repairFallback")) && !resumeRepair(id,hosts))
         return "Repair pending. Ask the owner to check Home Assistant. Saved restrictions remain."

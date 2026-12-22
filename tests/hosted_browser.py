@@ -146,12 +146,20 @@ def run(browser, server, width):
             return dispatch(server.db,cookie,dict(op=op,**fields),server.clock(),["https://example.org"])[0]
         current=owner("read")
         binding=dict(period=current["plan"]["id"],revision=current["revision"])
+        owner("assign",child="Demo",rows={"everyday":{"background":"1"}},**binding)
+        binding["revision"]=owner("read")["revision"]
         device,proof=secrets.token_hex(16),secrets.token_hex(32)
         with patch("segno.make") as encoder:
             owner("pair",child="Demo",**binding)
             ticket=json.loads(encoder.call_args.args[0])["ticket"]
         confirmation=sync(server.db,device,proof,{"ticket":ticket},server.clock())["confirmation"]
         owner("confirm",device=device,confirmation=confirmation,**binding)
+        companion="io.homeassistant.companion.android"
+        sync(server.db,device,proof,dict(studioStatus=dict(period="Everyday",revision=owner("read")["revision"],
+             apps={companion:"installed"},checks={companion:"controlMissing"})),server.clock())
+        page.locator("#refresh").click()
+        expect(page.get_by_text("Home Assistant · Installed · Force stop still allowed",exact=True)).to_be_visible()
+        fits()
         entry=dict(name="Friend",number="+1"+"2025550111")
         sync(server.db,device,proof,dict(addressBook=True,suggestContact=entry),server.clock())
         page.get_by_text("Choose groups for Demo",exact=False).click(timeout=12000)

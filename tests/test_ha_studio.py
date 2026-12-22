@@ -105,3 +105,29 @@ def test_builtin_audiences_do_not_mix_group_and_account_authority(home):
     home.state["directory"]["entries"][0]["memberships"]["First"]=["family"]
     assert sync(home)["studio"]["tags"][number]==[]
     assert number not in (sync(home,"Second").get("studio") or {}).get("tags",{})
+
+
+def test_android_observations_expire_independently_of_heartbeat(home, monkeypatch):
+    write(home, "assign", child="First", rows={"everyday":dict(required="1",background="1",optional="1")})
+    revision = home.state["revision"]
+    device, _ = home.credentials["First"]
+    companion = "io.homeassistant.companion.android"
+    classroom = "com.google.android.apps.classroom"
+    music = "com.apple.android.music"
+    apps = {companion:"locationGranted", classroom:"installed", music:"paused"}
+
+    def report(checks):
+        sync(home, studioStatus=dict(revision=revision, period="Everyday", apps=apps, checks=checks))
+        return home.admin("parent", "read", {})["studioReports"][device].get("checks", {})
+
+    checks = {companion:"controlMissing", classroom:"removalBlocked", music:"notSuspended"}
+    assert report({**checks, "org.example.other":"both"}) == checks
+    assert report({companion:[], classroom:"both", music:"controlOnly"}) == {}
+    assert report({str(n):"both" for n in range(41)}) == {}
+    assert report(checks) == checks
+    observed = home.state["devices"][device]["studioObserved"]
+    monkeypatch.setattr("time.time", lambda: observed+900)
+    sync(home)
+    assert home.state["devices"][device]["last"] == observed+900
+    assert not home.admin("parent", "read", {})["studioReports"]
+    assert report(checks) == checks
