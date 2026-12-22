@@ -33,6 +33,7 @@ class PinRestartTest {
         }
         val parent=fixture("parent")
         val denied=fixture("denied")
+        val texting=fixture("texting")
         val session=parent.prefs()
         val retry=denied.prefs()
         val boot=parent.boot()
@@ -40,6 +41,12 @@ class PinRestartTest {
         when(phase) {
             "arm" -> {
                 check(session.all.isEmpty() && retry.all.isEmpty())
+                val server=System.currentTimeMillis()/1000
+                val plan=JSONObject().put("override",JSONObject().put("index",0).put("until",server+600))
+                val policyWithTimer=JSONObject().put("textPlan",plan)
+                val edit=texting.prefs().edit().putString("policy",policyWithTimer.toString())
+                texting.stageTextTimer(edit,policyWithTimer,JSONObject().put("serverTime",server),SystemClock.elapsedRealtime())
+                check(edit.commit())
                 val code=newCode()
                 parent.verifyPin(code,code)
                 check(session.contains("verifier") && !parent.active())
@@ -78,6 +85,7 @@ class PinRestartTest {
                         check(dpm.setTime(component,expected()+offset))
                         check(kotlin.math.abs(System.currentTimeMillis()-expected()-offset)<5000)
                         check(parent.active() && denied.verifyPin(newCode(),"")=="Try again later")
+                        check(texting.overrideState(texting.policy().getJSONObject("textPlan"))==OverrideState.MANUAL)
                         val elapsed=(SystemClock.elapsedRealtime()-start)/1000
                         check(kotlin.math.abs(before-denied.pinRetrySeconds()-elapsed)<=2)
                     }
@@ -98,6 +106,8 @@ class PinRestartTest {
             }
             else -> error("Unknown phase")
         }
+        val expectedState=if(phase=="reboot")OverrideState.UNCERTAIN else OverrideState.MANUAL
+        check(texting.overrideState(texting.policy().getJSONObject("textPlan"))==expectedState)
         check(session.getInt("minutes",0)==7 && parent.policy().getInt("offlineMinutes")==7)
         check(parent.active()==(phase!="reboot"))
         check(retry.getInt("fails",0)==10)

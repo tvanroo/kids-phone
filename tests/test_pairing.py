@@ -297,6 +297,25 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
         for child,port in (("A",a),("B",b)):
             confirmation=await adb(port,"exec-out","run-as","org.kidsphone.agent","cat","files/fixture-confirm")
             await admin("confirm", device=devices[child], confirmation=confirmation.decode())
+        if os.getenv("KIDS_PHONE_TEXT_OVERRIDE_TEST")=="1":
+            empty={"numbers":[],"groups":[]}
+            for child,port in (("A",a),("B",b)):
+                day=int((await adb(port,"shell","date","+%u")).strip())
+                def rule(name,days,allow):
+                    return dict(name=name,days=days,start="",end="",zone="",
+                                send="all" if allow else empty,receive=empty if allow else "all")
+                await admin("text_plan",child=child,expectedRevision=(await admin("read"))["revision"],
+                            rules=[rule("Temporary",str((day+2)%7+1),child=="A"),
+                                   rule("Everyday","daily",child=="B")])
+            for child in ("A","B"):
+                await admin("text_plan",child=child,minutes=1,index=0,
+                            expectedRevision=(await admin("read"))["revision"])
+            await asyncio.gather(step(a,"manualText",sending=True),step(b,"manualText",sending=False))
+            for port in (a,b):
+                for local in ("tcp:18463","tcp:18464"):
+                    await disconnect(port,local)
+            await asyncio.gather(step(a,"offlineText",sending=True),step(b,"offlineText",sending=False))
+            return
         if os.getenv("KIDS_PHONE_STUDIO_TEST")=="1":
             async def configure(**changes):
                 await admin("studio",expectedRevision=(await admin("read"))["revision"],**changes)

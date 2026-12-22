@@ -2,6 +2,12 @@
 
 This is experimental software. Use disposable emulators and synthetic households. Keep all test services isolated. Never expose the development endpoint to the internet or depend on this build for child safety, emergency access or data retention.
 
+## Temporary texting overrides
+
+The Agent saves the server expiry, rule index, boot identity and elapsed-time bounds with the policy. It counts request transit and whole-second rounding in those bounds. Repeated replies for the same override cannot move the deadline later during a boot. When the phone cannot establish which rule applies, it intersects their send and receive audiences separately. A successful sync can establish fresh timing after a restart. An already expired override confirmed by the service stays expired.
+
+The schedule itself still follows the device's local date and zone. Verify automatic time before handoff. The kiosk requests Android's date and time restriction. An ordinary installation cannot prevent a user from editing the clock.
+
 ## Hosted family backup import
 
 Use a trusted HTTPS connection. Home Assistant receives the file and passphrase for review and again for confirmation. Keep request bodies out of proxy and debug logs. Only the active owner of a newly claimed, unchanged household can import. The integration validates the decrypted settings in memory and checks eligibility again inside the storage transaction. The imported household has fresh contact approval periods and no phone registrations. Imported hosted memberships cannot automatically convey the built-in parent role. Review contact access before pairing.

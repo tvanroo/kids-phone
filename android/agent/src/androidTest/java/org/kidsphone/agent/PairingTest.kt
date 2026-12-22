@@ -1044,6 +1044,33 @@ class PairingTest {
                     check(policy.getString("texting")=="receive")
                     check(policy.getString("currentPeriod")=="Everyday")
                 }
+                "manualText","offlineText" -> {
+                    val online=op=="manualText"
+                    check(c.sync().startsWith(if(online)"Received policy" else "Unavailable"))
+                    val p=c.policy()
+                    val plan=p.getJSONObject("textPlan")
+                    val original=plan.toString()
+                    val sending=fixture.getBoolean("sending")
+                    fun verify(temporary:Boolean){
+                        val access=c.textAccess(p)
+                        check(access.getString("name")==if(temporary)"Temporary" else "Everyday")
+                        val send=if(sending==temporary)1 else 0
+                        check(access.getJSONObject("send").length()==send)
+                        check(access.getJSONObject("receive").length()==1-send)
+                        check(!c.active() && plan.toString()==original)
+                    }
+                    verify(true)
+                    if(!online){
+                        val until=android.os.SystemClock.elapsedRealtime()+65000
+                        while(c.overrideState(plan)!=OverrideState.SCHEDULED){
+                            check(android.os.SystemClock.elapsedRealtime()<until)
+                            val access=c.textAccess(p)
+                            check(access.getJSONObject("send").length()+access.getJSONObject("receive").length()<=1)
+                            Thread.sleep(150)
+                        }
+                        verify(false)
+                    }
+                }
                 "studioSibling" -> {
                     check(c.sync().startsWith("Received policy"))
                     check(!prefs.contains("studio") && !c.policy().has("currentPeriod"))

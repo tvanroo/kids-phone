@@ -31,8 +31,62 @@ class TextPlanTest {
         assertEquals(setOf("a"),access.getJSONObject("receive").keys().asSequence().toSet())
         assertEquals("Quiet",resolveText(plan,morning){false}.getString("name"))
         plan.put("override",JSONObject().put("index",2).put("until",morning.toEpochSecond()+60))
-        assertEquals("Everyday",resolveText(plan,morning){true}.getString("name"))
-        assertEquals("School",resolveText(plan,morning.plusMinutes(1)){true}.getString("name"))
+        val original=plan.toString()
+        val uncertain=resolveText(plan,morning){true}
+        assertEquals(setOf("b","c"),uncertain.getJSONObject("send").keys().asSequence().toSet())
+        assertEquals(setOf("a"),uncertain.getJSONObject("receive").keys().asSequence().toSet())
+        assertEquals(original,plan.toString())
+        assertEquals("Everyday",resolveText(plan,morning,state=OverrideState.MANUAL){true}.getString("name"))
+        assertEquals("School",resolveText(plan,morning.plusMinutes(1),state=OverrideState.SCHEDULED){true}.getString("name"))
+    }
+
+    @Test fun timedOverrideUsesServerSecondsAndIntersectsWhenUncertain(){
+        val target=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val c=object:android.content.ContextWrapper(target){
+            override fun getSharedPreferences(name:String,mode:Int)=target.getSharedPreferences("timer-test-"+name,mode)
+        }
+        val policy=JSONObject("""{"schema":1,"revision":1,"numbers":[],"texting":"approved",
+            "textPlan":{"periods":{"a":11,"b":12},"members":{},"override":{"until":1060,"index":0},
+            "rules":[{"name":"Manual","days":"daily","zone":"unused","start":"","end":"",
+                "send":"all","receive":{"numbers":["b"],"groups":[]}},
+                {"name":"Everyday","days":"daily","zone":"","start":"","end":"",
+                "send":{"numbers":["a"],"groups":[]},"receive":"all"}]}}""")
+        fun access(send:Int,receive:Int){
+            val result=c.textAccess(c.policy())
+            assertEquals(send,result.getJSONObject("send").length())
+            assertEquals(receive,result.getJSONObject("receive").length())
+            assertEquals(11L,result.getJSONObject("send").getLong("a"))
+            assertEquals(12L,result.getJSONObject("receive").getLong("b"))
+        }
+        fun sync(now:Long)=c.applyPolicy(policy,response=JSONObject().put("serverTime",now))
+        check(c.prefs().edit().clear().commit())
+        try {
+            c.applyPolicy(policy)
+            access(1,1)
+            val cached=c.policy()
+            val original=cached.toString()
+            c.textAccess(cached)
+            assertEquals(original,cached.toString())
+            sync(1000)
+            access(2,1)
+            val timer="textOverrideTimer"
+            fun record()=JSONObject(c.prefs().getString(timer,null)!!)
+            val deadline=record().getLong("late")
+            sync(990)
+            assertEquals(deadline,record().getLong("late"))
+            sync(1059)
+            access(1,1)
+            Thread.sleep(1100)
+            access(1,2)
+            sync(1000)
+            access(1,2)
+            sync(1060)
+            access(1,2)
+            policy.put("revision",2).getJSONObject("textPlan").remove("override")
+            sync(1061)
+            check(!c.prefs().contains(timer))
+            access(1,2)
+        } finally { check(c.prefs().edit().clear().commit()) }
     }
 
     @Test fun sharedContactsNarrowBothDirectionsWithoutChangingTheStoredPlan(){

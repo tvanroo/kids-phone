@@ -2,6 +2,7 @@
 
 ## Unreleased · development preview
 
+* Use server time and Android elapsed time for temporary texting overrides. Limit access to permissions shared by both rules when expiry is uncertain.
 * Send an updated phone report after the managed kiosk changes periods or returns to kids mode, even when the policy revision stays the same.
 * Show Android suspension, uninstall and force-stop checks for assigned apps. Retire app reports after 15 minutes even if other check-ins continue.
 * Queue a network recovery job so Android can restart a paired Agent after process eviction during an outage.

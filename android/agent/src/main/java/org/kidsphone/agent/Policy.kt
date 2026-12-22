@@ -268,6 +268,7 @@ private fun Context.receiveCapabilityChange(old:JSONObject, next:JSONObject):Boo
     }
     if(!p.textingMode().send)edit.remove("contactState")
     if(response!=null) stageTime(edit,p,response,started)
+    stageTextTimer(edit,p,response,started)
     commitWithPause(edit,p,response,started)
     KioskSupervisor(this).reconcile()
 }

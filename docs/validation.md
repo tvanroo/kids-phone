@@ -542,6 +542,10 @@ adb -s "$EMULATOR" shell am instrument -w -e textingPhase "$PHASE" \
 
 All three stages passed on Android 12. The agent accepted the newly supported recipient list at the same revision, rejected unrelated changes and withheld periods immediately on launcher rollback, before the next policy exchange. This checks launcher replacement with a current agent only.
 
+Run `KIDS_PHONE_PAIR_TEST=1 KIDS_PHONE_TEXT_OVERRIDE_TEST=1 python -m pytest -q tests/test_pairing.py` on two fresh ordinary KidsPair emulators with the debug Agent, Launcher and Agent test APK installed. The isolated service assigns a one-minute send-only override to one phone and a receive-only override to its sibling. Both routes are withdrawn. Each phone must revert to the opposite scheduled direction without ever permitting both. No SMS is sent.
+
+Run `TextPlanTest` for delayed replies, missing timing data and repeated delivery. The disposable owner `check_pin_restart.py --port 5586 --clock` exercise also checks the saved override through process restart, both clock shifts and reboot.
+
 Add `KIDS_PHONE_TEXTING_TEST=1` to the two-phone pairing rehearsal. Check that one child can follow Receive only while the other keeps two-way texting. Remove the override during Off, skip that exchange on the second phone and verify both receive fresh access on reconnect. This simulates missing policy exchanges without interrupting the network.
 
 On Android 12 and 16 the two-phone run passed with one Device Owner and one ordinary installation against isolated Home Assistant. The second device skipped the Off revision and received a different approval period. Both runs also included installation of a synthetic fixture, credential repair, application guards, music policy and encrypted Core backup recovery. On Android 16 the clean packages also passed the separate VPN outage probe for ordinary and management traffic over TCP and UDP.

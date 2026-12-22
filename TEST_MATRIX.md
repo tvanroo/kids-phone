@@ -36,6 +36,10 @@ Observed on two disposable ordinary Android emulators paired to separate local h
 
 Observed in isolated packaged Home Assistant. The synthetic migration replay rebuilt a custom group, membership, Contacts policy and scheduled override with new local identifiers, preserving the everyday selection and receive-only override. This exercise used unchanged default policies.
 
+## Temporary texting overrides
+
+Two API 36 emulators paired to isolated Home Assistant received opposite one-minute overrides. Both management routes were removed. The phones resumed their respective scheduled directions without exposing both during the sampled transition. The four Agent texting plan tests passed on both emulators, including repeat delivery and checks that resolving an uncertain override leaves the plan unchanged. A separate Device Owner emulator preserved its timer across process restart and one-hour clock changes in both directions, then detected uncertain timing after reboot. The exercise checks permissions without carrier SMS. See [the rehearsal](docs/validation.md) and [parent guidance](docs/family-contacts.md#texting-policies).
+
 ## Shared Contacts with directional texting rules
 
 On an ordinary API 36 emulator, the original Agent and Launcher both failed tests for an excluded recipient. With the fix, the Agent preserved the original grant epochs and the Launcher rejected the old draft snapshot. The [SMS rehearsal](docs/family-contacts.md#isolated-checks) checked sending to Parents and receiving from Friends through the real provider. With Parents selected, Android retained an incoming synthetic text from a friend. After switching to Friends, only the new text appeared and the former recipient could no longer be selected or authorized. Restoring the base list restored its permissions. No carrier message was sent.
