@@ -3,6 +3,9 @@ package org.kidsphone.agent
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.VpnService
 import android.os.UserManager
 import org.json.JSONObject
 
@@ -25,7 +28,7 @@ class NetworkPolicy(private val context: Context) {
             if(saved)status.put("networkSetupMatches",setupIntact()) else status.remove("networkSetupMatches")
             status.put("vpnConfigured",manager.getAlwaysOnVpnPackage(admin)!=null)
             status.put("dns", dnsMatches(desired.optString("dns")))
-            status.put("vpn", vpn.isNotEmpty() && vpnMatches(vpn))
+            status.put("vpn", vpn.isNotEmpty() && vpnMatches(vpn) && providerAvailable(vpn))
         }
     }
 
@@ -38,13 +41,30 @@ class NetworkPolicy(private val context: Context) {
         val host=change.getString("dns")
         val vpn=change.getString("vpn")
         host==desired.getString("dns") && vpn==desired.optString("vpn") &&
-            dnsMatches(host) && (if(vpn.isEmpty())manager.getAlwaysOnVpnPackage(admin)==null else vpnMatches(vpn))
+            dnsMatches(host) && (if(vpn.isEmpty())manager.getAlwaysOnVpnPackage(admin)==null else vpnMatches(vpn) && providerAvailable(vpn))
     }.getOrDefault(false)
 
     private fun dnsMatches(host:String) =
         host.isNotEmpty() && manager.getGlobalPrivateDnsMode(admin) == DevicePolicyManager.PRIVATE_DNS_MODE_PROVIDER_HOSTNAME &&
             manager.getGlobalPrivateDnsHost(admin) == host &&
             restrictions.all { manager.getUserRestrictions(admin).getBoolean(it) }
+
+    // A saved Android assignment can outlive the service it names. Check
+    // availability separately so a broken provider never prevents rollback.
+    @Suppress("DEPRECATION")
+    private fun providerAvailable(pkg:String):Boolean = runCatching {
+        val pm=context.packageManager
+        val app=pm.getApplicationInfo(pkg,0)
+        if(!app.enabled || pm.isPackageSuspended(pkg))return false
+        val services=pm.queryIntentServices(Intent(VpnService.SERVICE_INTERFACE).setPackage(pkg),
+            PackageManager.GET_META_DATA or PackageManager.MATCH_DISABLED_COMPONENTS)
+            .map { it.serviceInfo }
+        services.none { it.metaData?.getBoolean(VpnService.SERVICE_META_DATA_SUPPORTS_ALWAYS_ON,true)==false } &&
+            pm.queryIntentServices(Intent(VpnService.SERVICE_INTERFACE).setPackage(pkg),0).any {
+                it.serviceInfo.packageName==pkg && it.serviceInfo.exported &&
+                    it.serviceInfo.permission==android.Manifest.permission.BIND_VPN_SERVICE
+            }
+    }.getOrDefault(false)
 
     @Suppress("DEPRECATION")
     private fun vpnMatches(pkg:String) =
@@ -61,7 +81,8 @@ class NetworkPolicy(private val context: Context) {
         require(host.length <= 253 && host.matches(Regex("""([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,63}""")))
         if (vpn.isNotEmpty()) {
             require(vpn != context.packageName && vpn != "org.kidsphone.launcher")
-            check(context.packageManager.getApplicationInfo(vpn,0).enabled)
+            if(!providerAvailable(vpn))
+                return "VPN unavailable. Install or enable the selected always-on VPN app before applying network settings."
         }
         if (manager.getGlobalPrivateDnsMode(admin) != DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC ||
             manager.getAlwaysOnVpnPackage(admin) != null ||
@@ -82,7 +103,8 @@ class NetworkPolicy(private val context: Context) {
                 for (rule in restrictions) manager.addUserRestriction(admin,rule)
                 check(dnsMatches(host))
             }
-            "Network settings verified on Android. Test connectivity separately."
+            if(setupIntact()) "Network settings verified on Android. Test connectivity separately."
+            else "Network settings changed during setup. Check the VPN app and restore network settings before retrying."
         } catch (failure: Exception) {
             if (runCatching { restore(session) }.getOrDefault(false)) "Network setup failed. Previous settings restored."
             else "Network setup incomplete. Use Restore network settings."

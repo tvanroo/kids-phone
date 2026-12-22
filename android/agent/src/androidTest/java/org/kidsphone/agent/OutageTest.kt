@@ -53,16 +53,17 @@ class OutageTest {
         }
     }
 
-    private fun reconnect(c:Context,network:NetworkPolicy) {
+    private fun reconnect(c:Context,network:NetworkPolicy,managed:Boolean) {
         val component=ComponentName("org.kidsphone.agent.test","org.kidsphone.agent.TestTunnel\$Control")
         bound(c,component) { remote ->
-            fun change(up:Boolean) {
+            fun change(up:Boolean,availability:Boolean=false) {
                 val data=Parcel.obtain()
                 val reply=Parcel.obtain()
                 try {
                     data.writeInterfaceToken(component.className)
                     data.writeBoolean(up)
-                    check(remote.transact(IBinder.FIRST_CALL_TRANSACTION,data,reply,0))
+                    val command=IBinder.FIRST_CALL_TRANSACTION+(if(availability)1 else 0)
+                    check(remote.transact(command,data,reply,0))
                     reply.readException()
                 } finally { data.recycle();reply.recycle() }
             }
@@ -84,6 +85,47 @@ class OutageTest {
                     check(probe(c)==2) { "Direct host traffic escaped lockdown" }
                 }
             } finally { change(false) }
+            val kiosk=KioskSupervisor(c)
+            val dpm=c.getSystemService(DevicePolicyManager::class.java)
+            val app="org.example.kidsfixture"
+            fun available()=dpm.isLockTaskPermitted(app) && !c.packageManager.isPackageSuspended(app)
+            fun awaitCondition(seconds:Int,condition:()->Boolean) {
+                val end=android.os.SystemClock.elapsedRealtime()+seconds*1000L
+                while(!condition() && android.os.SystemClock.elapsedRealtime()<end)Thread.sleep(200)
+                check(condition())
+                check(!c.active())
+            }
+            try {
+                if(managed) {
+                    kiosk.configure(true)
+                    c.session(0)
+                    check(available())
+                }
+                change(false,availability=true)
+                val report=JSONObject()
+                network.report(report)
+                check(!network.setupIntact() && !report.getBoolean("networkSetupMatches"))
+                check(report.getBoolean("vpnConfigured") && !report.getBoolean("vpn"))
+                check(report.getBoolean("dns"))
+                check(probe(c)==2)
+                agentConnection()
+                if(managed) {
+                    // Only observe here. Calling reconcile would mask a missed timer.
+                    awaitCondition(85) { !dpm.isLockTaskPermitted(app) && c.packageManager.isPackageSuspended(app) }
+                    val dialer=c.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage
+                    check(dpm.getLockTaskPackages(ComponentName(c,Admin::class.java)).toSet()==
+                        setOf(c.packageName,"org.kidsphone.launcher",dialer))
+                    change(true,availability=true)
+                    awaitCondition(40) { network.setupIntact() && available() }
+                } else check(network.release().startsWith("Automatic DNS restored"))
+            } finally {
+                try { change(true,availability=true) } finally {
+                    if(managed) {
+                        c.session(2)
+                        if(c.prefs().getBoolean("managedKiosk",false))kiosk.configure(false)
+                    }
+                }
+            }
         }
     }
 
@@ -109,7 +151,11 @@ class OutageTest {
         check(Build.MODEL.contains("sdk"))
         val target=InstrumentationRegistry.getInstrumentation().targetContext
         check(target.owner() && !target.prefs().contains("hosts") && !target.prefs().getBoolean("managedKiosk",false))
-        val c=object:ContextWrapper(target) {
+        val phase=InstrumentationRegistry.getArguments().getString("outagePhase","single")
+        val managed=phase=="managed"
+        if(managed)check(target.prefs().all.isEmpty() &&
+            !target.packageManager.isPackageSuspended("org.example.kidsfixture"))
+        val c=if(managed)target else object:ContextWrapper(target) {
             override fun getSharedPreferences(name:String,mode:Int)=
                 target.getSharedPreferences("outage-fixture-$name",mode)
         }
@@ -119,9 +165,13 @@ class OutageTest {
         val host="family.cloudflare-dns.com"
         val vpn="org.kidsphone.agent.test"
         val p=JSONObject().put("dns",host).put("vpn",vpn)
-        check(c.prefs().edit().putString("policy",p.toString()).commit())
-        val phase=InstrumentationRegistry.getArguments().getString("outagePhase","single")
-        check(phase in setOf("single","prepare","resume","tunnel"))
+        if(managed) {
+            p.put("schema",1).put("revision",1).put("numbers",org.json.JSONArray())
+                .put("apps",JSONObject().put("org.example.kidsfixture","allow"))
+                .put("weekdayStart","00:00").put("weekendStart","00:00").put("end","23:59:59")
+            c.applyPolicy(p)
+        } else check(c.prefs().edit().putString("policy",p.toString()).commit())
+        check(phase in setOf("single","prepare","resume","tunnel","managed"))
         if(phase=="resume"){
             // Inspect traffic before reopening any parent session or applying any policy.
             check(!c.active() && network.setupIntact() && c.prefs().contains("networkChange"))
@@ -146,6 +196,16 @@ class OutageTest {
             agentConnection()
             val first=probe(c)
             check(first==1) { "Initial ordinary connection failed $first" }
+            // A non-VPN package must fail before DNS changes or a recovery journal is written.
+            val ordinary="org.kidsphone.launcher.test"
+            val otherPolicy=JSONObject(p.toString()).put("vpn",ordinary)
+            try {
+                check(c.prefs().edit().putString("policy",otherPolicy.toString()).commit())
+                check(network.apply(host,ordinary).startsWith("VPN unavailable"))
+                check(!c.prefs().contains("networkChange"))
+                check(dpm.getGlobalPrivateDnsMode(admin)==DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC)
+                check(dpm.getAlwaysOnVpnPackage(admin)==null)
+            } finally { check(c.prefs().edit().putString("policy",p.toString()).commit()) }
             val outcome=network.apply(host,vpn)
             check(outcome.startsWith("Network settings verified")) { outcome }
             val report=JSONObject()
@@ -169,7 +229,7 @@ class OutageTest {
                 agentConnection()
                 check(probe(c)==2) { "Ordinary connection not confirmed blocked" }
             }
-            if(phase=="tunnel")reconnect(c,network)
+            if(phase=="tunnel" || managed)reconnect(c,network,managed)
             keepForBoot=phase=="prepare"
         } finally {
             try {

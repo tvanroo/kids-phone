@@ -524,6 +524,8 @@ class Main:ComponentActivity(){
                         val dns=policy().optString("dns")
                         val vpn=policy().optString("vpn")
                         if(pref.contains("networkChange")){
+                            if(!NetworkPolicy(this@Main).setupIntact())
+                                Text("Network setup needs attention. Check that your VPN app is installed and enabled. Restore settings before switching providers.")
                             Button(enabled=!busy,onClick={task{NetworkPolicy(this@Main).release()}}){Text("Restore network settings")}
                         } else if(dns.isNotEmpty()){
                             Text("Strict DNS · "+dns)

@@ -1,5 +1,6 @@
 """Run only on the isolated KidsPair emulator with both instrumentation APKs."""
 import argparse
+import re
 import socketserver
 import subprocess
 import threading
@@ -35,9 +36,11 @@ def instrument(phase):
                  "org.kidsphone.agent.OutageTest", "-e", "outage", "disposable",
                  "-e", "outagePhase", phase,
                  "org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner",
-                 timeout=150)
+                 timeout=225 if phase=="managed" else 150)
     if "OK (1 test)" not in result:
-        raise SystemExit(f"Outage {phase} failed. Discard the disposable emulator.")
+        frame = re.search(r"OutageTest[.]kt:([0-9]{1,4})[)]", result)
+        location = f" at OutageTest.kt line {frame[1]}" if frame else ""
+        raise SystemExit(f"Outage {phase} failed{location}. Discard the disposable emulator.")
 
 
 def check_target():
@@ -50,7 +53,8 @@ def check_target():
         raise SystemExit("Expected no accounts")
 
 
-def main(reboot, tunnel):
+def main(reboot, tunnel, managed=False):
+    tunnel = tunnel or managed
     check_target()
     address = ("127.0.0.1", 18468)
     with Loopback(address, Marker) as server, socketserver.UDPServer(address, DatagramMarker) as udp:
@@ -77,12 +81,12 @@ def main(reboot, tunnel):
                 check_target()
                 instrument("resume")
             else:
-                instrument("tunnel" if tunnel else "single")
+                instrument("managed" if managed else "tunnel" if tunnel else "single")
         finally:
             server.shutdown()
             udp.shutdown()
         # Only Agent probes may reach the host while lockdown is active.
-        protected = 3 + int(reboot) + 3 * int(tunnel)
+        protected = 3 + int(reboot) + 4 * int(tunnel)
         if server.connections != 4 + protected:
             raise SystemExit("Unexpected connection count at the local endpoint")
         if udp.packets != [b"A", b"B"] + [b"A"] * (protected + 1) + [b"B"]:
@@ -91,6 +95,9 @@ def main(reboot, tunnel):
         print("PASS lockdown persisted across emulator restart")
     if tunnel:
         print("PASS IPv4 and IPv6 fixture tunnel connected, disconnected and reconnected")
+        print("PASS disabled VPN detected with lockdown retained")
+    if managed:
+        print("PASS managed app suspended and restored by automatic checks, dialer retained")
     print("PASS ordinary and management TCP and UDP before, during and after VPN outage")
 
 
@@ -98,8 +105,9 @@ if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",type=int,choices=(5586,5588,5590),default=5590)
     mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--managed", action="store_true", help="Test automatic suspension on a fresh owner with the fixture app")
     mode.add_argument("--tunnel", action="store_true", help="Exercise a restricted dual-stack test tunnel")
     mode.add_argument("--reboot", action="store_true", help="Reboot the disposable emulator during lockdown")
     args=parser.parse_args()
     SERIAL=f"emulator-{args.port}"
-    main(args.reboot, args.tunnel)
+    main(args.reboot, args.tunnel, args.managed)

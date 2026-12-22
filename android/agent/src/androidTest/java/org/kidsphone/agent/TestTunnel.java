@@ -87,7 +87,7 @@ public final class TestTunnel extends VpnService {
             return new Binder() {
                 @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                         throws RemoteException {
-                    if (code != FIRST_CALL_TRANSACTION || reply == null)
+                    if ((code != FIRST_CALL_TRANSACTION && code != FIRST_CALL_TRANSACTION+1) || reply == null)
                         return super.onTransact(code, data, reply, flags);
                     data.enforceInterface(Control.class.getName());
                     int uid = Binder.getCallingUid();
@@ -99,7 +99,14 @@ public final class TestTunnel extends VpnService {
                     } catch (PackageManager.NameNotFoundException e) { throw new SecurityException(); }
                     long identity = Binder.clearCallingIdentity();
                     try {
-                        service.get(5, TimeUnit.SECONDS).change(data.readBoolean());
+                        if (code == FIRST_CALL_TRANSACTION) {
+                            service.get(5, TimeUnit.SECONDS).change(data.readBoolean());
+                        } else {
+                            pm.setComponentEnabledSetting(new ComponentName(Control.this, TestTunnel.class),
+                                data.readBoolean() ? PackageManager.COMPONENT_ENABLED_STATE_DEFAULT :
+                                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                                PackageManager.DONT_KILL_APP);
+                        }
                         reply.writeNoException();
                     } catch (Exception failure) {
                         reply.writeException(new IllegalStateException(failure.getClass().getSimpleName()));

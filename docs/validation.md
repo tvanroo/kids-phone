@@ -285,7 +285,17 @@ Run `python3 scripts/check_vpn_outage.py` only on a disposable API 31 or 36 Kids
 
 Add `--reboot` to restart that emulator while the test VPN has no tunnel. After confirming a different boot and completed startup, the fixture checks the saved setup and both traffic paths before opening a parent session. It then releases the setup and checks recovery. The extra Agent probe must reach the host on both protocols. This samples the post-boot state and leaves traffic during startup, live tunnel reconnection and cellular transitions unverified.
 
-Use `--tunnel` in a separate run to bring up an Android VPN interface for the Launcher test UID, close it under lockdown and bring it back. The test service answers a single fixed UDP marker at the documentation addresses `192.0.2.1` and `2001:db8::1` on port 18469. It discards all other traffic and never forwards packets. Both echoes must work on each connection and both must fail after close. Route readiness has a bounded wait on connection only. The Agent must still reach the host over TCP and UDP in all three states. The host must see exactly ten connections and ten datagrams across the full run. Android 12 and 16 passed this sequence.
+Use `--tunnel` in a separate run to bring up an Android VPN interface for the Launcher test UID, close it under lockdown and bring it back. The test service answers a single fixed UDP marker at the documentation addresses `192.0.2.1` and `2001:db8::1` on port 18469. It discards all other traffic and never forwards packets. Both echoes must work on each connection and both must fail after close. Route readiness has a bounded wait on connection only. The Agent must still reach the host over TCP and UDP in all three states. After the final close, the test disables the VPN service component while leaving the provider package installed. Require an Android VPN assignment, a failed setup match, blocked ordinary traffic and working Agent traffic. Parent rollback must still work. The host must see exactly eleven connections and eleven datagrams across the full run.
+
+For a separate managed rehearsal use a fresh, unpaired owner emulator with empty Agent preferences. Install the disposable fixture before starting. Substitute the selected disposable emulator port if needed.
+
+```sh
+(cd android && gradle -PwithInstallFixture :fixture:assembleDebug)
+adb -s emulator-5586 install android/fixture/build/outputs/apk/debug/fixture-debug.apk
+python3 scripts/check_vpn_outage.py --port 5586 --managed
+```
+
+The managed test first permits the fixture, enters kids mode and disables the VPN service. The test waits up to 85 seconds for Android to suspend the fixture and remove its lock-task permission. Only the Agent, Launcher and dialer may remain permitted. After restoring the component, wait up to 40 seconds for the fixture to return. No manual sync or forced policy check is used. These are test timeouts, not guarantees of reaction speed. The setup check covers service availability and Android settings. An enabled service can still have a disconnected tunnel.
 
 The agent test APK leaves its VPN disconnected unless the signed Agent explicitly starts this fixture. A bound service in the launcher test APK runs under a separate app UID. It requires the signature permission and verifies the agent UID and signer on every Binder call. Neither the service nor the disconnected VPN fixture is included in the deployable apps. The two clients use TCP and UDP with a fixed one-byte test response on host loopback through the Android emulator network. The test uses the [emulator host alias](https://developer.android.com/studio/run/emulator-networking) without DNS or ADB port forwarding.
 
