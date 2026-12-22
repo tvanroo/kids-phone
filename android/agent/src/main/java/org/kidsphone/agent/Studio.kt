@@ -103,3 +103,38 @@ internal fun Context.studioReport():JSONObject? {
     return JSONObject().put("revision",resolved.getLong("revision"))
         .put("period",resolved.getString("currentPeriod")).put("apps",report)
 }
+
+/** Only manage restrictions added by this Agent while managed kids mode is active. */
+internal fun Context.protectRequired(policy:JSONObject?) {
+    val before=prefs().getStringSet("studioUninstall",emptySet()).orEmpty().toMutableSet()
+    val previous=prefs().getStringSet("studioBackground",emptySet()).orEmpty()
+    if(policy?.has("backgroundApps")!=true && before.isEmpty() && previous.isEmpty())return
+    val dpm=getSystemService(android.app.admin.DevicePolicyManager::class.java)
+    val admin=android.content.ComponentName(this,Admin::class.java)
+    val background=policy?.optJSONArray("backgroundApps")?.values().orEmpty()
+    val required=policy?.optJSONArray("requiredApps")?.values().orEmpty()
+    val installed=(background+required).filter { pkg ->
+        !pkg.startsWith("org.kidsphone.") && runCatching {
+            val info=packageManager.getApplicationInfo(pkg,0)
+            info.flags and (android.content.pm.ApplicationInfo.FLAG_SYSTEM or
+                android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)==0
+        }.getOrDefault(false)
+    }.toSet()
+    val baseline=dpm.getUserControlDisabledPackages(admin).toSet()-previous
+    val owned=installed.intersect(background)-baseline
+    if(owned!=previous || !dpm.getUserControlDisabledPackages(admin).containsAll(owned)){
+        check(prefs().edit().putStringSet("studioBackground",previous+owned).commit())
+        dpm.setUserControlDisabledPackages(admin,(baseline+owned).toList())
+        check(prefs().edit().putStringSet("studioBackground",owned).commit())
+    }
+    for(pkg in before-installed){
+        dpm.setUninstallBlocked(admin,pkg,false)
+        before.remove(pkg)
+        check(prefs().edit().putStringSet("studioUninstall",before.toSet()).commit())
+    }
+    for(pkg in installed)if(!dpm.isUninstallBlocked(admin,pkg)){
+        before.add(pkg)
+        check(prefs().edit().putStringSet("studioUninstall",before.toSet()).commit())
+        dpm.setUninstallBlocked(admin,pkg,true)
+    }
+}

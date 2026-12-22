@@ -27,3 +27,5 @@ main{width:min(93%,960px);margin:24px auto}nav{margin:16px 0;gap:4px}nav button{
 .summary{margin:12px 0 18px;display:grid;gap:0 30px;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));font-size:14px}
 .summary b{text-align:right}.warning{color:#73450a;background:#fff2cb;padding:12px;border-radius:10px}
 #people details{padding:12px;border:none;background:#f4f7f6}#people small{letter-spacing:.03em}
+.policyPreview{background:#e9f4ef;border-radius:12px;padding:16px;overflow-wrap:anywhere}
+.policyPreview div{font-size:14px;margin-top:6px}.policyPreview small{letter-spacing:.02em}

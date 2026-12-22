@@ -72,3 +72,15 @@ Children and active parent accounts appear under Contacts → Family. Pending in
 Phone, email and postal address are optional. Enter a unique international number including the country code. Saving a number approves it for the family under their texting rules. Paired phones receive the name, number and address on sync. Email and contacts without numbers stay in the console. Encrypted backups restore child details with their profiles and parent details as separate contacts without granting account access.
 
 Only the owner can confirm Delete child. This removes the profile, its linked number, private contacts, requests and pairing routes. Other children and independently saved family contacts remain. Disconnected phones retain local data and their last policy. Deletion does not remotely erase a phone.
+
+### Shared schedules and policy libraries
+
+Use Schedules to create School or Sleep. Priority numbers must be unique. Select Family → Assign policies, choose Everyday defaults, then enable each period that applies to the child. One matching period wins on the phone's local clock. Its empty selections inherit Everyday. Original app rules, bedtime and school restrictions still apply where indicated. Advanced → Edit rules retains the existing setup. A browser preview uses the browser clock and does not prove enforcement. Use the last phone report to compare.
+
+Contacts → Contact policies and groups controls audiences. Membership is per child. Messages controls send and receive behavior. An existing legacy Off rule can still withhold the phone's approval grants. Review the original rule before enabling texting. Older agents cannot apply scheduled overrides. Keep the device supervised until both apps have been updated and verified.
+
+Apps supports title and package search, a starter catalog, private links in policy editors, and public Google Play submissions. Public lookup checks the US English listing's title and canonical package. This checks listing identity only. It does not verify APK signatures, suitability or availability in other countries. Only the public title and package enter the shared table. The cloud lab limits submissions to six per source per minute. The page format is an external dependency and lookup can fail. Keep unverified entries private. The lab uses a bounded index and reports up to 40 assigned packages per check-in.
+
+The phone can request optional installations and a parent can open the Play listing in parent mode. An installed report means the package was present and enabled. Ordinary mode cannot restrict Android outside Kids Phone. On fully managed devices, kiosk setup still requires local parent preparation. Check launcher access, protected packages, permission state, and recovery before handoff. A hidden background app is not guaranteed to be running. No blanket location grants are applied.
+
+The current phone preview filters a read-only agenda by calendar display name. Use distinct names. Event writes and reminder management are pending. The ten settings choices are stored. The launcher currently implements brightness, media volume and theme. Use synthetic data only.

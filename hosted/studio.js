@@ -95,9 +95,25 @@ function assign(s,child,source){
       if(!enabled.checked)return;
     }
     const preview=append(body,"div","");preview.setAttribute("role","status");
+    const phone=append(body,"aside","");phone.className="policyPreview";
     function update(){
       preview.replaceChildren();
-      for(const [id] of Object.entries(rows))warnings(preview,s,rows,id);
+      warnings(preview,s,rows,selected);
+      const policy=resolved(s,rows,selected);
+      phone.replaceChildren();
+      append(phone,"small","Phone preview · "+(s.studio.periods[selected]?.name||"Everyday"));
+      const background=new Set(policy.background?.value||[]);
+      const required=new Set(policy.required?.value||[]);
+      function apps(kind,items){
+        if(items.length)append(phone,"div",kind+" · "+items.map(pkg=>s.catalog[pkg]||pkg).join(", "));
+      }
+      append(phone,"div","Contacts · "+(policy.contacts?.name||"All approved"));
+      append(phone,"div","Messages · "+(policy.messages?.name||fallback(s,child,"messages")));
+      apps("Required",[...required].filter(pkg=>!background.has(pkg)));
+      apps("Add apps",(policy.optional?.value||[]).filter(pkg=>!background.has(pkg)&&!required.has(pkg)));
+      if(policy.calendars)append(phone,"div","Calendar · "+(Object.keys(policy.calendars.value).join(", ")||"Hidden"));
+      if(policy.settings)append(phone,"div","Settings · "+(policy.settings.value.map(k=>controlNames[k]).join(", ")||"Locked"));
+      apps("Hidden background apps",[...background]);
     }
     for(const [kind,label] of Object.entries(kinds)){
       const choices=Object.entries(s.studio.policies[kind]).map(([k,v])=>[k,v.name]);
@@ -106,9 +122,10 @@ function assign(s,child,source){
       const pick=selectField(body,label,[["",base],...choices],rows[selected][kind]||"");
       pick.onchange=()=>{if(pick.value)rows[selected][kind]=pick.value;else delete rows[selected][kind];update();};
     }
+    body.append(phone);
     update();
     if(!periodsOf(s).length)append(body,"p","Create a period in Schedules to add an override.");
-    append(body,"p","Requires a compatible Agent. Preview builds cannot enforce kiosk restrictions.");
+    append(body,"p","This preview shows assignments. Actual access also depends on installation, phone support and existing safeguards. Ordinary installs cannot enforce kiosk restrictions.");
   }
   draw();
 }
@@ -180,7 +197,7 @@ function policyEditor(s,kind,id,policy){
       pick.onchange=()=>{reminders.disabled=pick.value==="hidden";};
       entries.push({title,pick,reminders});
     }
-    append(root,"p","Unlisted calendars stay hidden. Write access and reminder controls require phone support.");
+    append(root,"p","The current launcher filters a read-only agenda by calendar name. Use distinct names. Write access and reminder choices are saved for later phone support.");
     for(const [k,v] of Object.entries(value||{}))add(k,v);
     control(root,"Add calendar",()=>add());
     read=()=>{
@@ -193,6 +210,7 @@ function policyEditor(s,kind,id,policy){
       return out;
     };
   }else{
+    if(kind==="settings")append(root,"p","This preview supports launcher brightness, media volume and theme. Other preferences are saved for later phone support.");
     const items=kind==="settings"?controlNames:{all:"All approved",family:"Family contacts",parents:"Parent accounts",...Object.fromEntries(s.groups.map(g=>[g,"Group · "+g]))};
     const boxes=Object.entries(items).map(([key,label])=>[key,checkBox(root,label,value?.includes(key))]);
     if(kind==="contacts")append(root,"p","Any selected group grants access. No selections means nobody.");
@@ -220,7 +238,7 @@ function renderStudio(s){
     }
   }
   const apps=el("lib-apps");apps.replaceChildren();
-  append(apps,"p","One list of each type can apply. Background apps take priority over required apps, then optional apps.");
+  append(apps,"p","One list of each type can apply. Background apps take priority over required apps, then optional apps. Background service health and location permissions still need parent verification.");
   if(edit)control(apps,"Add public listing",()=>{
     const root=openBuilder("Add public listing","Verify and share",async()=>{
       let url;

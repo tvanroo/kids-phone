@@ -169,6 +169,7 @@ class KioskSupervisor internal constructor(
         if (!enable) {
             check(KioskGuards(c).restore())
             check(AppBlocks(c).apply(emptySet()))
+            c.protectRequired(null)
             dpm.clearPackagePersistentPreferredActivities(admin,LAUNCHER)
             dpm.setLockTaskPackages(admin,emptyArray())
             check(dpm.getLockTaskPackages(admin).isEmpty())
@@ -183,7 +184,7 @@ class KioskSupervisor internal constructor(
         }
         val selected = packages()
         val ask = c.askCandidates()
-        val desired = base() + selected
+        val desired = base() + selected.filter { c.policy().optJSONObject("apps")?.optString(it)=="allow" }
         val original = dpm.getLockTaskPackages(admin)
         val existing = prefs.getBoolean(ENABLED,false)
         try {
@@ -257,12 +258,14 @@ class KioskSupervisor internal constructor(
                 dpm.setLockTaskPackages(admin,desired.toTypedArray())
                 check(dpm.getLockTaskPackages(admin).toSet()==desired)
             }
-            if(!parent && prefs.contains("studio"))checkAgain(15000L)
-            val rules=c.policy().optJSONObject("apps") ?: JSONObject()
+            if(!parent && prefs.contains("studio") && optional.isEmpty())checkAgain(15000L)
+            val projection=c.policy()
+            val protectionsOk=runCatching { c.protectRequired(if(parent)null else projection) }.isSuccess
+            val rules=projection.optJSONObject("apps") ?: JSONObject()
             val blocked=if(c.active()) emptySet() else
                 rules.keys().asSequence().filter { rules.optString(it)=="block" }.toSet()
             val complete=runCatching { AppBlocks(c).apply(blocked) }.getOrDefault(false)
-            prefs.edit().putBoolean(BLOCK_FAILED,!complete).apply()
+            prefs.edit().putBoolean(BLOCK_FAILED,!complete || !protectionsOk).apply()
             // Android removes withdrawn lock-task packages. Never foreground Home over a call
             // merely because an unrelated optional app exhausted its budget.
             val locked=am.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED

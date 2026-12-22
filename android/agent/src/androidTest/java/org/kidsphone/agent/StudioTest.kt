@@ -5,6 +5,33 @@ import java.time.ZonedDateTime
 import org.junit.Test
 
 class StudioTest {
+    @Test fun ownerProtections(){
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        org.junit.Assume.assumeTrue(androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("studioOwner")=="yes")
+        val target=instrumentation.targetContext
+        check(android.os.Build.MODEL.contains("sdk") && target.owner() && !target.prefs().contains("hosts"))
+        val c=object:android.content.ContextWrapper(target){
+            override fun getSharedPreferences(name:String,mode:Int)=target.getSharedPreferences("owner-test-"+name,mode)
+        }
+        val admin=android.content.ComponentName(c,Admin::class.java)
+        val dpm=c.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+        val pkg="org.example.kidsfixture"
+        val old=dpm.getUserControlDisabledPackages(admin).toSet()
+        check(pkg !in old && !dpm.isUninstallBlocked(admin,pkg))
+        val policy=JSONObject().put("backgroundApps",org.json.JSONArray(listOf(pkg)))
+        try {
+            c.protectRequired(policy)
+            check(dpm.isUninstallBlocked(admin,pkg))
+            check(pkg in dpm.getUserControlDisabledPackages(admin))
+            c.protectRequired(JSONObject().put("requiredApps",org.json.JSONArray(listOf(pkg))).put("backgroundApps",org.json.JSONArray()))
+            check(dpm.isUninstallBlocked(admin,pkg))
+            check(pkg !in dpm.getUserControlDisabledPackages(admin))
+            c.protectRequired(null)
+            check(!dpm.isUninstallBlocked(admin,pkg))
+            check(dpm.getUserControlDisabledPackages(admin).toSet()==old)
+        } finally { c.protectRequired(null) }
+    }
+
     @Test fun singleWinnerAndReturn(){
         val studio=JSONObject("""{
           "version":1,"tags":{"first":["family"],"other":[]},
