@@ -240,6 +240,22 @@ def reported_settings(status, *, include_sms=True):
             or (k in ("revision", "agent", "launcher") and type(v) is int and 0 <= v < 2**53)}
 
 
+def phone_observation(raw, rights, policy, health):
+    """Use the same permission and freshness filters for reads and live reports."""
+    if raw is None:
+        return {"status": None}
+    status = reported_settings(raw, include_sms="contacts" in rights)
+    view = {"status": status}
+    if "manage" in rights and "profiles" in rights and (apps := app_report(raw, policy)):
+        status["apps"] = apps
+    if "location" in rights and policy["school"]["zone"] and status.get("owner") is True:
+        view["schoolConfigured"] = True
+        if (type(raw.get("schoolAccess")) is bool and status.get("revision")==policy["revision"]
+                and health=="recent"):
+            status["schoolAccess"] = raw["schoolAccess"]
+    return view
+
+
 def app_report(status, policy):
     """Accept only current, configured package observations within the agent limit."""
     if type(status.get("revision")) is not int or status["revision"] != policy["revision"]:
@@ -600,7 +616,7 @@ class Household:
                 if d.get("rollbackDetected"):
                     info["rollbackDetected"]=True
                 status=d.get("status")
-                if status is not None:
+                if not d["confirmed"] and status is not None:
                     info["status"]=reported_settings(status, include_sms="contacts" in rights)
                 if d["confirmed"]:
                     policy=effective(s,d["child"])
@@ -618,8 +634,6 @@ class Household:
                         info["installRequestsConfigured"]=(policy["requests"]["install"]["enabled"]
                                                            and "install" in policy["apps"].values())
                         info["contactRequestsConfigured"]=policy["requests"]["contact"]["enabled"]
-                        if status and (observed:=app_report(status,policy)):
-                            info["status"]["apps"]=observed
                     if APK_RIGHTS.issubset(rights):
                         claim=d.get("lastPlatformClaim")
                         if (isinstance(claim,dict) and type(claim.get("version")) is int
@@ -634,11 +648,7 @@ class Household:
                     minutes=policy["staleMinutes"]
                     info["freshness"]=report_health(d.get("last"),now,minutes)
                     info["staleMinutes"]=minutes
-                    if "location" in rights and policy["school"]["zone"] and status and status.get("owner") is True:
-                        info["schoolConfigured"]=True
-                        if (type(status.get("schoolAccess")) is bool and status.get("revision")==s["revision"]
-                                and info["freshness"]=="recent"):
-                            info["status"]["schoolAccess"]=status["schoolAccess"]
+                    info.update(phone_observation(status,rights,policy,info["freshness"]))
                     if "location" in rights and d.get("companion"):
                         info["companion"]=d["companion"]
                 response["devices"][device]=info

@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Update Home Assistant phone protection reports in place while preserving parent edits and expanded app lists.
+
 * Refresh phone protection reports during hosted edits. Withdraw outdated claims after a failed status check or a recovery hold.
 
 * Confirm consecutive parent edits during automatic sync. Request a background retry when the phone applies a change but cannot report it through either address.

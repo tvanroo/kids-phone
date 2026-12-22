@@ -2426,6 +2426,43 @@ test("Accounts is parent only and requests explicit policy review",async t=>{
   assert.doesNotMatch((await render(data)).root.textContent,/Android Relay readiness/);
 });
 
+test("family protection reports expire in place and never mix settings revisions",async t=>{
+  const {panel,data}=await sessionPanel(t);
+  const status={revision:1,owner:true,managed:true,home:true,kiosk:true,parent:false,
+    lockInterrupted:false,activityGuard:true,systemGuard:true,sms:true,textingModes:true,
+    smsRead:true,smsReceive:true,smsSend:true};
+  const phone={child:"Demo",confirmed:true,freshness:"recent",textingMode:"approved",status};
+  Object.assign(data,enrollmentData,{devices:{demo:phone},reportStamp:"first-report",livePhoneReports:true});
+  await panel.refresh();
+  const root=panel.shadowRoot;
+  const card=root.querySelector("article.member");
+  const check=card.querySelector("details");
+  check.open=true;
+  const current=/Phone reported a locked kiosk|SMS role and permissions reported/;
+  assert.match(card.textContent,current);
+  let last=data.reportStamp;
+  async function change(next,revision=1){
+    panel.h.callWS=async({op,args})=>{
+      assert.equal(op,"access");
+      assert.equal(args.phoneStamp,last);
+      last+="x";
+      return {accessStamp:"first",reportStamp:last,revision,phoneReports:next?{demo:{...phone,...next}}:{}};
+    };
+    await panel.checkAccess();
+    assert.equal(root.querySelector("article.member"),card);
+    assert.ok(check.open && check.isConnected);
+    assert.doesNotMatch(card.textContent,current);
+  }
+  await change({freshness:"stale"});
+  assert.match(card.textContent,/Report out of date/);
+  await change({rollbackDetected:true});
+  assert.match(card.textContent,/Sync blocked/);
+  await change({},2);
+  assert.match(card.textContent,/Settings changed/);
+  await change(null);
+  assert.match(card.textContent,/pairing changed/);
+});
+
 test("family card distinguishes pairing, kiosk safeguards and SMS setup",async t=>{
   const status={revision:1,owner:true,managed:true,home:true,kiosk:true,parent:false,
     lockInterrupted:false,activityGuard:true,systemGuard:true,sms:true,textingModes:true,

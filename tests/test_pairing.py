@@ -502,6 +502,10 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
             assert received["devices"][devices["A"]]["status"]["revision"]==received["revision"]
             assert received["devices"][devices["B"]]["status"]["revision"]<received["revision"]
             assert {v["child"]:v["receipt"] for v in received["contactReports"]}=={"A":"current","B":"pending"}
+            updates=await admin("access",reports=True,phoneStamp=snapshot["reportStamp"])
+            assert updates["revision"]==received["revision"]
+            for device in devices.values():
+                assert updates["phoneReports"][device]["status"]==received["devices"][device]["status"]
             await check_books("US",personal=True)
             snapshot=await admin("read")
             assert not snapshot["suggestions"]

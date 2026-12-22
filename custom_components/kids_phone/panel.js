@@ -49,6 +49,8 @@ class KidsPanel extends HTMLElement {
     clearTimeout(this.deadline);
     this.stamp=null;
     this.reportStamp=null;
+    this.phoneStamp=null;
+    this.updatePhones=null;
     this.contactStamp=null;
     this.updateRequests=null;
     this.updateContactReports=null;
@@ -79,6 +81,7 @@ class KidsPanel extends HTMLElement {
     this.deadline=setTimeout(()=>{if(generation===this.generation)this.lock()},5000);
     try{
       const args=this.reportStamp?{reports:true}:{};
+      if(this.phoneStamp)args.phoneStamp=this.phoneStamp;
       if(this.contactStamp)args.contactStamp=this.contactStamp;
       const result=await this.call("access",args);
       if(generation!==this.generation)return;
@@ -87,6 +90,11 @@ class KidsPanel extends HTMLElement {
       if(result?.accessStamp!==this.stamp){
         this.lock("Access changed. Refresh to load the current permissions.");
         return;
+      }
+      if(this.phoneStamp && this.phoneStamp!==result.reportStamp){
+        if(!result.phoneReports || !result.reportStamp)return this.lock();
+        this.updatePhones(result.phoneReports,result.revision);
+        this.phoneStamp=result.reportStamp;
       }
       if(Array.isArray(result.contactReports))
         this.updateContactReports?.(result.contactReports,result.revision);
@@ -976,6 +984,38 @@ class KidsPanel extends HTMLElement {
             await apply("",0);
         });
       };
+      // Keep the editor and its optimistic revision intact. Never combine
+      // observations from another revision with the settings on this page.
+      const phoneDetails=new Map(), familyReports=new Map(), policyReports=new Map();
+      let latestPhones=d.devices, latestRevision=d.revision;
+      const paintReport=(id,region,draw)=>{
+        const initial=d.devices[id], next=latestPhones[id];
+        const fragment=document.createDocumentFragment();
+        if(!next || next.child!==initial.child)
+          el(fragment,"p","Phone pairing changed. Refresh status to check this phone.");
+        else if(next.rollbackDetected)
+          el(fragment,"p","Sync blocked. Keep this phone with a parent and review recovery.");
+        else if(latestRevision!==d.revision)
+          el(fragment,"p","Settings changed. Refresh status before checking protection.");
+        else draw(fragment,{...initial,schoolConfigured:false,...next},
+          latestPhones===d.devices?d.studioReports?.[id]:next.studioStatus);
+        if(region.textContent===fragment.textContent)return;
+        if(region.querySelector("details[open]")){
+          const details=fragment.querySelector("details");
+          if(details)details.open=true;
+        }
+        region.replaceChildren(fragment);
+      };
+      if(d.livePhoneReports && this.reportStamp){
+        this.phoneStamp=this.reportStamp;
+        this.updatePhones=(phones,revision)=>{
+          latestPhones=phones;
+          latestRevision=revision;
+          for(const draw of phoneDetails.values())draw();
+          for(const draw of familyReports.values())draw();
+          for(const draw of policyReports.values())draw();
+        };
+      }
       const reportNotice=parent=>{
         if(!this.reportStamp)return;
         const notice=el(parent,"p","Phone reports or policy changed. Save any edits, then refresh status before relying on these results.");
@@ -1150,7 +1190,7 @@ class KidsPanel extends HTMLElement {
       for(const [id,v] of Object.entries(d.devices)){
         const b=block(v.child+" · "+id.slice(-8));
         devicePanels.set(id,b);
-        el(b,"p",v.confirmed?"Last report "+(v.last?new Date(v.last*1000).toLocaleString():"pending"):"Enter the latest code from the phone. If it disappeared, unlock parent mode on the phone and choose Get replacement code. The original three-minute deadline still applies.");
+        if(!v.confirmed)el(b,"p","Enter the latest code from the phone. If it disappeared, unlock parent mode on the phone and choose Get replacement code. The original three-minute deadline still applies.");
         if(v.rollbackDetected){
           el(b,"p","Sync blocked. This phone reported policy "+v.status.revision+" ahead of the server. Isolate Home Assistant and follow the backup restore procedure. Editing the policy cannot clear this hold.");
           if(can("devices"))btn(b,"Revoke access",()=>confirm("Disconnect this phone? Local restrictions will remain.")&&save("revoke",{device:id}));
@@ -1220,7 +1260,6 @@ class KidsPanel extends HTMLElement {
         }
         repairEditor(b,id,v);
         if(v.confirmed)reportNotice(b);
-        if(v.confirmed)el(b,"p","Agent report · "+v.freshness+" (stale after "+v.staleMinutes+" min)");
         if(v.confirmed && switchRule(d.children[v.child])?.state==="applied" && ["reported","pending"].includes(v.switchStatus))
           el(b,"p",v.switchStatus==="reported"?"Profile switch · Phone reported the saved revision. Verify restrictions on the phone.":
             "Profile switch · Waiting for the phone to report the new revision.");
@@ -1228,213 +1267,222 @@ class KidsPanel extends HTMLElement {
           el(b,"p","Automation reward · "+rewardReports[v.rewardStatus]);
         if(canPause && v.confirmed && Object.hasOwn(pauseReports,v.pauseStatus))
           el(b,"p","Automation pause · "+pauseReports[v.pauseStatus]);
-        if(screenTime && v.confirmed && v.appMinutesConfigured===true && v.status?.appMinutes!==true)
-          el(b,"p","Daily app limits configured. Update both Kids Phone apps and sync. This phone has not reported support for package-specific limits. Older versions may still allow the app under the default limit.");
-        if(v.confirmed && v.breaksConfigured===true && v.status?.scheduleBreaks!==true)
-          el(b,"p","Weekly breaks configured. This phone has not reported support. Update both Kids Phone apps and sync before relying on breaks.");
-        if(v.confirmed && v.scheduleRequestsConfigured===true && v.status?.scheduleExceptions!==true)
-          el(b,"p","Schedule requests are enabled but this phone has not reported support for exceptions. Update both Kids Phone apps and sync.");
-        if(v.confirmed && v.installRequestsConfigured===true && v.status?.installRequests!==true)
-          el(b,"p","Installation requests are enabled but this phone has not reported support. Update the agent and sync.");
-        if(v.confirmed && v.appRequestsConfigured===true && v.status?.appRequests!==true)
-          el(b,"p","App requests are enabled but this phone has not reported support for temporary access. Update both Kids Phone apps, prepare the kiosk again and sync.");
-        const current=v.freshness==="recent" && Number.isInteger(v.status?.revision) && v.status.revision===d.revision;
-        if(v.confirmed){
-          if(!current)
-            el(b,"small","Sync the current policy before checking default apps and SMS permissions.");
-          else {
-            if(v.status.home!==true)
-              el(b,"p",(v.status.home===false?"Kids Phone is not the default launcher.":"Default launcher unconfirmed.")+
-                " Check the default Home app in parent mode, select Kids Phone and sync before handoff.");
-            if(v.status.sms!==true)
-              el(b,"p",(v.status.sms===false?"Default SMS role unconfirmed. The phone reported another default or no SMS role.":"Default SMS role unconfirmed.")+
-                " Select Kids Phone as the default SMS app in parent mode and sync. Another app may expose private messages.");
-          }
-        }
-        if(v.confirmed && can("contacts") && Object.hasOwn(textingModes,v.textingMode)){
-          el(b,"p","Requested texting · "+textingModes[v.textingMode]);
-          if(!current)
-            el(b,"small","Waiting for a recent report for this policy. Sync before relying on texting restrictions.");
-          if(v.status?.textingModes!==true)
-            el(b,"small","Texting mode support unconfirmed. Update both Kids Phone apps and sync."+
-              (v.textingMode==="receive"?" Receive only falls back to no approved numbers on unsupported phones after sync.":""));
-          else if(current)
-            el(b,"small","Phone reports texting mode support. Check restrictions on the phone in kids mode.");
-          if(current){
-            const required={smsRead:"read",smsReceive:"receive"};
-            if(v.textingMode==="approved")required.smsSend="send";
-            const missing=[],unknown=[];
-            for(const [key,label] of Object.entries(required)){
-              if(v.status[key]===false)missing.push(label);
-              else if(v.status[key]!==true)unknown.push(label);
+        const evidence=el(b,"div");
+        const drawEvidence=(b,v)=>{
+          el(b,"p","Last report "+(v.last?new Date(v.last*1000).toLocaleString():"pending"));
+          if(v.confirmed)el(b,"p","Agent report · "+v.freshness+" (stale after "+v.staleMinutes+" min)");
+          if(screenTime && v.confirmed && v.appMinutesConfigured===true && v.status?.appMinutes!==true)
+            el(b,"p","Daily app limits configured. Update both Kids Phone apps and sync. This phone has not reported support for package-specific limits. Older versions may still allow the app under the default limit.");
+          if(v.confirmed && v.breaksConfigured===true && v.status?.scheduleBreaks!==true)
+            el(b,"p","Weekly breaks configured. This phone has not reported support. Update both Kids Phone apps and sync before relying on breaks.");
+          if(v.confirmed && v.scheduleRequestsConfigured===true && v.status?.scheduleExceptions!==true)
+            el(b,"p","Schedule requests are enabled but this phone has not reported support for exceptions. Update both Kids Phone apps and sync.");
+          if(v.confirmed && v.installRequestsConfigured===true && v.status?.installRequests!==true)
+            el(b,"p","Installation requests are enabled but this phone has not reported support. Update the agent and sync.");
+          if(v.confirmed && v.appRequestsConfigured===true && v.status?.appRequests!==true)
+            el(b,"p","App requests are enabled but this phone has not reported support for temporary access. Update both Kids Phone apps, prepare the kiosk again and sync.");
+          const current=v.freshness==="recent" && Number.isInteger(v.status?.revision) && v.status.revision===d.revision;
+          if(v.confirmed){
+            if(!current)
+              el(b,"small","Sync the current policy before checking default apps and SMS permissions.");
+            else {
+              if(v.status.home!==true)
+                el(b,"p",(v.status.home===false?"Kids Phone is not the default launcher.":"Default launcher unconfirmed.")+
+                  " Check the default Home app in parent mode, select Kids Phone and sync before handoff.");
+              if(v.status.sms!==true)
+                el(b,"p",(v.status.sms===false?"Default SMS role unconfirmed. The phone reported another default or no SMS role.":"Default SMS role unconfirmed.")+
+                  " Select Kids Phone as the default SMS app in parent mode and sync. Another app may expose private messages.");
             }
-            const warnings=[];
-            if(missing.length)warnings.push("Missing SMS permissions · "+missing.join(", ")+".");
-            if(unknown.length)warnings.push("Unknown SMS permissions · "+unknown.join(", ")+".");
-            if(warnings.length){
-              if(v.status.smsRead!==true || v.status.smsReceive!==true)
-                warnings.push("Receiving and retaining private messages for parent review requires SMS access even when texting is off.");
-              if(unknown.length)warnings.push("Update both Kids Phone apps.");
-              el(b,"p",warnings.join(" ")+" Check SMS permissions for Kids Phone in parent mode and sync before handoff.");
-            }else el(b,"small","Phone reports SMS permissions for "+Object.values(required).join(", ")+". Test messaging on the phone before handoff.");
           }
-        }
-        if(v.confirmed && (v.textingMode??"approved")==="approved" && v.contactRequestsConfigured===true && v.status?.contactRequests!==true)
-          el(b,"p","Contact requests are enabled but this phone has not reported support for temporary texting. Update both Kids Phone apps and sync.");
-        if(v.status){
-          const answer=k=>v.status[k]===true?"yes":v.status[k]===false?"no":"unknown";
-          const rev=v.status.revision||0;
-          if(v.schoolConfigured && can("location")){
-            const access=v.status.schoolAccess;
-            el(b,"p",access===false?"School zone · Agent location permission missing. Grant precise location all the time in parent setup. The normal schedule applies without a reliable fix.":
-              access===true?"School zone · Agent location permission granted. This does not confirm a fresh location or an active restriction.":
-              "School zone · Agent location permission unknown. Update the agent and sync to check.");
-          }
-          el(b,"p","Requested policy "+d.revision+" · saved on device "+(rev||"pending")+
-            (rev===d.revision?" · saved revision matches":" · check sync"));
-          el(b,"small","Reported by phone · Device Owner "+answer("owner")+" · kiosk locked "+answer("kiosk")+
-            " · default launcher "+answer("home")+" · default SMS "+answer("sms"));
-          const mode=v.status.parent===true?"Parent mode":
-            v.status.owner===false?"Ordinary installation":
-            v.status.managed===false?"Managed kiosk off":
-            v.status.managed!==true || v.status.owner!==true || v.status.parent!==false?"Mode unknown":
-            v.status.kiosk===true?"Kids mode · kiosk locked":
-            v.status.kiosk===false?"Kids mode · kiosk unlocked":"Kids mode · lock state unknown";
-          el(b,"p","Last reported mode · "+mode);
-          el(b,"small","Managed kiosk configured "+answer("managed")+" · parent mode "+answer("parent"));
-          if(v.status.lockInterrupted===true)
-            el(b,"p","Kiosk lock was interrupted during kids mode. Keep this phone with a parent. Check the launcher and restrictions, then release and prepare the test kiosk again before retesting.");
-          if(v.freshness!=="recent")
-            el(b,"small","No recent report. Sync the phone to check kiosk safeguards.");
-          else if(rev!==d.revision)
-            el(b,"small","Waiting for kiosk safeguards from the requested policy revision.");
-          else if(v.status.parent===true)
-            el(b,"small","Check safeguards again after the parent session ends.");
-          else if(v.status.owner===false || v.status.managed===false)
-            el(b,"small","Managed safeguards are off.");
-          else if(v.status.owner===true && v.status.managed===true && v.status.parent===false){
-            el(b,"small","Activity launch guard matched "+answer("activityGuard")+
-              " · all required system restrictions present "+answer("systemGuard"));
-            el(b,"small","The expected configuration keeps the lock screen and power menu available, limits activity launches and restricts lock-screen notifications.");
-            if(v.status.kiosk!==true || v.status.activityGuard!==true || v.status.systemGuard!==true)
-              el(b,"small","Kiosk safeguards need attention. Check the agent on this phone.");
-          }else el(b,"small","Kiosk safeguard status unknown. Check the agent version and sync.");
-          if(v.status.owner===true){
-            const access=v.freshness==="recent"?v.status.exactAlarms:undefined;
-            el(b,"small",access===true?
-              "Alarms & reminders available. This does not confirm on-time enforcement.":
-              access===false?
-              "Alarms & reminders unavailable. Temporary apps and schedule exceptions need this permission. Android may delay automatic return. In parent mode, open Alarms & reminders for Kids Phone Agent, then sync.":
-              "Alarms & reminders status unknown. Update the agent and sync to check timer access.");
-          }
-          if(v.status.owner===true){
-            if(screenTime)el(b,"small","Agent usage access "+answer("usage"));
-            if(v.freshness!=="recent" || rev!==d.revision){
-              el(b,"small","Network settings unverified. Sync this phone with the current policy.");
-            }else if(can("manage") && can("profiles")){
-              const status=v.status;
-              const vpn=v.vpnRequested===true?"VPN lockdown matched "+answer("vpn"):
-                v.vpnRequested===false?"No managed VPN requested · Always-on VPN configured "+answer("vpnConfigured"):
-                "VPN request unknown";
-              el(b,"small","Private DNS and settings restrictions matched "+answer("dns")+" · "+vpn);
-              const setupConflict=status.networkJournal===true && status.networkSetupMatches===false;
-              const mismatch=setupConflict || status.dns===false || (v.vpnRequested===true &&
-                (status.vpn===false || status.vpnConfigured===false)) ||
-                (v.vpnRequested===false && status.vpnConfigured===true);
-              if(mismatch){
-                el(b,"p","Network settings need attention. "+
-                  (setupConflict?"The saved network setup no longer matches. Managed kids mode will pause apps. Check the DNS and VPN settings in parent mode before restoring or applying changes, then sync.":
-                    status.networkJournal===true?
-                    "Review the saved setup in parent mode. Restore only after checking DNS and VPN ownership, then apply the current policy and sync.":
-                    "Check existing DNS and VPN settings in parent mode before applying a new setup. Sync again after changes."));
-              }else if(status.dns!==true || typeof v.vpnRequested!=="boolean" ||
-                typeof status.vpnConfigured!=="boolean" || (v.vpnRequested && status.vpn!==true)){
-                el(b,"small","Network report incomplete. Update the agent and sync.");
+          if(v.confirmed && can("contacts") && Object.hasOwn(textingModes,v.textingMode)){
+            el(b,"p","Requested texting · "+textingModes[v.textingMode]);
+            if(!current)
+              el(b,"small","Waiting for a recent report for this policy. Sync before relying on texting restrictions.");
+            if(v.status?.textingModes!==true)
+              el(b,"small","Texting mode support unconfirmed. Update both Kids Phone apps and sync."+
+                (v.textingMode==="receive"?" Receive only falls back to no approved numbers on unsupported phones after sync.":""));
+            else if(current)
+              el(b,"small","Phone reports texting mode support. Check restrictions on the phone in kids mode.");
+            if(current){
+              const required={smsRead:"read",smsReceive:"receive"};
+              if(v.textingMode==="approved")required.smsSend="send";
+              const missing=[],unknown=[];
+              for(const [key,label] of Object.entries(required)){
+                if(v.status[key]===false)missing.push(label);
+                else if(v.status[key]!==true)unknown.push(label);
               }
+              const warnings=[];
+              if(missing.length)warnings.push("Missing SMS permissions · "+missing.join(", ")+".");
+              if(unknown.length)warnings.push("Unknown SMS permissions · "+unknown.join(", ")+".");
+              if(warnings.length){
+                if(v.status.smsRead!==true || v.status.smsReceive!==true)
+                  warnings.push("Receiving and retaining private messages for parent review requires SMS access even when texting is off.");
+                if(unknown.length)warnings.push("Update both Kids Phone apps.");
+                el(b,"p",warnings.join(" ")+" Check SMS permissions for Kids Phone in parent mode and sync before handoff.");
+              }else el(b,"small","Phone reports SMS permissions for "+Object.values(required).join(", ")+". Test messaging on the phone before handoff.");
             }
-          }else if(v.status.owner===false)el(b,"small","Ordinary installation cannot enforce DNS or VPN lockdown.");
-          el(b,"small","A saved policy or settings match alone cannot verify enforcement.");
-        }
-        if(v.confirmed && can("manage") && can("profiles") && v.requestedApps){
-          const names=Object.keys(v.requestedApps).sort();
-          const appList=el(b,"details");
-          el(appList,"summary","Configured apps · "+names.length);
-          const freshPolicy=Number.isInteger(v.status?.revision) && v.status.revision===d.revision;
-          const observed=freshPolicy?v.status.apps||{}:{};
-          if(!names.length)el(appList,"small","No apps are configured for this child.");
-          else{
-            if(!freshPolicy)el(appList,"small","Waiting for the phone to report this policy revision. Earlier observations are hidden.");
-            else if(v.freshness==="stale")el(appList,"small","This report is stale. Sync the phone before relying on these observations.");
-            el(appList,"small","Missing means the agent could not find the app. Android may limit app visibility. Unreported means there is no observation for the requested policy.");
-            if(names.length>40)el(appList,"small","The phone reports only the first 40 configured packages in alphabetical order.");
-            const labels={
-              missing:"Missing",protected:"Protected from suspension",suspended:"Suspended",
-              external:"Externally suspended",failed:"Change failed",parent:"Parent mode",
-              limited:"Limited to shortcuts",hidden:"Off kiosk allowlist",allowed:"On kiosk allowlist",
-              paused:"Paused",unprepared:"Prepare kiosk again",reserved:"Reserved for parents"
-            };
-            // Classify only current kids-mode readbacks. A paused app may be
-            // following a schedule, and an Ask app may have a temporary grant.
-            const check=freshPolicy && v.freshness==="recent" && v.status.parent===false;
-            const managed=v.status?.owner===true && v.status?.managed===true;
-            const locked=check && managed && v.status.home===true && v.status.kiosk===true && v.status.lockInterrupted===false &&
-              v.status.activityGuard===true && v.status.systemGuard===true;
-            if(locked){
-              el(appList,"small","Phone reported a locked kiosk with matching safeguards. Check each app on the phone after syncing.");
-            }else{
-              const action=!freshPolicy || v.freshness!=="recent"?"Sync again for a current report.":
-                v.status.parent===true?"Return to kids mode and sync again.":
-                v.status.owner===false || v.status.managed===false?"A managed Device Owner kiosk is required.":
-                "Keep the phone with a parent and check the kiosk safeguards.";
-              el(appList,"p","Kiosk enforcement unverified. "+action);
-            }
-            el(appList,"small","The kiosk allowlist shows which apps Android permits in lock task mode. The launcher can still restrict access. Test shortcuts and links on the phone.");
-            if(screenTime && check && managed && v.status.usage!==true && names.some(pkg=>["allow","ask"].includes(v.requestedApps[pkg]))){
-              el(appList,"p",v.status.usage===false?
-                "Agent usage access is off. Optional apps should pause. Check the phone before handoff.":
-                "Agent usage access is unknown. Check app limits on the phone and sync again.");
-            }
-            const advice=(rule,state)=>{
-              if(!check)return "";
-              if(state==="reserved")return "Reserved for parents. Choose another app.";
-              if(state==="failed")return "The agent could not verify this rule. Check the app on the phone and sync again.";
-              if(state==="missing" && ["allow","ask"].includes(rule))
-                return "Check installation and app visibility in parent mode.";
-              if(state==="limited" && rule==="block")
-                return "Only the shortcut is restricted. Blocking requires a prepared Device Owner kiosk.";
-              if(state==="external")return "Another administrator suspended this app. Check that policy before changing access.";
-              if(!managed)return "";
-              if(state==="protected")return "The agent cannot suspend this app. Review its system or essential role before relying on Block.";
-              if(state==="unprepared")return "Prepare the kiosk again in parent mode and sync.";
-              if(state==="suspended" && rule!=="block")
-                return "The agent still reports a block. Check suspension on the phone and sync.";
-              if(rule==="block" && ["allowed","hidden","paused"].includes(state))
-                return "The requested block was not reported. Check suspension on the phone.";
-              if(["hide","install"].includes(rule) && state==="allowed")
-                return "The phone still lists this app as allowed. Check kiosk preparation.";
-              if(["allow","ask"].includes(rule) && state==="hidden")
-                return "The phone still reports this app as hidden. Check kiosk preparation.";
-              return "";
-            };
-            let issues=0,unknown=0;
-            for(const pkg of names){
-              const row=el(appList,"p");
-              el(row,"strong",pkg===musicPackage?"Apple Music · "+pkg:pkg);
-              if(pkg===musicPackage)el(row,"small",musicNotice);
-              el(row,"small","Requested · "+v.requestedApps[pkg]+" · Last observation · "+(labels[observed[pkg]]||"Unreported"));
-              const hint=advice(v.requestedApps[pkg],observed[pkg]);
-              if(hint){
-                issues++;
-                el(row,"span",hint);
-              }else if(!observed[pkg])unknown++;
-            }
-            if(issues){
-              const warning=el(b,"p","App controls need attention · "+issues+". Open Configured apps for details before returning this phone.");
-              warning.setAttribute("role","status");
-              appList.before(warning);
-            }
-            if(check && unknown)appList.before(el(b,"small","Apps without a report · "+unknown+". Check these on the phone."));
           }
+          if(v.confirmed && (v.textingMode??"approved")==="approved" && v.contactRequestsConfigured===true && v.status?.contactRequests!==true)
+            el(b,"p","Contact requests are enabled but this phone has not reported support for temporary texting. Update both Kids Phone apps and sync.");
+          if(v.status){
+            const answer=k=>v.status[k]===true?"yes":v.status[k]===false?"no":"unknown";
+            const rev=v.status.revision||0;
+            if(v.schoolConfigured && can("location")){
+              const access=v.status.schoolAccess;
+              el(b,"p",access===false?"School zone · Agent location permission missing. Grant precise location all the time in parent setup. The normal schedule applies without a reliable fix.":
+                access===true?"School zone · Agent location permission granted. This does not confirm a fresh location or an active restriction.":
+                "School zone · Agent location permission unknown. Update the agent and sync to check.");
+            }
+            el(b,"p","Requested policy "+d.revision+" · saved on device "+(rev||"pending")+
+              (rev===d.revision?" · saved revision matches":" · check sync"));
+            el(b,"small","Reported by phone · Device Owner "+answer("owner")+" · kiosk locked "+answer("kiosk")+
+              " · default launcher "+answer("home")+" · default SMS "+answer("sms"));
+            const mode=v.status.parent===true?"Parent mode":
+              v.status.owner===false?"Ordinary installation":
+              v.status.managed===false?"Managed kiosk off":
+              v.status.managed!==true || v.status.owner!==true || v.status.parent!==false?"Mode unknown":
+              v.status.kiosk===true?"Kids mode · kiosk locked":
+              v.status.kiosk===false?"Kids mode · kiosk unlocked":"Kids mode · lock state unknown";
+            el(b,"p","Last reported mode · "+mode);
+            el(b,"small","Managed kiosk configured "+answer("managed")+" · parent mode "+answer("parent"));
+            if(v.status.lockInterrupted===true)
+              el(b,"p","Kiosk lock was interrupted during kids mode. Keep this phone with a parent. Check the launcher and restrictions, then release and prepare the test kiosk again before retesting.");
+            if(v.freshness!=="recent")
+              el(b,"small","No recent report. Sync the phone to check kiosk safeguards.");
+            else if(rev!==d.revision)
+              el(b,"small","Waiting for kiosk safeguards from the requested policy revision.");
+            else if(v.status.parent===true)
+              el(b,"small","Check safeguards again after the parent session ends.");
+            else if(v.status.owner===false || v.status.managed===false)
+              el(b,"small","Managed safeguards are off.");
+            else if(v.status.owner===true && v.status.managed===true && v.status.parent===false){
+              el(b,"small","Activity launch guard matched "+answer("activityGuard")+
+                " · all required system restrictions present "+answer("systemGuard"));
+              el(b,"small","The expected configuration keeps the lock screen and power menu available, limits activity launches and restricts lock-screen notifications.");
+              if(v.status.kiosk!==true || v.status.activityGuard!==true || v.status.systemGuard!==true)
+                el(b,"small","Kiosk safeguards need attention. Check the agent on this phone.");
+            }else el(b,"small","Kiosk safeguard status unknown. Check the agent version and sync.");
+            if(v.status.owner===true){
+              const access=v.freshness==="recent"?v.status.exactAlarms:undefined;
+              el(b,"small",access===true?
+                "Alarms & reminders available. This does not confirm on-time enforcement.":
+                access===false?
+                "Alarms & reminders unavailable. Temporary apps and schedule exceptions need this permission. Android may delay automatic return. In parent mode, open Alarms & reminders for Kids Phone Agent, then sync.":
+                "Alarms & reminders status unknown. Update the agent and sync to check timer access.");
+            }
+            if(v.status.owner===true){
+              if(screenTime)el(b,"small","Agent usage access "+answer("usage"));
+              if(v.freshness!=="recent" || rev!==d.revision){
+                el(b,"small","Network settings unverified. Sync this phone with the current policy.");
+              }else if(can("manage") && can("profiles")){
+                const status=v.status;
+                const vpn=v.vpnRequested===true?"VPN lockdown matched "+answer("vpn"):
+                  v.vpnRequested===false?"No managed VPN requested · Always-on VPN configured "+answer("vpnConfigured"):
+                  "VPN request unknown";
+                el(b,"small","Private DNS and settings restrictions matched "+answer("dns")+" · "+vpn);
+                const setupConflict=status.networkJournal===true && status.networkSetupMatches===false;
+                const mismatch=setupConflict || status.dns===false || (v.vpnRequested===true &&
+                  (status.vpn===false || status.vpnConfigured===false)) ||
+                  (v.vpnRequested===false && status.vpnConfigured===true);
+                if(mismatch){
+                  el(b,"p","Network settings need attention. "+
+                    (setupConflict?"The saved network setup no longer matches. Managed kids mode will pause apps. Check the DNS and VPN settings in parent mode before restoring or applying changes, then sync.":
+                      status.networkJournal===true?
+                      "Review the saved setup in parent mode. Restore only after checking DNS and VPN ownership, then apply the current policy and sync.":
+                      "Check existing DNS and VPN settings in parent mode before applying a new setup. Sync again after changes."));
+                }else if(status.dns!==true || typeof v.vpnRequested!=="boolean" ||
+                  typeof status.vpnConfigured!=="boolean" || (v.vpnRequested && status.vpn!==true)){
+                  el(b,"small","Network report incomplete. Update the agent and sync.");
+                }
+              }
+            }else if(v.status.owner===false)el(b,"small","Ordinary installation cannot enforce DNS or VPN lockdown.");
+            el(b,"small","A saved policy or settings match alone cannot verify enforcement.");
+          }
+          if(v.confirmed && can("manage") && can("profiles") && v.requestedApps){
+            const names=Object.keys(v.requestedApps).sort();
+            const appList=el(b,"details");
+            el(appList,"summary","Configured apps · "+names.length);
+            const freshPolicy=Number.isInteger(v.status?.revision) && v.status.revision===d.revision;
+            const observed=freshPolicy?v.status.apps||{}:{};
+            if(!names.length)el(appList,"small","No apps are configured for this child.");
+            else{
+              if(!freshPolicy)el(appList,"small","Waiting for the phone to report this policy revision. Earlier observations are hidden.");
+              else if(v.freshness==="stale")el(appList,"small","This report is stale. Sync the phone before relying on these observations.");
+              el(appList,"small","Missing means the agent could not find the app. Android may limit app visibility. Unreported means there is no observation for the requested policy.");
+              if(names.length>40)el(appList,"small","The phone reports only the first 40 configured packages in alphabetical order.");
+              const labels={
+                missing:"Missing",protected:"Protected from suspension",suspended:"Suspended",
+                external:"Externally suspended",failed:"Change failed",parent:"Parent mode",
+                limited:"Limited to shortcuts",hidden:"Off kiosk allowlist",allowed:"On kiosk allowlist",
+                paused:"Paused",unprepared:"Prepare kiosk again",reserved:"Reserved for parents"
+              };
+              // Classify only current kids-mode readbacks. A paused app may be
+              // following a schedule, and an Ask app may have a temporary grant.
+              const check=freshPolicy && v.freshness==="recent" && v.status.parent===false;
+              const managed=v.status?.owner===true && v.status?.managed===true;
+              const locked=check && managed && v.status.home===true && v.status.kiosk===true && v.status.lockInterrupted===false &&
+                v.status.activityGuard===true && v.status.systemGuard===true;
+              if(locked){
+                el(appList,"small","Phone reported a locked kiosk with matching safeguards. Check each app on the phone after syncing.");
+              }else{
+                const action=!freshPolicy || v.freshness!=="recent"?"Sync again for a current report.":
+                  v.status.parent===true?"Return to kids mode and sync again.":
+                  v.status.owner===false || v.status.managed===false?"A managed Device Owner kiosk is required.":
+                  "Keep the phone with a parent and check the kiosk safeguards.";
+                el(appList,"p","Kiosk enforcement unverified. "+action);
+              }
+              el(appList,"small","The kiosk allowlist shows which apps Android permits in lock task mode. The launcher can still restrict access. Test shortcuts and links on the phone.");
+              if(screenTime && check && managed && v.status.usage!==true && names.some(pkg=>["allow","ask"].includes(v.requestedApps[pkg]))){
+                el(appList,"p",v.status.usage===false?
+                  "Agent usage access is off. Optional apps should pause. Check the phone before handoff.":
+                  "Agent usage access is unknown. Check app limits on the phone and sync again.");
+              }
+              const advice=(rule,state)=>{
+                if(!check)return "";
+                if(state==="reserved")return "Reserved for parents. Choose another app.";
+                if(state==="failed")return "The agent could not verify this rule. Check the app on the phone and sync again.";
+                if(state==="missing" && ["allow","ask"].includes(rule))
+                  return "Check installation and app visibility in parent mode.";
+                if(state==="limited" && rule==="block")
+                  return "Only the shortcut is restricted. Blocking requires a prepared Device Owner kiosk.";
+                if(state==="external")return "Another administrator suspended this app. Check that policy before changing access.";
+                if(!managed)return "";
+                if(state==="protected")return "The agent cannot suspend this app. Review its system or essential role before relying on Block.";
+                if(state==="unprepared")return "Prepare the kiosk again in parent mode and sync.";
+                if(state==="suspended" && rule!=="block")
+                  return "The agent still reports a block. Check suspension on the phone and sync.";
+                if(rule==="block" && ["allowed","hidden","paused"].includes(state))
+                  return "The requested block was not reported. Check suspension on the phone.";
+                if(["hide","install"].includes(rule) && state==="allowed")
+                  return "The phone still lists this app as allowed. Check kiosk preparation.";
+                if(["allow","ask"].includes(rule) && state==="hidden")
+                  return "The phone still reports this app as hidden. Check kiosk preparation.";
+                return "";
+              };
+              let issues=0,unknown=0;
+              for(const pkg of names){
+                const row=el(appList,"p");
+                el(row,"strong",pkg===musicPackage?"Apple Music · "+pkg:pkg);
+                if(pkg===musicPackage)el(row,"small",musicNotice);
+                el(row,"small","Requested · "+v.requestedApps[pkg]+" · Last observation · "+(labels[observed[pkg]]||"Unreported"));
+                const hint=advice(v.requestedApps[pkg],observed[pkg]);
+                if(hint){
+                  issues++;
+                  el(row,"span",hint);
+                }else if(!observed[pkg])unknown++;
+              }
+              if(issues){
+                const warning=el(b,"p","App controls need attention · "+issues+". Open Configured apps for details before returning this phone.");
+                warning.setAttribute("role","status");
+                appList.before(warning);
+              }
+              if(check && unknown)appList.before(el(b,"small","Apps without a report · "+unknown+". Check these on the phone."));
+            }
+          }
+        };
+        if(v.confirmed){
+          phoneDetails.set(id,()=>paintReport(id,evidence,drawEvidence));
+          phoneDetails.get(id)();
         }
         const versionCode=n=>Number.isSafeInteger(n)&&n>0&&n<=2100000000;
         const agent=v.status?.agent,launcher=v.status?.launcher;
@@ -2900,7 +2948,7 @@ class KidsPanel extends HTMLElement {
           this.studioResume=section;
           try{await save("studio",{...args,expectedRevision:d.revision})}
           finally{this.studioResume=null}
-        },page,child);
+        },page,child,policyReports,paintReport);
       };
       if(!enroll && studioEnabled)renderStudio(el(main,"section"));
       if(!enroll || d.recovery || Object.keys(d.restorePhones||{}).length)return;
@@ -3136,6 +3184,7 @@ class KidsPanel extends HTMLElement {
         secondary(task,"Individual permissions",()=>openSettings(parentPanel));
       };
       const overview=()=>{
+        familyReports.clear();
         reset();
         if(!names.length && addForm){newChild();return}
         if(pending.length){
@@ -3171,24 +3220,32 @@ class KidsPanel extends HTMLElement {
           const phones=devices.filter(([,v])=>v.child===name);
           if(!phones.length)el(card,"p","No phone connected");
           for(const [id,v] of phones){
-            const report=v.status;
-            const waiting=v.rollbackDetected?"Sync blocked":!v.confirmed?"Waiting for confirmation":
-              !report?"Waiting for first report":v.freshness!=="recent"?"Report out of date":
-              report.revision!==d.revision?"Waiting for updated settings":null;
-            const state=waiting || (report.parent===true?"Parent mode":
-              report.owner===false?"Ordinary install · kids can leave the launcher":
-              report.lockInterrupted===true?"Kiosk lock interrupted":
-              report.owner===true && report.managed===true && report.home===true &&
-              report.kiosk===true && report.parent===false && report.lockInterrupted===false &&
-              report.activityGuard===true && report.systemGuard===true?
-                "Phone reported a locked kiosk":"Kiosk safeguards unconfirmed");
-            el(card,"p",state);
-            if(v.confirmed){
+            const reportArea=el(card,"div");
+            const drawSummary=(card,v)=>{
+              const report=v.status;
+              const waiting=v.rollbackDetected?"Sync blocked":!v.confirmed?"Waiting for confirmation":
+                !report?"Waiting for first report":v.freshness!=="recent"?"Report out of date":
+                report.revision!==d.revision?"Waiting for updated settings":null;
+              const state=waiting || (report.parent===true?"Parent mode":
+                report.owner===false?"Ordinary install · kids can leave the launcher":
+                report.lockInterrupted===true?"Kiosk lock interrupted":
+                report.owner===true && report.managed===true && report.home===true &&
+                report.kiosk===true && report.parent===false && report.lockInterrupted===false &&
+                report.activityGuard===true && report.systemGuard===true?
+                  "Phone reported a locked kiosk":"Kiosk safeguards unconfirmed");
+              el(card,"p",state);
               if(!waiting && can("contacts") && Object.hasOwn(textingModes,v.textingMode)){
                 const ready=report.sms===true && report.textingModes===true && report.smsRead===true &&
                   report.smsReceive===true && (v.textingMode!=="approved" || report.smsSend===true);
                 el(card,"small",ready?"SMS role and permissions reported":"Check SMS setup in Phone details");
               }
+              if(v.last)el(card,"small","Last report "+new Date(v.last*1000).toLocaleString());
+            };
+            if(v.confirmed){
+              familyReports.set(id,()=>paintReport(id,reportArea,drawSummary));
+              familyReports.get(id)();
+            }else drawSummary(reportArea,v);
+            if(v.confirmed){
               const checks=el(card,"details");
               el(checks,"summary","Check before handoff");
               el(checks,"p","Keep the phone with a parent until you test the locked kiosk. Pairing alone leaves ordinary phones unrestricted.");
@@ -3199,7 +3256,6 @@ class KidsPanel extends HTMLElement {
                 "Go offline. Check allowed apps, unlock with your parent code and wait for the kiosk to lock again."
               ])el(steps,"li",step);
             }
-            if(v.last)el(card,"small","Last report "+new Date(v.last*1000).toLocaleString());
             if(accounts.has(id))secondary(card,phones.length>1?"Accounts · "+id.slice(-8):"Accounts",()=>{
               const section=accounts.get(id);
               section.open=true;openSettings(section);
@@ -3236,7 +3292,7 @@ class KidsPanel extends HTMLElement {
   }
 }
 // Local-only policy editor. Never publish app links or contact data to an external catalog.
-function phonePolicies(root,s,el,field,validPackage,send,initial,child){
+function phonePolicies(root,s,el,field,validPackage,send,initial,child,policyReports,paintReport){
   const labels={contacts:"Contacts",messages:"Messages",required:"Required",background:"Required Background",optional:"Optional",calendars:"Calendars",settings:"Settings"};
   const controls={brightness:"Brightness",volume:"Media volume",theme:"Light or dark mode",timeout:"Screen timeout",wallpaper:"Wallpaper",bluetooth:"Bluetooth headphones",wifi:"Connect to Wi-Fi",ringtone:"Ringtone",alarm:"Alarm clock",flashlight:"Flashlight"};
   const apps=["background","required","optional"],days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
@@ -3424,6 +3480,7 @@ function phonePolicies(root,s,el,field,validPackage,send,initial,child){
   }
   function show(key){
     page=key;
+    policyReports.clear();
     body.replaceChildren();
     for(const tab of tabs.children){
       const selected=tab.dataset.section===key;
@@ -3448,30 +3505,34 @@ function phonePolicies(root,s,el,field,validPackage,send,initial,child){
           el(card,"p",periods.length?"Overrides · "+periods.join(", "):"Everyday only");
           for(const [id,v] of Object.entries(s.devices)){
             if(v.child!==name||!v.confirmed)continue;
-            const report=s.studioReports?.[id];
-            const recent=report && !v.rollbackDetected && v.freshness==="recent" && report.revision===s.revision;
-            el(card,"small","Phone "+id.slice(-6)+" · "+(recent?"Reported period · "+report.period:"Waiting for a current policy report"));
-            if(recent && Object.keys(report.apps||{}).length){
-              const details=el(card,"details");el(details,"summary","App status");
-              const status={installed:"Installed",missing:"Needs installation",requested:"Install requested",available:"Available",paused:"Outside current list",locationGranted:"Location granted",locationLimited:"Foreground location only",locationDenied:"Location off"};
-              const checks={
-                both:"Uninstall and force stop blocked",
-                removalBlocked:"Uninstall blocked",
-                controlOnly:"Uninstall still allowed",
-                controlMissing:"Force stop still allowed",
-                removalOpen:"Uninstall still allowed",
-                suspended:"Suspended by Android",
-                notSuspended:"Android has not suspended this app",
-                parent:"Parent mode active",
-                limited:"Managed kiosk needed for app protection",
-                unknown:"Could not check app protection"
-              };
-              for(const [pkg,value] of Object.entries(report.apps)){
-                const code=report.checks?.[pkg];
-                el(details,"p",[(s.catalog[pkg]||pkg),status[value]||"Unknown",checks[code]].filter(Boolean).join(" · "));
-                if(["controlOnly","controlMissing","removalOpen","notSuspended","unknown"].includes(code))details.open=true;
+            const area=el(card,"div");
+            const drawPolicy=(card,v,report)=>{
+              const recent=report && !v.rollbackDetected && v.freshness==="recent" && report.revision===s.revision;
+              el(card,"small","Phone "+id.slice(-6)+" · "+(recent?"Reported period · "+report.period:"Waiting for a current policy report"));
+              if(recent && Object.keys(report.apps||{}).length){
+                const details=el(card,"details");el(details,"summary","App status");
+                const status={installed:"Installed",missing:"Needs installation",requested:"Install requested",available:"Available",paused:"Outside current list",locationGranted:"Location granted",locationLimited:"Foreground location only",locationDenied:"Location off"};
+                const checks={
+                  both:"Uninstall and force stop blocked",
+                  removalBlocked:"Uninstall blocked",
+                  controlOnly:"Uninstall still allowed",
+                  controlMissing:"Force stop still allowed",
+                  removalOpen:"Uninstall still allowed",
+                  suspended:"Suspended by Android",
+                  notSuspended:"Android has not suspended this app",
+                  parent:"Parent mode active",
+                  limited:"Managed kiosk needed for app protection",
+                  unknown:"Could not check app protection"
+                };
+                for(const [pkg,value] of Object.entries(report.apps)){
+                  const code=report.checks?.[pkg];
+                  el(details,"p",[(s.catalog[pkg]||pkg),status[value]||"Unknown",checks[code]].filter(Boolean).join(" · "));
+                  if(["controlOnly","controlMissing","removalOpen","notSuspended","unknown"].includes(code))details.open=true;
+                }
               }
-            }
+            };
+            policyReports.set(id,()=>paintReport(id,area,drawPolicy));
+            policyReports.get(id)();
           }
         }
         button(card,"Assign policies",()=>assign(name),true);

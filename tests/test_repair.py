@@ -272,6 +272,55 @@ async def test_contact_reports_require_contacts_and_follow_child_freshness(famil
     assert await receipt() == "hold"
 
 
+async def test_live_phone_reports_use_the_readers_scope_and_expire(family):
+    f = family
+    f.home.state["permissions"]["admin"] = ["unlock"]
+    f.home.state["profiles"]["Young Kids"]["staleMinutes"] = 5
+    initial = await f.manage(actor="admin")
+    assert initial["livePhoneReports"]
+    stamp = initial["reportStamp"]
+    async def poll(previous, actor="admin"):
+        return await f.manage("access", actor=actor, reports=True, phoneStamp=previous)
+    assert "phoneReports" not in await poll(stamp)
+    await f.manage("access", phoneStamp=stamp, denied=True)
+    await f.manage("access", reports=True, phoneStamp=42, denied=True)
+    await f.manage("access", reports=True, phoneStamp="short", denied=True)
+    await f.phone({"status":dict(revision=f.rev, owner=True, smsSend=True,
+                                  apps={"org.example.reader":"hidden"})},f.old)
+    live = await poll(stamp)
+    row = live["phoneReports"][f.device]
+    assert set(row) == {"child","last","freshness","rollbackDetected","status"}
+    assert row["status"] == {"revision":f.rev,"owner":True}
+    assert row["freshness"]=="recent" and live["revision"]==f.rev
+    assert "phoneReports" not in await poll(live["reportStamp"])
+    assert (await poll(stamp,"owner"))["phoneReports"][f.device]["status"]["smsSend"]
+    f.clock[0] += 301
+    stale = await poll(live["reportStamp"])
+    assert stale["phoneReports"][f.device]["freshness"]=="stale"
+    f.home.state["permissions"]["admin"] = []
+    await f.manage("access", actor="admin", reports=True, phoneStamp=stamp, denied=True)
+
+
+async def test_live_assignment_report_obeys_rights_and_independent_expiry(family):
+    f = family
+    from custom_components.kids_phone import studio
+    studio.change(f.home.state, dict(op="assign", child="Demo", rows={"everyday":{"optional":"1"}}))
+    revision = f.home.state["revision"]
+    f.home.state["permissions"]["admin"] = ["manage","profiles","contacts"]
+    pkg = "com.apple.android.music"
+    await f.phone(dict(status=dict(revision=revision), studioStatus=dict(
+        revision=revision, period="Everyday", apps={pkg:"requested"})), f.old)
+    async def reports(actor, stamp="0"*64):
+        return await f.manage("access", actor=actor, reports=True, phoneStamp=stamp)
+    owner = await reports("owner")
+    assert owner["phoneReports"][f.device]["studioStatus"]["apps"] == {pkg:"requested"}
+    assert "studioStatus" not in (await reports("admin"))["phoneReports"][f.device]
+    f.clock[0] += 900
+    await f.phone(dict(status=dict(revision=revision)), f.old)
+    row = (await reports("owner", owner["reportStamp"]))["phoneReports"][f.device]
+    assert row["freshness"]=="recent" and "studioStatus" not in row
+
+
 async def test_refresh_notice_tracks_only_visible_phone_reports(family):
     f = family
     f.home.state["permissions"]["admin"] = ["unlock"]

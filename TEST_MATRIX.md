@@ -1,5 +1,9 @@
 # Acceptance matrix
 
+## Live Home Assistant phone reports
+
+The isolated mobile browser received app failures, kiosk changes and an earlier policy report without a manual refresh. The expanded app list stayed open. Dashboard tests cover a missing phone, recovery hold, stale report and changed policy during an open handoff checklist. Integration tests cover permission withdrawal, filtering of SMS permissions and app observations, and independent expiry of the assigned app report after a new phone check-in.
+
 ## Hosted phone status during edits
 
 The isolated browser suite used a synthetic phone at tablet width. With a contact draft open, the Family card withdrew kiosk and SMS claims at 15 minutes, showed unknown SMS access inside the expanded section, recovered on fresh data, then withdrew status during a browser outage. Reconnection restored the report without changing the draft. Service tests separately cover a recovery hold with matching revisions. These are dashboard tests. They cannot verify Android enforcement.

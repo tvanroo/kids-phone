@@ -489,8 +489,9 @@ async def exercise(root):
                     await phone({"status":failed})
                     notice=page.get_by_text("Phone reports or policy changed.",exact=False).first
                     await notice.wait_for()
-                    await page.get_by_role("button",name="Refresh status").click()
                     drift=page.get_by_text("App controls need attention",exact=False)
+                    await drift.wait_for()
+                    await page.get_by_role("button",name="Refresh status").click()
                     await drift.wait_for()
                     assert not await notice.is_visible()
                     assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
@@ -499,7 +500,6 @@ async def exercise(root):
                                   apps={allowed_package:"allowed"})
                     for locked in (False, True):
                         await phone({"status":dict(observed,kiosk=locked)})
-                        await page.get_by_role("button",name="Refresh status").click()
                         expected="Phone reported a locked kiosk" if locked else "Kiosk enforcement unverified"
                         await page.get_by_text(expected,exact=False).wait_for(state="attached")
                         summary=page.locator("summary").filter(has_text="Configured apps").first
@@ -509,8 +509,10 @@ async def exercise(root):
                         assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
                     print("PASS mobile allowlist and separate kiosk lock evidence",flush=True)
                     await phone({"status":dict(failed,revision=revision-1)})
-                    await page.get_by_role("button",name="Refresh status").click()
                     await page.get_by_text("Network settings unverified.",exact=False).wait_for()
+                    assert not await page.get_by_text("Phone reported a locked kiosk",exact=False).count()
+                    assert await summary.evaluate("e=>e.parentElement.open")
+                    print("PASS automatic kiosk, network and app evidence withdrawal without closing details",flush=True)
                     assert not await drift.count()
                     assert not await page.get_by_text("Last observation · Change failed",exact=False).count()
                     await phone({"status":fresh})
