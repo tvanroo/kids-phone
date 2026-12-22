@@ -84,6 +84,9 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
     if reboot_update and (not relock or not __debug__):
         raise RuntimeError("Update reboot requires managed relock and enabled checks")
     consent=os.getenv("KIDS_PHONE_UPDATE_CONSENT")=="1"
+    consent_reboot=os.getenv("KIDS_PHONE_UPDATE_CONSENT_REBOOT")=="1"
+    if consent_reboot and (not consent or not __debug__):
+        raise RuntimeError("Consent reboot requires ordinary installation consent and enabled checks")
     live=os.getenv("KIDS_PHONE_EXCEPTION_TEST")=="1"
     idle=os.getenv("KIDS_PHONE_EXCEPTION_IDLE")=="1"
     if idle and not live:
@@ -720,12 +723,19 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
             await admin("apk_approval",device=devices["A"],package=pkg,version=1,
                 sha256=hashlib.sha256(content).hexdigest(),signer=cert.decode(),expectedRevision=revision,
                 **({} if direct else {"expectedHandoff":rid}))
-            await step(a,"installStop",apk=base64.b64encode(content).decode())
-            assert "apkApproval" in (await admin("read"))["devices"][devices["A"]]
-            assert not (await adb(a,"shell","pm","list","packages",pkg)).strip()
-            await step(a,"install",apk=base64.b64encode(content).decode())
-            assert "apkApproval" not in (await admin("read"))["devices"][devices["A"]]
-            assert (await adb(a,"shell","pm","path",pkg)).startswith(b"package:")
+            if consent:
+                assert direct and consent_reboot
+                await require_disposable(a)
+                await step(a,"apkExpiry",apk=base64.b64encode(content).decode())
+                assert "apkApproval" not in (await admin("read"))["devices"][devices["A"]]
+                assert not (await adb(a,"shell","pm","list","packages",pkg)).strip()
+            else:
+                await step(a,"installStop",apk=base64.b64encode(content).decode())
+                assert "apkApproval" in (await admin("read"))["devices"][devices["A"]]
+                assert not (await adb(a,"shell","pm","list","packages",pkg)).strip()
+                await step(a,"install",apk=base64.b64encode(content).decode())
+                assert "apkApproval" not in (await admin("read"))["devices"][devices["A"]]
+                assert (await adb(a,"shell","pm","path",pkg)).startswith(b"package:")
             assert not (await adb(b,"shell","pm","list","packages",pkg)).strip()
         if os.environ.get("KIDS_PHONE_GUARD_TEST")=="1":
             await admin("child",name="A",profile="Young Kids",overrides={"apps":{"com.android.settings":"allow"}})
@@ -783,10 +793,14 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
                 assert "platformApproval" not in (await admin("read"))["devices"][devices["A"]]
             async def interrupt_update(reboot):
                 await require_disposable(a)
-                if b"org.kidsphone.agent/.Admin" not in await adb(a,"shell","dpm","list-owners"):
+                owners=await adb(a,"shell","dpm","list-owners")
+                if consent:
+                    if not reboot or owners.strip()!=b"no owners":
+                        raise RuntimeError("Expected disposable ordinary emulator")
+                elif b"org.kidsphone.agent/.Admin" not in owners:
                     raise RuntimeError("Expected disposable KidsPair owner")
                 await approve()
-                await step(a,"platformStop")
+                await step(a,"platformPause" if consent else "platformStop")
                 assert "platformApproval" not in (await admin("read"))["devices"][devices["A"]]
                 assert await pair(a)==before
                 routes=[endpoint for port,endpoint in forwarded if port==a]
@@ -803,13 +817,14 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
                         except RuntimeError:
                             continue
                     else:
-                        raise AssertionError("Owner emulator failed to restart")
+                        raise AssertionError("Update emulator failed to restart")
                     await require_disposable(a)
                     await adb(a,"shell","input","keyevent","KEYCODE_WAKEUP")
                     await adb(a,"shell","wm","dismiss-keyguard")
                 else:
                     await adb(a,"shell","am","start","-n","org.kidsphone.launcher/.Home")
-                await locked_foreground(b"org.kidsphone.launcher/.Home",30)
+                if relock:
+                    await locked_foreground(b"org.kidsphone.launcher/.Home",30)
                 assert await pair(a)==before and await pair(b)==before
                 # Instrumentation would restart the Agent and could mask or interrupt boot cleanup.
                 probe=("run-as org.kidsphone.agent sh -c '"
@@ -826,6 +841,13 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
                 for endpoint in routes:
                     await forward(a,endpoint)
                 await step(a,"platformRestarted",rebooted=reboot)
+            if consent_reboot:
+                await require_disposable(a)
+                await approve()
+                await step(a,"platformExpiry")
+                assert await pair(a)==before and await pair(b)==before
+                assert "platformApproval" not in (await admin("read"))["devices"][devices["A"]]
+                await interrupt_update(True)
             if reboot_update:
                 await interrupt_update(False)
                 await interrupt_update(True)

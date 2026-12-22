@@ -80,8 +80,14 @@ private fun Context.platformInstalled(p: SharedPreferences): Boolean = runCatchi
     }
 }.getOrDefault(false)
 
-private fun SharedPreferences.finishPlatform(id: Int, message: String) {
+private fun Context.armConsentReview(p:SharedPreferences) {
+    val parentEnd=p.getLong("platformParent",-1)+prefs().getInt("minutes",0)*60000L
+    KioskSupervisor(this).reviewInstallAt(minOf(parentEnd,p.getLong("platformDeadline",0)))
+}
+
+private fun SharedPreferences.finishPlatform(context:Context, id: Int, message: String) {
     if (getInt(SESSION, -1) != id) return
+    runCatching { KioskSupervisor(context).reviewInstallAt(null) }
     check(edit().remove(SESSION).remove("platformVersion").remove("platformSigner")
         .remove("platformParent").remove("platformBootId").remove("platformDeadline")
         .remove("platformRevision").remove("platformChild").putString(STATE, message).commit())
@@ -109,13 +115,16 @@ internal fun Context.reconcilePlatform() = synchronized(journalLock) {
     val id = p.getInt(SESSION, -1)
     if (id < 0) return@synchronized
     if (platformInstalled(p)) {
-        p.finishPlatform(id, "Both platform versions and signing certificates verified.")
+        p.finishPlatform(this,id, "Both platform versions and signing certificates verified.")
         return@synchronized
     }
     val installer = packageManager.packageInstaller
     val info = installer.getSessionInfo(id)
     if (info != null && info.installerPackageName == AGENT && info.isMultiPackage &&
-        info.isCommitted && platformWindow(p)) return@synchronized
+        info.isCommitted && platformWindow(p)) {
+        if(!owner()) armConsentReview(p)
+        return@synchronized
+    }
     if (info == null || (info.installerPackageName == AGENT && info.isMultiPackage)) {
         if(info!=null && !info.isCommitted) {
             // No submitter in this process owns the unfinished pair. Close only the
@@ -131,7 +140,7 @@ internal fun Context.reconcilePlatform() = synchronized(journalLock) {
             return@synchronized
         }
     }
-    p.finishPlatform(id, "Update not verified. Check both installed versions before retrying.")
+    p.finishPlatform(this,id, "Update not verified. Check both installed versions before retrying.")
 }
 
 internal fun Context.supportsPlatformInstall() = owner() || android.os.Build.VERSION.SDK_INT >= 33
@@ -224,7 +233,7 @@ internal fun Context.installPlatform(
         try {
             if (!committed && id >= 0) synchronized(journalLock) {
                 installer.abandonPair(journal,id)
-                journal.finishPlatform(id,failureMessage)
+                journal.finishPlatform(this,id,failureMessage)
             }
         } finally {
             try { clearStaging() } finally { submitting.set(false) }
@@ -257,20 +266,21 @@ internal class PlatformResult : BroadcastReceiver() {
                     @Suppress("DEPRECATION")
                     val prompt = requireNotNull(intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))
                     check(prompt.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1)==callbackId)
+                    context.armConsentReview(p)
                     context.startActivity(prompt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }.isSuccess
                 if (!shown) {
                     context.packageManager.packageInstaller.abandonPair(p,id)
-                    p.finishPlatform(id,"Confirmation unavailable. Review the update in parent mode.")
+                    p.finishPlatform(context,id,"Confirmation unavailable. Review the update in parent mode.")
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> {
                 if (context.platformInstalled(p))
-                    p.finishPlatform(id,"Both platform versions and signing certificates verified.")
+                    p.finishPlatform(context,id,"Both platform versions and signing certificates verified.")
                 else p.edit().putString(STATE,"Android completed the update. Verify both versions.").apply()
             }
-            PackageInstaller.STATUS_FAILURE_STORAGE -> p.finishPlatform(id,STORAGE_MESSAGE)
-            else -> p.finishPlatform(id,"Android did not complete the platform update.")
+            PackageInstaller.STATUS_FAILURE_STORAGE -> p.finishPlatform(context,id,STORAGE_MESSAGE)
+            else -> p.finishPlatform(context,id,"Android did not complete the platform update.")
         }
         Unit
     }

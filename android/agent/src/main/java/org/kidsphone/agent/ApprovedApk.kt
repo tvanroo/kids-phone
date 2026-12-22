@@ -160,14 +160,25 @@ private fun Context.validInstall(start:Long,end:Long,bootId:Int)=
             installState()?.let { it.granted && it.id==id }==true
         } ?: true)
 
-internal fun Context.expireInstall() {
+internal fun Context.expireInstall(review:Boolean=false) {
     val p=installPrefs()
     val id=p.getInt("installSession",-1)
-    if(id<0 || validInstall(p.getLong("installParent",-2),p.getLong("installEnd",0),p.getInt("installBoot",-1)))return
+    if(id<0)return
+    val start=p.getLong("installParent",-2)
+    val end=p.getLong("installEnd",0)
+    if(validInstall(start,end,p.getInt("installBoot",-1))) {
+        if(review && !owner()) {
+            val deadline=minOf(end,start+prefs().getInt("minutes",0)*60000L)
+            KioskSupervisor(this).reviewInstallAt(deadline,single=true)
+        }
+        return
+    }
     val installer=packageManager.packageInstaller
     runCatching { installer.abandonSession(id) }
-    if(installer.getSessionInfo(id)==null && p.getInt("installSession",-1)==id)
+    if(installer.getSessionInfo(id)==null && p.getInt("installSession",-1)==id) {
         p.edit().remove("installSession").putString("installState","Session ended. Check installation status.").commit()
+        runCatching { KioskSupervisor(this).reviewInstallAt(null,single=true) }
+    }
 }
 
 internal fun Context.installApproved(input:InputStream,grant:ApprovedApk,sessionStart:Long) {
@@ -231,11 +242,15 @@ class InstallResult:BroadcastReceiver(){
                 check(context.validInstall(p.getLong("installParent",-2),p.getLong("installEnd",0),p.getInt("installBoot",-1)))
                 @Suppress("DEPRECATION")
                 val prompt=requireNotNull(intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))
+                check(prompt.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1)==id)
+                context.expireInstall(review=true)
+                check(p.getInt("installSession",-1)==id)
                 context.startActivity(prompt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }.isSuccess
             if(opened)return
             runCatching { context.packageManager.packageInstaller.abandonSession(id) }
         }
+        runCatching { KioskSupervisor(context).reviewInstallAt(null,single=true) }
         p.edit().remove("installSession").putString("installState",
             when(status) {
                 PackageInstaller.STATUS_SUCCESS -> "Android confirmed installation"

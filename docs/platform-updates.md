@@ -106,3 +106,17 @@ KIDS_PHONE_GUARD_TEST=0 KIDS_PHONE_UPDATE_RELOCK=0 KIDS_PHONE_UPDATE_CONSENT=1 K
 ```
 
 This test clicks Android's own Cancel and Update buttons for the synthetic APKs on the first emulator. It verifies both installed hashes remain unchanged after cancellation, requests a new approval and checks both hashes and Home Assistant reports after confirmation. The second emulator stays on the baseline. Discard both instances even on failure.
+
+### Leave consent open through expiry and reboot
+
+Use the ordinary Android 16 consent setup above, including the two disposable emulators and the version 2 directory. Build the disposable app with `gradle -PwithInstallFixture :fixture:assembleDebug` in the Android directory. Leave the fixture uninstalled. Run from the repository root with the Android SDK and signing tools available.
+
+```sh
+KIDS_PHONE_PAIR_TEST=1 KIDS_PHONE_UPDATE_CONSENT=1 KIDS_PHONE_UPDATE_CONSENT_REBOOT=1 KIDS_PHONE_INSTALL_FIXTURE=1 KIDS_PHONE_DIRECT_APK=1 .venv/bin/python -m pytest -q tests/test_pairing.py
+```
+
+The test leaves the single APK prompt open through a one-minute parent session. It then lets a separate session expire between the first and second Android update prompts. It checks that Android removed the pending installer sessions and taps any stale positive buttons on the identified system installer for these disposable packages. The fixture must remain absent and both installed hashes must remain unchanged.
+
+The next attempt reboots the ordinary emulator after the first confirmation while Android reports the paired session committed. Recovery must leave both versions unchanged, remove the sessions and require a fresh approval. The final retry verifies both target hashes, the unchanged sibling and the version report. This tests an interruption during system consent. It does not simulate loss of power during file replacement.
+
+When testing by hand, dismiss leftover prompts with **Cancel**. Check installed versions, sync and request a fresh approval. Keep the phone with a parent until every prompt is gone. Android can delay timer delivery, and the Agent cannot recall an installation that Android has already applied.

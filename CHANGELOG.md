@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Recheck pending APK and paired update prompts at the earlier of parent session expiry and approval expiry. Tell parents how to dismiss stale Android prompts.
+
 * Recover abandoned paired updates on Agent startup. Discard uncommitted installer sessions and cached APKs, and end the parent session that initiated the interrupted update.
 
 * End parent access and invalidate pending unlock requests when the Agent changes, even before Android delivers its replacement notice. Keep the existing recovery password and phone pairing.

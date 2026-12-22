@@ -28,6 +28,7 @@ internal fun PlatformUpdate(activity:Main,busy:Boolean,tick:Int,
         launcher=uri?.takeIf { it.scheme=="content" && current() }
     }
     Text("Update both Kids Phone apps",style=MaterialTheme.typography.titleMedium)
+    if(!activity.owner()) Text("Confirm both Android prompts before parent access expires. If a prompt stays open afterward, tap Cancel and request a new approval.")
     Text("Version code ${grant.version} · Both files must match the approved release and installed signer.")
     if(!activity.owner() && !activity.packageManager.canRequestPackageInstalls()) {
         Text("Allow the agent to request installs in Android settings during parent access.")

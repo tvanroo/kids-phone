@@ -131,6 +131,7 @@ class PolicyProvider:ContentProvider(){
             runCatching { app.clearReplacedAccess() }
             if(app.prefs().getBoolean("managedKiosk",false)) KioskSupervisor(app).reconcile()
             // Home can restart the process without a boot broadcast or Agent activity.
+            runCatching { app.expireInstall(review=true) }
             runCatching { app.reconcilePlatform() }
         }
         return true

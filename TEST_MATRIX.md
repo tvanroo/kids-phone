@@ -12,6 +12,10 @@ Two ordinary API 36 emulators started with debug APKs from `7fdae19` and a tempo
 
 The [managed replacement drill](docs/platform-updates.md#check-interruption-between-debug-replacements) passed on API 36. Android denied both installs while locked. During parent access the Launcher updated first, then replacing the Agent returned Settings to locked Home. Both installed hashes matched. Dialer permission and parent release passed. Continuous confinement and interrupted storage writes remain unverified.
 
+## Android installer consent
+
+On Android 16 two ordinary emulators ran the [installer consent exercise](docs/platform-updates.md#leave-consent-open-through-expiry-and-reboot). The system installer left its Install and Update buttons visible after each one-minute parent session expired. Both expired installer sessions were absent before the test tapped the stale buttons. The fixture stayed absent and the original pair stayed installed. With a fresh approval Android reported a committed paired session with two children. Reboot between the two prompts cleared the sessions without changing either installed file. A new approval then installed version 2 on just the selected device. The managed regression test separately installed a requested fixture and recovered from two pre-commit interruptions.
+
 ## Interrupted Home Assistant updates
 
 On account-free Android 12 and 16 Device Owner emulators, the [pre-commit test](docs/platform-updates.md#interrupt-an-approved-update-before-android-commit) killed the Agent after a real online approval claim with both child APKs staged. The host observed locked Home and cleanup before restarting instrumentation, once on the same boot and once after reboot. Each recovery retained the original two APK hashes on both phones, discarded both staging files and all three PackageInstaller sessions, and required a fresh approval. The final version 1 to 2 update verified both installed hashes, relock and version reporting. The ordinary sibling stayed on version 1.

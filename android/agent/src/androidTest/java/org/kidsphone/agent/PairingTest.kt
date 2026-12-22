@@ -27,7 +27,7 @@ import org.junit.Test
 /** Only run through the local TLS harness with a fresh disposable emulator. */
 class PairingTest {
     /** English disposable AVD only. Never interact with a third-party window. */
-    private fun consentPrompts(cancel:Boolean, c:android.content.Context) {
+    private fun consentPrompts(cancel:Boolean, c:android.content.Context, interrupt:Boolean) {
         val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
         val until=android.os.SystemClock.elapsedRealtime()+40000
         val seen=mutableSetOf<String>()
@@ -48,12 +48,24 @@ class PairingTest {
                     it.text?.toString()?.equals(action,true)==true
             } ?: continue
             check(c.active() && journal.contains("platformSession"))
+            if(interrupt && seen.size==1) {
+                // The first system prompt was accepted. Leave the other package unconfirmed.
+                check(!cancel && !c.owner())
+                val id=journal.getInt("platformSession",-1)
+                val info=requireNotNull(c.packageManager.packageInstaller.getSessionInfo(id))
+                check(info.isMultiPackage && info.isCommitted && info.childSessionIds.size==2)
+                check(c.getSharedPreferences("update-test",0).edit()
+                    .putInt("boot",c.boot()).putInt("parent",id)
+                    .putInt("first",info.childSessionIds[0])
+                    .putInt("second",info.childSessionIds[1]).commit())
+                return
+            }
             if(button.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
                 seen.add(label)
                 if(cancel) break
             }
         }
-        check(seen.isNotEmpty())
+        check(seen.isNotEmpty() && !interrupt)
         if(cancel) {
             while(journal.contains("platformSession") && android.os.SystemClock.elapsedRealtime()<until)
                 Thread.sleep(200)
@@ -61,6 +73,30 @@ class PairingTest {
             check(journal.getString("platformState",null)=="Android did not complete the platform update.")
             c.session(0)
         } else check(!journal.contains("platformSession"))
+    }
+
+    // Some Android installers leave a stale button after the session is abandoned.
+    private fun checkExpiredPrompt(c:android.content.Context,single:Boolean=false) {
+        val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
+        val installers=setOf("com.google.android.packageinstaller","com.android.packageinstaller")
+        val window=automation.rootInActiveWindow ?: return
+        val pkg=window.packageName?.toString() ?: return
+        if(pkg !in installers)return
+        check(c.packageManager.getApplicationInfo(pkg,0).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM!=0)
+        val labels=if(single)setOf("Disposable APK fixture") else setOf("Kids Phone","Kids Phone Agent")
+        check(window.findAccessibilityNodeInfosByText(labels.first()).any { it.text?.toString() in labels })
+        val action=if(single)"Install" else "Update"
+        val update=window.findAccessibilityNodeInfosByText(action).single {
+            it.packageName==pkg && it.isClickable && it.isEnabled && it.text?.toString()?.equals(action,true)==true
+        }
+        check(update.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+        c.getFileStreamPath(if(single)"expired-apk" else "expired-prompt").writeText("clicked")
+        for(i in 1..30) {
+            Thread.sleep(200)
+            val active=automation.rootInActiveWindow?.packageName?.toString() ?: continue
+            if(active !in installers)return
+        }
+        error("Expired installer prompt still visible")
     }
 
     // Interrupt promotion after a real HTTPS probe. Only STOP_AFTER_WRITE
@@ -598,10 +634,11 @@ class PairingTest {
                     }
                     check(dpm.getLockTaskPackages(admin).isEmpty())
                 }
-                "platformInterrupted", "platformInstall", "platformCancel", "platformStop" -> {
-                    check(op!="platformCancel" || consent)
+                "platformInterrupted", "platformInstall", "platformCancel", "platformStop", "platformPause", "platformExpiry" -> {
+                    val interrupt=op=="platformPause" || op=="platformExpiry"
+                    check((op!="platformCancel" && !interrupt) || consent)
                     check(c.owner()!=consent && !c.active())
-                    c.session(3)
+                    c.session(if(op=="platformExpiry")1 else 3)
                     var submitted=false
                     try {
                         check(c.sync().startsWith("Received policy"))
@@ -662,20 +699,41 @@ class PairingTest {
                             }
                             submit(false)
                             submitted=true
-                            if(consent) consentPrompts(op=="platformCancel",c)
+                            if(consent) consentPrompts(op=="platformCancel",c,interrupt)
+                            if(op=="platformExpiry") {
+                                val journal=c.installPrefs()
+                                val deadline=start+60000L
+                                check(android.os.SystemClock.elapsedRealtime()<deadline-5000)
+                                while(android.os.SystemClock.elapsedRealtime()<deadline-1000) {
+                                    check(journal.contains("platformSession"))
+                                    Thread.sleep(250)
+                                }
+                                while(journal.contains("platformSession") &&
+                                    android.os.SystemClock.elapsedRealtime()<deadline+10000)Thread.sleep(200)
+                                check(!c.active() && !journal.contains("platformSession"))
+                                val marker=c.getSharedPreferences("update-test",0)
+                                for(key in listOf("parent","first","second")) {
+                                    val id=marker.getInt(key,-1)
+                                    check(id>=0 && c.packageManager.packageInstaller.getSessionInfo(id)==null)
+                                }
+                                check(c.platformApproval()==null)
+                                checkExpiredPrompt(c)
+                            }
                         }
                     } finally { if(!submitted) c.session(0) }
                 }
                 "platformRestarted" -> {
                     val marker=c.getSharedPreferences("update-test",0)
                     val prior=marker.getInt("boot",-1)
-                    check(relock && c.owner() && !c.active() && prior>=0)
+                    check((relock || consent) && c.owner()==relock && !c.active() && prior>=0)
                     if(fixture.getBoolean("rebooted"))check(c.boot()>prior)
-                    else check(c.boot()==prior && prefs.getInt("minutes",-1)==0)
-                    val report=JSONObject()
-                    KioskSupervisor(c).report(report)
-                    for(key in listOf("managed","kiosk","activityGuard","systemGuard"))
-                        check(report.getBoolean(key))
+                    else check(relock && c.boot()==prior && prefs.getInt("minutes",-1)==0)
+                    if(relock) {
+                        val report=JSONObject()
+                        KioskSupervisor(c).report(report)
+                        for(key in listOf("managed","kiosk","activityGuard","systemGuard"))
+                            check(report.getBoolean(key))
+                    }
                     val journal=c.installPrefs()
                     check(!journal.contains("platformSession"))
                     check(journal.getString("platformState",null)=="Update not verified. Check both installed versions before retrying.")
@@ -734,6 +792,41 @@ class PairingTest {
                         check(c.apkApproval()==null && c.installedApp(pkg)==null)
                     } finally { c.session(0) }
                 }
+                "apkExpiry" -> {
+                    check(consent && !c.owner() && !c.active())
+                    c.session(1)
+                    val start=prefs.getLong("start",-1)
+                    check(c.sync().startsWith("Received policy"))
+                    val grant=requireNotNull(c.apkApproval())
+                    check(grant.pkg=="org.example.kidsfixture" && c.installedApp(grant.pkg)==null)
+                    val i=InstrumentationRegistry.getInstrumentation()
+                    i.startActivitySync(android.content.Intent(target,Main::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    i.waitForIdleSync()
+                    c.installApproved(Base64.decode(fixture.getString("apk"),Base64.DEFAULT).inputStream(),grant,start)
+                    val journal=c.installPrefs()
+                    val id=journal.getInt("installSession",-1)
+                    check(id>=0)
+                    val deadline=start+60000L
+                    var shown=false
+                    while(android.os.SystemClock.elapsedRealtime()<deadline-1000) {
+                        check(journal.getInt("installSession",-1)==id)
+                        if(!shown) {
+                            val window=i.uiAutomation.rootInActiveWindow
+                            shown=window!=null && window.packageName?.toString() in
+                                setOf("com.google.android.packageinstaller","com.android.packageinstaller") &&
+                                window.findAccessibilityNodeInfosByText("Disposable APK fixture").isNotEmpty()
+                        }
+                        Thread.sleep(250)
+                    }
+                    check(shown)
+                    while(journal.contains("installSession") &&
+                        android.os.SystemClock.elapsedRealtime()<deadline+10000)Thread.sleep(200)
+                    check(!c.active() && !journal.contains("installSession"))
+                    check(c.packageManager.packageInstaller.getSessionInfo(id)==null)
+                    checkExpiredPrompt(c,single=true)
+                    check(c.installedApp(grant.pkg)==null)
+                }
                 "installStop", "install" -> {
                     check(c.owner() && !c.active())
                     val marker=c.getSharedPreferences("staging-test",0)
@@ -743,8 +836,9 @@ class PairingTest {
                         val name=requireNotNull(marker.getString("name",null))
                         check(name.matches(Regex("""approved-[0-9]+[.]apk""")))
                         val orphan=java.io.File(c.cacheDir,name)
-                        check(orphan.length()>0)
-                        c.reconcilePlatform()
+                        // Startup may already have removed the file verified before process death.
+                        val deadline=android.os.SystemClock.elapsedRealtime()+5000
+                        while(orphan.exists() && android.os.SystemClock.elapsedRealtime()<deadline)Thread.sleep(100)
                         check(!orphan.exists() && !c.installPrefs().contains("installSession"))
                     }
                     c.session(3)

@@ -19,6 +19,7 @@ internal fun ApprovedInstall(activity:Main,busy:Boolean,tick:Int,
         selected=uri?.takeIf { it.scheme=="content" && activity.apkApproval()==approval }
     }
     Text("Approved local APK",style=MaterialTheme.typography.titleMedium)
+    if(!activity.owner()) Text("Finish the Android prompt before parent access expires. If it stays open afterward, tap Cancel and request a new approval.")
     Text(approval.pkg+" · version code "+approval.version)
     Text("File SHA-256 · "+approval.sha)
     Text("Publisher certificate SHA-256 · "+approval.signer)

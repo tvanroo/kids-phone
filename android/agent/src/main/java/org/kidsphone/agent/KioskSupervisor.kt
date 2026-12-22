@@ -65,6 +65,7 @@ class KioskSupervisor internal constructor(
         var callback: Runnable? = null
         var budgetTimer: Runnable? = null
         var periodTimer: Runnable? = null
+        val installTimers = mutableMapOf<String,Runnable>()
     }
 
     private fun packages(): Set<String> {
@@ -134,6 +135,26 @@ class KioskSupervisor internal constructor(
     private val appCheck=Deadline(74,KioskReceiver.BUDGET,AlarmManager.ELAPSED_REALTIME)
     private val periodChange=Deadline(75,"org.kidsphone.agent.PERIOD_CHANGE",AlarmManager.RTC_WAKEUP)
     private val grantEnd=Deadline(76,"org.kidsphone.agent.GRANT_END",AlarmManager.ELAPSED_REALTIME_WAKEUP)
+
+    // The system installer may cover the Agent past expiry even on ordinary phones.
+    // Keep alarm scheduling independent of the kiosk and installer locks.
+    internal fun reviewInstallAt(deadline:Long?,single:Boolean=false) = synchronized(installTimers) {
+        val action=if(single) KioskReceiver.APK_END else KioskReceiver.INSTALL_END
+        val alarm=Deadline(if(single)78 else 77,action,AlarmManager.ELAPSED_REALTIME_WAKEUP)
+        installTimers.remove(action)?.let { timer.removeCallbacks(it) }
+        if(deadline==null) {
+            alarm.cancel()
+            return@synchronized
+        }
+        val app=c.applicationContext
+        val task=Runnable {
+            KioskReceiver.worker.execute { runCatching { app.reviewInstaller(single) } }
+        }
+        installTimers[action]=task
+        timer.postDelayed(task,(deadline-SystemClock.elapsedRealtime()).coerceAtLeast(0))
+        alarm.arm(deadline)
+        Unit
+    }
 
     private fun cancel() {
         callback?.let { timer.removeCallbacks(it) }
@@ -425,9 +446,15 @@ class KioskSupervisor internal constructor(
     }
 }
 
+private fun Context.reviewInstaller(single:Boolean) {
+    if(single)expireInstall(review=true) else reconcilePlatform()
+}
+
 class KioskReceiver : BroadcastReceiver() {
     companion object {
         const val FALLBACK=".FALLBACK"
+        const val APK_END="org.kidsphone.agent.APK_END"
+        const val INSTALL_END="org.kidsphone.agent.INSTALL_END"
         const val END_SESSION="org.kidsphone.agent.END_SESSION"
         const val BUDGET="org.kidsphone.agent.CHECK_BUDGET"
         internal val worker=Executors.newSingleThreadExecutor()
@@ -437,6 +464,11 @@ class KioskReceiver : BroadcastReceiver() {
         val pending=goAsync()
         worker.execute {
             try {
+                val action=intent.action?.removeSuffix(FALLBACK)?.removeSuffix(".RECHECK")
+                if(action==INSTALL_END || action==APK_END) {
+                    runCatching { context.reviewInstaller(action==APK_END) }
+                    return@execute
+                }
                 when(intent.action) {
                     Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_BOOT_COMPLETED ->
                         context.expireRequests()
