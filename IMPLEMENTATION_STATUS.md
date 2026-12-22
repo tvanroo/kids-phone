@@ -1,5 +1,7 @@
 # Implementation checklist
 
+[Foreground updates](TEST_MATRIX.md#automatic-updates-while-the-launcher-is-visible) cover removal while the unlocked Launcher is focused. Paired older apps continue to use scheduled sync and the existing Contacts listener. Physical battery, connectivity and carrier behavior remain open.
+
 [Two-phone directory approval](TEST_MATRIX.md#two-phone-directory-approval) covers retry after a lost confirmation and decline, automatic child-only approval and family promotion in isolated Home Assistant. The hosted preview shares the family home country with Android contact entry and SMS composition. See [family contacts](docs/family-contacts.md) for suggestions, edits and transfer compatibility. Carrier delivery and roaming remain physical pilot checks.
 
 Temporary app, SMS and schedule requests now close on observed clock boundaries. See the [disposable emulator check](docs/validation.md#offline-pin-restart-and-interruption). Offline app and schedule expiry passed in forced deep idle after both processes exited on disposable owner emulators. The earlier fallback passed the 50- and 180-second deep idle revocation checks for temporary app and schedule approvals on API 36. The observed delays and remaining limitations are in the [test matrix](TEST_MATRIX.md#exact-alarm-revocation). The Agent closes app and schedule requests once it detects the loss. Physical broadcast delivery and vendor power saving remain unverified.

@@ -12,6 +12,15 @@ internal object ContactUpdates {
     @Volatile private var visible = false
     @Volatile private var until = 0L
     private var running = false
+    @Volatile private var launcherUntil = 0L
+
+    // The signed Launcher refreshes once a second. Expire even if its process
+    // dies without a lifecycle callback. Passive SMS reads never renew this.
+    fun launcherVisible(context: Context) {
+        if (!context.prefs().contains("contactStamp") || !context.prefs().contains("policy")) return
+        launcherUntil = SystemClock.elapsedRealtime() + 6000L
+        start(context.applicationContext)
+    }
 
     fun screen(context: Context, open: Boolean) {
         visible = open
@@ -30,7 +39,7 @@ internal object ContactUpdates {
         start(context.applicationContext)
     }
 
-    private fun needed() = visible || SystemClock.elapsedRealtime() < until
+    private fun needed() = visible || SystemClock.elapsedRealtime() < maxOf(until, launcherUntil)
 
     @Synchronized private fun start(app: Context) {
         if (running || !needed()) return
@@ -42,9 +51,13 @@ internal object ContactUpdates {
                     val pref = app.prefs()
                     if (app.active() || !pref.contains("policy")) break
                     val stamp = pref.getString("contactStamp", null) ?: break
+                    val started = SystemClock.elapsedRealtime()
                     val changed = runCatching { waitForChange(app, stamp) }.getOrNull()
                     if (!needed()) break
                     if (changed == false) {
+                        // Some preview servers return immediately instead of long polling.
+                        val remaining = 4000L - (SystemClock.elapsedRealtime() - started)
+                        if (remaining > 0) Thread.sleep(remaining)
                         delay = 2000L
                         continue
                     }

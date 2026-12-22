@@ -37,10 +37,10 @@ data class Snapshot(val parent:Boolean=false,val settings:JSONObject=JSONObject(
         audience?.toString()==other.audience?.toString() &&
         periods.toString()==other.periods.toString() && settings.optLong("revision")==other.settings.optLong("revision")
 }
-fun Context.snapshot():Snapshot = runCatching {
+fun Context.snapshot(foreground:Boolean=false):Snapshot = runCatching {
     // Keep Home alive if the agent process exits mid-read. A failed read yields
     // the restricted empty snapshot below. Acquire a fresh client on each read.
-    val b=requireNotNull(callAgent("read",null,null))
+    val b=requireNotNull(callAgent("read",if(foreground)"foreground" else null,null))
     Snapshot(b.getBoolean("parent"),JSONObject(b.getString("policy")!!),JSONObject(b.getString("periods")!!),b.getBoolean("owner"),
         b.getLong("parentStart"),b.getLong("parentDeadline"),b.getLongArray("parentUsage") ?: longArrayOf(),b.getString("usageCheckpoint"))
 }.getOrDefault(Snapshot())

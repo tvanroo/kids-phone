@@ -1,5 +1,9 @@
 # Acceptance matrix
 
+## Automatic updates while the Launcher is visible
+
+Passed on two ordinary Android emulators against separate hosted test households over isolated HTTPS. With no pending contact request, each foreground Launcher kept listening across multiple six-second windows. Immediate unchanged replies were spaced at least about four seconds apart. After a parent removed the only contact, the Agent lost the directory entry and SMS grant without an explicit sync. Returning to Android Home stopped further waits during the observation period. This did not exercise a live SMS conversation or carrier delivery.
+
 ## Two-phone directory approval
 
 Lost-response check passed with the packaged integration. The test returned HTTP 503 after storage, declined the request, then restarted the Agent process. Retrying cleared the draft without recreating the suggestion or granting texting access. The same number could be submitted again deliberately. Hosted service tests also covered decline and retry. Separate checks covered approval followed by removal, a full queue and receipt isolation across two devices for one child.

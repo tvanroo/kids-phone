@@ -1329,6 +1329,24 @@ class PairingTest {
                         check(c.sync().startsWith("Received policy") && grant()==resumed)
                     }
                 }
+                "observeLauncher" -> {
+                    check(reconnect && !target.owner() && !c.active())
+                    val number=fixture.getString("number")
+                    check(c.smsPeriods().has(number))
+                    check(target.getFileStreamPath("watch-$run").createNewFile())
+                    val end=android.os.SystemClock.elapsedRealtime()+55000
+                    while(c.smsPeriods().has(number)){
+                        check(android.os.SystemClock.elapsedRealtime()<end)
+                        Thread.sleep(200)
+                    }
+                    check(c.policy().getJSONArray("numbers").length()==0)
+                    check(org.json.JSONArray(requireNotNull(c.visibleDirectory(c.policy()))).length()==0)
+                    check(target.getFileStreamPath("withdrawn-$run").createNewFile())
+                    while(!target.getFileStreamPath("done-$run").exists()){
+                        check(android.os.SystemClock.elapsedRealtime()<end)
+                        Thread.sleep(200)
+                    }
+                }
                 "hostedRemoved" -> {
                     check(c.sync().startsWith("Received policy"))
                     val policy=c.policy()

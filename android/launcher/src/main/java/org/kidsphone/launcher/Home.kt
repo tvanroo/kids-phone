@@ -87,7 +87,10 @@ class Home:ComponentActivity(){
             dark=appearance.getBoolean("dark",false)
             appearanceLoaded=true
         }
-        val next=if(unlocked) snapshot() else Snapshot()
+        val next=if(unlocked) snapshot(foreground=hasWindowFocus() &&
+            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+            getSystemService(android.os.PowerManager::class.java).isInteractive &&
+            !getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) else Snapshot()
         if(next.settings.optString("currentPeriod")!=state.settings.optString("currentPeriod") ||
             next.settings.optLong("revision")!=state.settings.optLong("revision") ||
             next.parent!=state.parent || next.periods.toString()!=state.periods.toString() ||

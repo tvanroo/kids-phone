@@ -81,6 +81,54 @@ async def migrated_siblings(db, hosts, step):
     print("PASS narrowed, shared and removed an imported contact on both paired phones")
 
 
+async def watch_launcher(port, agent, run, device, step, command, state):
+    """Observe real launcher reads and the HTTPS waiter without issuing another sync."""
+    from unittest.mock import patch
+    from hosted import preview
+    original=preview.sync
+    waits=[]
+    def observe(db, target, proof, body, now):
+        if target==device and "contactWait" in body:
+            waits.append(time.monotonic())
+        return original(db,target,proof,body,now)
+
+    async def marker(name):
+        for _ in range(60):
+            if task.done():
+                await task
+                raise AssertionError("Observer ended early")
+            files=await adb(port,"exec-out","run-as",agent,"ls","files")
+            if (name+"-"+run).encode() in files.split():
+                return
+            await asyncio.sleep(.25)
+        raise AssertionError("Launcher observation timed out")
+
+    entry,=state["contacts"]
+    with patch.object(preview,"sync",observe):
+        task=asyncio.create_task(step(port,"observeLauncher",number=entry["number"]))
+        try:
+            await marker("watch")
+            assert not waits
+            await adb(port,"shell","am","start","-W","-n","org.kidsphone.launcher/.Home")
+            for _ in range(45):
+                if len(waits)>=3:
+                    break
+                await asyncio.sleep(.4)
+            # More than one six-second lease, with bounded polling on a fast reply.
+            assert len(waits)>=3 and waits[2]-waits[0]>=7.8
+            command("removeContact",id=entry["id"])
+            await marker("withdrawn")
+            await adb(port,"shell","input","keyevent","KEYCODE_HOME")
+            await asyncio.sleep(8)
+            stopped=len(waits)
+            await asyncio.sleep(5)
+            assert len(waits)==stopped
+            print("PASS foreground contact removal, SMS grant withdrawal and idle listener shutdown")
+        finally:
+            await adb(port,"shell","run-as",agent,"touch","files/done-"+run)
+            await task
+
+
 async def run(db, server, ca, cold_apks=()):
     hosts = ["https://127.0.0.1:18463","https://127.0.0.1:18464"]
     server.authorities = {url.split("://")[1] for url in hosts}
@@ -90,7 +138,11 @@ async def run(db, server, ca, cold_apks=()):
     if period_mode not in ("","1","offline"):
         raise ValueError("Choose 1 or offline for period reporting")
     period_report=bool(period_mode)
+    foreground_test=os.getenv("KIDS_PHONE_FOREGROUND_TEST")=="1"
     reconnect=bool(cold_apks) or os.getenv("KIDS_PHONE_RECONNECT_TEST")=="1"
+    if foreground_test and (not __debug__ or reconnect):
+        raise ValueError("Use fresh ordinary emulators for the foreground test")
+    reconnect=reconnect or foreground_test
     if period_report and (not __debug__ or reconnect or any(os.getenv(name)=="1" for name in
             ("KIDS_PHONE_MIGRATION_TEST","KIDS_PHONE_NETWORK_TEST","KIDS_PHONE_OFFLINE_TEST"))):
         raise ValueError("Use a fresh disposable owner emulator for period reports")
@@ -255,6 +307,10 @@ async def run(db, server, ca, cold_apks=()):
             await step(port,"sync",expected=60)
             await step(port,"sync",expected=60)
             result = command("read")
+            if foreground_test:
+                await watch_launcher(port,agent,test_run,device,step,command,result)
+                accounts.append(device)
+                continue
             if network_test:
                 assert result["phones"][device]["network"]=="setup"
                 result=command("network",child="Demo",dns="security.cloudflare-dns.com",vpn="")

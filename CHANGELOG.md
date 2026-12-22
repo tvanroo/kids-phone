@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Refresh contact and policy changes automatically while the Kids Phone Launcher is focused and unlocked. Update both Android apps to use this behavior.
+
 * Edit, share, narrow or remove ordinary contacts in the hosted console. Changing a number clears its group memberships. Changing who can see an address requires confirmation.
 
 * Keep declined or removed contacts from reappearing when a phone retries after a lost confirmation. Update both the Agent and the parent service for this protection.

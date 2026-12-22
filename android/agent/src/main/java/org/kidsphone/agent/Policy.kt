@@ -195,6 +195,7 @@ class PolicyProvider:ContentProvider(){
         return Bundle().apply {
             val start=c.prefs().getLong("start",0)
             putBoolean("parent",c.active())
+            if(arg=="foreground" && !getBoolean("parent")) ContactUpdates.launcherVisible(c)
             if(getBoolean("parent")) {
                 putLong("parentStart",start)
                 putLong("parentDeadline",start+c.prefs().getInt("minutes",0)*60000L)
