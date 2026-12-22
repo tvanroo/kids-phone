@@ -104,7 +104,7 @@ def dispatch(db, cookie, data, now, hosts=()):
             current = transact(con,tenant,{"op":"read"},now)
             require(data["period"] == current["plan"]["id"])
         require(op != "tick")
-        require(role == "owner" or op == "read" or role == "parent" and op in ("child","editChild","contact","review","rules","parentContact"))
+        require(role == "owner" or op == "read" or role == "parent" and op in ("child","editChild","contact","review","rules","parentContact","assign","policy","period","groups"))
         if op == "parentContact":
             require(role == "owner" or data["parent"] == name)
         removed = None

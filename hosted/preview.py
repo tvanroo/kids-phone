@@ -44,7 +44,7 @@ class Preview(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path == "/":
             return self.send((ROOT / "index.html").read_bytes(), "text/html")
-        if self.path in ("/app.js", "/style.css"):
+        if self.path in ("/app.js", "/studio.js", "/style.css"):
             return self.send((ROOT / self.path[1:]).read_bytes(),
                              "text/javascript" if self.path.endswith(".js") else "text/css")
         self.send_error(404)

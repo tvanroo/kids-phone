@@ -65,6 +65,10 @@ def sync(db, device, proof, body, now):
                     and secrets.compare_digest(digest(proof),record["keyHash"]))
             return {"changed":body["contactWait"] != stamp()}
         reply = engine.phone(device, proof, body)
+        if "policy" in reply and "studio" in state["home"]:
+            from .studio import compile_child
+            home=state["home"]
+            reply["studio"]=compile_child(home,home["devices"][device]["child"])
         if "addressBook" in reply:
             reply["contactStamp"] = stamp()
         if lookup[0] == "ticket":

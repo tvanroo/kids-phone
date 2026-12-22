@@ -110,7 +110,7 @@ def application(store, origin, front, networks):
         if counts[source]>180 or len(counts)>512:
             raise web.HTTPTooManyRequests()
         if request.method=="GET":
-            files = {"":("index.html","text/html"),"app.js":("app.js","text/javascript"),"style.css":("style.css","text/css")}
+            files = {"":("index.html","text/html"),"studio.js":("studio.js","text/javascript"),"app.js":("app.js","text/javascript"),"style.css":("style.css","text/css")}
             if not path.startswith(PREFIX) or path[len(PREFIX):] not in files:
                 raise web.HTTPNotFound()
             name,mime = files[path[len(PREFIX):]]

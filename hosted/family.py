@@ -20,6 +20,7 @@ def save(home, key, data):
     old = cards.pop(key, {})
     entries = home.setdefault("directory", directory.book(home))["entries"]
     numbers = set(home["family"])
+    memberships = next((e["memberships"] for e in entries if e["id"]==old.get("id")), {})
     if old.get("number"):
         numbers.remove(old["number"])
         entries[:] = [c for c in entries if c["id"] != old["id"]]
@@ -36,7 +37,7 @@ def save(home, key, data):
                                                    for child in home["children"].values()))
             numbers.add(number)
             card["id"] = old.get("id") or secrets.token_hex(16)
-            entries.append(dict(**card, child=None, memberships={}))
+            entries.append(dict(**card, child=None, memberships=memberships if number==old.get("number") else {}))
         cards[key] = card
     Household(home).admin("owner", "family", {"numbers":sorted(numbers)})
 
@@ -79,6 +80,7 @@ def child(con, tenant, state, data):
                     continue
                 entry["child"] = name
             move(entry["memberships"], old, name)
+        move(home.get("studio",{}).get("assignments",{}), old, name)
         for field in ("children", "approvalPeriods", "rewardRules", "textPlans"):
             move(home.get(field, {}), old, name)
         if deleting:

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Kids Phone · Family console</title><link rel="stylesheet" href="style.css"><script defer src="app.js"></script></head>
+<title>Kids Phone · Family console</title><link rel="stylesheet" href="style.css"><script defer src="studio.js"></script><script defer src="app.js"></script></head>
 <body><header><strong>Kids Phone</strong> by Mac Relay <span>Staging · simulated payments</span></header>
 <main>
 <p id="activity" role="status"></p><p id="error" role="alert"></p>
@@ -16,7 +16,7 @@
 <section id="dashboard" hidden>
 <div id="account"></div><button class="quiet" id="logout">Sign out</button>
 <article id="notice" hidden><p id="instructions"></p><code id="once"></code><br><button id="hide">Done</button></article>
-<nav><button data-tab="family">Family</button><button data-tab="contacts">Contacts</button><button data-tab="parents">Parents</button><button data-tab="billing">Subscription</button></nav>
+<nav><button data-tab="family">Family</button><button data-tab="contacts">Contacts</button><button data-tab="apps">Apps</button><button data-tab="calendars">Calendars</button><button data-tab="messages">Messages</button><button data-tab="settings">Settings</button><button data-tab="schedules">Schedules</button><button data-tab="parents">Parents</button><button data-tab="billing">Subscription</button></nav>
 <section id="family"><h1>Your family</h1><p id="status"></p><button class="quiet" id="refresh">Refresh status</button><div id="pending"></div><div id="people"></div>
 <form id="rules" hidden><h2 id="ruleTitle"></h2>
 <label>Texting<select name="texting"><option value="approved">Approved contacts</option><option value="receive">Receive only</option><option value="off">Off</option></select></label>
@@ -35,14 +35,14 @@
 <details id="integrations"><summary>Integrations</summary><h2 id="linkStatus"></h2>
 <p>Optional, read-only counts of paired phones, current reports and contact requests. Requires the isolated connector test harness. A code expires in five minutes.</p>
 <button id="link">Create test link</button><code id="linkCode"></code><button id="unlink">Disconnect Home Assistant</button></details></section>
-<section id="contacts" hidden><h1>Contacts</h1><h2>Family</h2>
+<section id="contacts" hidden><h1>Contacts</h1><details><summary>Contact policies and groups</summary><div id="lib-contacts"></div></details><h2>Family</h2>
 <p>Children and parents appear here automatically when they join the family. Editing a child here also updates their profile.</p>
 <div id="familyBook"></div><h2>Other contacts</h2><div id="book"></div><p id="empty">Add a child to start adding other contacts.</p>
 <form id="contact"><h2>Add an approved contact</h2><label>Name<input required name="name" maxlength="64"></label>
 <label>International number<input name="number" type="tel" placeholder="+1 202 555 0100" required></label>
 <label>Postal address (optional)<input name="address" maxlength="160"></label>
 <label>Share with<select id="scope"></select></label><button>Save contact</button></form></section>
-<section id="parents" hidden><h1>Parent access</h1><div id="members"></div>
+<section id="apps" hidden><h1>Apps</h1><div id="lib-apps"></div></section><section id="calendars" hidden><h1>Calendars</h1><div id="lib-calendars"></div></section><section id="messages" hidden><h1>Messages</h1><div id="lib-messages"></div></section><section id="settings" hidden><h1>Settings</h1><div id="lib-settings"></div></section><section id="schedules" hidden><h1>Schedules</h1><div id="lib-schedules"></div></section><dialog id="builder"><form id="build"></form></dialog><section id="parents" hidden><h1>Parent access</h1><div id="members"></div>
 <form id="invite"><label>Invited username<input name="name" required maxlength="40" minlength="3"></label>
 <label>Access<select name="role"><option value="viewer">View family and contacts</option><option value="parent">Manage children and contacts</option></select></label>
 <button>Create invitation</button></form></section>

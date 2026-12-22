@@ -7,7 +7,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from custom_components.kids_phone.policy import Household, initial, require
 from .identity import derive
-from . import family
+from . import family, studio
 
 FORMAT = b"KidsPhone.family.v1"
 FIELDS = {"apps","weekdayStart","weekendStart","end","texting"}
@@ -23,7 +23,9 @@ def seal(home, phrase):
               for key,card in cards.items()]
     entries = [{k:contact[k] for k in ("name","number","address","child")}
                for contact in home.get("directory",{}).get("entries",[]) if contact["id"] not in linked]
-    raw = json.dumps({"children":children,"contacts":entries,"people":people}).encode()
+    groups = [[c["child"],c["number"],c["memberships"]] for c in studio.book(home)["entries"]]
+    raw = json.dumps({"children":children,"contacts":entries,"people":people,
+                      "studio":home.get("studio"),"memberships":groups}).encode()
     require(len(raw)<=1024*1024)
     salt, nonce = secrets.token_bytes(16), secrets.token_bytes(12)
     data = AESGCM(derive(phrase,FORMAT+salt,32,minimum=15)).encrypt(nonce,raw,FORMAT)
@@ -38,6 +40,8 @@ def open_settings(blob, phrase):
     except InvalidTag as exc:
         raise ValueError("Invalid archive") from exc
     data = json.loads(plain)
+    plan = data.pop("studio",None)
+    memberships = data.pop("memberships",[])
     people = data.pop("people", [])
     require(type(people) is list)
     require(set(data)=={"children","contacts"})
@@ -69,4 +73,15 @@ def open_settings(blob, phrase):
         args = dict(contact, action="save",family=target is None,child=children[0]["name"] if target is None else target,
                     expectedRevision=engine.state["revision"])
         apply("directory",args)
+    if plan is not None:
+        studio.validate(plan,engine.state)
+        engine.state["studio"]=plan
+    directory=studio.book(engine.state)
+    lookup={(c["child"],c["number"]):c for c in directory["entries"]}
+    for target,number,values in memberships:
+        require(type(values) is dict)
+        for child,groups in values.items():
+            require(child in engine.state["children"] and target in (None,child) and
+                    type(groups) is list and set(groups)<=set(directory["groups"]))
+        lookup[target,number]["memberships"]=values
     return engine.state, commands

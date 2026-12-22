@@ -1,0 +1,164 @@
+"""Reusable family policies. A phone receives only its own resolved alternatives."""
+from copy import deepcopy
+import re
+import secrets
+
+from custom_components.kids_phone.policy import require, valid_app_package, refresh_approval_periods
+from custom_components.kids_phone.directory import clean, book
+
+APPS = ("required", "background", "optional")
+TYPES = ("contacts", "messages", *APPS, "calendars", "settings")
+CONTROLS = ("brightness","volume","theme","timeout","wallpaper","bluetooth","wifi","ringtone","alarm","flashlight")
+BASIC = ["brightness","volume","theme","bluetooth","alarm","flashlight"]
+CATALOG = {
+    "com.apple.android.music":"Apple Music",
+    "io.homeassistant.companion.android":"Home Assistant",
+    "com.spotify.music":"Spotify",
+    "org.khanacademy.android":"Khan Academy",
+    "com.google.android.apps.maps":"Google Maps",
+    "com.google.android.apps.classroom":"Google Classroom",
+    "com.google.android.calendar":"Google Calendar",
+    "com.google.android.keep":"Google Keep",
+}
+CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
+
+
+def defaults():
+    policies = {
+        "contacts":[("All approved",["all"]),("Family",["family"]),("Parents",["parents"])],
+        "messages":[("Send and receive","approved"),("Receive only","receive"),("Off","off")],
+        "required":[("Essentials",[]),("School kit",["com.google.android.apps.classroom"])],
+        "background":[("No background apps",[]),("Family safety",["io.homeassistant.companion.android"])],
+        "optional":[("No extras",[]),("Music",["com.apple.android.music"]),("Learning",["org.khanacademy.android"])],
+        "calendars":[("Hidden",{}),("Family agenda",{"Family":["read",True]})],
+        "settings":[("Basic",BASIC),("Independent",list(CONTROLS)),("Locked",[])],
+    }
+    return dict(policies={k:{str(i):dict(name=n,value=v) for i,(n,v) in enumerate(rows)}
+                          for k,rows in policies.items()}, periods={}, assignments={})
+
+
+def valid_name(s):
+    require(type(s) is str and s == clean(s,64) and s and not s.startswith("_"))
+
+
+def validate(studio, home):
+    require(set(studio)=={"policies","periods","assignments"})
+    policies, periods = studio["policies"],studio["periods"]
+    require(type(policies) is dict and set(policies)==set(TYPES))
+    for kind, entries in policies.items():
+        require(type(entries) is dict and 1<=len(entries)<=64)
+        names=set()
+        for key, item in entries.items():
+            require(re.fullmatch("[a-f0-9]{1,32}",key) and set(item)=={"name","value"})
+            valid_name(item["name"])
+            require(item["name"].casefold() not in names)
+            names.add(item["name"].casefold())
+            val=item["value"]
+            if kind=="messages":
+                require(val in ("approved","receive","off"))
+            elif kind=="calendars":
+                require(type(val) is dict and len(val)<=32)
+                for name, rule in val.items():
+                    valid_name(name)
+                    require(type(rule) is list and len(rule)==2 and rule[0] in ("read","write")
+                            and type(rule[1]) is bool)
+            else:
+                require(type(val) is list and len(val)<=100 and all(type(i) is str for i in val)
+                        and len(set(val))==len(val))
+                if kind in APPS:
+                    require(all(valid_app_package(pkg) for pkg in val))
+                elif kind=="settings":
+                    require(set(val)<=set(CONTROLS))
+                else:
+                    require(set(val)<={"all","family","parents",*book(home)["groups"]})
+    require(type(periods) is dict and len(periods)<=16)
+    names=set()
+    for key,p in periods.items():
+        require(re.fullmatch("[a-f0-9]{16}",key) and set(p)=={"name","days","start","end","priority"})
+        valid_name(p["name"])
+        require(p["name"].casefold() not in names|{"everyday"})
+        names.add(p["name"].casefold())
+        require(type(p["days"]) is list and 1<=len(p["days"])<=7 and
+                all(type(i) is int and 1<=i<=7 for i in p["days"]) and len(set(p["days"]))==len(p["days"]))
+        require(CLOCK.fullmatch(p["start"]) and CLOCK.fullmatch(p["end"]) and p["start"]!=p["end"])
+        require(type(p["priority"]) is int and 1<=p["priority"]<=999)
+    require(len({p["priority"] for p in periods.values()})==len(periods))
+    assignments=studio["assignments"]
+    require(type(assignments) is dict and assignments.keys()<=home["children"].keys())
+    for rows in assignments.values():
+        require(type(rows) is dict and rows.keys()<=set(periods)|{"everyday"})
+        for selection in rows.values():
+            require(type(selection) is dict and selection.keys()<=set(TYPES))
+            for kind,key in selection.items():
+                require(type(key) is str and key in policies[kind])
+
+
+def change(home,data):
+    studio=deepcopy(home.get("studio") or defaults())
+    op=data["op"]
+    if op=="assign":
+        child=data["child"]
+        require(child in home["children"])
+        studio["assignments"][child]=data["rows"]
+    elif op=="groups":
+        rows=book(home)["entries"]
+        entry=next((e for e in rows if e["id"]==data["id"]),None)
+        child=data["child"]
+        require(child in home["children"] and entry and entry["child"] in (None,child))
+        groups=data["groups"]
+        require(type(groups) is list and len(groups)<=32 and set(groups)<=set(book(home)["groups"]))
+        entry["memberships"][child]=sorted(set(groups))
+    else:
+        require(op in ("period","policy"))
+        entries=studio["periods"] if op=="period" else studio["policies"][data["kind"]]
+        key=data.get("id")
+        if key is not None:
+            require(key in entries)
+        else:
+            key=secrets.token_hex(8)
+        if data.get("remove") is True:
+            del entries[key]
+            if op=="period":
+                for rows in studio["assignments"].values():
+                    rows.pop(key,None)
+        else:
+            entries[key]=data["item"]
+    validate(studio,home)
+    home["studio"]=studio
+    home["revision"]+=1
+    refresh_approval_periods(home)
+
+
+def matches(period, day, clock):
+    start,end=period["start"],period["end"]
+    if start<end:
+        return day in period["days"] and start<=clock<end
+    return (day in period["days"] and clock>=start or
+            (day-2)%7+1 in period["days"] and clock<end)
+
+
+def active(rows,day,clock):
+    return next((row for row in rows if matches(row,day,clock)),None)
+
+
+def compile_child(home,child):
+    studio=home.get("studio")
+    if not studio or child not in studio["assignments"]:
+        return None
+    assignments=studio["assignments"][child]
+    periods=[]
+    for key,p in sorted(studio["periods"].items(),key=lambda kv:-kv[1]["priority"]):
+        if key in assignments:
+            periods.append(dict(p,id=key))
+    used={k:{} for k in TYPES}
+    for row in assignments.values():
+        for kind,key in row.items():
+            used[kind][key]=studio["policies"][kind][key]["value"]
+    tags={}
+    parents={card["number"] for k,card in home.get("cards",{}).items() if k.startswith("parent:")}
+    for entry in book(home)["entries"]:
+        if entry["child"] in (None,child):
+            number=entry["number"]
+            tags[number]=entry["memberships"].get(child,[])+(
+                ["family"] if not entry["child"] else [])+(["parents"] if number in parents else [])
+    return dict(version=1,periods=periods,rows=assignments,policies=used,tags=tags)

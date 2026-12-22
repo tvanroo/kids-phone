@@ -18,3 +18,12 @@ img{max-width:100%}code{overflow-wrap:anywhere}
 #person p,#child details p,#familyBook p{font-size:15px;color:#425b57}
 #person #editError,.danger{color:#a32914}.danger{background:#fff1ed}
 #familyBook small{display:block;margin-bottom:6px}
+main{width:min(93%,960px);margin:24px auto}nav{margin:16px 0;gap:4px}nav button{font-size:14px;padding:10px 13px;margin:0}
+#builder{padding:0;width:min(94%,560px);max-height:91dvh}#build{margin:0;border:0}
+#build [role=alert]{color:#a32914}.check{display:flex;align-items:center;justify-content:space-between;margin:6px 0;padding:8px 0;border-bottom:1px solid #edf1f0}
+.check input{width:22px;height:22px;margin:0;accent-color:#09695e}
+.listing,.summary>div{display:flex;align-items:center;justify-content:space-between;gap:12px;overflow-wrap:anywhere;padding:12px 0;border-bottom:1px solid #dbe5e2}
+.listing>div>div{font-size:14px;color:#516461}.listing button{flex:none;background:#e2eeea;color:#144942}
+.summary{margin:12px 0 18px;display:grid;gap:0 30px;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));font-size:14px}
+.summary b{text-align:right}.warning{color:#73450a;background:#fff2cb;padding:12px;border-radius:10px}
+#people details{padding:12px;border:none;background:#f4f7f6}#people small{letter-spacing:.03em}

@@ -26,7 +26,7 @@ async function refreshIfChanged(){
     if(!changed)return;
     const awaitingScan=state.action?.qr && !Object.entries(next.phones).some(([id,d])=>
       !state.phones[id] && !d.confirmed && d.child===state.action.child);
-    if(dirty || el("editor").open || el("confirm").open || !el("notice").hidden || !el("rules").hidden ||
+    if(dirty || el("builder").open || el("editor").open || el("confirm").open || !el("notice").hidden || !el("rules").hidden ||
        el("linkCode").textContent || awaitingScan){
       el("activity").textContent="Family activity changed. Refresh status after saving your work.";
       return;
@@ -119,6 +119,7 @@ function render(s) {
     }));
   }
   familyControls(s,kids);
+  renderStudio(s);
   const linked=new Set();
   el("familyBook").replaceChildren();
   for(const [key,c] of Object.entries(s.familyCards)){
@@ -284,7 +285,7 @@ function familyControls(s,kids){
   for(const child of kids){
     const card=append(el("people"),"article","");
     append(card,"h2",child);
-    append(card,"p",s.children[child].profile+" · Texting "+s.rules[child].texting+" · Bedtime "+s.rules[child].end);
+    append(card,"p",s.children[child].profile+" · Bedtime "+s.rules[child].end);
     const phones=Object.entries(s.phones).filter(([,d])=>d.child===child);
     if(!phones.length)append(card,"p","No phone paired");
     for(const [device,d] of phones){
@@ -299,8 +300,14 @@ function familyControls(s,kids){
       }
       control(card,"Disconnect",()=>confirmAction("Disconnect phone?","Locally saved settings will remain.","Disconnect",()=>send("revoke",{device})));
     }
+    assignmentCard(card,s,child,edit);
     if(edit)control(card,"Edit child",()=>editPerson("child:"+child));
-    if(edit)control(card,"Edit rules",()=>editRules(child,s.rules[child]));
+    if(edit){
+      const advanced=append(card,"details","");
+      append(advanced,"summary","Advanced");
+      append(advanced,"p","Original app and texting rules apply where no policy replaces them.");
+      control(advanced,"Edit rules",()=>editRules(child,s.rules[child]));
+    }
     if(owner && s.enrollment) control(card,"Pair test phone",()=>send("pair",{child}));
     if(owner){
       const remove=append(card,"button","Delete child");

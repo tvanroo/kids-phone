@@ -2,7 +2,7 @@
 from calendar import isleap
 from datetime import datetime, timezone
 import json
-from . import phones, family
+from . import phones, family, studio
 import secrets
 import sqlite3
 from contextlib import closing
@@ -125,6 +125,8 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None):
                     state["home"] = home
                 elif op in ("pair","confirm","revoke"):
                     action = phones.manage(con,tenant,state,data,hosts)
+                elif op in ("assign","policy","period","groups"):
+                    studio.change(home,data)
                 elif op == "rules":
                     child = home["children"][data["child"]]
                     changes = data["changes"]
@@ -164,7 +166,8 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None):
                     for field in ("apps","texting","weekdayStart","weekendStart","end")}
              for child,values in home["children"].items()}
     can_restore = not (home["children"] or home["devices"] or state.get("tickets") or home.get("cards") or home.get("family"))
-    return dict(canRestore=can_restore, familyCards=family.roster(home, parents), rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
+    return dict(studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
+                controls=studio.CONTROLS,groups=studio.book(home)["groups"],canRestore=can_restore, familyCards=family.roster(home, parents), rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
                 suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
                 price=ANNUAL, profiles=PRESETS, events=events, revision=home["revision"],
                 children=home["children"], contacts=home.get("directory", {}).get("entries", []))
