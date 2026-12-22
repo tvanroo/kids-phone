@@ -1,5 +1,66 @@
 "use strict";
 const el = id => document.getElementById(id);
+const phone=phoneTools();
+const regions=new Intl.DisplayNames(["en"],{type:"region"});
+const regionLabel=code=>regions.of(code)+" (+"+phone.getCountryCallingCode(code)+")";
+const countries=phone.getCountries().sort((a,b)=>regionLabel(a).localeCompare(regionLabel(b)));
+const displayNumber=raw=>raw ? phone.parsePhoneNumberFromString(raw)?.formatInternational() || raw : "";
+let homeCountry;
+function countrySuggestion(contacts){
+  const votes=[...new Set(contacts.map(c=>c.number))].map(n=>phone.parsePhoneNumberFromString(n)?.country).filter(Boolean);
+  const counts=new Map();
+  for(const code of votes)counts.set(code,(counts.get(code)||0)+1);
+  return [...counts].find(([,n])=>n>votes.length/2)?.[0];
+}
+function numberPreview(input){
+  const raw=input.value.trim().replace(/^00[ .-]*(?=[1-9])/,"+");
+  const parsed=/^\+?[\d ().-]+$/.test(raw) ?
+    phone.parsePhoneNumberFromString(raw,{defaultCountry:homeCountry,extract:false}) : null;
+  const valid=parsed?.isPossible() && /^\+[1-9]\d{7,14}$/.test(parsed.number);
+  const suggested=!state?.contactCountry && (homeCountry || (valid && !state?.contacts?.length && parsed.country));
+  const hint=el(input.form.id+"NumberHint");
+  const error=raw && !valid ? (homeCountry?"Check the area code and number.":"Include + and the country code or choose a family home country in Contacts."):"";
+  input.setCustomValidity(error);
+  hint.textContent=error || [valid?"Will save as "+parsed.formatInternational():"",
+    suggested?"Will set home country to "+regionLabel(suggested):
+    homeCountry?"Home · "+regionLabel(homeCountry):"Include + and the country code"].filter(Boolean).join(" · ");
+  return valid?{number:parsed.number,...(suggested?{suggestedCountry:suggested}:{})}:{number:""};
+}
+function contactFields(form){
+  const input=form.elements.number;
+  const fields=numberPreview(input);
+  if(!input.reportValidity())return null;
+  return {...Object.fromEntries(new FormData(form)),...fields};
+}
+for(const form of ["child","person","contact"].map(el)){
+  const input=form.elements.number;
+  const hint=document.createElement("small");
+  hint.id=form.id+"NumberHint";
+  input.closest("label").after(hint);
+  input.setAttribute("aria-describedby",hint.id);
+  input.oninput=()=>numberPreview(input);
+  form.addEventListener("reset",()=>queueMicrotask(()=>numberPreview(input)));
+}
+el("country").replaceChildren(new Option("Choose a country",""),...countries.map(code=>new Option(regionLabel(code),code)));
+el("countryForm").onsubmit=async e=>{
+  e.preventDefault();
+  if(await send("country",{country:el("country").value}))el("countrySettings").open=false;
+};
+function renderCountry(s){
+  const next=s.contactCountry || countrySuggestion(s.contacts);
+  if(homeCountry && homeCountry!==next){
+    for(const id of ["child","contact","person"]){
+      const input=el(id).elements.number;
+      // Preserve the destination of a national number already in progress.
+      if(input.value && !input.value.trim().startsWith("+"))input.value=numberPreview(input).number;
+    }
+  }
+  homeCountry=next;
+  el("countrySettings").hidden=!s.available || s.role==="viewer";
+  el("country").value=homeCountry||"";
+  el("countrySummary").textContent=homeCountry?"Home country · "+regionLabel(homeCountry)+(s.contactCountry?"":" · Suggested"):"Choose a family home country";
+  for(const id of ["child","contact"])numberPreview(el(id).elements.number);
+}
 const money = n => "$" + (n / 100).toFixed(2);
 const date = n => new Date(n * 1000).toLocaleString();
 let state, busy = false, generation = 0, polling = false, dirty = false;
@@ -102,6 +163,7 @@ function render(s) {
   el("value").textContent = p.cancelled !== null ? "Simulated refund issued · " + money(p.returned) :
     trial ? "No card on file." : s.available ? "Refund if you cancel now · " + money(s.quote) : "";
   }
+  renderCountry(s);
   const kids = Object.keys(s.children);
   el("restore").hidden = !owner || !s.available || !s.canRestore;
   el("restoreHelp").hidden = !owner || !s.available || s.canRestore;
@@ -129,14 +191,14 @@ function render(s) {
     const row=append(el("familyBook"),"article","");
     append(row,"small",child?"CHILD":key.startsWith("saved:")?"RESTORED CONTACT":"PARENT");
     append(row,"h2",c.name);
-    append(row,"p",[c.number,c.email,c.address].filter(Boolean).join(" · ") || "No contact details yet");
+    append(row,"p",[displayNumber(c.number),c.email,c.address].filter(Boolean).join(" · ") || "No contact details yet");
     if(s.available && (owner || s.role==="parent" && (child || key==="parent:"+s.user)))
       control(row,"Edit contact",()=>editPerson(key));
     if(owner && s.available && key.startsWith("saved:"))
       control(row,"Remove contact",()=>confirmAction("Remove "+c.name+"?",
         "This also removes family texting approval for this number.","Remove",()=>send("removeSaved",{saved:key.slice(6)})));
   }
-  cards("book",s.contacts.filter(c=>!linked.has(c.id)).map(c=>[c.name,c.number,c.address,c.child || "Whole family"].filter(Boolean).join(" · ")));
+  cards("book",s.contacts.filter(c=>!linked.has(c.id)).map(c=>[c.name,displayNumber(c.number),c.address,c.child || "Whole family"].filter(Boolean).join(" · ")));
   cards("history",(s.events||[]).slice().reverse().map(([event,cents,when])=>
     date(when)+" · "+event+(cents ? " · "+money(cents) : "")));
 }
@@ -190,12 +252,14 @@ el("hide").onclick=()=>{el("notice").hidden=true; el("once").textContent="";};
 el("logout").onclick=()=>send("logout");
 el("child").onsubmit=async e=>{
   e.preventDefault();
-  if(await send("child",Object.fromEntries(new FormData(el("child"))))) el("child").reset();
+  const fields=contactFields(e.target);
+  if(fields && await send("child",fields))el("child").reset();
 };
 el("contact").onsubmit=async e=>{
   e.preventDefault();
   const child=el("scope").value;
-  if(await send("contact",{...Object.fromEntries(new FormData(el("contact"))),
+  const fields=contactFields(e.target);
+  if(fields && await send("contact",{...fields,
     family:!child,child:child || Object.keys(state.children)[0]})) el("contact").reset();
 };
 el("subscribe").onclick=()=>confirmAction("Start annual billing?",
@@ -347,7 +411,7 @@ function familyControls(s,kids){
   if(edit) for(const [request,c] of Object.entries(s.suggestions)){
     const row=append(el("pending"),"article","");
     append(row,"h2",c.child+" wants to add "+c.name);
-    append(row,"p",c.number+" "+c.address);
+    append(row,"p",displayNumber(c.number)+" "+c.address);
     const groups=append(row,"details","");
     append(groups,"summary","Choose groups for "+c.child+" (optional)");
     append(groups,"p","Family approval shares this contact with all children. These groups apply only to "+c.child+".");
@@ -477,6 +541,8 @@ function editPerson(key){
   const saved=key.startsWith("saved:");
   el("editorTitle").textContent=child?"Edit child":saved?"Edit restored contact":"Edit parent contact";
   for(const field of ["name","number","email","address"])form.elements[field].value=card[field];
+  form.elements.number.value=displayNumber(card.number);
+  numberPreview(form.elements.number);
   el("profileLabel").hidden=el("keepOverrides").hidden=!child;
   const profile=form.elements.profile;
   profile.disabled=!child;
@@ -484,7 +550,8 @@ function editPerson(key){
   if(child)profile.value=state.children[original].profile;
   form.onsubmit=async e=>{
     e.preventDefault();
-    const data=Object.fromEntries(new FormData(form));
+    const data=contactFields(form);
+    if(!data)return;
     const op=child?"editChild":saved?"editSaved":"parentContact";
     if(await send(op,{...data,[child?"child":saved?"saved":"parent"]:original})){
       dialog.close();

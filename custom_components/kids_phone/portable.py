@@ -35,7 +35,7 @@ def prepare(uid, blob, phrase):
         data=json.loads(AESGCM(key).decrypt(raw[16:28],raw[28:],FORMAT))
     except (InvalidTag,RecursionError) as exc:
         raise ValueError("Invalid backup") from exc
-    require(type(data) is dict and set(data)<={"children","contacts","customGroups","people","memberships","studio"})
+    require(type(data) is dict and set(data)<={"children","contacts","customGroups","people","memberships","studio","country"})
     children=data["children"]
     contacts=data["contacts"]
     cards=data.get("people",[])
@@ -49,6 +49,8 @@ def prepare(uid, blob, phrase):
     def edit(**args):
         h.admin(uid,"directory",dict(expectedRevision=state["revision"],**args))
 
+    if "country" in data:
+        edit(action="country",country=data["country"])
     for name in groups:
         edit(action="group",name=name)
     for child in children:
@@ -172,7 +174,8 @@ def export_family(home,phrase):
         for policy in plan["policies"]["contacts"].values():
             policy["value"]=list(dict.fromkeys("Parents" if g=="parents" else g for g in policy["value"]))
         studio.validate(plan,home)
-    raw=json.dumps(dict(children=children,contacts=contacts,customGroups=custom,
+    raw=json.dumps(dict(**({"country":book["country"]} if "country" in book else {}),
+                        children=children,contacts=contacts,customGroups=custom,
                         studio=plan,memberships=memberships)).encode()
     require(len(raw)<=1024*1024)
     salt,nonce=secrets.token_bytes(16),secrets.token_bytes(12)

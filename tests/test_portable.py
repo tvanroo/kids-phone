@@ -50,6 +50,7 @@ def test_linked_contact_restore(tmp_path):
     def run(op, **fields):
         return dispatch(db,key,dict(op=op,period=state["plan"]["id"],revision=state["revision"],**fields),now)[0]
     state = run("child",name="Example",profile="Young Kids",email="kid@example.org",number="+1"+"2025550102")
+    state = run("country",country="GB")
     state = run("parentContact",parent="source",name="Parent",address="Test Road")
     phrase = token_urlsafe(24)
     archive = run("export",archivePhrase=phrase)["action"]["archive"]
@@ -57,6 +58,7 @@ def test_linked_contact_restore(tmp_path):
     state = run("import",archive=archive,archivePhrase=phrase)
     from custom_components.kids_phone.portable import prepare
     home,preview=prepare("local",archive,phrase)
+    assert state["contactCountry"]==home["directory"]["country"]=="GB"
     assert preview["skipped"]==1 and preview["contacts"]==1
     assert set(home["permissions"])=={"local"} and "cards" not in home
     assert all("email" not in e for e in home["directory"]["entries"])
@@ -163,6 +165,7 @@ def test_ha_return_preserves_child_audiences_without_transferring_accounts():
     for child in ("A","B"):
         change(home,dict(op="assign",child=child,rows={"everyday":{"contacts":"2"},
                                                       period:{"contacts":"1","messages":"1"}}))
+    h.admin("local","directory",dict(action="country",country="US",expectedRevision=home["revision"]))
     home["profiles"]["Young Kids"]["end"]="18:00"
     home["devices"]={"private":{}}
     home["requests"]={"private":{}}
@@ -171,6 +174,7 @@ def test_ha_return_preserves_child_audiences_without_transferring_accounts():
     blob=export_family(home,phrase)
     assert home==before
     restored,_=open_settings(blob,phrase)
+    assert restored["directory"]["country"]=="US"
     assert not restored["requests"] and not restored["devices"] and set(restored["permissions"])=={"owner"}
     for child in ("A","B"):
         assert effective(restored,child)["end"]=="18:00"

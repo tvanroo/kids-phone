@@ -10,7 +10,7 @@ class SmsAccessTest {
     @Test fun recipientRules() {
         val phase=InstrumentationRegistry.getArguments().getString("smsPhase")
         assumeTrue(phase!=null)
-        check(phase in listOf("child","withdrawn","parent","approved","receive","off","parentOff","resume"))
+        check(phase in listOf("homeUS","homeGB","child","withdrawn","parent","approved","receive","off","parentOff","resume"))
         val c=InstrumentationRegistry.getInstrumentation().targetContext
         check(Build.MODEL.contains("sdk"))
         val first="+1"+"2025550100"
@@ -22,6 +22,17 @@ class SmsAccessTest {
         val blocked=phase in listOf("withdrawn","receive","off")
         val state=c.snapshot()
         check(state.parent==parent)
+        if(phase=="homeUS" || phase=="homeGB"){
+            val country=phase.takeLast(2)
+            check(state.homeCountry==country)
+            check(allowed("(202) 555-0100")==if(country=="US")first else null)
+            check(allowed("00 1 202 555 0100")==first)
+            check(allowed("(202) 555-0101")==null)
+            val other=if(country=="US")"GB" else "US"
+            val stale=state.copy(settings=org.json.JSONObject(state.settings.toString()).put("contactCountry",other))
+            check(!stale.sameMessageAccess(state))
+            check(runCatching { c.authorizeSms(first,"Demo",stale) }.isFailure)
+        }
         if(parent) {
             check(state.parentStart>0 && state.parentDeadline>android.os.SystemClock.elapsedRealtime())
             check(state.sameMessageAccess(c.snapshot()))

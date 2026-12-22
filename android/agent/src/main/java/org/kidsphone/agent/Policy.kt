@@ -1,5 +1,6 @@
 package org.kidsphone.agent
 
+import org.kidsphone.ContactNumber
 import org.kidsphone.scheduleBreaks
 import org.kidsphone.appMinutes
 import org.kidsphone.schoolAccess
@@ -199,6 +200,7 @@ class PolicyProvider:ContentProvider(){
                 putLong("parentDeadline",start+c.prefs().getInt("minutes",0)*60000L)
             }
             putBoolean("owner",c.owner())
+            val country=c.prefs().getString("contactCountry",null)
             val saved=c.prefs().getString("policy","{}")
             val studio=c.prefs().getString("studio",null)
             val current=c.policy()
@@ -223,7 +225,9 @@ class PolicyProvider:ContentProvider(){
                 }
                 current.put("localNames",names)
             }
+            current.put("contactCountry",country)
             putString("policy",current.toString())
+            check(country==c.prefs().getString("contactCountry",null))
             putString("periods",c.smsPeriods(current).toString())
             // A concurrent policy change must not pair old send permissions with new grants.
             check(start==c.prefs().getLong("start",0))

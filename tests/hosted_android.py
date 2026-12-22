@@ -404,6 +404,8 @@ async def run(db, server, ca, cold_apks=()):
                      if item["name"]=="Practice"]
             result=command("assign",child="Demo",rows={"everyday":{"contacts":policy,"messages":"1"}})
             if sms_bundle:
+                home_country="GB" if port==5586 else "US"
+                result=command("country",country=home_country)
                 probe.role(True)
                 sender="+1"+"20255501"+str(port)[-2:]
                 hidden="Excluded"+secrets.token_hex(3)
@@ -412,7 +414,7 @@ async def run(db, server, ca, cold_apks=()):
                 await step(port,"hostedGroup",included="Team" in groups)
                 if sms_bundle and groups==["Friends"]:
                     # Report the just-applied revision before reading the dashboard.
-                    await step(port,"hostedGroup",included=False)
+                    await step(port,"hostedGroup",included=False,homeCountry=home_country)
                     result=command("read")
                     access=result["phones"][device]["smsAccess"]
                     assert access==dict(sms=True,smsRead=True,smsReceive=True,smsSend=True)

@@ -80,6 +80,9 @@ def sync(db, device, proof, body, now):
                                  if pkg in allowed)
         if "addressBook" in reply:
             reply["contactStamp"] = stamp()
+            country=state["home"].get("directory",{}).get("country")
+            if country:
+                reply["contactCountry"]=country
         if lookup[0] == "ticket":
             state["tickets"] = engine.tickets
             update_routes(con,tenant,state)

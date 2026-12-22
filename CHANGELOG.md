@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Use one family home country for hosted contacts, child contact requests and outgoing SMS drafts. Preserve it in encrypted family transfers. Close an open SMS draft if the country changes.
+
 * Show the last reported SMS role and individual Android permissions on hosted phone cards. Stale, missing and mismatched reports show unknown access.
 
 * Add an opt-in SMS build for paired staging phones. Hide unavailable SMS and Home setup controls and verify the requested role declarations during packaging.

@@ -41,8 +41,20 @@ def test_phone_lifecycle(tmp_path):
         sync(db,first[0],second[1],{},now)
     with pytest.raises(KeyError):
         admin("revoke",device=first[0])
+    previous=sync(db,*second,dict(addressBook=True),now)
+    assert "contactCountry" not in previous
+    with pytest.raises(ValueError):
+        admin("country",country="ZZ")
+    state=admin("country",country="GB")
+    assert state["contactCountry"]=="GB"
+    with pytest.raises(ValueError):
+        admin("contact",child="Demo",family=True,name="Ignored",number="+1"+"2025550199",suggestedCountry="US")
+    assert admin("read")["contactCountry"]=="GB" and not admin("read")["contacts"]
+    assert sync(db,*second,dict(contactWait=previous["contactStamp"]),now)=={"changed":True}
+    assert "contactCountry" not in sync(db,*first,dict(addressBook=True),now)
     item = dict(name="Sample",number="+1"+"2025550105")
     incoming = sync(db,*second,dict(addressBook=True,suggestContact=item),now)
+    assert incoming["contactCountry"]=="GB"
     assert incoming["addressBook"][0]["pending"] and not incoming["policy"]["numbers"]
     state = admin("read")
     wait = dict(contactWait=incoming["contactStamp"])

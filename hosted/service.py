@@ -163,6 +163,9 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                     require(type(changes.get("apps",{})) is dict)
                     overrides = {**child["overrides"],**changes}
                     engine.admin("owner","child",dict(name=data["child"],profile=child["profile"],overrides=overrides))
+                elif op == "country":
+                    engine.admin("owner","directory",dict(action="country",country=data["country"],
+                                                          expectedRevision=home["revision"]))
                 elif op == "addGroup":
                     engine.admin("owner","directory",dict(action="group",name=data["name"],expectedRevision=home["revision"]))
                 elif op == "review":
@@ -188,6 +191,10 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                         address=data.get("address",""), expectedRevision=home["revision"]))
                 else:
                     raise ValueError("Unknown command")
+                if op in {"child","editChild","parentContact","editSaved","contact"} and "suggestedCountry" in data:
+                    require(data.get("number") and not studio.book(home).get("country"))
+                    engine.admin("owner","directory",dict(action="country",country=data["suggestedCountry"],
+                                                          expectedRevision=home["revision"]))
     state["plan"] = plan
     if removed or op not in ("read","export"):
         con.execute("INSERT OR REPLACE INTO homes VALUES(?,?)", (tenant, json.dumps(state)))
@@ -201,4 +208,5 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                 controls=studio.CONTROLS,groups=studio.book(home)["groups"],canRestore=can_restore, familyCards=family.roster(home, parents), rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
                 suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
                 price=ANNUAL, profiles=PRESETS, events=events, revision=home["revision"],
+                contactCountry=studio.book(home).get("country"),
                 children=home["children"], contacts=home.get("directory", {}).get("entries", []))

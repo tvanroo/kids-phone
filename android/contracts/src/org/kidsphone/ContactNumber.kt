@@ -1,8 +1,10 @@
-package org.kidsphone.agent
+package org.kidsphone
 
 import com.google.i18n.phonenumbers.NumberParseException
 import com.google.i18n.phonenumbers.PhoneNumberUtil
 import com.google.i18n.phonenumbers.PhoneNumberUtil.PhoneNumberFormat
+
+internal val internationalNumber=Regex("""\+[1-9][0-9]{7,14}""")
 
 /** Never infer a child's home region from the roaming network or device locale. */
 internal object ContactNumber {

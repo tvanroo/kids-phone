@@ -1,5 +1,6 @@
 package org.kidsphone.agent
 
+import org.kidsphone.internationalNumber
 import android.content.Context
 import android.content.pm.PackageManager
 import org.kidsphone.TextingMode
@@ -15,7 +16,6 @@ internal fun Context.supportsTextingModes()=runCatching {
 
 internal fun JSONObject.textingMode()=TextingMode.fromWire(opt("texting"))
 
-internal val internationalNumber=Regex("""\+[1-9][0-9]{7,14}""")
 internal fun JSONObject.contactRule()=optJSONObject("requests")?.optJSONObject("contact")
     ?.takeIf { textingMode().send && it.opt("enabled")==true }
 

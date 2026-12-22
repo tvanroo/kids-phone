@@ -1,4 +1,5 @@
 import base64
+from pathlib import Path
 import hashlib
 import secrets
 import zlib
@@ -33,6 +34,11 @@ async def test_cloud():
         assert (await api.get(PREFIX)).status==403
         assert (await api.get(PREFIX,headers=other)).status==403
         assert (await api.get(PREFIX,headers=client)).status==200
+        assert (await api.get(PREFIX+"phone.js",headers=other)).status==403
+        library=await api.get(PREFIX+"phone.js",headers=client)
+        panel=(Path(__file__).resolve().parents[1]/"custom_components/kids_phone/panel.js").read_text()
+        assert library.content_type=="text/javascript"
+        assert await library.text()==panel[panel.index("/* libphonenumber-js"):]
         assert (await api.post(SYNC,headers=other,json={})).status==403
         assert (await api.post(PREFIX+"api",headers=client,json={"op":"tick"})).status==400
         response = await api.post(PREFIX+"api",headers=client,json={"op":"register","name":"sample",

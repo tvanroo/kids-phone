@@ -1,5 +1,6 @@
 package org.kidsphone.launcher
 
+import org.kidsphone.ContactNumber
 import android.app.Activity
 import android.app.PendingIntent
 import android.app.Service
@@ -20,6 +21,7 @@ data class Snapshot(val parent:Boolean=false,val settings:JSONObject=JSONObject(
                     val parentStart:Long=0,val parentDeadline:Long=0,val parentUsage:LongArray=longArrayOf(),
                     val usageCheckpoint:String?=null) {
     val texting = if(parent) TextingMode.APPROVED else TextingMode.fromWire(settings.opt("texting"))
+    val homeCountry=settings.opt("contactCountry") as? String
     private val access=settings.optJSONObject("localTextAccess")
     private val audience=settings.optJSONObject("contactAudience")
     fun grant(number:String, outgoing:Boolean):Long {
@@ -29,7 +31,7 @@ data class Snapshot(val parent:Boolean=false,val settings:JSONObject=JSONObject(
         return access.optJSONObject(if(outgoing)"send" else "receive")?.optLong(number,0) ?: 0L
     }
     fun allows(number:String) = number.isNotBlank() && (parent || (texting.send && grant(number,true)>0))
-    fun sameMessageAccess(other:Snapshot) = parent==other.parent &&
+    fun sameMessageAccess(other:Snapshot) = parent==other.parent && homeCountry==other.homeCountry &&
         parentStart==other.parentStart && parentDeadline==other.parentDeadline && texting==other.texting && access?.toString()==other.access?.toString() &&
         audience?.toString()==other.audience?.toString() &&
         periods.toString()==other.periods.toString() && settings.optLong("revision")==other.settings.optLong("revision")
@@ -174,8 +176,8 @@ class SmsResult : BroadcastReceiver() {
 
 internal fun Context.authorizeSms(raw:String,text:String,expected:Snapshot?=null):Pair<String,Snapshot> {
     check(checkSelfPermission(android.Manifest.permission.SEND_SMS)==PackageManager.PERMISSION_GRANTED)
-    val n=number(raw)
     val p=snapshot()
+    val n=requireNotNull(ContactNumber.normalize(raw,p.homeCountry))
     require(hasSmsRole() && p.allows(n) && text.isNotBlank() && text.length<=1000)
     if(expected!=null)check(expected.sameMessageAccess(p))
     return n to p

@@ -173,6 +173,17 @@ def main():
     screen("KIDS PHONE",visible,forbidden=(private,))
     draft="Unsent"+suffix
     type_draft(draft)
+    print("Stage family country change with open draft",flush=True)
+    fixture("InboxFixture","-e","demoStep","homeUS")
+    screen("KIDS PHONE","Phone",forbidden=(private,visible,draft,"Text message"))
+    access("homeUS")
+    open_messages()
+    type_draft(draft)
+    fixture("InboxFixture","-e","demoStep","homeGB")
+    screen("KIDS PHONE","Phone",forbidden=(private,visible,draft,"Text message"))
+    access("homeGB")
+    open_messages()
+    type_draft(draft)
     print("Stage role withdrawal",flush=True)
     role(False)
     try:

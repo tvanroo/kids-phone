@@ -22,6 +22,10 @@ class InboxFixture {
             check(c.policy().getString("texting")=="off" && c.smsPeriods().length()==0)
         } else check(c.policy().getJSONArray("numbers").getString(0)==first)
         when (op) {
+            "homeUS","homeGB" -> {
+                check(!c.active() && c.policy().getLong("revision")==3L)
+                check(c.prefs().edit().putString("contactCountry",op.takeLast(2)).commit())
+            }
             "parent" -> {
                 val proof=randomHex(32)
                 val encrypted=DeviceProof.seal("test",proof)

@@ -25,7 +25,8 @@ def seal(home, phrase):
                for contact in home.get("directory",{}).get("entries",[]) if contact["id"] not in linked]
     groups = [[c["child"],c["number"],c["memberships"]] for c in studio.book(home)["entries"]]
     custom_groups=[name for name in studio.book(home)["groups"] if name not in studio.book({})["groups"]]
-    raw = json.dumps({"children":children,"contacts":entries,"people":people,"customGroups":custom_groups,
+    country=studio.book(home).get("country")
+    raw = json.dumps({**({"country":country} if country else {}),"children":children,"contacts":entries,"people":people,"customGroups":custom_groups,
                       "studio":home.get("studio"),"memberships":groups}).encode()
     require(len(raw)<=1024*1024)
     salt, nonce = secrets.token_bytes(16), secrets.token_bytes(12)
@@ -41,6 +42,7 @@ def open_settings(blob, phrase):
     except InvalidTag as exc:
         raise ValueError("Invalid archive") from exc
     data = json.loads(plain)
+    country=data.pop("country",None)
     plan = data.pop("studio",None)
     custom_groups=data.pop("customGroups",[])
     require(type(custom_groups) is list and len(custom_groups)<=32)
@@ -56,6 +58,8 @@ def open_settings(blob, phrase):
     def apply(op, args):
         engine.admin("owner",op,args)
         commands.append((op,args))
+    if country is not None:
+        apply("directory",dict(action="country",country=country,expectedRevision=engine.state["revision"]))
     for group in custom_groups:
         apply("directory",dict(action="group",name=group,expectedRevision=engine.state["revision"]))
     for child in children:

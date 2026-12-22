@@ -1,5 +1,6 @@
 package org.kidsphone.launcher
 
+import org.kidsphone.ContactNumber
 import android.app.admin.DevicePolicyManager
 import org.kidsphone.parentOnly
 import org.kidsphone.permitsApp
@@ -346,9 +347,22 @@ class Home:ComponentActivity(){
                                         }
                                     }
                                 }
-                                OutlinedTextField(address,{address=it},singleLine=true,label={Text("Phone number")})
+                                val destination=remember(address,draft.homeCountry){
+                                    ContactNumber.normalize(address,draft.homeCountry)
+                                }
+                                OutlinedTextField(address,{if(it.length<=32)address=it},singleLine=true,
+                                    keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType=androidx.compose.ui.text.input.KeyboardType.Phone),
+                                    label={Text("Phone number")},supportingText={
+                                        Text(when {
+                                            destination!=null -> "To "+ContactNumber.display(destination)
+                                            address.isBlank() || draft.homeCountry==null -> ContactNumber.hint(draft.homeCountry)
+                                            else -> "Check the number and area code"
+                                        })
+                                    })
                                 OutlinedTextField(body,{body=it},label={Text("Text message")})
-                                Button(onClick={runCatching{
+                                Button(enabled=destination!=null && body.isNotBlank() && body.length<=1000,
+                                    onClick={runCatching{
                                     check(page=="Messages" && generation==viewGeneration && hasWindowFocus())
                                     send(address,body,draft)
                                 }.onSuccess{body="";notice="Submitted"}.onFailure{notice="Unable to send. Check the approved number."}}){Text("Send")}

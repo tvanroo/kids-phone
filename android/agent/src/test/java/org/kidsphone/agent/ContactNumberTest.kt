@@ -1,5 +1,6 @@
 package org.kidsphone.agent
 
+import org.kidsphone.ContactNumber
 import org.junit.Assert.*
 import org.junit.Test
 

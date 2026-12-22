@@ -1,5 +1,10 @@
 # Acceptance matrix
 
+## Family number entry
+
+Observed in the hosted preview at 360, 768 and 1280 CSS pixels. A first international number suggested the country, a national number saved in international form, a second recipient failed validation, and changing the country preserved both a saved number and a valid unsaved destination. Android 12 and 16 disposable emulators closed the SMS composer on a country change and rejected stale access. The Android 12 run initially flagged a Google Messages background notification during restricted delivery. Neither synthetic body appeared in that notification. The repeat passed with the original notification check. Keep the strict notification check and repeat on hardware before acceptance. Carrier delivery, roaming and RCS remain open.
+
+
 The baseline includes the current emulator and packaged integration runs. Requirement IDs refer to [implementation status](IMPLEMENTATION_STATUS.md). **Observed** means a specific behavior was seen in the indicated environment. **Partial** means the result leaves a material part of the scenario open. **Open** means no qualifying evidence is recorded here. Neither a test file nor a successful build proves runtime behavior.
 
 ## Hosted parent mode

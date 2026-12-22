@@ -1276,6 +1276,9 @@ class PairingTest {
                 }
                 "hostedGroup" -> {
                     check(c.sync().startsWith("Received policy"))
+                    if(fixture.has("homeCountry")) {
+                        check(c.prefs().getString("contactCountry",null)==fixture.getString("homeCountry"))
+                    }
                     val policy=c.policy()
                     val number=policy.getJSONArray("numbers").getString(0)
                     val audience=policy.getJSONObject("contactAudience")
