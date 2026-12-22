@@ -215,6 +215,8 @@ class Home:ComponentActivity(){
                         Text(if(state.parent)"PARENT MODE" else "KIDS PHONE",letterSpacing=2.sp)
                         Text(if(title=="Home")clock else title,fontSize=44.sp)
                         if(title=="Home"){
+                            if(!state.parent && canRead("Calendar"))
+                                state.settings.optJSONObject("calendarRules")?.let { AgendaReminder(it) }
                             if(state.settings.has("boundary")) Text("School rules use this phone’s location when available")
                             Button(onClick={runCatching{startActivity(Intent(Intent.ACTION_DIAL))}.onFailure{notice="Dialer unavailable"}},modifier=Modifier.fillMaxWidth().height(68.dp)){Text("Phone",fontSize=22.sp)}
                             listOf("Messages","Contacts","Calendar").forEach { item->

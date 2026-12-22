@@ -26,6 +26,13 @@ class WorkspaceTest {
         check(runCatching { c.createCalendarEvent("Hidden","Unavailable",start) }.isFailure)
         c.createCalendarEvent("Demo","Synthetic event",start)
         check(c.calendarRows(rules).any { it.endsWith("Synthetic event") })
+        val reminders=org.json.JSONObject("""{"Demo":["read",true]}""")
+        check(c.calendarRows(reminders,true).isEmpty())
+        c.createCalendarEvent("Demo","Synthetic reminder",java.time.LocalDateTime.now().plusMinutes(10))
+        check(c.calendarRows(rules,true).isEmpty())
+        check(c.calendarRows(org.json.JSONObject(),true).isEmpty())
+        val prompt=c.calendarRows(reminders,true).single()
+        check(prompt.startsWith("Upcoming event at ") && "Synthetic" !in prompt)
     }
 
     @Test fun localProviderViews() {

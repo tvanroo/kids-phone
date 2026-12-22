@@ -29,7 +29,8 @@ internal fun Context.contactRows():List<String> {
     } ?: emptyList()
 }
 
-internal fun Context.calendarRows(rules:org.json.JSONObject?=null):List<String> {
+internal fun Context.calendarRows(rules:org.json.JSONObject?=null,remindersOnly:Boolean=false):List<String> {
+    if(remindersOnly && rules==null)return emptyList()
     val ids=rules?.let { selectedCalendars(it) }
     val now=System.currentTimeMillis()
     val columns=arrayOf(CalendarContract.Instances.BEGIN,Events.TITLE,Events.ACCESS_LEVEL,
@@ -37,13 +38,21 @@ internal fun Context.calendarRows(rules:org.json.JSONObject?=null):List<String> 
     val timed=DateFormat.getDateTimeInstance()
     // Android stores all-day dates as UTC midnight, independent of the device zone.
     val date=DateFormat.getDateInstance().apply { timeZone=TimeZone.getTimeZone("UTC") }
-    return CalendarContract.Instances.query(contentResolver,columns,now,now+30L*86400000).use { c->
+    val end=now+if(remindersOnly)15L*60000 else 30L*86400000
+    return CalendarContract.Instances.query(contentResolver,columns,now,end).use { c->
         buildList {
             while(c.moveToNext()) {
                 if(ids!=null && (c.isNull(7) || ids[c.getString(7)]!=c.getLong(8)))continue
                 if(c.getInt(6)!=1 || c.getInt(4)==Events.STATUS_CANCELED ||
                     c.getInt(5)==CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED)continue
                 val start=Date(c.getLong(0))
+                if(remindersOnly){
+                    if(start.time !in (now+1)..end || c.getInt(3)!=0 || c.isNull(2) ||
+                        c.getInt(2) !in setOf(Events.ACCESS_DEFAULT,Events.ACCESS_PUBLIC) ||
+                        rules?.optJSONArray(c.getString(7))?.optBoolean(1)!=true)continue
+                    add("Upcoming event at "+DateFormat.getTimeInstance(DateFormat.SHORT).format(start))
+                    break
+                }
                 val whenText=if(c.getInt(3)==1)date.format(start)+" · All day" else timed.format(start)
                 val title=when {
                     c.isNull(2) -> "Busy"

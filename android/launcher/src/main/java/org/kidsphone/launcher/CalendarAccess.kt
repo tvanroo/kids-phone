@@ -61,6 +61,21 @@ internal fun Context.createCalendarEvent(name:String,title:String,whenLocal:Loca
     checkNotNull(contentResolver.insert(Events.CONTENT_URI,values))
 }
 
+@Composable internal fun Home.AgendaReminder(rules:JSONObject){
+    val key=rules.toString()
+    var notice by remember(key){mutableStateOf<String?>(null)}
+    if(rules.keys().asSequence().none { rules.optJSONArray(it)?.optBoolean(1)==true })return
+    LaunchedEffect(key){
+        while(true){
+            notice=if(hasWindowFocus())withContext(Dispatchers.IO){
+                runCatching { calendarRows(rules,remindersOnly=true).firstOrNull() }.getOrNull()
+            }else null
+            kotlinx.coroutines.delay(15000L)
+        }
+    }
+    notice?.let { Text(it,style=MaterialTheme.typography.titleMedium) }
+}
+
 @Composable internal fun Home.EventComposer(rules:JSONObject){
     val scope=rememberCoroutineScope()
     var selected by remember{mutableStateOf("")}

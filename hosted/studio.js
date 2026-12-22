@@ -193,11 +193,11 @@ function policyEditor(s,kind,id,policy){
       const row=append(root,"article","");
       const title=field(row,"Synced calendar name",key);
       const pick=selectField(row,"Access",[["read","Read only"],["write","Read/write"],["hidden","Hidden"]],mode);
-      const reminders=checkBox(row,"Reminders",notify);
+      const reminders=checkBox(row,"Show a reminder on the launcher 15 minutes before timed events",notify);
       pick.onchange=()=>{reminders.disabled=pick.value==="hidden";};
       entries.push({title,pick,reminders});
     }
-    append(root,"p","Use distinct synced calendar names. Read/write allows adding events after parent setup. Editing existing events and system reminders are pending.");
+    append(root,"p","Use distinct synced calendar names. Read/write allows adding events after parent setup. Reminders show the time on the Kids Phone home screen. They do not trigger system notifications.");
     for(const [k,v] of Object.entries(value||{}))add(k,v);
     control(root,"Add calendar",()=>add());
     read=()=>{
