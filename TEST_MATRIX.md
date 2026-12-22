@@ -6,6 +6,8 @@ The baseline includes the current emulator and packaged integration runs. Requir
 
 Observed in isolated Chromium at 375 pixels. The owner downloaded an encrypted file from the packaged HA panel. The hosted service restored that file into a new local trial and retained the scheduled contact policy, membership and message mode. A changed offline parent duration prevented export. The HTTP test rejected a guest and a stale revision. Service tests compared everyday and school audiences for siblings with different Parents membership and verified raw approved numbers were preserved.
 
+The staging service exported one temporary trial to a clean isolated HA ZIP and accepted its encrypted return file in a second trial. Both trials were removed. In the separate [Android migration test](docs/hosted.md), two ordinary emulators paired to one restored household. Each showed the expected directory and SMS read access before and after exchanging group membership via explicit sync. This exercised policy decisions without sending a carrier message.
+
 ## Hosted backup into Home Assistant
 
 Observed on an isolated packaged installation. The authenticated endpoint rejected a guest, an anonymous request, an incorrect passphrase and a repeat import. A fresh Core process retained the imported settings, memberships and owner permissions. Chromium at 375 pixels verified that preview left the household unchanged and explicit confirmation opened phone pairing. Tests checked sibling isolation, edited defaults and separation of imported group membership from trusted parents. No phone or live HA configuration was involved.

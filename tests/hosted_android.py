@@ -16,6 +16,50 @@ from hosted.preview import serve
 from test_pairing import adb
 
 
+async def migrated_siblings(db, hosts, step):
+    from custom_components.kids_phone.policy import Household, initial
+    from custom_components.kids_phone.studio import change
+    from custom_components.kids_phone.portable import export_family
+
+    siblings={5586:"First",5588:"Second"}
+    h=Household(initial("owner"))
+    for name in siblings.values():
+        h.admin("owner","child",dict(name=name,profile="Young Kids"))
+    h.admin("owner","directory",dict(action="save",child="First",name="Example",family=True,
+            number="+1"+"2025550186",groups=["Parents"],expectedRevision=h.state["revision"]))
+    for name in siblings.values():
+        change(h.state,dict(op="assign",child=name,rows={"everyday":{"contacts":"2","messages":"1"}}))
+    state,cookie=dispatch(db,"",dict(op="register",name="fresh",phrase=secrets.token_urlsafe(24)),int(time.time()))
+    def command(op,**fields):
+        nonlocal state
+        state=dispatch(db,cookie,dict(op=op,period=state["plan"]["id"],revision=state["revision"],
+                                      **fields),int(time.time()),hosts)[0]
+    phrase=secrets.token_urlsafe(24)
+    command("import",archive=export_family(h.state,phrase),archivePhrase=phrase)
+    assert not state["phones"]
+    devices=set()
+    for port,child in siblings.items():
+        command("pair",child=child)
+        await step(port,"pair",png=state["action"]["qr"].split(",",1)[1])
+        confirmation=await adb(port,"exec-out","run-as","org.kidsphone.agent","cat","files/fixture-confirm")
+        command("read")
+        device,=set(state["phones"])-devices
+        command("confirm",device=device,confirmation=confirmation.decode())
+        assert state["action"]["ok"]
+        devices.add(device)
+        await step(port,"sync",expected=60)
+        await step(port,"hostedGroup",included=child=="First")
+    print("PASS migrated parent-only texting with distinct sibling visibility and SMS grants")
+    command("read")
+    for child,groups in (("First",[]),("Second",["Parents"])):
+        command("groups",child=child,id=state["contacts"][0]["id"],groups=groups)
+    for port,child in siblings.items():
+        await step(port,"hostedGroup",included=child=="Second")
+    command("read")
+    assert set(state["phones"])==devices
+    print("PASS swapped sibling access on both emulators without re-enrollment")
+
+
 async def run(db, server, ca):
     hosts = ["https://127.0.0.1:18463","https://127.0.0.1:18464"]
     server.authorities = {url.split("://")[1] for url in hosts}
@@ -31,12 +75,18 @@ async def run(db, server, ca):
             lines = re.findall(rb"PairingTest.kt:[0-9]+",result)
             raise RuntimeError(f"Hosted Android step {op} failed {lines[:2]}")
 
+    migration=os.getenv("KIDS_PHONE_MIGRATION_TEST")=="1"
+    if migration and os.getenv("KIDS_PHONE_NETWORK_TEST")=="1":
+        raise ValueError("Use separate disposable emulators for migration and network tests")
     forwarded = []
     try:
         for port in (5586,5588):
             assert (await adb(port,"emu","avd","name")).splitlines()[0] == b"KidsPair"
             assert (await adb(port,"shell","getprop","sys.boot_completed")).strip() == b"1"
             network_test=port==5586 and os.getenv("KIDS_PHONE_NETWORK_TEST")=="1"
+            if migration:
+                assert (await adb(port,"shell","getprop","ro.kernel.qemu")).strip()==b"1"
+                assert (await adb(port,"shell","dpm","list-owners")).strip()==b"no owners"
             if network_test:
                 assert (await adb(port,"shell","getprop","ro.kernel.qemu")).strip()==b"1"
                 accounts_on_device=await adb(port,"shell","dumpsys","account")
@@ -45,6 +95,8 @@ async def run(db, server, ca):
             for local in ("tcp:18463","tcp:18464"):
                 await adb(port,"reverse","--no-rebind",local,f"tcp:{server.server_port}")
                 forwarded.append((port,local))
+            if migration:
+                continue
             result, cookie = dispatch(db,"",dict(op="register",name="demo"+str(port),
                                       phrase=secrets.token_urlsafe(24)),int(time.time()))
             def command(op, **fields):
@@ -93,6 +145,8 @@ async def run(db, server, ca):
                 assert set(result["phones"])=={device}
             print("PASS custom contact group grant, removal and reapproval with receive-only messaging")
             accounts.append(device)
+        if migration:
+            return await migrated_siblings(db,hosts,step)
         assert len(set(accounts)) == 2
         print("PASS two hosted household QR enrollments, confirmations and policy reports over TLS")
     finally:

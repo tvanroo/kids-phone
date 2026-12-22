@@ -39,6 +39,8 @@ Use Edit rules to change a child's texting mode, opening hours, bedtime and app 
 
 The browser-only preview deliberately disables enrollment. The TLS harness enables it with isolated addresses. With two disposable KidsPair AVDs running on 5586 and 5588, install the debug Agent, Launcher and Agent instrumentation packages. Run `PYTHONPATH=. python tests/hosted_android.py` with the test dependencies and adb available. The test starts its own short-lived TLS endpoint, pairs separate households, confirms each challenge and checks the Agent's applied revision. No HA process or real device is required.
 
+For a separate migration run use `PYTHONPATH=. KIDS_PHONE_MIGRATION_TEST=1 python tests/hosted_android.py` with both disposable emulators in ordinary mode and the network test disabled. This exports a synthetic HA household, restores it to the local hosted service, pairs one phone per sibling, swaps their Parents memberships and checks contact visibility and receive-only SMS permissions after explicit sync.
+
 ### Network protection
 
 In **Family**, choose **Network protection** on a child's card. One selection applies to all phones for that child. Starting profiles use Cloudflare Families with no managed VPN. Select a specific [Cloudflare provider](https://developers.cloudflare.com/1.1.1.1/setup/android/) or a DNS over TLS hostname, then optionally enter the package name of a trusted VPN already installed on the phone. Keep keys, passwords and URLs out of these fields. Choosing **Use starting profile** removes both overrides and preserves unrelated settings. Parents can edit this selection. Viewers see phone status without the saved hostname or VPN package.
