@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Refresh managed Home when it gains focus after Android unlock. Wait for user storage and device unlock before Home initiates lock task.
+
 * Test recovery PIN interruption and automatic kiosk return with Android screen lock enabled, including parent access expiring in forced idle.
 
 * Recheck pending APK and paired update prompts at the earlier of parent session expiry and approval expiry. Tell parents how to dismiss stale Android prompts.

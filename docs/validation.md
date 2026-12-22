@@ -624,6 +624,18 @@ Use the actual disposable emulator port for the second command. Require `OK (1 t
 
 These observations do not cover vendor keyboards, a real incoming call, first unlock after a cold boot or every screen frame between samples.
 
+### Observe secure boot before the first unlock
+
+After the secure screen test above and the locked Home readback, reboot **only the disposable KidsPair emulator**. Wait for `sys.boot_completed` to report `1`. Leave the keyguard untouched and run the following with its port.
+
+```sh
+python3 scripts/check_locked_home.py 5586 --before-unlock
+```
+
+Expect four samples with the Android user locked, the secure keyguard showing, Kids Phone Home resumed behind it and lock task inactive. The script also checks the crash buffer. Discard the emulator after the check. The Android screen credential from the earlier test is deliberately unavailable.
+
+[Android lock task guidance](https://developer.android.com/work/dpc/dedicated-devices/lock-task-mode) warns that starting lock task on a locked device can prevent unlocking. Home checks user storage availability and device lock before initiating lock task and refreshes policy on focus. The pre-unlock check cannot establish confinement through the first credential entry. On a supervised physical pilot, observe that transition separately and require locked Home before handing over the phone.
+
 ### Managed recovery observations
 
 Android 12 and 16 passed the managed offline unlock test. Before the launcher change, the Android 12 emulator exposed its stock launcher after successful release and lacked a direct return button. The updated build passed the immediate return check with locked Home observed independently after instrumentation exited. The Android 12 run also passed with a clean build of `a696bde`.

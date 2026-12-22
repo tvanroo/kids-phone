@@ -76,7 +76,8 @@ class Home:ComponentActivity(){
         val allowed=getSystemService(DevicePolicyManager::class.java).isLockTaskPermitted(packageName)
         val locked=getSystemService(android.app.ActivityManager::class.java).lockTaskModeState ==
             android.app.ActivityManager.LOCK_TASK_MODE_LOCKED
-        if(allowed && !state.parent && !locked && hasWindowFocus()){
+        if(allowed && !state.parent && !locked && hasWindowFocus() && unlocked &&
+            !getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked){
             // Boot and direct HOME launches may arrive before the owner agent.
             // Make the isolated fallback task the root of the locked stack.
             runCatching {
@@ -94,6 +95,17 @@ class Home:ComponentActivity(){
         }
     }
     override fun onResume(){super.onResume();refresh()}
+    override fun onWindowFocusChanged(hasFocus:Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Direct-boot Home may already be resumed behind the secure keyguard.
+        // Re-read policy on focus instead of waiting for the periodic refresh.
+        if(hasFocus && !isFinishing && !isDestroyed &&
+            getSystemService(android.app.ActivityManager::class.java).lockTaskModeState ==
+                android.app.ActivityManager.LOCK_TASK_MODE_NONE &&
+            getSystemService(DevicePolicyManager::class.java).isLockTaskPermitted(packageName)) {
+            refresh()
+        }
+    }
     override fun onPause(){
         if(page=="Messages" || page=="Calendar" || page=="Contacts")closeView()
         super.onPause()
