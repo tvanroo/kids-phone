@@ -1,5 +1,7 @@
 # Implementation checklist
 
+[Bedtime during sleep](TEST_MATRIX.md#bedtime-during-sleep) uses the cached policy on managed phones with prepared apps. Physical power management, alarm revocation and playback behavior need separate verification.
+
 [Local app opening](TEST_MATRIX.md#local-app-opening) uses the earlier of scheduled changes and recovery checks. The Launcher checks the schedule while visible and refreshes on focus. Verify wake timing on physical devices.
 
 Encrypted family transfers preserve online and offline parent timers. Shared profile edits become child overrides when moving to hosted management. See the [transfer checks](TEST_MATRIX.md#hosted-backup-into-home-assistant).

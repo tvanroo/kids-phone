@@ -74,17 +74,19 @@ fun nextLocalCheckMillis(now:ZonedDateTime, times:List<LocalTime>):Long {
     return Duration.between(instant,next).toMillis().coerceAtLeast(1)
 }
 
-fun nextScheduleCheckMillis(policy:JSONObject, now:ZonedDateTime):Long {
+/** A sleeping phone only needs a wake-up for possible withdrawals of access. */
+fun nextScheduleCheckMillis(policy:JSONObject, now:ZonedDateTime, closingOnly:Boolean=false):Long {
     val day=now.dayOfWeek.value
     val start=if(day>=6)"weekendStart" else "weekdayStart"
-    val times=mutableListOf(LocalTime.parse(policy.getString(start)),LocalTime.parse(policy.getString("end")))
+    val times=mutableListOf(LocalTime.parse(policy.getString("end")))
+    if(!closingOnly)times.add(LocalTime.parse(policy.getString(start)))
     policy.scheduleBreaks().filter { day in it.days }.forEach {
         times.add(it.start)
-        times.add(it.end)
+        if(!closingOnly)times.add(it.end)
     }
     policy.optJSONObject("school")?.takeIf { day<=5 && it.optString("zone").isNotEmpty() }?.let {
         times.add(LocalTime.parse(it.getString("start")))
-        times.add(LocalTime.parse(it.getString("end")))
+        if(!closingOnly)times.add(LocalTime.parse(it.getString("end")))
     }
     return nextLocalCheckMillis(now,times)
 }

@@ -451,6 +451,7 @@ python3 scripts/check_alarm_recovery.py --reboot
 python3 scripts/check_alarm_recovery.py --exit-test
 python3 scripts/check_alarm_recovery.py --both
 python3 scripts/check_alarm_recovery.py --both --parent
+python3 scripts/check_alarm_recovery.py --idle-bedtime
 python3 scripts/check_alarm_recovery.py --idle-period
 python3 scripts/check_alarm_recovery.py --idle-grant app
 python3 scripts/check_alarm_recovery.py --idle-grant schedule
@@ -460,7 +461,7 @@ python3 scripts/check_alarm_recovery.py --revoke app
 python3 scripts/check_alarm_recovery.py --revoke schedule
 ```
 
-Run each idle command on its own fresh disposable owner emulator. Port 5586 is the default. For a second independent KidsPair instance use `--port 5594`. The grant tests create a local pending request, apply a synthetic approval with 50 seconds remaining and launch the fixture. They check that the Agent and Launcher are absent shortly before expiry. The host checks the Android allowlist without starting the apps and requires removal while the device remains asleep in deep idle. An eight-second observation window is a test threshold, not a delivery guarantee. The separate paired test covers Home Assistant approval.
+Run each idle command on its own fresh disposable owner emulator. The bedtime drill closes ordinary app hours after 50 seconds without shared periods or temporary approvals. The period drill keeps ordinary hours open so the shared period must cause the withdrawal. Port 5586 is the default. For a second independent KidsPair instance use `--port 5594`. The grant tests create a local pending request, apply a synthetic approval with 50 seconds remaining and launch the fixture. They check that the Agent and Launcher are absent shortly before expiry. The host checks the Android allowlist without starting the apps and requires removal while the device remains asleep in deep idle. An eight-second observation window is a test threshold, not a delivery guarantee. The separate paired test covers Home Assistant approval.
 
 For overlapping approvals, install the ordinary fixture first. On a fresh owner emulator with the matching debug apps, instrumentation and exact alarms, install the second copy alongside it. The final build restores the default fixture output for subsequent exercises.
 
@@ -479,7 +480,7 @@ Run the boundary tests with the installed Agent instrumentation APK.
 
 ```sh
 adb -s emulator-5586 shell am instrument -w \
-  -e class 'org.kidsphone.agent.StudioTest#wakeupAcrossClockChanges' \
+  -e class 'org.kidsphone.agent.StudioTest#wakeupAcrossClockChanges,org.kidsphone.agent.StudioTest#restrictionWakeups' \
   org.kidsphone.agent.test/androidx.test.runner.AndroidJUnitRunner
 ```
 

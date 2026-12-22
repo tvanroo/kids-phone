@@ -230,7 +230,7 @@ def observe_restart(target, deadline, parent):
     print("PASS locked Home after revocation, observed delay in ms", delta, flush=True)
 
 
-def main(both, parent, exit_test, reboot, period=False, revoke=False, grant=None, grant_seconds=50):
+def main(both, parent, exit_test, reboot, period=False, revoke=False, grant=None, grant_seconds=50, bedtime=False):
     require(adb("emu", "avd", "name").splitlines()[0] == "KidsPair", "Use a disposable KidsPair AVD")
     require(adb("shell", "getprop", "ro.kernel.qemu") == "1", "Expected emulator")
     require([s.strip() for s in adb("shell", "dumpsys", "account").splitlines()
@@ -247,7 +247,7 @@ def main(both, parent, exit_test, reboot, period=False, revoke=False, grant=None
     if reboot:
         reboot_check()
         return
-    action = "PERIOD_CHANGE" if period else "END_SESSION" if parent else "CHECK_BUDGET"
+    action = "PERIOD_CHANGE" if period or bedtime else "END_SESSION" if parent else "CHECK_BUDGET"
     if grant:
         action = "GRANT_END"
     # The fixture registers the alarm before it exits. Home can be resumed
@@ -319,7 +319,7 @@ def main(both, parent, exit_test, reboot, period=False, revoke=False, grant=None
     print("Replacement agent observed after one second:", early, flush=True)
     foreground(target, 2, parent=parent)
     print("PASS agent exited with expected foreground task and lock state", flush=True)
-    if period or grant:
+    if period or grant or bedtime:
         require(not early, "Agent already running after exit")
         sleep_through_cutoff(deadline, overlap=grant=="overlap")
         return
@@ -347,6 +347,7 @@ if __name__ == "__main__":
     parser.add_argument("--parent", action="store_true", help="Check return from Android Settings at parent expiry")
     parser.add_argument("--exit-test", action="store_true", help="Terminate the child Home process above the locked fallback")
     parser.add_argument("--reboot", action="store_true", help="Restart the disposable owner emulator")
+    parser.add_argument("--idle-bedtime", action="store_true", help="Check ordinary closing time in forced idle after both processes exit")
     parser.add_argument("--idle-period", action="store_true", help="Check a shared period in forced idle after both processes exit")
     parser.add_argument("--revoke", choices=("parent", "period", "app", "schedule"),
                         help="Revoke exact alarms with Settings or the test app open on an awake emulator")
@@ -354,7 +355,7 @@ if __name__ == "__main__":
                         help="Stop both processes and sleep through a temporary grant")
     parser.add_argument("--idle-revoke", choices=("app", "schedule"),
                         help="Revoke exact alarms after the managed emulator enters deep idle")
-    parser.add_argument("--port", type=int, choices=(5586,5594), default=5586)
+    parser.add_argument("--port", type=int, choices=(5586,5590,5594), default=5586)
     parser.add_argument("--grant-seconds", type=int, default=50,
                         help="Duration for single idle app or schedule grants (30 to 3600 seconds)")
     parser.add_argument("--late-revoke", action="store_true",
@@ -366,6 +367,11 @@ if __name__ == "__main__":
                                    (args.idle_grant or args.idle_revoke) not in ("app", "schedule")):
         parser.error("Use 30 to 3600 seconds with a single idle grant or idle revocation")
     SERIAL = f"emulator-{args.port}"
+    if args.idle_bedtime:
+        if any((args.parent,args.both,args.idle_period,args.reboot,args.exit_test,args.revoke,args.idle_grant,args.idle_revoke)):
+            parser.error("Use --idle-bedtime alone")
+        main(True, False, False, False, bedtime=True)
+        raise SystemExit(0)
     if args.idle_revoke:
         if args.parent or args.both or args.idle_period or args.reboot or args.exit_test or args.revoke or args.idle_grant:
             parser.error("Use --idle-revoke alone")

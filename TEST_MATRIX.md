@@ -1,5 +1,9 @@
 # Acceptance matrix
 
+## Bedtime during sleep
+
+The original ordinary schedule left the fixture in Android’s kiosk allowlist eight seconds after bedtime in forced deep idle. Use the [bedtime and shared period drills](docs/validation.md#timer-recovery-after-process-death) on separate account-free Device Owner emulators. Confirm both app processes have exited, the fixture is allowed three seconds before cutoff and Android removes it while asleep within the eight-second observation window. Require locked Home, retained dialer access and successful release on wake. On Android 16 with exact alarms enabled, Android withdrew access 660 ms after ordinary bedtime while asleep. In the separate awake process-exit test, locked Home appeared 712 ms after bedtime. A shared period that took effect before bedtime withdrew access after 546 ms in forced idle. All three checks retained the dialer and released the test kiosk. This measures kiosk access, not background media playback.
+
 ## Local app opening
 
 On an awake Android 16 Device Owner emulator with exact alarms, the original Agent kept a prepared fixture outside the lock-task allowlist for more than ten seconds after a five-second opening was scheduled. The [updated test](docs/validation.md#temporary-app-overrides-and-removal) schedules opening six seconds ahead. Require Home to show the opening notice before permission returns, then restore the shortcut and Android lock-task permission within ten seconds of setup without a server or a policy edit. The updated test passed with exact alarms enabled and again with access denied while the emulator was awake. Both runs exercised the separate School override and kiosk release. It does not measure delivery during deep sleep or on vendor hardware.

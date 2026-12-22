@@ -127,7 +127,7 @@ class KioskSupervisor internal constructor(
             if(type!=AlarmManager.ELAPSED_REALTIME) alarms.cancel(operation(".RECHECK"))
         }
 
-        fun arm(at:Long,backupAt:Long=at):Boolean {
+        fun arm(at:Long,backupAt:Long=at,precheck:Boolean=true):Boolean {
             val backup=operation(KioskReceiver.FALLBACK)
             val exact=operation("")
             val wake=type!=AlarmManager.ELAPSED_REALTIME
@@ -144,7 +144,7 @@ class KioskSupervisor internal constructor(
                 // Continue narrowing the interval until the last few seconds.
                 // A cached process can stop running its Handler after an
                 // earlier check, even if it remains in the process list.
-                if(remaining>=8000L) alarms.set(
+                if(precheck && remaining>=8000L) alarms.set(
                     if(wall)AlarmManager.RTC else AlarmManager.ELAPSED_REALTIME,
                     now+remaining/2,check)
                 else alarms.cancel(check)
@@ -213,13 +213,22 @@ class KioskSupervisor internal constructor(
     // Schedule before reading the active policy so a boundary crossed during
     // reconciliation still triggers a second pass. Never wake for polling.
     private fun schedulePeriod(parent:Boolean) {
-        val next=if(parent)null else prefs.getString("studio",null)?.let {
-            JSONObject(it).nextStudioCheck(ZonedDateTime.now())
-        }
+        if(parent)return cancelPeriod()
+        val now=ZonedDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS)
+        val shared=prefs.getString("studio",null)?.let { JSONObject(it).nextStudioCheck(now) }
+        // The regular app check cannot wake a sleeping device. Share the wall
+        // alarm with local restrictions, even without any shared periods.
+        val prepared=prefs.getStringSet(APPROVED,emptySet()).orEmpty().isNotEmpty() ||
+            prefs.getStringSet(PREPARED_ASK,emptySet()).orEmpty().isNotEmpty()
+        val closing=if(prepared)now.toInstant().toEpochMilli() +
+            org.kidsphone.nextScheduleCheckMillis(c.policy(),now,closingOnly=true) else null
+        val next=listOfNotNull(shared,closing).minOrNull()
         if(next==null) return cancelPeriod()
         periodTimer?.let { timer.removeCallbacks(it) }
         periodTimer=null
-        if(!periodChange.arm(next)){
+        // Ordinary hours already have a non-waking app check. Only a shared
+        // period needs an additional early check after process loss.
+        if(!periodChange.arm(next,precheck=next==shared)){
             val app=c.applicationContext
             val task=Runnable { KioskReceiver.worker.execute { KioskSupervisor(app).reconcile() } }
             periodTimer=task

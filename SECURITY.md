@@ -160,6 +160,8 @@ Keep **Alarms & reminders** enabled for the Agent. A managed kiosk closes pendin
 
 [Android can stop the app and cancel its exact alarms](https://developer.android.com/develop/background-work/services/alarms) when this permission is revoked. A managed phone can remain in Settings after a parent session expires. End parent mode manually and verify locked Home before handing the phone back.
 
+On managed phones with prepared apps, the Agent requests a wake-up for bedtime, weekly break starts and configured school window starts. It uses the earlier of these checks and the next shared period change. The check reevaluates the current policy. Withdrawing kiosk permission alone does not establish that background audio stopped.
+
 The Agent schedules a separate inexact fallback. For parent sessions, shared periods and temporary app and schedule grants it also requests a non-waking check before expiry to rebuild local timers after process loss. A sleeping phone can miss this check. Android can delay fallback delivery, particularly under power restrictions. Recheck exact access and actual lock state after changing permissions.
 
 ## Repeat timeout delivery

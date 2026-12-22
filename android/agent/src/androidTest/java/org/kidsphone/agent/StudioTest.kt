@@ -109,6 +109,28 @@ class StudioTest {
         }
     }
 
+    @Test fun restrictionWakeups(){
+        val policy=JSONObject("""{
+            "weekdayStart":"07:00","weekendStart":"08:00","end":"20:00",
+            "school":{"start":"09:00","end":"14:00","zone":"test"},
+            "breaks":[{"days":[1],"start":"16:00","end":"17:00"}]
+        }""")
+        fun next(from:String,to:String,closingOnly:Boolean=true){
+            val now=ZonedDateTime.parse(from)
+            val delay=org.kidsphone.nextScheduleCheckMillis(policy,now,closingOnly)
+            check(now.plusNanos(delay*1000000)==ZonedDateTime.parse(to))
+        }
+        next("2026-01-05T06:00Z","2026-01-05T07:00Z",false)
+        next("2026-01-05T06:00Z","2026-01-05T09:00Z")
+        next("2026-01-05T09:00Z","2026-01-05T16:00Z")
+        next("2026-01-05T16:00Z","2026-01-05T17:00Z",false)
+        next("2026-01-05T16:00Z","2026-01-05T20:00Z")
+        next("2026-01-04T06:00Z","2026-01-04T20:00Z")
+        next("2026-01-04T20:00Z","2026-01-05T00:00Z")
+        policy.getJSONObject("school").put("zone","")
+        next("2026-01-05T06:00Z","2026-01-05T16:00Z")
+    }
+
     @Test fun wakeupAcrossClockChanges(){
         val plan=JSONObject("""{"periods":[{"days":[7],"start":"20:00","end":"07:00"}]}""")
         fun edge(from:String,to:String){

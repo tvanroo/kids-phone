@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+- Fixed an idle bedtime delay on managed phones. The Agent now schedules a wake-up at the earliest shared period change, bedtime, weekly break start or configured school window start.
+
 - Fixed a delay at opening time when a recovery check replaced a sooner schedule alarm. Home now refreshes shortcuts and pause notices at local schedule changes and when it regains focus.
 
 - Fixed family backup restore for children with customized online or offline parent timers. Home Assistant can export those settings to hosted management.
