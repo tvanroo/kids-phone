@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+* Close temporary app, SMS and schedule requests when the Agent observes a date or zone change. End a schedule exception when its break ends, even if the clock moves back.
+
 * Use server time and Android elapsed time for temporary texting overrides. Limit access to permissions shared by both rules when expiry is uncertain.
 * Send an updated phone report after the managed kiosk changes periods or returns to kids mode, even when the policy revision stays the same.
 * Show Android suspension, uninstall and force-stop checks for assigned apps. Retire app reports after 15 minutes even if other check-ins continue.

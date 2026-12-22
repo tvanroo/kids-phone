@@ -45,6 +45,12 @@ def main(port, clock, usage=False):
         require("OK (1 test)" in result, "Usage fixture failed at " + name)
 
     before = verify()
+    if clock:
+        require(AGENT + "/.Admin" in adb("shell", "dpm", "list-owners"), "Expected disposable owner")
+        result = adb("shell", "am", "instrument", "-w", "-e", "class", AGENT + ".RequestClockTest",
+                     "-e", "requestClock", "disposable", AGENT + ".test/androidx.test.runner.AndroidJUnitRunner")
+        require("OK (1 test)" in result, "Temporary request clock fixture failed")
+        print("PASS temporary requests stay closed after clock restoration", flush=True)
     if usage:
         budget_phase("arm")
     else:

@@ -180,6 +180,8 @@ A role or permission report cannot confirm carrier delivery, private retention o
 3. Refresh the parent panel. Verify the child, phone suffix and full number with someone you trust. Choose the minutes and **Approve temporary texting** or **Decline contact request**. Approval allows sending and receiving ordinary SMS on that phone. It leaves both permanent lists unchanged.
 4. Tap **Check contact request** while the request is still current. The timer starts at approval. After the phone receives permission, only messages from that approval period appear. Expiry hides them again. A later approval starts fresh. Parent mode retains access to the history.
 
+Temporary app, texting and schedule requests close when the phone detects a change of local date or time zone. Returning to the previous time zone won’t restore them. Request access again if needed.
+
 The limit is 60 minutes or local midnight, whichever comes first. Restarting the phone or receiving a new policy revision ends access. An offline phone cannot learn about a remote change until it reconnects. Ordinary installation cannot prevent opening another messaging app.
 
 ### A one-time schedule exception

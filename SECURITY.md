@@ -129,6 +129,8 @@ An offline device cannot learn of remote revocation until its next sync. Keep th
 
 ## Temporary apps
 
+The Agent discards pending and granted app, contact and schedule records when it observes a different local date, zone, boot or an elapsed deadline. Schedule records also bind the offset and active pause. Delayed replies can update only the same stored record. A transition that Android never delivers and the Agent never observes can go undetected. Elapsed deadlines still apply.
+
 The parent must explicitly choose Ask for a package. The owner stores its prepared Ask packages separately so a later switch to Allow cannot silently confer permanent kiosk access. Grants bind the phone, request, package, policy revision, local day and boot. The agent and launcher evaluate existing restrictions on each use. A local expiry timer requests withdrawal from lock task. Android can delay delivery and ordinary installation cannot force an open activity to close. Recheck package provenance and permissions after every app change. Approval covers a package name, without independently authenticating a particular installed build.
 
 ## Parent app access

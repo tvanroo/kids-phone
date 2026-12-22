@@ -1,5 +1,7 @@
 # Implementation checklist
 
+Temporary app, SMS and schedule requests now close on observed clock boundaries. See the [disposable emulator check](docs/validation.md#offline-pin-restart-and-interruption). Physical broadcast delivery remains unverified.
+
 **Development preview.** This checklist covers the development preview, including packaged integration and kiosk recovery tests. The numbered rows match the product requirements. Each open row includes the next acceptance condition. A working subfeature does not close a whole requirement. Update this record alongside [test evidence](TEST_MATRIX.md) when behavior changes.
 
 **Hosted console** · [H1 local preview](docs/hosted.md) includes the standalone family and contact workflows and simulated billing lifecycle. H2 adds local credentials, expiring sessions, recovery, parent invitations and revocation. H3–H6 include two-emulator TLS enrollment, a read-only HA connector experiment, sandbox billing adapters, encrypted settings portability and staging household deletion. Hosted staging now supports seven policy types and shared time periods. Production identity, reliable external routing, HA policy parity, payment settlement and complete migration remain open.

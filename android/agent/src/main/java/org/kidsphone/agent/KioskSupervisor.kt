@@ -415,6 +415,10 @@ class KioskReceiver : BroadcastReceiver() {
         val pending=goAsync()
         worker.execute {
             try {
+                when(intent.action) {
+                    Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_BOOT_COMPLETED ->
+                        context.expireRequests()
+                }
                 val returning=intent.action==END_SESSION || intent.action==END_SESSION+FALLBACK
                 val home=returning || intent.action==Intent.ACTION_BOOT_COMPLETED ||
                     intent.action==Intent.ACTION_MY_PACKAGE_REPLACED

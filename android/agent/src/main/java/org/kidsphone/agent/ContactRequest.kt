@@ -22,14 +22,10 @@ internal fun JSONObject.contactRule()=optJSONObject("requests")?.optJSONObject("
 internal data class ContactState(val id:String,val number:String,val deadline:Long,val granted:Boolean)
 
 internal fun Context.contactState():ContactState? {
-    val raw=prefs().getString("contactState",null) ?: return null
-    val saved=JSONObject(raw)
-    val p=policy()
-    val now=ZonedDateTime.now()
+    val saved=currentRequest("contactState") ?: return null
     val deadline=saved.getLong("deadline")
-    if(p.contactRule()==null || saved.getLong("revision")!=p.getLong("revision") ||
-        boot()<0 || saved.getInt("boot")!=boot() || saved.getString("day")!=now.toLocalDate().toString() ||
-        saved.getString("zone")!=now.zone.id || SystemClock.elapsedRealtime()>=deadline) return null
+    val p=policy()
+    if(p.contactRule()==null || saved.getLong("revision")!=p.getLong("revision")) return null
     return ContactState(saved.getString("id"),saved.getString("number"),deadline,saved.getBoolean("granted"))
 }
 
@@ -69,7 +65,7 @@ internal fun Context.askForContact(number:String):String = synchronized(transpor
     val saved=JSONObject().put("id",id).put("number",number).put("revision",p.getLong("revision"))
         .put("boot",boot()).put("day",now.toLocalDate().toString()).put("zone",now.zone.id)
         .put("end",end).put("granted",false).put("deadline",minOf(end,start+expires*60000L))
-    check(prefs().edit().putString("contactState",saved.toString()).commit())
+    writeRequest("contactState",saved)
     sync(contact=id)
 }
 
@@ -83,15 +79,14 @@ internal fun Context.updateContact(data:JSONObject,started:Long) {
     val minutes=grant?.optInt("minutes") ?: 0
     val seconds=(grant?.optLong("until") ?: 0)-now
     val cap=p.contactRule()?.optInt("minutes") ?: 0
-    val edit=prefs().edit()
     if(state==null || grant==null || grant.optString("id")!=state.id || grant.optString("number")!=state.number ||
         grant.optLong("revision")!=p.optLong("revision") || now<=0 || minutes !in 1..minOf(cap,60) ||
         seconds !in 1..minutes*60L) {
-        check(edit.remove("contactState").commit())
+        writeRequest("contactState",null,raw)
         return
     }
     val saved=JSONObject(raw)
     val limit=if(state.granted) state.deadline else saved.getLong("end")
     saved.put("granted",true).put("deadline",minOf(limit,started+seconds*1000L))
-    check(edit.putString("contactState",saved.toString()).commit())
+    writeRequest("contactState",saved,raw)
 }

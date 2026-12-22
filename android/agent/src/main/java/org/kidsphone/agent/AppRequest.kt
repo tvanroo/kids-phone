@@ -18,15 +18,11 @@ internal fun JSONObject.appRule()=optJSONObject("requests")?.optJSONObject("app"
 internal data class AppState(val id:String,val pkg:String,val deadline:Long,val granted:Boolean)
 
 internal fun Context.appState(p:JSONObject=policy()):AppState? {
-    val raw=prefs().getString("appState",null) ?: return null
-    val saved=JSONObject(raw)
-    val pkg=saved.getString("package")
-    val now=ZonedDateTime.now()
+    val saved=currentRequest("appState") ?: return null
     val deadline=saved.getLong("deadline")
+    val pkg=saved.getString("package")
     if(p.appRule()==null || p.optJSONObject("apps")?.opt(pkg)!="ask" ||
-        saved.getLong("revision")!=p.optLong("revision") || !supportsAppRequests() ||
-        boot()<0 || saved.getInt("boot")!=boot() || saved.getString("day")!=now.toLocalDate().toString() ||
-        saved.getString("zone")!=now.zone.id || SystemClock.elapsedRealtime()>=deadline) return null
+        saved.getLong("revision")!=p.optLong("revision") || !supportsAppRequests()) return null
     return AppState(saved.getString("id"),pkg,deadline,saved.getBoolean("granted"))
 }
 
@@ -61,7 +57,7 @@ internal fun Context.askForApp(pkg:String):String = synchronized(transportLock) 
     val saved=JSONObject().put("id",id).put("package",pkg).put("revision",p.getLong("revision"))
         .put("boot",boot()).put("day",now.toLocalDate().toString()).put("zone",now.zone.id)
         .put("end",end).put("granted",false).put("deadline",minOf(end,start+expires*60000L))
-    check(prefs().edit().putString("appState",saved.toString()).commit())
+    writeRequest("appState",saved)
     sync(app=id)
 }
 
@@ -81,15 +77,14 @@ internal fun Context.updateApp(data:JSONObject,started:Long) {
     val minutes=grant?.integer("minutes") ?: 0L
     val seconds=(grant?.integer("until") ?: 0)-now
     val cap=p.appRule()?.optInt("minutes") ?: 0
-    val edit=prefs().edit()
     if(state==null || grant==null || grant.opt("id")!=state.id || grant.opt("package")!=state.pkg ||
         grant.integer("revision")!=p.optLong("revision") || now<=0 || minutes !in 1L..minOf(cap,60).toLong() ||
         seconds !in 1..minutes*60L) {
-        check(edit.remove("appState").commit())
+        writeRequest("appState",null,raw)
         return
     }
     val saved=JSONObject(raw)
     val limit=if(state.granted) state.deadline else saved.getLong("end")
     saved.put("granted",true).put("deadline",minOf(limit,started+seconds*1000L))
-    check(edit.putString("appState",saved.toString()).commit())
+    writeRequest("appState",saved,raw)
 }
