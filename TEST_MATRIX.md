@@ -60,6 +60,8 @@ On API 36, an empty Required list during School previously erased a base app’s
 
 ## Exact alarm revocation with the screen on
 
+In separate API 36 temporary app and schedule runs, the Agent process exited on exact alarm revocation while the fixture stayed foreground. The fallback remained registered and the Agent restarted before expiry. The host first observed locked Home 741 ms and 480 ms after the respective deadlines. Both checks retained the dialer and cleared the test alarms on release. These samples cover an awake emulator only. Revocation while asleep remains open.
+
 On a disposable API 36 Device Owner emulator, revocation removed the parent alarm and left Settings unlocked ten seconds after expiry. With only an inexact backup and both main processes stopped, recovery took about 45 seconds past the deadline. After adding an earlier non-waking check, the Agent restarted before expiry. Locked Home appeared 280 ms after parent expiry and 747 ms after the shared period began. Both tests also checked dialer eligibility and fixture release. A clean-install repeat exceeded the ten-second test bound even though the Agent restarted roughly 16 seconds before expiry. The Agent now continues scheduling non-waking checks until fewer than eight seconds remain. The parent test then observed locked Home 256 ms after expiry. These individual observations do not bound delays after late revocation, repeated termination or sleep.
 
 ## Shared period in deep idle

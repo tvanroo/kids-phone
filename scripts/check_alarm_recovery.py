@@ -283,7 +283,7 @@ if __name__ == "__main__":
     parser.add_argument("--exit-test", action="store_true", help="Terminate the child Home process above the locked fallback")
     parser.add_argument("--reboot", action="store_true", help="Restart the disposable owner emulator")
     parser.add_argument("--idle-period", action="store_true", help="Check a shared period in forced idle after both processes exit")
-    parser.add_argument("--revoke", choices=("parent", "period"),
+    parser.add_argument("--revoke", choices=("parent", "period", "app", "schedule"),
                         help="Revoke exact alarms with Settings or the test app open on an awake emulator")
     parser.add_argument("--idle-grant", choices=("app","schedule"),
                         help="Stop both processes and sleep through a temporary grant")
@@ -297,8 +297,9 @@ if __name__ == "__main__":
         raise SystemExit(0)
     if args.revoke:
         if args.parent or args.both or args.idle_period or args.reboot or args.exit_test:
-            parser.error("Use --revoke parent or --revoke period alone")
-        main(False, args.revoke == "parent", False, False, args.revoke == "period", True)
+            parser.error("Use --revoke alone")
+        grant = args.revoke if args.revoke in ("app", "schedule") else None
+        main(False, args.revoke == "parent", False, False, args.revoke == "period", True, grant)
         raise SystemExit(0)
     if args.idle_period and (args.both or args.parent or args.exit_test or args.reboot):
         parser.error("Use --idle-period alone")
