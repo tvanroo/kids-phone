@@ -1,5 +1,11 @@
 # Acceptance matrix
 
+## Phone access
+
+On an isolated Android 16 owner emulator, [kiosk protection](docs/validation.md#kiosk-protection) rejected preparation with outgoing calls restricted. After restoration, the actual Phone button opened the default dialer and Back returned to locked Home. A first run failed the Home-key assertion before the dialer test. The retry and a fresh emulator passed. No call was placed. Test handset, carrier, incoming call, emergency UI and notification behavior separately.
+
+Verify both dashboards show a warning for a negative check and withdraw positive results on stale or mismatched reports. No SIM, number or dialer package is included in this check.
+
 ## Process termination during approval
 
 Repeat the [process test](docs/hosted.md#process-termination-during-enrollment) on two fresh emulators. Require a stopped process before server confirmation, a new process ID on return, matching enrollment credentials and original session timing, no visible old digits and exactly one phone per household. After the one-minute session expires, require the unlock screen, no manual enrollment sync and no policy download before the original password succeeds. Both reports must reach the current settings revision.

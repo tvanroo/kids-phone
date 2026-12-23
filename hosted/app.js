@@ -451,6 +451,14 @@ function accessRequest(request,item){
 const phoneReports=new Map();
 function phoneReport(card,s,device,d){
   append(card,"p",device.slice(-6)+" · "+d.status);
+  if(d.confirmed){
+    const dialer=d.settingsReceipt==="current"?d.dialerReady:null;
+    const note=append(card,"p",dialer===false?
+      "Check calling before handoff. Review the default Phone app, outgoing call restrictions and kiosk access.":
+      dialer===true?"Dialer checks passed. Verify calls on the phone.":
+      "Dialer access unconfirmed. Update the Agent and sync.");
+    if(dialer===false)note.className="warning";
+  }
   if(d.timerAccess===false){
     const warning=append(card,"p","Alarms & reminders are off. Temporary apps and schedule exceptions need this permission. Automatic return to kids mode may be late. In parent mode, enable Alarms & reminders for Kids Phone Agent, then sync.");
     warning.className="warning";

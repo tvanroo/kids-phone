@@ -244,7 +244,7 @@ The request and exact file approval rehearsal passed on Android 12 and 16. Andro
 
 ## Kiosk protection
 
-Use an otherwise unconfigured disposable owner emulator with both debug applications and both instrumentation APKs installed. Check the serial and owner before running. The test changes real restrictions and opens the dialer without dialing.
+Use an otherwise unconfigured disposable owner emulator with both debug applications and both instrumentation APKs installed. Check the serial and owner before running. The test temporarily sets and restores the outgoing-call restriction, verifies that kiosk preparation refuses it, then opens the dialer from the Launcher without dialing. Require locked mode in both the default Phone app and Home after returning. The ordinary Launcher test also checks for an empty dial intent with no extras.
 
 ```sh
 adb -s emulator-5586 shell am instrument -w -e kioskGuards yes \

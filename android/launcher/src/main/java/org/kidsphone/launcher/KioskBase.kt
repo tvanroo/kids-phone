@@ -61,10 +61,7 @@ class KioskBase:Activity() {
             addView(Button(context).apply { text="Return to Kids Phone"; setOnClickListener { home() } })
             addView(Button(context).apply {
                 text="Phone"
-                setOnClickListener {
-                    val dialer=getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage
-                    if(dialer!=null) runCatching { startActivity(Intent(Intent.ACTION_DIAL).setPackage(dialer)) }
-                }
+                setOnClickListener { openPhone() }
             })
             addView(Button(context).apply {
                 text="Parent access"

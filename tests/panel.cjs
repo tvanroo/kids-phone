@@ -220,6 +220,11 @@ test("kiosk safeguards distinguish missing reports, mode and mismatches",async()
     return root.textContent;
   }
   assert.match(await view({}),/Activity launch guard matched yes · all required system restrictions present yes/);
+  assert.match(await view({dialerReady:false}),/Check calling before handoff/);
+  assert.match(await view({dialerReady:true}),/Dialer checks passed/);
+  for(const state of [{},{dialerReady:1},{dialerReady:true,revision:5}])
+    assert.match(await view(state),/Dialer access unconfirmed/);
+  assert.match(await view({dialerReady:true},"stale"),/Dialer access unconfirmed/);
   assert.match(await view({}),/keeps the lock screen and power menu available/);
   assert.match(await view({systemGuard:false}),/all required system restrictions present no/);
   assert.match(await view({activityGuard:1}),/Activity launch guard matched unknown/);

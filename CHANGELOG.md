@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+- The Launcher and recovery screen prefer the default Phone app. Kiosk preparation checks the empty dial pad and outgoing call restrictions first. Home Assistant and the hosted console show dialer checks separately from verified calling.
+
 - On a phone still awaiting its first settings, **Sync now** requires the same active parent session as automatic approval checks. Paired phones keep their usual sync controls.
 
 - Reopening unfinished setup in parent mode now checks for approval automatically. The previous code stays hidden. A temporary loss of connectivity can recover through either saved address.

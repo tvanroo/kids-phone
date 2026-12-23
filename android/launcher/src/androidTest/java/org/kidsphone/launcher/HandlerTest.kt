@@ -7,9 +7,21 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import org.kidsphone.parentOnly
+import org.kidsphone.defaultDialPad
 import org.kidsphone.parentProbes
 
 class HandlerTest {
+    @Test fun phoneOpensAnEmptyDefaultDialPad(){
+        val c=InstrumentationRegistry.getInstrumentation().targetContext
+        val dialer=c.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage
+        org.junit.Assume.assumeTrue(dialer!=null)
+        val intent=requireNotNull(c.defaultDialPad())
+        assertEquals(Intent.ACTION_DIAL,intent.action)
+        assertEquals(dialer,intent.`package`)
+        assertTrue(intent.data==null || intent.dataString=="tel:")
+        assertNull(intent.extras)
+    }
+
     @Test fun siteLinksAreNotGenericBrowsers() {
         val c=InstrumentationRegistry.getInstrumentation().targetContext
         val filter=IntentFilter(Intent.ACTION_VIEW).apply {

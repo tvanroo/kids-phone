@@ -218,6 +218,10 @@ A wrong or interrupted verification can start a delay. It starts at two seconds 
 
 If the PIN is lost and the phone can reach Home Assistant, use **Request parent access** and have an authorized parent approve it. That temporary session does not reveal or reset the PIN. Recheck the local recovery path before enabling restrictions. The preview has no remote PIN replacement or universal code. If both methods are unavailable, keep the device with an adult and restore connectivity or access to the designated parent account. Do not erase agent storage. Manufacturer recovery may require erasing the device.
 
+## Check Phone access
+
+Before handoff, check the phone report in Home Assistant or the hosted Family page. A positive check means Android reported a default dial pad, no user restriction on outgoing calls and, when managed, permission for that package in lock task. It cannot establish carrier service or emergency calling. Open **Phone** on the child’s screen and verify the dial pad and return to Home. If access is unconfirmed, update both apps and sync. If the check fails, review the default Phone app, outgoing call restrictions and kiosk configuration with the parent.
+
 ## Interrupted pairing
 
 If setup closes after scanning, reopen the Agent and unlock parent mode if prompted. After parent access expires, **Sync now** stays hidden until you unlock or the phone is paired. Check the selected child and phone in the dashboard. If you already confirmed the phone, keep the Agent open. It checks for approval automatically and tries both saved addresses when needed. Look for **Phone connected** and a current settings report. If automatic checks time out, restore connectivity and choose **Sync now** before restarting pairing.

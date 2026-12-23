@@ -170,6 +170,8 @@ def summary(home, now):
                 "missing" if type(report.get("revision")) is not int else
                 "pending" if report["revision"] != home["revision"] else
                 "current" if current else "stale")
+            result[device]["dialerReady"] = (report["dialerReady"] if current and
+                type(report.get("dialerReady")) is bool else None)
             if current and (mode:=agent_texting(report)):
                 result[device]["agentTexting"]=mode
             result[device]["smsAccess"]={

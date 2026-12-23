@@ -288,7 +288,7 @@ class Home:ComponentActivity(){
                             if(!state.parent && state.workspaceAllowed("Calendar") && canRead("Calendar"))
                                 state.settings.optJSONObject("calendarRules")?.let { AgendaReminder(it) }
                             if(state.settings.has("boundary")) Text("School rules use this phone’s location when available")
-                            Button(onClick={runCatching{startActivity(Intent(Intent.ACTION_DIAL))}.onFailure{notice="Dialer unavailable"}},modifier=Modifier.fillMaxWidth().height(68.dp)){Text("Phone",fontSize=22.sp)}
+                            Button(onClick={openPhone()},modifier=Modifier.fillMaxWidth().height(68.dp)){Text("Phone",fontSize=22.sp)}
                             listOf("Messages","Contacts","Calendar").forEach { item->
                                 if(item!="Messages" && !state.workspaceAllowed(item))return@forEach
                                 if(item=="Messages" && (!smsCapable || !state.texting.read))return@forEach

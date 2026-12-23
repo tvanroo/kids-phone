@@ -1352,6 +1352,11 @@ class KidsPanel extends HTMLElement {
               (rev===d.revision?" · saved revision matches":" · check sync"));
             el(b,"small","Reported by phone · Device Owner "+answer("owner")+" · kiosk locked "+answer("kiosk")+
               " · default launcher "+answer("home")+" · default SMS "+answer("sms"));
+            const dialer=v.freshness==="recent" && rev===d.revision && !v.rollbackDetected?v.status.dialerReady:null;
+            el(b,dialer===false?"p":"small",dialer===false?
+              "Check calling before handoff. Review the default Phone app, outgoing call restrictions and kiosk access.":
+              dialer===true?"Dialer checks passed. Verify calls on the phone.":
+              "Dialer access unconfirmed. Update the Agent and sync.");
             const mode=v.status.parent===true?"Parent mode":
               v.status.owner===false?"Ordinary installation":
               v.status.managed===false?"Managed kiosk off":

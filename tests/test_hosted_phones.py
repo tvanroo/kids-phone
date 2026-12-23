@@ -415,3 +415,22 @@ def test_agent_texting_is_independent_of_sms_grants_and_expires():
         assert "agentTexting" not in summary(home,1000)["one"]
     phone.update(status=status,rollbackDetected=True)
     assert "agentTexting" not in summary(home,1000)["one"]
+
+
+def test_dialer_check_requires_recent_matching_boolean():
+    from hosted.phones import summary
+    phone=dict(confirmed=True,child="Demo",last=1000,status={"revision":3})
+    home=dict(devices={"one":phone},revision=3)
+    def observed(now=1000):
+        return summary(home,now)["one"]["dialerReady"]
+    assert observed() is None
+    for value in (False,True,0,1,"yes",None):
+        phone["status"]["dialerReady"]=value
+        assert observed() is (value if type(value) is bool else None)
+    phone["status"]["dialerReady"]=True
+    assert observed(999) is None and observed(1900) is None
+    phone["rollbackDetected"]=True
+    assert observed() is None
+    phone["rollbackDetected"]=False
+    phone["status"]["revision"]=2
+    assert observed() is None

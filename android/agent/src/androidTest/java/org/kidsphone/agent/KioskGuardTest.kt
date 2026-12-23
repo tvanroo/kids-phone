@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
 import android.os.UserManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.telecom.TelecomManager
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONArray
@@ -86,6 +87,16 @@ class KioskGuardTest {
             tryActivity(false)
             dpm.addUserRestriction(admin,keep)
             val baseline=rules()
+            val outgoing=UserManager.DISALLOW_OUTGOING_CALLS
+            check(outgoing !in baseline)
+            try {
+                dpm.addUserRestriction(admin,outgoing)
+                check(!JSONObject().also(kiosk::report).getBoolean("dialerReady"))
+                check(kiosk.configure(true).startsWith("Check the default Phone app"))
+                check(!prefs.contains("managedKiosk") && dpm.getLockTaskPackages(admin).isEmpty())
+            } finally {
+                dpm.clearUserRestriction(admin,outgoing)
+            }
             kiosk.configure(true)
             check(dpm.getLockTaskPackages(admin).none { it in reserved })
             c.session(0)
@@ -94,7 +105,7 @@ class KioskGuardTest {
             check(report.getBoolean("managed") && !report.getBoolean("parent"))
             check(report.getBoolean("activityGuard"))
             check(report.getBoolean("systemGuard")) { "Missing: "+KioskGuards(c).missing().sorted() }
-            check(report.getBoolean("kiosk"))
+            check(report.getBoolean("kiosk") && report.getBoolean("dialerReady"))
             for(pkg in reserved)check(report.getJSONObject("apps").getString(pkg)=="reserved")
             check(c.getSystemService(TelecomManager::class.java).defaultDialerPackage in dpm.getLockTaskPackages(admin))
             check(UserManager.DISALLOW_OUTGOING_CALLS !in rules())
@@ -111,6 +122,25 @@ class KioskGuardTest {
                     "$key left Kids Phone Home"
                 }
             }
+            // Use the Launcher control rather than a separate test intent.
+            fun phone(node:AccessibilityNodeInfo?):AccessibilityNodeInfo? {
+                if(node==null)return null
+                if(node.text?.toString()=="Phone")return node
+                return (0 until node.childCount).firstNotNullOfOrNull { phone(node.getChild(it)) }
+            }
+            var button=requireNotNull(phone(i.uiAutomation.rootInActiveWindow))
+            while(!button.isClickable)button=requireNotNull(button.parent)
+            check(button.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            awaitWindow(requireNotNull(c.getSystemService(TelecomManager::class.java).defaultDialerPackage))
+            check(tasks.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED)
+            repeat(4){
+                if(i.uiAutomation.rootInActiveWindow?.packageName!="org.kidsphone.launcher"){
+                    check(i.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+                    SystemClock.sleep(600)
+                }
+            }
+            awaitWindow("org.kidsphone.launcher")
+            check(tasks.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED)
             check(UserManager.DISALLOW_MODIFY_ACCOUNTS in rules())
             tryActivity(true)
             dpm.clearUserRestriction(admin,UserManager.DISALLOW_INSTALL_APPS)

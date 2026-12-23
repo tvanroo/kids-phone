@@ -13,6 +13,8 @@ import android.os.SystemClock
 import android.telecom.TelecomManager
 import org.json.JSONObject
 import org.kidsphone.availableApps
+import org.kidsphone.defaultDialPad
+import android.os.UserManager
 import org.kidsphone.schoolApplies
 import org.kidsphone.parentOnly
 import java.time.ZonedDateTime
@@ -104,6 +106,12 @@ class KioskSupervisor internal constructor(
         val prepared=policy.optJSONArray("scheduledApps")
         val scheduled=if(prepared==null)emptySet() else (0 until prepared.length()).map { prepared.getString(it) }.toSet()
         return apps.keys().asSequence().filter { (apps.optString(it)=="allow" || it in scheduled) && !c.parentOnly(it) }.toSet()
+    }
+
+    private fun dialerReady(managed:Boolean):Boolean {
+        val pkg=c.defaultDialPad()?.`package` ?: return false
+        return !c.getSystemService(UserManager::class.java).hasUserRestriction(UserManager.DISALLOW_OUTGOING_CALLS) &&
+            (!managed || dpm.isLockTaskPermitted(pkg))
     }
 
     private fun base(): Set<String> {
@@ -329,6 +337,7 @@ class KioskSupervisor internal constructor(
             addCategory(Intent.CATEGORY_HOME)
             addCategory(Intent.CATEGORY_DEFAULT)
         }
+        if(!dialerReady(false))return@synchronized "Check the default Phone app and outgoing call restrictions before preparing the kiosk."
         val selected = packages()
         val ask = c.askCandidates()
         val desired = base() + selected.filter { c.policy().optJSONObject("apps")?.optString(it)=="allow" }
@@ -480,7 +489,9 @@ class KioskSupervisor internal constructor(
         }
         if(c.owner()) status.put("exactAlarms",exactAccess())
         status.put("parent",c.active())
-        status.put("managed",prefs.getBoolean(ENABLED,false) && c.owner())
+        val managed=prefs.getBoolean(ENABLED,false) && c.owner()
+        status.put("managed",managed)
+        runCatching { status.put("dialerReady",dialerReady(managed)) }
         if (!prefs.getBoolean(ENABLED,false)) return@synchronized
         runCatching {
             status.put("lockInterrupted",prefs.getBoolean(LOST,false))

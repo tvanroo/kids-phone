@@ -1,5 +1,7 @@
 # Supervised phone acceptance
 
+**Phone shortcut.** In a supervised pilot, check the current dialer report, then use **Phone** from locked Home. Require the expected empty dial pad, no chooser and a return to locked Home with Back. Repeat after reboot. Keep the phone with a parent on any mismatch. Record actual inbound and outbound test calls separately only when authorized. Never place a test call to emergency services.
+
 **Interrupted setup.** During a separately approved new enrollment, leave setup after reading the digits. Confirm in the dashboard while the Agent is closed. Reopen it and unlock parent mode if needed. Require the digits to stay hidden and the same phone to show current settings without another scan or manual sync. Repeat across a Wi-Fi to cellular handoff when approved. Keep existing family enrollments intact.
 
 **Outgoing SMS line.** On a separately approved dual-SIM pilot, open a synthetic draft, change the default SMS line and return to Messages. Require a blank draft and no automatic submission. Where Android permits clearing the default, check that the inbox stays readable without a composer or SIM picker. Verify the originating line only during a separately authorized carrier send.
