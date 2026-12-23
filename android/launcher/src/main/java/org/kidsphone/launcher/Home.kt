@@ -22,13 +22,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
@@ -186,10 +189,12 @@ class Home:ComponentActivity(){
                 }
             }
             var clock by remember{mutableStateOf("")}
+            var today by remember{mutableStateOf("")}
             LaunchedEffect(Unit){
                 while(true){
                     refresh()
-                    clock=LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+                    clock=LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+                    today=LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d"))
                     delay(1000)
                 }
             }
@@ -277,54 +282,153 @@ class Home:ComponentActivity(){
                     delay(if(title=="Messages")2000 else 30000)
                 }
             }
-            MaterialTheme(colorScheme=if(dark)darkColorScheme() else lightColorScheme(primary=Color(0xff155a51),background=Color(0xfff4f6ef))){
+            val lightScheme = lightColorScheme(
+                primary = Color(0xFF004541),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFE0F2F0),
+                onPrimaryContainer = Color(0xFF004541),
+                secondary = Color(0xFF3E6561),
+                background = Color(0xFFF2F6F5),
+                onBackground = Color(0xFF141D1C),
+                surface = Color.White,
+                onSurface = Color(0xFF141D1C),
+                surfaceVariant = Color(0xFFEBF2F0),
+                onSurfaceVariant = Color(0xFF475553),
+                outline = Color(0xFFD0DBD8),
+                error = Color(0xFFBA1A1A),
+                errorContainer = Color(0xFFFFDAD6),
+                onErrorContainer = Color(0xFF93000A)
+            )
+            val darkScheme = darkColorScheme(
+                primary = Color(0xFF8FD3CC),
+                onPrimary = Color(0xFF003734),
+                primaryContainer = Color(0xFF115E59),
+                onPrimaryContainer = Color(0xFFE0F2F0),
+                background = Color(0xFF0C1514),
+                onBackground = Color(0xFFDAE5E2),
+                surface = Color(0xFF141D1C),
+                onSurface = Color(0xFFDAE5E2),
+                surfaceVariant = Color(0xFF182120),
+                onSurfaceVariant = Color(0xFFBEC9C7),
+                outline = Color(0xFF3F4947)
+            )
+            MaterialTheme(colorScheme=if(dark) darkScheme else lightScheme){
                 Surface(modifier=Modifier.fillMaxSize(),color=when(wallpaper){
                     1 -> if(dark)Color(0xff172c45) else Color(0xffe5f2ff)
                     2 -> if(dark)Color(0xff3a2139) else Color(0xffffe8fa)
                     else -> MaterialTheme.colorScheme.background
                 }){
                     val scroll=rememberScrollState()
-                    Column(Modifier.systemBarsPadding().verticalScroll(scroll).padding(22.dp), verticalArrangement=Arrangement.spacedBy(12.dp)){
-                        Text(if(state.parent)"PARENT MODE" else "KIDS PHONE",letterSpacing=2.sp)
-                        Text(if(title=="Home")clock else title,fontSize=44.sp)
+                    Column(Modifier.systemBarsPadding().verticalScroll(scroll).padding(20.dp), verticalArrangement=Arrangement.spacedBy(14.dp)){
+                        Row(
+                            modifier=Modifier.fillMaxWidth(),
+                            verticalAlignment=Alignment.CenterVertically,
+                            horizontalArrangement=Arrangement.SpaceBetween
+                        ) {
+                            Surface(
+                                shape=RoundedCornerShape(50),
+                                color=if(state.parent) Color(0xFFFEF3C7) else MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    if(state.parent)"PARENT MODE" else "KIDS PHONE",
+                                    modifier=Modifier.padding(horizontal=12.dp,vertical=5.dp),
+                                    color=if(state.parent) Color(0xFF78350F) else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    style=MaterialTheme.typography.labelMedium,
+                                    fontWeight=FontWeight.Bold,
+                                    letterSpacing=1.2.sp
+                                )
+                            }
+                            if(title=="Home") {
+                                OutlinedButton(
+                                    shape=RoundedCornerShape(50),
+                                    contentPadding=PaddingValues(horizontal=12.dp,vertical=4.dp),
+                                    onClick={runCatching{startActivity(agentIntent()
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))}.onFailure{notice="Install Kids Phone Agent to manage this phone"}}
+                                ){Text("Parent access",style=MaterialTheme.typography.labelLarge)}
+                            }
+                        }
+                        if(title=="Home") {
+                            Column(verticalArrangement=Arrangement.spacedBy(2.dp),modifier=Modifier.padding(vertical=4.dp)) {
+                                Text(clock,fontSize=44.sp,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onBackground,letterSpacing=(-1).sp)
+                                if(today.isNotEmpty()) Text(today,style=MaterialTheme.typography.titleSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } else {
+                            Text(title,fontSize=32.sp,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onBackground)
+                        }
                         if(title=="Home"){
                             if(!state.parent && state.workspaceAllowed("Calendar") && canRead("Calendar"))
                                 state.settings.optJSONObject("calendarRules")?.let { AgendaReminder(it) }
-                            if(state.settings.has("boundary")) Text("School rules use this phone’s location when available")
-                            Button(onClick={openPhone()},modifier=Modifier.fillMaxWidth().heightIn(min=68.dp)){
-                                Text("Phone",fontSize=22.sp)
-                            }
+                            if(state.settings.has("boundary")) Text("School rules use this phone’s location when available",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             if(state.incomingCallsHidden){
                                 Surface(color=MaterialTheme.colorScheme.errorContainer,shape=RoundedCornerShape(12.dp)){
                                     Text("Incoming calls may be hidden. Tell a parent.",Modifier.fillMaxWidth()
-                                        .padding(12.dp).semantics { liveRegion=LiveRegionMode.Polite })
+                                        .padding(12.dp).semantics { liveRegion=LiveRegionMode.Polite },
+                                        color=MaterialTheme.colorScheme.onErrorContainer)
                                 }
                             }
-                            listOf("Messages","Contacts","Calendar").forEach { item->
-                                if(item!="Messages" && !state.workspaceAllowed(item))return@forEach
-                                if(item=="Messages" && (!smsCapable || !state.texting.read))return@forEach
-                                OutlinedButton(modifier=Modifier.fillMaxWidth().height(58.dp),shape=RoundedCornerShape(18.dp),
-                                    onClick={
-                                        notice=""
-                                        val granted=when(item){
-                                            "Messages"->hasSmsRole()
-                                            else->canRead(item)
-                                        }
-                                        if(item!="Messages" && !state.sameWorkspace(snapshot(),item))refresh()
-                                        else if(item=="Contacts" && !state.parent && state.settings.optBoolean("localDirectory")){
-                                            runCatching { startActivity(agentIntent()
-                                                .putExtra("showContacts",true)) }.onFailure { notice="Contacts unavailable" }
-                                        }else if(item=="Messages" && !state.sameMessageAccess(snapshot()))refresh()
-                                        else if(granted){
-                                            draftLine=if(item=="Messages" && state.texting.send)availableLine() else null
-                                            page=item
-                                        }
-                                        else if(!state.parent || !snapshot().parent)notice="Ask a parent to finish setup"
-                                        else if(item=="Messages")role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_SMS))
-                                        else permissions.launch(arrayOf("android.permission.READ_"+item.uppercase()))
-                                    }){Text(item,fontSize=20.sp)}
+                            val coreActions=buildList {
+                                add("Phone")
+                                if(smsCapable && state.texting.read) add("Messages")
+                                if(state.workspaceAllowed("Contacts")) add("Contacts")
+                                if(state.workspaceAllowed("Calendar")) add("Calendar")
                             }
-                            if(!state.parent) pause?.let { Text("Optional apps paused · $it") }
+                            Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                                coreActions.chunked(2).forEach { pair ->
+                                    Row(modifier=Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                                        pair.forEach { item ->
+                                            val isPhone = item=="Phone"
+                                            val openItem:()->Unit = {
+                                                if(isPhone) {
+                                                    openPhone()
+                                                } else {
+                                                    notice=""
+                                                    val granted=when(item){
+                                                        "Messages"->hasSmsRole()
+                                                        else->canRead(item)
+                                                    }
+                                                    if(item!="Messages" && !state.sameWorkspace(snapshot(),item))refresh()
+                                                    else if(item=="Contacts" && !state.parent && state.settings.optBoolean("localDirectory")){
+                                                        runCatching { startActivity(agentIntent()
+                                                            .putExtra("showContacts",true)) }.onFailure { notice="Contacts unavailable" }
+                                                    }else if(item=="Messages" && !state.sameMessageAccess(snapshot()))refresh()
+                                                    else if(granted){
+                                                        draftLine=if(item=="Messages" && state.texting.send)availableLine() else null
+                                                        page=item
+                                                    }
+                                                    else if(!state.parent || !snapshot().parent)notice="Ask a parent to finish setup"
+                                                    else if(item=="Messages")role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_SMS))
+                                                    else permissions.launch(arrayOf("android.permission.READ_"+item.uppercase()))
+                                                }
+                                            }
+                                            if(isPhone) {
+                                                Button(
+                                                    onClick=openItem,
+                                                    shape=RoundedCornerShape(14.dp),
+                                                    modifier=Modifier.weight(1f).height(76.dp)
+                                                ) { Text(item,fontSize=19.sp,fontWeight=FontWeight.SemiBold) }
+                                            } else {
+                                                Surface(
+                                                    onClick=openItem,
+                                                    shape=RoundedCornerShape(14.dp),
+                                                    color=MaterialTheme.colorScheme.surface,
+                                                    border=BorderStroke(1.dp,MaterialTheme.colorScheme.outline),
+                                                    modifier=Modifier.weight(1f).height(76.dp)
+                                                ) {
+                                                    Box(contentAlignment=Alignment.Center,modifier=Modifier.fillMaxSize().padding(12.dp)) {
+                                                        Text(item,fontSize=18.sp,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onSurface)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if(pair.size==1) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                            if(!state.parent) pause?.let {
+                                Surface(shape=RoundedCornerShape(10.dp),color=Color(0xFFFEF3C7)) {
+                                    Text("Optional apps paused · $it",modifier=Modifier.fillMaxWidth().padding(12.dp),color=Color(0xFF78350F),style=MaterialTheme.typography.bodyMedium)
+                                }
+                            }
                             if(!state.parent && state.settings.has("localPause")){
                                 val target=state.settings.getString("localPause")
                                 val left=state.settings.optLong("localPauseDeadline")-android.os.SystemClock.elapsedRealtime()
@@ -336,29 +440,44 @@ class Home:ComponentActivity(){
                             if(!state.parent)ChildTools(state.settings)
                             if(state.parent && checkSelfPermission(android.Manifest.permission.WRITE_CALENDAR)!=0)
                                 TextButton(onClick={if(snapshot().parent)permissions.launch(arrayOf(android.Manifest.permission.READ_CALENDAR,android.Manifest.permission.WRITE_CALENDAR))}){Text("Enable calendar writing")}
-                            visible.forEach{pkg->
-                                if(!state.settings.permitsApp(pkg))return@forEach
-                                val app=packageManager.getLaunchIntentForPackage(pkg)
-                                val enabled=state.parent || pkg in available
-                                val detail=if(enabled)"" else " · Paused"
-                                if(app!=null)Button(enabled=enabled,onClick={
-                                    scope.launch {
-                                        val before=snapshot()
-                                        val allowed=withContext(Dispatchers.IO){
-                                            before.parent || runCatching {
-                                                val now=ZonedDateTime.now()
-                                                pkg in before.settings.availableApps(now,schoolApplies(before,now))
-                                            }.getOrDefault(false)
+                            val permittedApps=visible.filter { state.settings.permitsApp(it) && packageManager.getLaunchIntentForPackage(it)!=null }.sorted()
+                            if(permittedApps.isNotEmpty()) {
+                                Text("APPROVED APPS",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,letterSpacing=1.2.sp,fontWeight=FontWeight.Bold)
+                                Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    permittedApps.chunked(2).forEach { rowApps ->
+                                        Row(modifier=Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                            rowApps.forEach { pkg ->
+                                                val app=packageManager.getLaunchIntentForPackage(pkg)
+                                                val enabled=state.parent || pkg in available
+                                                val detail=if(enabled)"" else " · Paused"
+                                                if(app!=null) OutlinedButton(
+                                                    enabled=enabled,
+                                                    shape=RoundedCornerShape(12.dp),
+                                                    modifier=Modifier.weight(1f).heightIn(min=52.dp),
+                                                    onClick={
+                                                        scope.launch {
+                                                            val before=snapshot()
+                                                            val allowed=withContext(Dispatchers.IO){
+                                                                before.parent || runCatching {
+                                                                    val now=ZonedDateTime.now()
+                                                                    pkg in before.settings.availableApps(now,schoolApplies(before,now))
+                                                                }.getOrDefault(false)
+                                                            }
+                                                            val current=snapshot()
+                                                            if(allowed && hasWindowFocus() && current.parent==before.parent &&
+                                                                current.settings.toString()==before.settings.toString() &&
+                                                                current.owner==before.owner && permittedShortcut(current,pkg) &&
+                                                                app.component?.packageName==pkg){
+                                                                runCatching{startActivity(app)}.onFailure{notice="App unavailable"}
+                                                            }else notice="App paused"
+                                                        }
+                                                    }
+                                                ){Text((app.resolveActivityInfo(packageManager,0)?.loadLabel(packageManager)?.toString()?:pkg)+detail)}
+                                            }
+                                            if(rowApps.size==1) Spacer(Modifier.weight(1f))
                                         }
-                                        val current=snapshot()
-                                        if(allowed && hasWindowFocus() && current.parent==before.parent &&
-                                            current.settings.toString()==before.settings.toString() &&
-                                            current.owner==before.owner && permittedShortcut(current,pkg) &&
-                                            app.component?.packageName==pkg){
-                                            runCatching{startActivity(app)}.onFailure{notice="App unavailable"}
-                                        }else notice="App paused"
                                     }
-                                }){Text((app.resolveActivityInfo(packageManager,0)?.loadLabel(packageManager)?.toString()?:pkg)+detail)}
+                                }
                             }
                             if(state.parent && state.settings.has("boundary") &&
                                 checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)!=0)
@@ -366,11 +485,9 @@ class Home:ComponentActivity(){
                                     if(snapshot().parent)permissions.launch(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION,
                                         android.Manifest.permission.ACCESS_FINE_LOCATION))
                                 }){Text("Enable local school zone check")}
-                            if(state.parent && !smsCapable)Text("SMS is unavailable on this build or device.")
+                            if(state.parent && !smsCapable)Text("SMS is unavailable on this build or device.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             if(state.parent && homeCapable && !roles.isRoleHeld(RoleManager.ROLE_HOME))TextButton(onClick={role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))}){Text("Set home app")}
-                            TextButton(onClick={runCatching{startActivity(agentIntent()
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))}.onFailure{notice="Install Kids Phone Agent to manage this phone"}}){Text("Parent access")}
-                            Text(notice)
+                            if(notice.isNotEmpty()) Text(notice,color=MaterialTheme.colorScheme.error)
                         }else{
                             TextButton(onClick={closeView()}){Text("Back home")}
                             if(title=="Calendar" && !state.parent)key(viewGeneration,providerChange){

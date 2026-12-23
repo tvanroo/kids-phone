@@ -63,23 +63,28 @@ internal fun Context.enableFullProtection():String = synchronized(transportLock)
 }
 
 private val KidsPhoneColorScheme = lightColorScheme(
-    primary = Color(0xFF09695E),
+    primary = Color(0xFF004541),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE2EEEA),
-    onPrimaryContainer = Color(0xFF144942),
-    secondary = Color(0xFF153E3D),
+    primaryContainer = Color(0xFFE0F2F0),
+    onPrimaryContainer = Color(0xFF004541),
+    secondary = Color(0xFF3E6561),
     onSecondary = Color.White,
-    background = Color(0xFFF4F7F6),
-    onBackground = Color(0xFF173535),
+    secondaryContainer = Color(0xFFBEE8E3),
+    onSecondaryContainer = Color(0xFF1F4440),
+    background = Color(0xFFF2F6F5),
+    onBackground = Color(0xFF141D1C),
     surface = Color.White,
-    onSurface = Color(0xFF173535),
-    surfaceVariant = Color(0xFFE9F4EF),
-    onSurfaceVariant = Color(0xFF516461),
-    outline = Color(0xFFDBE5E2),
-    error = Color(0xFFA32914),
-    errorContainer = Color(0xFFFFF1ED),
-    onErrorContainer = Color(0xFFA32914)
+    onSurface = Color(0xFF141D1C),
+    surfaceVariant = Color(0xFFEBF2F0),
+    onSurfaceVariant = Color(0xFF475553),
+    outline = Color(0xFFD0DBD8),
+    error = Color(0xFFBA1A1A),
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF93000A)
 )
+
+private val ActionShape = RoundedCornerShape(8.dp)
+private val CardShape = RoundedCornerShape(12.dp)
 
 @Composable
 private fun AgentCard(
@@ -88,12 +93,12 @@ private fun AgentCard(
 ) {
     Surface(
         modifier=Modifier.fillMaxWidth(),
-        shape=RoundedCornerShape(18.dp),
-        color=if(accent) Color(0xFFF7FBFA) else MaterialTheme.colorScheme.surface,
-        border=BorderStroke(1.dp,if(accent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+        shape=CardShape,
+        color=if(accent) Color(0xFFF6FBF9) else MaterialTheme.colorScheme.surface,
+        border=BorderStroke(1.dp,if(accent) Color(0xFF115E59) else MaterialTheme.colorScheme.outline)
     ) {
         Column(
-            modifier=Modifier.padding(18.dp),
+            modifier=Modifier.padding(16.dp),
             verticalArrangement=Arrangement.spacedBy(10.dp),
             content=content
         )
@@ -101,16 +106,54 @@ private fun AgentCard(
 }
 
 @Composable
+private fun ExpandableCard(
+    title:String,
+    subtitle:String,
+    initiallyExpanded:Boolean=false,
+    content:@Composable ColumnScope.()->Unit
+) {
+    var expanded by rememberSaveable(title) { mutableStateOf(initiallyExpanded) }
+    Surface(
+        modifier=Modifier.fillMaxWidth(),
+        shape=CardShape,
+        color=MaterialTheme.colorScheme.surface,
+        border=BorderStroke(1.dp,MaterialTheme.colorScheme.outline)
+    ) {
+        Column(modifier=Modifier.fillMaxWidth()) {
+            Row(
+                modifier=Modifier.fillMaxWidth().clickable { expanded=!expanded }.padding(horizontal=16.dp,vertical=14.dp),
+                verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.SpaceBetween
+            ) {
+                Column(modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                    Text(title,style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onSurface)
+                    Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(if(expanded) "▴" else "▾",style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if(expanded) {
+                HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.6f))
+                Column(
+                    modifier=Modifier.padding(16.dp),
+                    verticalArrangement=Arrangement.spacedBy(10.dp),
+                    content=content
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun StatusPill(text:String, positive:Boolean=true, warning:Boolean=false) {
     val bg=when {
-        warning -> Color(0xFFFFF2CB)
-        positive -> MaterialTheme.colorScheme.primaryContainer
-        else -> Color(0xFFEDF1F0)
+        warning -> Color(0xFFFEF3C7)
+        positive -> Color(0xFFDCFCE7)
+        else -> Color(0xFFE3ECE9)
     }
     val fg=when {
-        warning -> Color(0xFF73450A)
-        positive -> MaterialTheme.colorScheme.onPrimaryContainer
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        warning -> Color(0xFF78350F)
+        positive -> Color(0xFF14532D)
+        else -> Color(0xFF475553)
     }
     Surface(shape=RoundedCornerShape(50),color=bg) {
         Text(text,modifier=Modifier.padding(horizontal=10.dp,vertical=4.dp),
@@ -119,14 +162,65 @@ private fun StatusPill(text:String, positive:Boolean=true, warning:Boolean=false
 }
 
 @Composable
+private fun StepProgressBar(stepIndex:Int, total:Int=4) {
+    Row(modifier=Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        for(i in 1..total) {
+            Surface(
+                modifier=Modifier.weight(1f).height(6.dp),
+                shape=RoundedCornerShape(50),
+                color=when {
+                    i < stepIndex -> Color(0xFF15803D)
+                    i == stepIndex -> MaterialTheme.colorScheme.primary
+                    else -> Color(0xFFD0DBD8)
+                }
+            ) {}
+        }
+    }
+}
+
+@Composable
+private fun ChecklistRow(label:String, done:Boolean, active:Boolean=false) {
+    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        Surface(
+            modifier=Modifier.size(20.dp),
+            shape=RoundedCornerShape(50),
+            color=when {
+                done -> Color(0xFFDCFCE7)
+                active -> MaterialTheme.colorScheme.primary
+                else -> Color(0xFFE3ECE9)
+            }
+        ) {
+            Box(contentAlignment=Alignment.Center) {
+                Text(
+                    if(done) "✓" else if(active) "•" else "",
+                    color=when {
+                        done -> Color(0xFF15803D)
+                        active -> Color.White
+                        else -> Color(0xFF475553)
+                    },
+                    fontSize=11.sp,
+                    fontWeight=FontWeight.Bold
+                )
+            }
+        }
+        Text(
+            label,
+            style=MaterialTheme.typography.bodyMedium,
+            fontWeight=if(active) FontWeight.SemiBold else FontWeight.Normal,
+            color=if(active || done) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
 private fun NoticeBanner(text:String, warning:Boolean=false) {
     Surface(
         modifier=Modifier.fillMaxWidth(),
-        shape=RoundedCornerShape(12.dp),
-        color=if(warning) Color(0xFFFFF2CB) else MaterialTheme.colorScheme.surfaceVariant
+        shape=RoundedCornerShape(10.dp),
+        color=if(warning) Color(0xFFFEF3C7) else MaterialTheme.colorScheme.primaryContainer
     ) {
         Text(text,modifier=Modifier.padding(12.dp),
-            color=if(warning) Color(0xFF73450A) else MaterialTheme.colorScheme.onSurface,
+            color=if(warning) Color(0xFF78350F) else MaterialTheme.colorScheme.onPrimaryContainer,
             style=MaterialTheme.typography.bodyMedium)
     }
 }
@@ -497,21 +591,28 @@ class Main:ComponentActivity(){
                             else -> 4
                         }
                         val step=when(stepIndex) {
-                            1 -> "1 of 4 · Set parent access"
-                            2 -> "2 of 4 · Unlock to pair"
-                            3 -> "3 of 4 · Scan the QR code"
-                            else -> "4 of 4 · Confirm this phone"
+                            1 -> "Step 1 of 4 · Set parent access"
+                            2 -> "Step 2 of 4 · Unlock to pair"
+                            3 -> "Step 3 of 4 · Scan pairing QR"
+                            else -> "Step 4 of 4 · Confirm this phone"
                         }
                         AgentCard(accent=true){
-                            LinearProgressIndicator(progress={stepIndex/4f},modifier=Modifier.fillMaxWidth())
-                            Text(step,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                            StepProgressBar(stepIndex)
+                            Text(step,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
                             Text(when(stepIndex) {
-                                1 -> "Save a private PIN or password. Enter it once more to unlock the QR scanner."
+                                1 -> "Save a private PIN or password. You will enter it once more to unlock the QR scanner."
                                 2 -> "Enter your recovery $kind and tap Unlock offline to continue pairing."
-                                3 -> "In your family console, open Your family, choose the child and tap Pair test phone."
+                                3 -> "In your family console, open Your family, choose a child, and tap Pair test phone."
                                 else -> if(code!=null)"Enter this code in your family console and select Confirm phone."
                                     else "If you already confirmed, keep this screen open. If you need a new code, tap Get replacement code."
                             },style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.5f))
+                            Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                ChecklistRow("Parent PIN or password saved", done=stepIndex>1, active=stepIndex==1)
+                                ChecklistRow("Parent mode unlocked", done=stepIndex>2, active=stepIndex==2)
+                                ChecklistRow("Scan pairing QR", done=stepIndex>3, active=stepIndex==3)
+                                ChecklistRow("Confirm code in family console", done=false, active=stepIndex==4)
+                            }
                         }
                     }
                     if(code!=null){
@@ -536,13 +637,17 @@ class Main:ComponentActivity(){
                     if(owner() && parent && paired && !kioskActive){
                         AgentCard(accent=true){
                             Text("Enable full phone protection",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-                            Text("With one tap, Kids Phone Agent will turn on and check:",
+                            Text("One tap turns on and verifies everything needed for kiosk lockdown:",
                                 style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("• Phone, Contacts & Calendar permissions\n• Saved Private DNS & VPN lockdown\n• Kids Phone as the locked Home launcher\n• App install, account, overlay & settings guards",
-                                style=MaterialTheme.typography.bodyMedium)
-                            Button(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={
+                            Column(verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                                ChecklistRow("Phone, Contacts & Calendar permissions", done=phoneStateAccess(), active=!phoneStateAccess())
+                                ChecklistRow("Private DNS & VPN lockdown", done=pref.contains("networkChange"), active=!pref.contains("networkChange"))
+                                ChecklistRow("Kids Phone locked Home launcher", done=kioskActive, active=!kioskActive)
+                                ChecklistRow("App install, account & settings guards", done=kioskActive, active=!kioskActive)
+                            }
+                            Button(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
                                 task { enableFullProtection() }
-                            }){Text("Enable full phone protection")}
+                            }){Text("Enable full phone protection",fontWeight=FontWeight.SemiBold)}
                         }
                     }
                     if(!active()){
@@ -595,63 +700,79 @@ class Main:ComponentActivity(){
                     } else {
                         AgentCard{
                             if(!setup && !connected){
-                                Button(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={
+                                Button(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
                                     pairingSession=pref.getLong("start",0)
                                     scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))
-                                }){Text("Scan pairing QR")}
+                                }){Text("Scan pairing QR",fontWeight=FontWeight.SemiBold)}
                             }
                             if(paired)ParentWorkspace(this@Main,busy)
-                            Button(modifier=Modifier.fillMaxWidth(),onClick={ session(0);version++;status="Session ended" }) { Text("Return to kids mode") }
-                            if(paired)OutlinedButton(modifier=Modifier.fillMaxWidth(),onClick={packageManager.getLaunchIntentForPackage("org.kidsphone.launcher")?.let{startActivity(it)}}){Text("Open launcher")}
+                            Button(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(46.dp),onClick={ session(0);version++;status="Session ended" }) { Text("Return to kids mode",fontWeight=FontWeight.SemiBold) }
+                            if(paired)OutlinedButton(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(44.dp),onClick={packageManager.getLaunchIntentForPackage("org.kidsphone.launcher")?.let{startActivity(it)}}){Text("Open launcher")}
+                            val lastSync=pref.getLong("lastPolicySyncAt",0)
+                            if(paired && lastSync>0){
+                                val date=java.text.DateFormat.getDateTimeInstance(
+                                    java.text.DateFormat.SHORT,java.text.DateFormat.SHORT)
+                                Text("Last policy sync · "+date.format(java.util.Date(lastSync)),
+                                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if(pref.contains("hosts") && code==null && (paired || parent)) OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(42.dp),onClick={
+                                task { if(paired)sync() else syncSetup(start,enrollment) }
+                            }){Text("Sync now")}
                         }
                     }
                     if(pref.contains("hosts")){
-                        AgentCard{
                         if(active() && !pref.contains("policy")){
-                            Text("A replacement invalidates the previous code. The original three-minute deadline and attempt limit still apply.",
-                                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                            OutlinedButton(enabled=!busy,onClick={task{renewConfirmation()}}){Text("Get replacement code")}
-                            OutlinedButton(enabled=!busy,onClick={task{restartPairing()}}){Text("Restart pairing")}
+                            AgentCard{
+                                Text("Waiting for console confirmation",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
+                                Text("A replacement invalidates the previous code. The original three-minute deadline and attempt limit still apply.",
+                                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(enabled=!busy,shape=ActionShape,onClick={task{renewConfirmation()}}){Text("Get replacement code")}
+                                    OutlinedButton(enabled=!busy,shape=ActionShape,onClick={task{restartPairing()}}){Text("Restart pairing")}
+                                }
+                            }
                         }
-                        val lastSync=pref.getLong("lastPolicySyncAt",0)
-                        if(paired && lastSync>0){
-                            val date=java.text.DateFormat.getDateTimeInstance(
-                                java.text.DateFormat.SHORT,java.text.DateFormat.SHORT)
-                            Text("Last policy sync · "+date.format(java.util.Date(lastSync)),
-                                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if(code==null && (paired || parent))Button(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={
-                            task { if(paired)sync() else syncSetup(start,enrollment) }
-                        }){Text("Sync now")}
                         if(active() && pref.contains("studio")){
                             val report=studioReport()?.optJSONObject("apps")
-                            if(report!=null)for(pkg in report.keys()){
-                                if(report.optString(pkg) !in setOf("requested","missing"))continue
-                                OutlinedButton(enabled=!busy,onClick={
-                                    if(active() && studioReport()?.optJSONObject("apps")?.optString(pkg) in setOf("requested","missing")){
-                                        runCatching {
-                                            startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                                                android.net.Uri.parse("market://details?id="+android.net.Uri.encode(pkg)))
-                                                .setPackage("com.android.vending"))
-                                        }.onFailure { status="Google Play unavailable. Check the app in parent setup." }
+                            val pendingApps=report?.keys()?.asSequence()?.filter { report.optString(it) in setOf("requested","missing") }?.toList().orEmpty()
+                            if(pendingApps.isNotEmpty()){
+                                AgentCard{
+                                    Text("Apps awaiting installation",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
+                                    for(pkg in pendingApps){
+                                        OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth(),onClick={
+                                            if(active() && studioReport()?.optJSONObject("apps")?.optString(pkg) in setOf("requested","missing")){
+                                                runCatching {
+                                                    startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                                        android.net.Uri.parse("market://details?id="+android.net.Uri.encode(pkg)))
+                                                        .setPackage("com.android.vending"))
+                                                }.onFailure { status="Google Play unavailable. Check the app in parent setup." }
+                                            }
+                                        }){Text("Open in Google Play · "+pkg)}
                                     }
-                                }){Text("Open in Google Play · "+pkg)}
+                                }
                             }
                         }
                         if(active() && pref.contains("policy")){
-                            Text("Scan a repair QR to restore connectivity, or a new pairing QR to switch households (asks for confirmation first).",
-                                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                            OutlinedButton(enabled=!busy,onClick={
-                                if(active()){
-                                    repairSession=pref.getLong("start",0)
-                                    repairScanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))
-                                }
-                            }){Text("Scan repair or pairing QR")}
-                            Text("After restoring a Home Assistant backup, use this code only in the owner’s recovery panel.",
-                                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                            OutlinedButton(enabled=!busy,onClick={task{requestRestoreCode()}}){Text("Get restore code")}
+                            ExpandableCard(
+                                title="Repair or switch household",
+                                subtitle="Scan a repair QR, switch families, or get a restore code"
+                            ){
+                                Text("Scan a repair QR to restore connectivity, or a new pairing QR to switch households (asks for confirmation first).",
+                                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth(),onClick={
+                                    if(active()){
+                                        repairSession=pref.getLong("start",0)
+                                        repairScanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))
+                                    }
+                                }){Text("Scan repair or pairing QR")}
+                                Text("After restoring a backup, use this code only in the owner’s recovery panel.",
+                                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth(),onClick={task{requestRestoreCode()}}){Text("Get restore code")}
+                            }
                         }
                         if(!active() && pref.contains("policy")){
+                            AgentCard{
+                            Text("Requests & help",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
                             if(policy().installRule()!=null) InstallationRequests()
                             if(policy().appRule()!=null) AppRequests()
                             policy().contactRule()?.let { rule ->
@@ -662,14 +783,14 @@ class Main:ComponentActivity(){
                                     Text("Texting "+state.number+" · $seconds seconds left")
                                 } else if(state!=null) {
                                     Text("Requested texting with "+state.number)
-                                    Button(enabled=!busy,onClick={task{askForContact(state.number)}}) {
+                                    Button(enabled=!busy,shape=ActionShape,onClick={task{askForContact(state.number)}}) {
                                         Text("Check contact request")
                                     }
                                 } else {
                                     Text("Ask a parent to text a number for up to "+rule.optInt("minutes")+" minutes today.")
                                     val country=pref.getString("contactCountry",null)
                                     val normalized=ContactNumberField(number,country) { number=it }
-                                    Button(enabled=!busy && normalized!=null,onClick={
+                                    Button(enabled=!busy && normalized!=null,shape=ActionShape,onClick={
                                         val requested=normalized ?: return@Button
                                         task{askForContact(requested)}
                                     }){Text("Ask to text this number")}
@@ -686,7 +807,7 @@ class Main:ComponentActivity(){
                                     val seconds=(state.deadline-android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0)/1000
                                     Text("Schedule exception · $seconds seconds left")
                                 } else if(state==null) {
-                                    Button(enabled=!busy,onClick={task{askForSchedule()}}) {
+                                    Button(enabled=!busy,shape=ActionShape,onClick={task{askForSchedule()}}) {
                                         Text("Ask for a schedule exception")
                                     }
                                 } else {
@@ -713,9 +834,11 @@ class Main:ComponentActivity(){
                                     }
                                 }
                             }
+                            HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.5f))
+                            Text("For parents",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.secondary)
                             val accessRequest=pendingRequest()
                             if(accessRequest==null) {
-                                Button(enabled=!busy,onClick={
+                                OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth(),onClick={
                                     task{sync(request=beginRequest())}
                                 }){Text("Request parent access")}
                             } else {
@@ -723,14 +846,26 @@ class Main:ComponentActivity(){
                                 val left=pref.getLong("requestStart",0)+120000L-SystemClock.elapsedRealtime()
                                 Text("Phone ending in $suffix · ${(left.coerceAtLeast(0)+999)/1000} seconds left")
                                 Text("Have a parent hold this phone, approve the request in your family console, then tap Check approval here.")
-                                Button(enabled=!busy,onClick={checkParentAccess(accessRequest)}){Text("Check approval")}
+                                Button(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth(),onClick={checkParentAccess(accessRequest)}){Text("Check approval")}
                             }
-                        }
+                            val lastSync=pref.getLong("lastPolicySyncAt",0)
+                            if(lastSync>0){
+                                val date=java.text.DateFormat.getDateTimeInstance(
+                                    java.text.DateFormat.SHORT,java.text.DateFormat.SHORT)
+                                Text("Last policy sync · "+date.format(java.util.Date(lastSync)),
+                                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if(code==null) OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth(),onClick={
+                                task { sync() }
+                            }){Text("Sync now")}
+                            }
                         }
                     }
                     if(active() && pref.contains("policy")) {
-                        AgentCard{
-                            Text("Apps & accounts",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                        ExpandableCard(
+                            title="Apps & accounts",
+                            subtitle="Google accounts, installed apps, and platform updates"
+                        ){
                             GoogleAccounts(this@Main,busy) { foreground }
                             ParentApps(this@Main,busy,version)
                             PlatformUpdate(this@Main,busy,version) { grant,start,agent,launcher->
@@ -759,8 +894,10 @@ class Main:ComponentActivity(){
                         }
                     }
                     if(owner() && active() && pref.contains("policy")){
-                        AgentCard{
-                        Text("Device protection & kiosk",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                        ExpandableCard(
+                            title="Device protection & kiosk details",
+                            subtitle="Alarms, location, Private DNS, Phone permission, and manual kiosk controls"
+                        ){
                         val exact=KioskSupervisor(this@Main).exactAccess()
                         Text(if(exact) "Alarms & reminders · available" else
                             "Android may delay automatic return if the agent stops. Allow Alarms & reminders for Kids Phone Agent before handoff.")

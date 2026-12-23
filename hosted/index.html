@@ -1,134 +1,410 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kids Phone · Family console</title><link rel="stylesheet" href="style.css"><script defer src="phone.js"></script><script defer src="studio.js"></script><script defer src="app.js"></script></head>
-<body><header><strong>Kids Phone</strong> by Mac Relay <span>Staging · simulated payments</span></header>
-<main>
-<p id="activity" role="status"></p><p id="error" role="alert"></p>
-<section id="welcome" hidden><small>ONE PLAN FOR THE WHOLE FAMILY</small>
-<h1>Set up your family</h1><p>Start with 30 days free. No card required. Your trial ends automatically.</p>
-<form id="access"><label>Parent username<input name="name" required autocomplete="username" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,39}"></label>
-<label>Passphrase (8 or more characters)<input name="phrase" type="password" required minlength="8" maxlength="256" autocomplete="current-password"></label>
-<button value="register">Start free trial</button><button value="login" class="quiet">Sign in</button>
-<details><summary>Join a family or recover access</summary>
-<p>Enter the invited username or your existing username above. Choose a new passphrase.</p>
-<label>Invitation or recovery code<input name="code" autocomplete="off"></label>
-<button value="join">Join family</button><button value="recover" class="quiet">Recover account</button></details></form><p>$19.99 a year if you subscribe. Cancel anytime for an automatic refund of unused time.</p></section>
-<section id="dashboard" hidden>
-<div id="account"></div><button class="quiet" id="logout">Sign out</button>
-<article id="notice" hidden><p id="instructions"></p><code id="once"></code><br><button id="hide">Done</button></article>
-<nav><button data-tab="family">Family</button><button data-tab="contacts">Contacts</button><button data-tab="apps">Apps</button><button data-tab="calendars">Calendars</button><button data-tab="messages">Messages</button><button data-tab="settings">Settings</button><button data-tab="schedules">Schedules</button><button data-tab="parents">Parents</button><button data-tab="billing">Subscription</button></nav>
-<section id="family"><h1>Your family</h1><p id="status"></p><button class="quiet" id="refresh">Refresh status</button><div id="pending"></div><div id="people"></div>
-<section id="setup" hidden>
-<article class="setupStep"><small>STEP 1 OF 2 · FAMILY BASICS &amp; GUARDIANS</small>
-<h2>Set up your household &amp; parents</h2>
-<p>Confirm your home country, time zone, and clock format, then add each parent or guardian before adding a child.</p>
-<form id="setupLocale">
-<label>Setup home country<select name="country" id="setupCountry"></select></label>
-<label>Time zone<input name="timezone" id="setupTimezone" list="timezoneList" placeholder="America/Los_Angeles" autocomplete="off"></label>
-<label>Time display format<select name="timeFormat" id="setupTimeFormat"><option value="12h">12-hour (8:30 PM)</option><option value="24h">24-hour (20:30)</option></select></label>
-<button>Save time &amp; region</button></form>
-<form id="setupParent"><h3>Your parent / guardian contact</h3>
-<p id="setupParentStatus"></p>
-<label>Your name<input name="name" maxlength="64" required placeholder="Alex Rivera"></label>
-<label>Your phone number<input name="number" type="tel" maxlength="32" placeholder="206-650-6555"></label>
-<button>Save parent details</button></form>
-<div class="setupInvites"><h3>Additional parents &amp; guardians</h3>
-<p>Invite one or more co-parents or caregivers. Each person gets a private one-use invitation code.</p>
-<div id="setupMembers"></div>
-<form id="setupInvite">
-<label>Parent or guardian username<input name="name" required maxlength="40" minlength="3" placeholder="co-parent"></label>
-<label>Access level<select name="role"><option value="parent">Manage children, contacts and parent mode</option><option value="viewer">View family and contacts</option></select></label>
-<button>Invite parent or guardian</button></form></div>
-<button type="button" id="setupContinue">Continue to Step 2: Add a child</button></article></section>
-<form id="rules" hidden><h2 id="ruleTitle"></h2>
-<label>Texting<select name="texting"><option value="approved">Approved contacts</option><option value="receive">Receive only</option><option value="off">Off</option></select></label>
-<label>Weekday opening<input type="time" required name="weekdayStart"></label>
-<label>Weekend opening<input type="time" required name="weekendStart"></label>
-<label>Bedtime<input type="time" required name="end"></label>
-<h2>Apps</h2><div id="appList"></div>
-<label>Android package<input id="package" placeholder="org.example.reader"></label>
-<label>New app rule<select id="mode"><option value="allow">Allow</option><option value="hide">Hide</option><option value="block">Block</option><option value="ask">Ask a parent</option></select></label>
-<button>Save rules</button><button type="button" class="quiet" id="closeRules">Close</button></form>
-<form id="child"><h2 id="childHeading">Add a child</h2><label>First name<input name="name" required maxlength="64"></label>
-<label>Starting profile<select name="profile" id="profiles"></select></label><details><summary>Phone, email and address (optional)</summary><label>Phone (optional)<input name="number" type="tel" maxlength="32" placeholder="206-650-6555"></label>
-<label>Email (optional)<input name="email" type="email" maxlength="254"></label>
-<label>Address (optional)<input name="address" maxlength="160" list="addressSuggestions" placeholder="123 Maple St, Seattle, WA 98101"></label>
-<p>Adding a number approves it for family texting when rules allow. The name and address go to paired phones with the number. Email stays in the console.</p></details><button>Add child</button></form>
-<details id="integrations"><summary>Integrations</summary><h2 id="linkStatus"></h2>
-<p>Optional, read-only counts of paired phones, current reports and contact requests. Requires the isolated connector test harness. A code expires in five minutes.</p>
-<button id="link">Create test link</button><code id="linkCode"></code><button id="unlink">Disconnect Home Assistant</button></details></section>
-<section id="contacts" hidden><h1>Contacts</h1>
-<div id="contactSync" role="status" aria-live="polite"></div>
-<details id="countrySettings"><summary id="countrySummary">Family home country</summary>
-<p>Use local numbers at home or abroad. A number starting with + or 00 includes its own country code. Changing this setting leaves saved numbers unchanged.</p>
-<form id="countryForm"><label>Family home country<select id="country" required></select></label><button>Save home country</button></form></details><details id="localeSettings"><summary id="localeSummary">Time zone &amp; clock</summary><form id="localeForm"><label>Household time zone<input id="timezone" name="timezone" list="timezoneList" placeholder="America/Los_Angeles" autocomplete="off"></label><label>Clock display<select id="timeFormat" name="timeFormat"><option value="12h">12-hour (8:30 PM)</option><option value="24h">24-hour (20:30)</option></select></label><button>Save time preferences</button></form></details><details><summary>Contact policies and groups</summary><div id="lib-contacts"></div></details><h2>Family</h2>
-<p>Children and parents appear here automatically when they join the family. Editing a child here also updates their profile.</p>
-<div id="familyBook"></div><h2>Other contacts</h2><div id="book"></div><p id="empty">Add a child to start adding other contacts.</p>
-<form id="contact"><h2>Add an approved contact</h2><label>Name<input required name="name" maxlength="64"></label>
-<label>Phone number<input name="number" type="tel" maxlength="32" placeholder="206-650-6555" required></label>
-<label>Postal address (optional)<input name="address" maxlength="160" list="addressSuggestions" placeholder="123 Maple St, Seattle, WA 98101"></label>
-<label>Share with<select id="scope"></select></label><button>Save contact</button></form></section>
-<section id="apps" hidden><h1>Apps</h1><div id="lib-apps"></div></section><section id="calendars" hidden><h1>Calendars</h1><div id="lib-calendars"></div></section><section id="messages" hidden><h1>Messages</h1><div id="lib-messages"></div></section><section id="settings" hidden><h1>Settings</h1><div id="lib-settings"></div></section><section id="schedules" hidden><h1>Schedules</h1><div id="lib-schedules"></div></section><dialog id="builder"><form id="build"></form></dialog><section id="parents" hidden><h1>Parent access</h1><div id="members"></div>
-<form id="invite"><label>Invited username<input name="name" required maxlength="40" minlength="3"></label>
-<label>Access<select name="role"><option value="viewer">View family and contacts</option><option value="parent">Manage children, contacts and parent mode</option></select></label>
-<button>Create invitation</button></form></section>
-<section id="billing" hidden><h1>Subscription</h1><article><h2>Family · $19.99 per year</h2>
-<p id="term"></p><p id="value"></p><button id="subscribe">Simulate annual subscription</button>
-<button class="quiet" id="stop">Turn off renewal</button><button class="quiet" id="cancel">Cancel subscription</button></article>
-<article><h2>Move your family settings</h2>
-<p>Export children, schedules, policies, network settings, contacts and group memberships. Keep the backup passphrase separately. Devices and parent accounts must be set up again.</p>
-<label>Backup passphrase (15 characters minimum)<input id="archivePhrase" type="password" autocomplete="new-password" minlength="15" maxlength="256"></label>
-<button id="export" class="quiet">Download encrypted backup</button>
-<p id="restoreHelp">Restore requires a family with no saved children, contacts, groups, policies, schedules or phone enrollments.</p><div id="restore"><label>Restore into this empty family<input id="archive" type="file"></label><button id="import">Restore settings</button></div></article>
-<h2>Simulated activity</h2><div id="history"></div>
-<details id="deleteFamily"><summary>Delete staging household</summary>
-<p>Download a backup first. This removes all family settings and signs out every parent. Simulated financial entries remain separate.</p>
-<label>Current owner passphrase<input id="verifyOwner" type="password" autocomplete="current-password"></label>
-<button class="quiet" id="erase">Delete household</button></details></section>
+<body>
+<header id="welcomeHeader" class="topBrand">
+  <div class="brandLockup"><span class="brandMark" aria-hidden="true"></span><div><strong>Kids Phone</strong><span class="brandSub">by Mac Relay</span></div></div>
+  <span class="stageBadge">Staging · simulated payments</span>
+</header>
+
+<section id="welcome" class="welcomeWrap" hidden>
+  <div class="welcomeCard">
+    <span class="eyebrow">ONE PLAN FOR THE WHOLE FAMILY</span>
+    <h1>Set up your family</h1>
+    <p class="lead">Start with 30 days free. No card required. Your trial ends automatically.</p>
+    <p id="welcomeError" class="inlineError" role="alert"></p>
+    <form id="access" class="cleanForm">
+      <label>Parent username<input name="name" required autocomplete="username" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,39}" placeholder="alex.rivera"></label>
+      <label>Passphrase (8 or more characters)<input name="phrase" type="password" required minlength="8" maxlength="256" autocomplete="current-password"></label>
+      <div class="btnRow">
+        <button value="register">Start free trial</button>
+        <button value="login" class="quiet">Sign in</button>
+      </div>
+      <details class="subDisclosure"><summary>Join a family or recover access</summary>
+        <p class="muted">Enter the invited username or your existing username above. Choose a new passphrase.</p>
+        <label>Invitation or recovery code<input name="code" autocomplete="off"></label>
+        <div class="btnRow">
+          <button value="join">Join family</button>
+          <button value="recover" class="quiet">Recover account</button>
+        </div>
+      </details>
+    </form>
+    <p class="priceNote">$19.99 a year if you subscribe. Cancel anytime for an automatic refund of unused time.</p>
+  </div>
+  <footer class="siteFooter">Use fictional data only. Staging uses synthetic data only. No real payments or messages.</footer>
 </section>
+
+<section id="dashboard" class="workspaceShell" hidden>
+  <aside class="sidebar">
+    <div class="sidebarTop">
+      <div class="brandLockup"><span class="brandMark" aria-hidden="true"></span><div><strong>Kids Phone</strong><span class="brandSub">by Mac Relay</span></div></div>
+      <span class="stageBadge">Staging</span>
+    </div>
+    <nav class="sideNav" aria-label="Family console">
+      <button data-tab="family"><span class="navIcon" aria-hidden="true">⌂</span><span>Family</span></button>
+      <button data-tab="contacts"><span class="navIcon" aria-hidden="true">◎</span><span>Contacts</span></button>
+      <button data-tab="apps"><span class="navIcon" aria-hidden="true">⊞</span><span>Apps</span></button>
+      <button data-tab="calendars"><span class="navIcon" aria-hidden="true">▤</span><span>Calendars</span></button>
+      <button data-tab="messages"><span class="navIcon" aria-hidden="true">✉</span><span>Messages</span></button>
+      <button data-tab="settings"><span class="navIcon" aria-hidden="true">⚙</span><span>Settings</span></button>
+      <button data-tab="schedules"><span class="navIcon" aria-hidden="true">◷</span><span>Schedules</span></button>
+      <button data-tab="parents"><span class="navIcon" aria-hidden="true">◈</span><span>Parents</span></button>
+      <button data-tab="billing"><span class="navIcon" aria-hidden="true">◇</span><span>Subscription</span></button>
+    </nav>
+    <div class="sidebarFooter">
+      <div class="accountRow">
+        <span id="accountAvatar" class="avatarBadge" aria-hidden="true">P</span>
+        <div id="account" class="accountText"></div>
+      </div>
+      <button class="quiet fullBtn" id="logout">Sign out</button>
+    </div>
+  </aside>
+
+  <main class="workspaceMain">
+    <div class="statusStrip">
+      <p id="activity" role="status"></p>
+      <p id="error" role="alert"></p>
+    </div>
+    <article id="notice" class="noticeCard" hidden>
+      <p id="instructions"></p>
+      <code id="once" class="onceCode"></code>
+      <div class="btnRow"><button id="hide">Done</button></div>
+    </article>
+
+    <section id="family">
+      <div class="sectionHeader">
+        <div>
+          <h1>Your family</h1>
+          <p id="status" class="muted"></p>
+        </div>
+        <div class="headerActions">
+          <button class="quiet" id="refresh">Refresh status</button>
+        </div>
+      </div>
+
+      <div id="pending"></div>
+      <div id="people"></div>
+
+      <section id="setup" class="setupSection" hidden>
+        <div class="setupHeader">
+          <div>
+            <span class="eyebrow">STEP 1 OF 2 · FAMILY BASICS &amp; GUARDIANS</span>
+            <h2>Set up your household &amp; parents</h2>
+            <p class="muted">Confirm your home country, time zone, and clock format, then add each parent or guardian before adding a child.</p>
+          </div>
+          <button type="button" id="setupContinue" class="quiet">Continue to Step 2: Add a child →</button>
+        </div>
+
+        <div class="setupWorkspace">
+          <aside class="setupRail" aria-label="Setup checklist">
+            <div class="railTitle">SETUP CHECKLIST</div>
+            <button type="button" class="railItem" id="railLocale" data-step="locale">
+              <span class="railBadge" id="railLocaleBadge">1</span>
+              <span class="railCopy"><strong>Time &amp; region</strong><span id="railLocaleSub">Country, timezone &amp; clock</span></span>
+            </button>
+            <button type="button" class="railItem" id="railParent" data-step="parent">
+              <span class="railBadge" id="railParentBadge">2</span>
+              <span class="railCopy"><strong>Your parent contact</strong><span id="railParentSub">Name &amp; phone number</span></span>
+            </button>
+            <button type="button" class="railItem" id="railGuardians" data-step="guardians">
+              <span class="railBadge" id="railGuardiansBadge">3</span>
+              <span class="railCopy"><strong>Additional guardians</strong><span id="railGuardiansSub">Optional co-parents</span></span>
+            </button>
+          </aside>
+
+          <div class="setupCards">
+            <article class="stepCard" id="setupLocaleCard">
+              <div class="collapsedBar" id="setupLocaleSummary" hidden>
+                <div class="collapsedInfo">
+                  <span class="checkCircle" aria-hidden="true">✓</span>
+                  <div>
+                    <div class="collapsedTitle">Time &amp; region</div>
+                    <div class="collapsedDetail" id="setupLocaleSummaryText"></div>
+                  </div>
+                </div>
+                <button type="button" class="quiet smallBtn" id="editSetupLocale">Edit</button>
+              </div>
+              <form id="setupLocale" class="stepForm">
+                <div class="stepCardHead">
+                  <h3>Time &amp; region</h3>
+                  <span class="mutedSmall">Used for bedtime &amp; daily schedules</span>
+                </div>
+                <div class="fieldGrid2">
+                  <div class="fieldGroup">
+                    <label for="setupCountryInput">Home country</label>
+                    <input type="hidden" name="country" id="setupCountry">
+                    <div class="combo" id="setupCountryCombo"></div>
+                  </div>
+                  <div class="fieldGroup">
+                    <label for="setupTimezoneInput">Time zone</label>
+                    <input type="hidden" name="timezone" id="setupTimezone">
+                    <div class="combo" id="setupTimezoneCombo"></div>
+                  </div>
+                </div>
+                <div class="fieldGroup">
+                  <label id="setupTimeFormatLabel">Time display format</label>
+                  <input type="hidden" name="timeFormat" id="setupTimeFormat" value="12h">
+                  <div class="segmented" id="setupTimeFormatSeg" role="radiogroup" aria-labelledby="setupTimeFormatLabel">
+                    <button type="button" data-val="12h" aria-pressed="true">12-hour · 8:30 PM</button>
+                    <button type="button" data-val="24h" aria-pressed="false">24-hour · 20:30</button>
+                  </div>
+                </div>
+                <div class="formFooter">
+                  <button type="submit">Save time &amp; region</button>
+                </div>
+              </form>
+            </article>
+
+            <article class="stepCard" id="setupParentCard">
+              <div class="collapsedBar" id="setupParentSummary" hidden>
+                <div class="collapsedInfo">
+                  <span class="checkCircle" aria-hidden="true">✓</span>
+                  <div>
+                    <div class="collapsedTitle">Your parent / guardian contact</div>
+                    <div class="collapsedDetail" id="setupParentStatus"></div>
+                  </div>
+                </div>
+                <button type="button" class="quiet smallBtn" id="editSetupParent">Edit</button>
+              </div>
+              <form id="setupParent" class="stepForm">
+                <div class="stepCardHead">
+                  <h3>Your parent / guardian contact</h3>
+                  <span class="mutedSmall">Shared with your child's phone</span>
+                </div>
+                <p id="setupParentHelp" class="muted">Add your name and phone number so your child can reach you.</p>
+                <div class="fieldGrid2">
+                  <label>Your name<input name="name" maxlength="64" required placeholder="Alex Rivera"></label>
+                  <label>Your phone number<input name="number" type="tel" maxlength="32" placeholder="206-555-0142"></label>
+                </div>
+                <div class="formFooter">
+                  <button type="submit">Save parent details</button>
+                </div>
+              </form>
+            </article>
+
+            <article class="stepCard" id="setupInviteCard">
+              <div class="stepCardHead">
+                <h3>Additional parents &amp; guardians</h3>
+                <span class="mutedSmall">Optional · add 1 or more</span>
+              </div>
+              <p class="muted">Invite one or more co-parents or caregivers. Each person gets a private one-use invitation code.</p>
+              <div id="setupMembers" class="memberList"></div>
+              <form id="setupInvite" class="inlineInviteForm">
+                <label>Parent or guardian username<input name="name" required maxlength="40" minlength="3" placeholder="co-parent"></label>
+                <label>Access level<select name="role"><option value="parent">Manage children, contacts and parent mode</option><option value="viewer">View family and contacts</option></select></label>
+                <div class="inviteBtnWrap"><button type="submit">Invite parent or guardian</button></div>
+              </form>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <form id="rules" class="panelCard" hidden>
+        <h2 id="ruleTitle"></h2>
+        <div class="fieldGrid2">
+          <label>Texting<select name="texting"><option value="approved">Approved contacts</option><option value="receive">Receive only</option><option value="off">Off</option></select></label>
+          <label>Weekday opening<input type="time" required name="weekdayStart"></label>
+          <label>Weekend opening<input type="time" required name="weekendStart"></label>
+          <label>Bedtime<input type="time" required name="end"></label>
+        </div>
+        <h3>Apps</h3>
+        <div id="appList"></div>
+        <div class="fieldGrid2">
+          <label>Android package<input id="package" placeholder="org.example.reader"></label>
+          <label>New app rule<select id="mode"><option value="allow">Allow</option><option value="hide">Hide</option><option value="block">Block</option><option value="ask">Ask a parent</option></select></label>
+        </div>
+        <div class="btnRow"><button>Save rules</button><button type="button" class="quiet" id="closeRules">Close</button></div>
+      </form>
+
+      <form id="child" class="panelCard">
+        <div class="stepCardHead">
+          <h2 id="childHeading">Add a child</h2>
+          <span class="mutedSmall">Starts with simple, age-appropriate defaults</span>
+        </div>
+        <div class="fieldGrid2">
+          <label>First name<input name="name" required maxlength="64" placeholder="Maya"></label>
+          <label>Starting profile<select name="profile" id="profiles"></select></label>
+        </div>
+        <details class="subDisclosure">
+          <summary>Phone, email and address (optional)</summary>
+          <div class="fieldGrid2">
+            <label>Phone (optional)<input name="number" type="tel" maxlength="32" placeholder="206-555-0142"></label>
+            <label>Email (optional)<input name="email" type="email" maxlength="254" placeholder="maya@example.org"></label>
+          </div>
+          <label>Address (optional)<input name="address" maxlength="160" autocomplete="off" placeholder="123 Maple St, Seattle, WA 98101"></label>
+          <p class="muted">Adding a number approves it for family texting when rules allow. The name and address go to paired phones with the number. Email stays in the console.</p>
+        </details>
+        <div class="formFooter"><button>Add child</button></div>
+      </form>
+
+      <details id="integrations" class="panelDisclosure">
+        <summary>Integrations</summary>
+        <h3 id="linkStatus"></h3>
+        <p class="muted">Optional, read-only counts of paired phones, current reports and contact requests. Requires the isolated connector test harness. A code expires in five minutes.</p>
+        <div class="btnRow"><button id="link">Create test link</button><code id="linkCode"></code><button id="unlink" class="quiet">Disconnect Home Assistant</button></div>
+      </details>
+    </section>
+
+    <section id="contacts" hidden>
+      <div class="sectionHeader"><div><h1>Contacts</h1><p class="muted">Approved people your children can call or text.</p></div></div>
+      <div id="contactSync" role="status" aria-live="polite"></div>
+      <details id="countrySettings" class="panelDisclosure">
+        <summary id="countrySummary">Family home country</summary>
+        <p class="muted">Use local numbers at home or abroad. A number starting with + or 00 includes its own country code. Changing this setting leaves saved numbers unchanged.</p>
+        <form id="countryForm" class="cleanForm">
+          <div class="fieldGroup">
+            <label for="countryInput">Family home country</label>
+            <input type="hidden" id="country" name="country">
+            <div class="combo" id="countryCombo"></div>
+          </div>
+          <div class="formFooter"><button>Save home country</button></div>
+        </form>
+      </details>
+      <details id="localeSettings" class="panelDisclosure">
+        <summary id="localeSummary">Time zone &amp; clock</summary>
+        <form id="localeForm" class="cleanForm">
+          <div class="fieldGroup">
+            <label for="timezoneInput">Household time zone</label>
+            <input type="hidden" id="timezone" name="timezone">
+            <div class="combo" id="timezoneCombo"></div>
+          </div>
+          <div class="fieldGroup">
+            <label id="timeFormatLabel">Clock display</label>
+            <input type="hidden" id="timeFormat" name="timeFormat" value="12h">
+            <div class="segmented" id="timeFormatSeg" role="radiogroup" aria-labelledby="timeFormatLabel">
+              <button type="button" data-val="12h" aria-pressed="true">12-hour · 8:30 PM</button>
+              <button type="button" data-val="24h" aria-pressed="false">24-hour · 20:30</button>
+            </div>
+          </div>
+          <div class="formFooter"><button>Save time preferences</button></div>
+        </form>
+      </details>
+      <details class="panelDisclosure"><summary>Contact policies and groups</summary><div id="lib-contacts"></div></details>
+      <h2 class="subhead">Family</h2>
+      <p class="muted">Children and parents appear here automatically when they join the family. Editing a child here also updates their profile.</p>
+      <div id="familyBook" class="cardGrid"></div>
+      <h2 class="subhead">Other contacts</h2>
+      <div id="book" class="cardGrid"></div>
+      <p id="empty" class="muted">Add a child to start adding other contacts.</p>
+      <form id="contact" class="panelCard">
+        <h2>Add an approved contact</h2>
+        <div class="fieldGrid2">
+          <label>Name<input required name="name" maxlength="64"></label>
+          <label>Phone number<input name="number" type="tel" maxlength="32" placeholder="206-555-0142" required></label>
+        </div>
+        <div class="fieldGrid2">
+          <label>Postal address (optional)<input name="address" maxlength="160" autocomplete="off" placeholder="123 Maple St, Seattle, WA 98101"></label>
+          <label>Share with<select id="scope"></select></label>
+        </div>
+        <div class="formFooter"><button>Save contact</button></div>
+      </form>
+    </section>
+
+    <section id="apps" hidden><div class="sectionHeader"><div><h1>Apps</h1></div></div><div id="lib-apps"></div></section>
+    <section id="calendars" hidden><div class="sectionHeader"><div><h1>Calendars</h1></div></div><div id="lib-calendars"></div></section>
+    <section id="messages" hidden><div class="sectionHeader"><div><h1>Messages</h1></div></div><div id="lib-messages"></div></section>
+    <section id="settings" hidden><div class="sectionHeader"><div><h1>Settings</h1></div></div><div id="lib-settings"></div></section>
+    <section id="schedules" hidden><div class="sectionHeader"><div><h1>Schedules</h1></div></div><div id="lib-schedules"></div></section>
+    <dialog id="builder"><form id="build"></form></dialog>
+
+    <section id="parents" hidden>
+      <div class="sectionHeader"><div><h1>Parent access</h1><p class="muted">Manage guardians and co-parents for your household.</p></div></div>
+      <div id="members" class="cardStack"></div>
+      <form id="invite" class="panelCard">
+        <h2>Invite another parent or guardian</h2>
+        <div class="fieldGrid2">
+          <label>Invited username<input name="name" required maxlength="40" minlength="3"></label>
+          <label>Access<select name="role"><option value="viewer">View family and contacts</option><option value="parent">Manage children, contacts and parent mode</option></select></label>
+        </div>
+        <div class="formFooter"><button>Create invitation</button></div>
+      </form>
+    </section>
+
+    <section id="billing" hidden>
+      <div class="sectionHeader"><div><h1>Subscription</h1></div></div>
+      <article class="panelCard">
+        <h2>Family · $19.99 per year</h2>
+        <p id="term" class="muted"></p>
+        <p id="value"></p>
+        <div class="btnRow">
+          <button id="subscribe">Simulate annual subscription</button>
+          <button class="quiet" id="stop">Turn off renewal</button>
+          <button class="quiet" id="cancel">Cancel subscription</button>
+        </div>
+      </article>
+      <article class="panelCard">
+        <h2>Move your family settings</h2>
+        <p class="muted">Export children, schedules, policies, network settings, contacts and group memberships. Keep the backup passphrase separately. Devices and parent accounts must be set up again.</p>
+        <label>Backup passphrase (15 characters minimum)<input id="archivePhrase" type="password" autocomplete="new-password" minlength="15" maxlength="256"></label>
+        <div class="btnRow"><button id="export" class="quiet">Download encrypted backup</button></div>
+        <p id="restoreHelp" class="muted">Restore requires a family with no saved children, contacts, groups, policies, schedules or phone enrollments.</p>
+        <div id="restore"><label>Restore into this empty family<input id="archive" type="file"></label><button id="import">Restore settings</button></div>
+      </article>
+      <h2 class="subhead">Simulated activity</h2>
+      <div id="history" class="cardStack"></div>
+      <details id="deleteFamily" class="panelDisclosure">
+        <summary>Delete staging household</summary>
+        <p class="muted">Download a backup first. This removes all family settings and signs out every parent. Simulated financial entries remain separate.</p>
+        <label>Current owner passphrase<input id="verifyOwner" type="password" autocomplete="current-password"></label>
+        <button class="danger" id="erase">Delete household</button>
+      </details>
+    </section>
+
+    <footer class="siteFooter">Use fictional data only. Staging uses synthetic data only. No real payments or messages.</footer>
+  </main>
+</section>
+
 <dialog id="network" aria-labelledby="networkTitle"><form id="networkForm">
-<small>NETWORK PROTECTION</small><h2 id="networkTitle"></h2>
-<label>Private DNS provider<select id="resolver">
-<option value="">Use starting profile</option>
-<option value="family.cloudflare-dns.com">Cloudflare Families · Malware and adult content</option>
-<option value="security.cloudflare-dns.com">Cloudflare · Malware only</option>
-<option value="one.one.one.one">Cloudflare · No content filtering</option>
-<option value="custom">Custom provider</option></select></label>
-<p id="dnsHint"></p>
-<label id="customResolver" hidden>Private DNS hostname<input id="dnsHost" maxlength="253" placeholder="dns.example.org" autocapitalize="none" spellcheck="false" autocomplete="off"></label>
-<details id="vpnOptions"><summary>Optional VPN lockdown</summary>
-<p>Install a trusted filtering VPN on the phone first. If it disconnects, Android blocks ordinary app traffic. The Agent has an exception.</p>
-<label>VPN package name<input id="vpnPackage" maxlength="255" placeholder="org.example.filter" autocapitalize="none" spellcheck="false" autocomplete="off"></label></details>
-<p class="warning">Changing an active setup can pause apps. On each managed phone, check the recovery PIN, open parent mode and review network settings. Restore the old setup before applying the new one. Test connectivity after setup.</p>
-<p role="alert" id="networkError"></p><button>Save network settings</button>
-<button type="button" class="quiet" id="cancelNetwork">Cancel</button>
+  <span class="eyebrow">NETWORK PROTECTION</span><h2 id="networkTitle"></h2>
+  <label>Private DNS provider<select id="resolver">
+    <option value="">Use starting profile</option>
+    <option value="family.cloudflare-dns.com">Cloudflare Families · Malware and adult content</option>
+    <option value="security.cloudflare-dns.com">Cloudflare · Malware only</option>
+    <option value="one.one.one.one">Cloudflare · No content filtering</option>
+    <option value="custom">Custom provider</option>
+  </select></label>
+  <p id="dnsHint" class="muted"></p>
+  <label id="customResolver" hidden>Private DNS hostname<input id="dnsHost" maxlength="253" placeholder="dns.example.org" autocapitalize="none" spellcheck="false" autocomplete="off"></label>
+  <details id="vpnOptions" class="subDisclosure"><summary>Optional VPN lockdown</summary>
+    <p class="muted">Install a trusted filtering VPN on the phone first. If it disconnects, Android blocks ordinary app traffic. The Agent has an exception.</p>
+    <label>VPN package name<input id="vpnPackage" maxlength="255" placeholder="org.example.filter" autocapitalize="none" spellcheck="false" autocomplete="off"></label>
+  </details>
+  <p class="warning">Changing an active setup can pause apps. On each managed phone, check the recovery PIN, open parent mode and review network settings. Restore the old setup before applying the new one. Test connectivity after setup.</p>
+  <p role="alert" id="networkError" class="inlineError"></p>
+  <div class="btnRow"><button>Save network settings</button><button type="button" class="quiet" id="cancelNetwork">Cancel</button></div>
 </form></dialog>
+
 <dialog id="contactEditor" aria-labelledby="contactTitle"><form id="editContact">
-<h2 id="contactTitle">Edit contact</h2>
-<label>Name<input name="name" required maxlength="64"></label>
-<label>Phone<input required name="number" type="tel" maxlength="32"></label>
-<label>Address (optional)<input name="address" maxlength="160" list="addressSuggestions"></label>
-<label>Share with<select name="scope"></select></label>
-<p>Children in this list can see the name, number and address. Their policies decide when they can text.</p>
-<p role="alert" id="contactError"></p>
-<button>Save changes</button><button type="button" class="quiet" id="cancelContact">Cancel</button>
+  <h2 id="contactTitle">Edit contact</h2>
+  <label>Name<input name="name" required maxlength="64"></label>
+  <label>Phone<input required name="number" type="tel" maxlength="32"></label>
+  <label>Address (optional)<input name="address" maxlength="160" autocomplete="off"></label>
+  <label>Share with<select name="scope"></select></label>
+  <p class="muted">Children in this list can see the name, number and address. Their policies decide when they can text.</p>
+  <p role="alert" id="contactError" class="inlineError"></p>
+  <div class="btnRow"><button>Save changes</button><button type="button" class="quiet" id="cancelContact">Cancel</button></div>
 </form></dialog>
+
 <dialog id="editor" aria-labelledby="editorTitle"><form id="person">
-<h2 id="editorTitle">Edit contact</h2><label>Name<input name="name" required maxlength="64"></label>
-<label id="profileLabel">Profile<select name="profile"></select></label>
-<p id="keepOverrides">Custom rules stay in place when you change profiles.</p>
-<label>Phone (optional)<input name="number" type="tel" maxlength="32" placeholder="206-650-6555"></label>
-<label>Email (optional)<input name="email" type="email" maxlength="254"></label>
-<label>Address (optional)<input name="address" maxlength="160" list="addressSuggestions"></label>
-<p>Adding a number approves it for family texting when rules allow. The name and address go to paired phones with the number. Email stays in the console.</p>
-<p role="alert" id="editError"></p><button>Save changes</button><button type="button" class="quiet" id="cancelEdit">Cancel</button>
+  <h2 id="editorTitle">Edit contact</h2>
+  <label>Name<input name="name" required maxlength="64"></label>
+  <label id="profileLabel">Profile<select name="profile"></select></label>
+  <p id="keepOverrides" class="muted">Custom rules stay in place when you change profiles.</p>
+  <label>Phone (optional)<input name="number" type="tel" maxlength="32" placeholder="206-555-0142"></label>
+  <label>Email (optional)<input name="email" type="email" maxlength="254"></label>
+  <label>Address (optional)<input name="address" maxlength="160" autocomplete="off"></label>
+  <p class="muted">Adding a number approves it for family texting when rules allow. The name and address go to paired phones with the number. Email stays in the console.</p>
+  <p role="alert" id="editError" class="inlineError"></p>
+  <div class="btnRow"><button>Save changes</button><button type="button" class="quiet" id="cancelEdit">Cancel</button></div>
 </form></dialog>
+
 <dialog id="unlock" aria-labelledby="unlockTitle"><form id="unlockForm">
-<h2 id="unlockTitle">Allow parent mode?</h2><p id="unlockDetail"></p>
-<label>Minutes<input id="unlockMinutes" type="number" min="1" step="1" required></label>
-<label>Your account passphrase<input id="unlockPhrase" type="password" required minlength="8" maxlength="256" autocomplete="current-password"></label>
-<button>Allow parent mode</button><button type="button" class="quiet" id="cancelUnlock">Go back</button>
+  <h2 id="unlockTitle">Allow parent mode?</h2>
+  <p id="unlockDetail" class="muted"></p>
+  <label>Minutes<input id="unlockMinutes" type="number" min="1" step="1" required></label>
+  <label>Your account passphrase<input id="unlockPhrase" type="password" required minlength="8" maxlength="256" autocomplete="current-password"></label>
+  <div class="btnRow"><button>Allow parent mode</button><button type="button" class="quiet" id="cancelUnlock">Go back</button></div>
 </form></dialog>
-<dialog id="confirm"><h2 id="title"></h2><p id="detail"></p><button id="yes"></button><button class="quiet" id="no">Go back</button></dialog>
-<datalist id="addressSuggestions"></datalist><datalist id="timezoneList"></datalist>
-<footer>Use fictional data only. Staging uses synthetic data only. No real payments or messages.</footer></main></body></html>
+
+<dialog id="confirm"><h2 id="title"></h2><p id="detail" class="muted"></p><div class="btnRow"><button id="yes"></button><button class="quiet" id="no">Go back</button></div></dialog>
+</body></html>
