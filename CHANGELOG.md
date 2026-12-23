@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+- Parents can set up to 14 weekly app breaks per child in the hosted console. Encrypted family transfers preserve breaks between Home Assistant and hosted management. The console warns when a phone has not confirmed support.
+
 - Managed Home warns children to tell a parent if the Agent loses Phone permission. The Phone button stays available. While Home is visible, the Agent automatically reports permission changes to the paired service.
 
 - Expanded incoming call tests to cover Agent restart, app withdrawal, sleep, Android PIN lock, Phone permission recovery, local hangup and missed calls.

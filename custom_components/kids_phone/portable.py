@@ -105,6 +105,9 @@ def prepare(uid, blob, phrase):
     state["events"]=[dict(at=int(time.time()),actor=uid,operation="import_family")]
     summary=dict(children=list(state["children"]),contacts=len(entries),skipped=skipped,
                  periods=len(plan["periods"]) if plan else 0,renamed=renamed)
+    count=sum(len(child["overrides"].get("breaks",[])) for child in state["children"].values())
+    if count:
+        summary["weeklyBreaks"]=count
     return state,summary
 
 
@@ -130,7 +133,7 @@ def export_family(home,phrase):
         if profile not in defaults:
             raise UnsupportedSettings("A child uses a custom starter profile that hosted management cannot apply.")
         base=defaults[profile]
-        actual=child_settings(home["profiles"][profile],c["overrides"])
+        actual=child_settings({"breaks":[],**home["profiles"][profile]},c["overrides"])
         # Flatten portable edits to starter profiles into each child's overrides.
         # Refuse to drop an active restriction the hosted format cannot represent.
         overrides={k:actual[k] for k in PORTABLE_OVERRIDES if k in c["overrides"] or actual[k]!=base[k]}

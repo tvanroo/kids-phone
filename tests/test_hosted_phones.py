@@ -434,3 +434,23 @@ def test_dialer_check_requires_recent_matching_boolean():
     phone["rollbackDetected"]=False
     phone["status"]["revision"]=2
     assert observed() is None
+
+
+def test_weekly_break_support_requires_current_boolean_report():
+    from hosted.phones import summary
+    status=dict(revision=5,owner=True,scheduleBreaks=True)
+    record=dict(child="Demo",confirmed=True,last=1000,status=status)
+    home=dict(revision=5,devices={"demo":record})
+    def supported(now=1000):
+        return summary(home,now)["demo"]["scheduleBreaks"]
+    assert supported() is True
+    assert not supported(999) and not supported(1900)
+    record["rollbackDetected"]=True
+    assert not supported()
+    record["rollbackDetected"]=False
+    status["revision"]=4
+    assert not supported()
+    status.update(revision=5,scheduleBreaks=1)
+    assert not supported()
+    del status["scheduleBreaks"]
+    assert not supported()

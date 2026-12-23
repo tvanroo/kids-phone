@@ -165,7 +165,7 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                     child = home["children"][data["child"]]
                     changes = data["changes"]
                     require(type(changes) is dict and changes and
-                            set(changes) <= {"apps","texting","weekdayStart","weekendStart","end",
+                            set(changes) <= {"breaks","apps","texting","weekdayStart","weekendStart","end",
                                              "onlineMinutes","offlineMinutes"})
                     require(type(changes.get("apps",{})) is dict)
                     overrides = {**child["overrides"],**changes}
@@ -219,6 +219,7 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
              for child,values in home["children"].items()}
     for child, values in home["children"].items():
         profile = home["profiles"][values["profile"]]
+        rules[child]["breaks"] = values["overrides"].get("breaks", profile.get("breaks", []))
         rules[child]["parentDefaults"] = {key:profile[key] for key in ("onlineMinutes","offlineMinutes")}
     can_restore = empty_for_restore(state)
     pending = phones.unlocks(home) if actor in parents and plan and active(plan,now) else {}

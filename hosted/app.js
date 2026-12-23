@@ -452,6 +452,8 @@ const phoneReports=new Map();
 function phoneReport(card,s,device,d){
   append(card,"p",device.slice(-6)+" · "+d.status);
   if(d.confirmed){
+    if(s.rules[d.child]?.breaks?.length && d.scheduleBreaks!==true)
+      append(card,"p","Weekly breaks unconfirmed. Update both Kids Phone apps and sync before relying on breaks.").className="warning";
     const dialer=d.settingsReceipt==="current"?d.dialerReady:null;
     const note=append(card,"p",dialer===false?
       "Check calling before handoff. Review the default Phone app, outgoing call restrictions and kiosk access.":
@@ -620,6 +622,7 @@ function familyControls(s,kids){
       control(card,"Disconnect",()=>confirmAction("Disconnect phone?","Locally saved settings will remain.","Disconnect",()=>send("revoke",{device})));
     }
     assignmentCard(card,s,child,edit);
+    weeklyBreaks(card,s,child,edit);
     if(edit)control(card,"Network protection",()=>editNetwork(child));
     if(edit)control(card,"Edit child",()=>editPerson("child:"+child));
     if(edit){
@@ -731,4 +734,100 @@ function editContact(contact,revision){
   };
   el("cancelContact").onclick=()=>dialog.close();
   dialog.showModal();
+}
+
+function weeklyBreaks(card,s,child,edit){
+  const saved=s.rules[child].breaks||[];
+  if(!edit && !saved.length)return;
+  const days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+  const area=append(card,"details","");
+  append(area,"summary","Weekly app breaks · "+(saved.length||"Off"));
+  append(area,"p","Pause apps children can open, including required apps, in the phone’s local time. Calls and hidden background apps stay available. On ordinary installs, only launcher shortcuts pause. Add up to 14 breaks. Remove all and save to turn breaks off.");
+  if(!edit){
+    for(const item of saved)append(area,"p",item.days.map(day=>days[day-1]).join(", ")+" · "+item.start+"–"+item.end);
+    return;
+  }
+  const form=append(area,"form","");
+  form.className="breakEditor";
+  const list=append(form,"div","");
+  const error=append(form,"p","");
+  error.setAttribute("role","alert");
+  const add=append(form,"button","Add break");
+  add.type="button";
+  add.className="quiet";
+  append(form,"button","Save breaks");
+  const rows=[];
+  function update(){
+    rows.forEach(({title},i)=>title.textContent="Break "+(i+1));
+    add.disabled=rows.length>=14;
+    error.textContent="";
+  }
+  function row(item){
+    const box=append(list,"fieldset","");
+    const title=append(box,"legend","");
+    const group=append(box,"div","");
+    group.className="breakDays";
+    const checks=days.map((day,i)=>{
+      const label=append(group,"label","");
+      const input=append(label,"input","");
+      input.type="checkbox";
+      input.checked=item.days.includes(i+1);
+      label.append(day);
+      return input;
+    });
+    const times=append(box,"div","");
+    times.className="breakTimes";
+    function time(label,value){
+      const input=append(append(times,"label",label),"input","");
+      input.type="time";
+      input.required=true;
+      input.value=value;
+      return input;
+    }
+    const start=time("Starts",item.start),end=time("Ends",item.end);
+    const entry={title,checks,start,end};
+    rows.push(entry);
+    control(box,"Remove break",()=>{
+      dirty=true;
+      rows.splice(rows.indexOf(entry),1);
+      box.remove();
+      update();
+      add.focus();
+    });
+    update();
+    return entry;
+  }
+  saved.forEach(row);
+  add.onclick=()=>{
+    dirty=true;
+    row({days:[1,2,3,4,5],start:"17:00",end:"18:00"}).checks[0].focus();
+  };
+  control(form,"Discard changes",()=>{
+    list.replaceChildren();
+    rows.length=0;
+    saved.forEach(row);
+    update();
+    area.open=false;
+    area.querySelector("summary").focus();
+  });
+  form.oninput=()=>error.textContent="";
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const breaks=[];
+    function fail(text,input){
+      error.textContent=text;
+      input.focus();
+    }
+    for(const {checks,start,end} of rows){
+      const selected=checks.flatMap((check,i)=>check.checked?[i+1]:[]);
+      if(!selected.length)return fail("Choose at least one day.",checks[0]);
+      if(start.value>=end.value)return fail("End each break later on the same day.",end);
+      const other=breaks.findIndex(b=>b.start<end.value && b.end>start.value && b.days.some(d=>selected.includes(d)));
+      if(other>=0)return fail("Break "+(breaks.length+1)+" overlaps break "+(other+1)+". Change its days or times.",start);
+      breaks.push({days:selected,start:start.value,end:end.value});
+    }
+    if(await send("rules",{child,revision:s.revision,changes:{breaks}})){
+      el("activity").textContent=breaks.length?"Weekly app breaks saved for "+child+".":"Weekly app breaks turned off for "+child+".";
+    }else error.textContent="Couldn’t save breaks. Refresh status and review this child’s settings.";
+  };
 }

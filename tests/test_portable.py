@@ -214,3 +214,64 @@ def test_invalid_parent_timers_rejected_by_both_destinations(field,bad):
         prepare("local",blob,phrase)
     with pytest.raises(ValueError):
         open_settings(blob,phrase)
+
+
+def test_weekly_breaks_survive_both_transfers():
+    from custom_components.kids_phone.policy import Household, initial, effective
+    from custom_components.kids_phone.portable import export_family, prepare
+    from hosted.portable import seal
+    h=Household(initial("local"))
+    base=dict(start="16:00",end="17:00",days=[1,3,5])
+    weekend=dict(base,days=[6,7])
+    h.admin("local","profile",dict(name="Young Kids",settings={"breaks":[base]}))
+    expected={"First":[base],"Second":[weekend],"Third":[]}
+    for child in expected:
+        overrides={} if child=="First" else dict(breaks=expected[child])
+        h.admin("local","child",dict(name=child,profile="Young Kids",overrides=overrides))
+    phrase=token_urlsafe(24)
+    hosted,_=open_settings(export_family(h.state,phrase),phrase)
+    returned,summary=prepare("destination",seal(hosted,phrase),phrase)
+    assert summary["weeklyBreaks"]==2
+    for home in (hosted,returned):
+        assert {name:effective(home,name)["breaks"] for name in expected}==expected
+    assert "breaks" not in h.state["children"]["First"]["overrides"]
+
+
+def test_overlapping_breaks_refused_before_restore():
+    from custom_components.kids_phone.policy import Household, initial
+    from custom_components.kids_phone.portable import prepare
+    from hosted.portable import seal
+    home=Household(initial("owner"))
+    home.admin("owner","child",dict(name="Demo",profile="Young Kids"))
+    base=dict(start="16:00",end="17:00",days=[1,3,5])
+    home.state["children"]["Demo"]["overrides"]["breaks"]=[base,dict(base,days=[3])]
+    phrase=token_urlsafe(24)
+    archive=seal(home.state,phrase)
+    with pytest.raises(ValueError):
+        prepare("local",archive,phrase)
+    with pytest.raises(ValueError):
+        open_settings(archive,phrase)
+
+
+def test_hosted_break_edit_preserves_siblings_and_rejects_stale_or_invalid_changes(tmp_path):
+    db=tmp_path/"weekly.sqlite"
+    initialize(db)
+    now=1800000000
+    state,key=dispatch(db,"",dict(op="register",name="example",phrase=token_urlsafe(24)),now)
+    def edit(op,**fields):
+        return dispatch(db,key,dict(op=op,period=state["plan"]["id"],revision=state["revision"],**fields),now)[0]
+    for name in ("First","Second"):
+        state=edit("child",name=name,profile="Young Kids")
+    rule=dict(days=[1,3],start="17:00",end="18:00")
+    changed=edit("rules",child="First",changes={"breaks":[rule]})
+    with pytest.raises(ValueError):
+        edit("rules",child="First",changes={"breaks":[]})
+    state=changed
+    for bad in ([rule,rule],[dict(rule,days=[])],None):
+        with pytest.raises(ValueError):
+            edit("rules",child="First",changes={"breaks":bad})
+    current=edit("read")
+    assert current["revision"]==state["revision"]
+    assert current["rules"]["First"]["breaks"]==[rule] and current["rules"]["Second"]["breaks"]==[]
+    state=edit("rules",child="First",changes={"breaks":[]})
+    assert state["rules"]["First"]["breaks"]==[]

@@ -1406,6 +1406,8 @@ class PairingTest {
                             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                         c.startActivity(activity,android.app.ActivityOptions.makeBasic().setLockTaskEnabled(true).toBundle())
                         check(c.sync().startsWith("Received policy"))
+                        val weekly=fixture.optBoolean("weekly")
+                        if(weekly)check(c.policy().getJSONArray("breaks").length()==1)
                         // From here on the test only watches. The parent service
                         // signals receipt after seeing Android's new suspension.
                         val receipt=target.getFileStreamPath("period-received")
@@ -1414,9 +1416,9 @@ class PairingTest {
                         check(receipt.exists() && receipt.delete())
                         synchronized(transportLock){
                             check(c.policy().getLong("revision")==revision && !c.active())
-                            check(c.policy().getString("currentPeriod")=="School")
+                            check(c.policy().getString("currentPeriod")==if(weekly)"Everyday" else "School")
                             check(c.packageManager.isPackageSuspended(pkg) && !dpm.isLockTaskPermitted(pkg))
-                            check(!dpm.isUninstallBlocked(admin,pkg) && am.lockTaskModeState==locked)
+                            check(dpm.isUninstallBlocked(admin,pkg)==weekly && am.lockTaskModeState==locked)
                             val dialer=c.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage
                             check(dpm.isLockTaskPermitted(requireNotNull(dialer)))
                         }

@@ -172,6 +172,7 @@ def summary(home, now):
                 "current" if current else "stale")
             result[device]["dialerReady"] = (report["dialerReady"] if current and
                 type(report.get("dialerReady")) is bool else None)
+            result[device]["scheduleBreaks"]=current and report.get("scheduleBreaks") is True
             if current and (mode:=agent_texting(report)):
                 result[device]["agentTexting"]=mode
             result[device]["smsAccess"]={

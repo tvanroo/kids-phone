@@ -198,6 +198,10 @@ Leave Phone permission ungranted. The harness pairs with a temporary TLS service
 
 The parent readback must initially show a working dialer with Phone permission missing. In the online run, wait for the School report with Phone permission still missing. Grant access while locked Home is visible. Within the eight-second polling window, require a positive parent readback without another period change, policy edit or manual sync. In the offline run, grant permission after disconnecting both routes. Require the server to retain its last confirmed state during disconnection and confirm the grant after reconnecting through the secondary route. Cleanup revokes the fixture grant and verifies the result. Discard the emulator after each run, including on failure.
 
+### Weekly app break from hosted management
+
+Use the same fresh setup as the period test above. Run `PYTHONPATH=. KIDS_PHONE_PERIOD_REPORT=weekly python tests/hosted_android.py` at least five minutes before midnight. The hosted parent assigns the required fixture for Everyday and saves a weekly break beginning at the next minute boundary. Require an initial support report, a foreground fixture under lock task and then automatic suspension and locked Home. The policy revision and Everyday assignment must remain unchanged. Verify that removal stays blocked and the dialer remains permitted. Discard the emulator afterward.
+
 ## Low storage during installation
 
 Prepare the two [paired update emulators](platform-updates.md#prepare-a-test-pair), including the version 1 APKs, target pair directory, ZIP and Device Owner on port 5586 only. Build the fixture and run from the repository root.

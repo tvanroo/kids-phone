@@ -503,7 +503,7 @@ class KidsPanel extends HTMLElement {
     const breakEditor=(parent,configured,profileBreaks)=>{
       const area=el(parent,"details");
       const title=el(area,"summary");
-      el(area,"small","Pause optional apps during selected hours each week in the phone’s local time. Breaks only narrow the daily window. Calls stay available. Ordinary installs limit launcher shortcuts only.");
+      el(area,"small","Pause apps children can open, including required apps, in the phone’s local time. Calls and hidden background apps stay available. On ordinary installs, only launcher shortcuts pause. Breaks only narrow the daily window.");
       const days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
       const mode=profileBreaks?select(area,"Break schedule",{
         inherit:"Follow profile",replace:"Replace for this child"
@@ -3184,6 +3184,7 @@ class KidsPanel extends HTMLElement {
               el(preview,"strong",summary.children.join(", ") || "No children");
               el(preview,"p",summary.contacts+" contacts · "+summary.periods+" schedules · "+summary.skipped+" cards without numbers skipped");
               el(preview,"p","Numbered family cards become contacts. Email, parent logins and pairings stay out of the import. Review the Parents group before pairing. Add trusted parent numbers to it for parent-only texting.");
+              if(summary.weeklyBreaks)el(preview,"p","Weekly app breaks across children · "+summary.weeklyBreaks);
               if(summary.renamed)el(preview,"p","Your hosted Parents group will be called “"+summary.renamed+"” to keep its members separate from trusted parents.");
               btn(preview,"Import family settings",()=>submit(true));
             }catch{

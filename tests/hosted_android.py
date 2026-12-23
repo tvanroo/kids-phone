@@ -194,8 +194,8 @@ async def run(db, server, ca, cold_apks=()):
     test_run = secrets.token_hex(8)
     accounts = []
     period_mode=os.getenv("KIDS_PHONE_PERIOD_REPORT","")
-    if period_mode not in ("","1","offline"):
-        raise ValueError("Choose 1 or offline for period reporting")
+    if period_mode not in ("","1","offline","weekly"):
+        raise ValueError("Choose 1, offline or weekly for period reporting")
     period_report=bool(period_mode)
     if period_report and FIRST_PORT!=5586:
         raise ValueError("Period observations use emulator-5586")
@@ -404,12 +404,19 @@ async def run(db, server, ca, cold_apks=()):
                     if current.second<=30:
                         break
                     await asyncio.sleep(61-current.second)
-                result=command("period",item=dict(name="School",days=list(range(1,8)),priority=10,
-                    start=(current+timedelta(minutes=1)).strftime("%H:%M"),
-                    end=(current+timedelta(minutes=4)).strftime("%H:%M")))
-                school,=result["studio"]["periods"]
-                result=command("assign",child="Demo",rows={"everyday":{"required":reader},school:{"required":"0"}})
-                probe=asyncio.create_task(step(port,"periodReport",revision=result["revision"]))
+                weekly=period_mode=="weekly"
+                if weekly:
+                    result=command("assign",child="Demo",rows={"everyday":{"required":reader}})
+                    result=command("rules",child="Demo",changes=dict(breaks=[dict(days=list(range(1,8)),
+                        start=(current+timedelta(minutes=1)).strftime("%H:%M"),
+                        end=(current+timedelta(minutes=4)).strftime("%H:%M"))]))
+                else:
+                    result=command("period",item=dict(name="School",days=list(range(1,8)),priority=10,
+                        start=(current+timedelta(minutes=1)).strftime("%H:%M"),
+                        end=(current+timedelta(minutes=4)).strftime("%H:%M")))
+                    school,=result["studio"]["periods"]
+                    result=command("assign",child="Demo",rows={"everyday":{"required":reader},school:{"required":"0"}})
+                probe=asyncio.create_task(step(port,"periodReport",revision=result["revision"],weekly=weekly))
                 baseline=False
                 restored=False
                 while not probe.done():
@@ -421,6 +428,19 @@ async def run(db, server, ca, cold_apks=()):
                             if not baseline:
                                 await asyncio.to_thread(foreground,APP,10,True)
                                 assert phone["dialerReady"] is True and phone["phoneStateAccess"] is False
+                            if weekly:
+                                assert phone["scheduleBreaks"] is True
+                                baseline=True
+                                while not probe.done():
+                                    if b"suspended=true" in await adb(port,"shell","dumpsys","package",pkg):
+                                        await asyncio.to_thread(foreground,HOME,8)
+                                        await adb(port,"shell","run-as","org.kidsphone.agent","touch","files/period-received")
+                                        await probe
+                                        print("PASS hosted weekly break suspended required app and returned to locked Home")
+                                        return
+                                    await asyncio.sleep(.5)
+                                await probe
+                                raise AssertionError("Weekly break missed")
                             if offline and not baseline:
                                 for route in ("tcp:18463","tcp:18464"):
                                     await adb(port,"reverse","--remove",route)

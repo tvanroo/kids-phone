@@ -205,6 +205,12 @@ unset KIDS_PHONE_STAGE_BASE_BUNDLE KIDS_PHONE_STAGE_SMS_BUNDLE
 
 The test checks both replacement orders against isolated hosted households, compares installed APK hashes and verifies the pairing and recovery verifier across replacement. Require silent retention for an excluded group and only fresh messages after reapproval. Require restoration of the original SMS holder, baseline APKs and a successful sync. This is a same-version variant switch. Discard both emulators even if the run stops early. For physical testing, use the [two-phone procedure](../PHYSICAL_DEVICE_TESTING.md#two-phone-texting-check) and restore the prior messaging default before replacing the SMS launcher with the ordinary build.
 
+### Weekly app breaks
+
+In **Family**, open **Weekly app breaks** on a child's card. Choose **Add break**, edit the weekdays and times, then **Save breaks**. A new row starts with Monday through Friday from 17:00 to 18:00. Nothing changes until you save. Remove every row and save to turn breaks off. Each child can have up to 14 non-overlapping breaks in the phone’s local time.
+
+Breaks narrow the daily routine even if the active policy allows an app. They pause child-facing apps, including required apps, while keeping calls and background services available. Ordinary installation only limits launcher shortcuts. Check each phone for a current support report and verify behavior before handoff. Use **Schedules** to change which policies apply during a period.
+
 ### Family contacts
 
 Children and active parent accounts appear under Contacts → Family. Pending invitations and viewers do not appear. Edit a child from Family or Contacts. Profile changes preserve individual overrides. Parents can change their own display name without changing their sign-in username. The owner can edit all parent contacts.

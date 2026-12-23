@@ -8,7 +8,7 @@ Follow the [hosted implementation plan](docs/hosted.md) alongside the Android mi
 
 Hosted staging now supports Everyday assignments and shared overrides across Contacts, Messages, Required Apps, Background Apps, Optional Apps, Calendars and Settings. The self-hosted dashboard now uses the same policy engine. Next, verify real-time transitions during sleep and permission loss and compare the parent preview with actual device behavior. Keep [managed pilot](docs/hosted.md#managed-emulator-pilot) results separate from physical and carrier acceptance.
 
-Encrypted transfers work in both directions for supported settings in isolated households. See [hosted to HA](DEPLOYMENT.md#import-a-hosted-family-backup) and [HA to hosted](DEPLOYMENT.md#move-from-home-assistant-to-hosted-kids-phone). Advanced policy portability, existing household reconciliation and physical recovery remain open.
+Encrypted transfers work in both directions for supported settings in isolated households. See [hosted to HA](DEPLOYMENT.md#import-a-hosted-family-backup) and [HA to hosted](DEPLOYMENT.md#move-from-home-assistant-to-hosted-kids-phone). Weekly app breaks transfer as individual child schedules. Legacy texting rules, location settings, existing household reconciliation and physical recovery remain open.
 
 ## Deferred feature · Screen time
 
