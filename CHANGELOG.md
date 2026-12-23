@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+- The Agent now reports the first settings revision automatically after pairing. Parents can see that the phone received its settings without tapping Sync now.
+
 - A canceled scan or malformed QR now leaves the phone ready to scan again. Pairing requires the parent session that opened the scanner.
 
 - Standard self-hosted APK verification now checks the Agent and Launcher roles and sensitive permissions separately. The HACS rehearsal accepts the integration ZIP from the same preview bundle.

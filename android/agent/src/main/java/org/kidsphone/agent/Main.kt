@@ -291,7 +291,7 @@ class Main:ComponentActivity(){
                         }
                         if(busy)continue
                         val response=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
-                            runCatching { checkPairing(start) }.getOrNull()
+                            runCatching { syncSetup(start) }.getOrNull()
                         }
                         if(!waiting())break
                         if(pref.contains("policy"))status="Phone connected. Settings received."
@@ -424,7 +424,7 @@ class Main:ComponentActivity(){
                                 java.text.DateFormat.SHORT,java.text.DateFormat.SHORT)
                             Text("Last policy sync · "+date.format(java.util.Date(lastSync)))
                         }
-                        if(code==null)Button(enabled=!busy,onClick={task{sync()}}){Text("Sync now")}
+                        if(code==null)Button(enabled=!busy,onClick={task{syncSetup()}}){Text("Sync now")}
                         if(active() && pref.contains("studio")){
                             val report=studioReport()?.optJSONObject("apps")
                             if(report!=null)for(pkg in report.keys()){

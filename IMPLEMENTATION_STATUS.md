@@ -1,5 +1,7 @@
 # Implementation checklist
 
+[First settings receipt](docs/hosted.md#automatic-enrollment-check) uses the saved phone revision. The parent can keep the setup screen open while the dashboard receives a follow-up report. Hardware camera checks and live deployment remain open.
+
 [Matched installation rehearsal](docs/validation.md#hacs-custom-repository) compares the HACS download and packaged component from the same checkout. Android preview verification checks each module’s expected role declarations and requested permissions across all four variants.
 
 [App suspension during pauses](TEST_MATRIX.md#app-suspension-during-pauses) follows managed kiosk access. Android package state is checked independently from the lock-task allowlist. Test playback and notification behavior separately on target hardware.

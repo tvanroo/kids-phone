@@ -338,6 +338,15 @@ async def exercise(hass,admin,ca,server_port,run,resume,restoring=False):
                     assert len(proof)==8 and proof.isascii() and proof.isdigit()
                     phone_id,=(await admin("read"))["devices"]
                     await admin("confirm",device=phone_id,confirmation=proof)
+                    for _ in range(40):
+                        snapshot=await admin("read")
+                        status=snapshot["devices"][phone_id].get("status") or {}
+                        if status.get("revision")==snapshot["revision"]:
+                            assert status["parent"] is True
+                            await adb(a,"shell","run-as","org.kidsphone.agent","touch","files/receipt-"+run)
+                            return
+                        await asyncio.sleep(0.5)
+                    raise RuntimeError("Home Assistant did not receive the saved settings revision")
                 with patch.object(web,"json_response",observe_pair):
                     await asyncio.gather(step(a,"autoPair",png=first),approve())
                 return

@@ -1,5 +1,9 @@
 # Acceptance matrix
 
+## First settings receipt
+
+On two fresh ordinary staging emulators, follow the [hosted enrollment check](docs/hosted.md#automatic-enrollment-check). Require different device IDs, visible eight-digit approval codes and current settings reports during parent mode. For Home Assistant run the automatic pairing rehearsal with the matched integration ZIP. The test waits for a parent-mode report at the household revision before closing setup. Neither run changes the SMS role.
+
 ## Enrollment retry
 
 Run Agent instrumentation class `PairingQrTest` and the isolated two-emulator pairing rehearsal with `KIDS_PHONE_AUTO_PAIR=1`. Verify the Agent rejects a scan from another parent session, handles cancellation and rejects an invalid ticket without storing hosts, a phone ID or proof. A valid QR must then reach confirmation and finish automatically after approval. On hardware, repeat with the camera, including rotation during scanning and a parent session expiring before the scan returns.

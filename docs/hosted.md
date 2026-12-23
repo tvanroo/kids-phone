@@ -126,6 +126,31 @@ Pin the Python runtime and source revision, validate every packaged file against
 
 Run `python3 scripts/staging_android.py NEW_DIRECTORY` from a clean checkout to generate separate Android sources. Build both debug APKs in that directory and verify their signing identities. The staging package IDs, providers and application labels are distinct. These copies omit the Home and messaging intent handlers, admin receiver and selected sensitive permissions. They exercise ordinary-mode pairing, contact approvals and policy delivery. They cannot validate kiosk enforcement, location or SMS filtering. Never install instrumentation on a real phone.
 
+### Automatic enrollment check
+
+Use two clean KidsPair emulators on ports 5586 and 5588 with no accounts or owners. Leave the default SMS app in place. With the [local tooling](../DEPLOYMENT.md#build-a-matched-local-bundle) and isolated Python test environment, run the following in Bash from the repository root.
+
+```bash
+set -euo pipefail
+project="$(mktemp -d)/stage"
+python3 scripts/staging_android.py "$project"
+gradle -p "$project" assembleDebug :agent:assembleDebugAndroidTest
+bundle="$(python3 scripts/package_preview.py --android "$project" --variant stage)"
+python3 scripts/package_preview.py --verify "$bundle" --variant stage
+for serial in emulator-5586 emulator-5588; do
+  adb -s "$serial" emu avd name | tr -d '\r' | grep -qx KidsPair
+  adb -s "$serial" shell getprop ro.kernel.qemu | grep -qx 1
+  adb -s "$serial" shell dpm list-owners | grep -qx 'no owners'
+  adb -s "$serial" shell dumpsys account | grep -q 'Accounts: 0$'
+  adb -s "$serial" install "$bundle"/kids-phone-stage-agent-*.apk
+  adb -s "$serial" install "$bundle"/kids-phone-stage-launcher-*.apk
+  adb -s "$serial" install "$project"/agent/build/outputs/apk/androidTest/debug/agent-debug-androidTest.apk
+done
+PYTHONPATH=. KIDS_PHONE_STAGE_ENROLL_BUNDLE="$bundle" python tests/hosted_android.py
+```
+
+The harness checks both installed APK hashes and creates two synthetic households in a local TLS service. It passes decoded QR images to the scanner callback and reads the confirmation digits from the Agent screen. Each phone must stay in parent mode until the console reports the saved revision as current. This checks settings delivery. Kiosk enforcement and physical camera operation need separate tests. Use fresh emulators for the SMS upgrade run.
+
 ### Check SMS access
 
 The Family page checks phone reports while you edit. A report expires after 15 minutes. If the console cannot reach the service, it hides the protection details until the next successful check. If you see **Recovery required**, keep the phone with a parent until recovery is complete and a fresh report arrives.

@@ -309,9 +309,24 @@ class PairingTest {
                         inst.runOnMainSync { screen.scanned(raw,start) }
                         await { visible("Pairing code") || target.prefs().contains("policy") }
                         check(!target.prefs().contains("policy"))
+                        if(fixture.optBoolean("hostedEnrollment")){
+                            fun displayedCode(node:android.view.accessibility.AccessibilityNodeInfo?):String? {
+                                if(node==null)return null
+                                val text=node.text?.toString().orEmpty()
+                                if(text.matches(Regex("[0-9]{4} [0-9]{4}")))return text.replace(" ","")
+                                return (0 until node.childCount).firstNotNullOfOrNull { displayedCode(node.getChild(it)) }
+                            }
+                            val code=requireNotNull(displayedCode(inst.uiAutomation.rootInActiveWindow))
+                            target.openFileOutput("fixture-confirm",0).use { it.write(code.toByteArray()) }
+                        }
                         await { target.prefs().contains("policy") && visible("Phone connected") }
                         check(!visible("Pairing code") && target.policy().getLong("revision")>0)
+                        await { target.getFileStreamPath("receipt-$run").exists() }
+                        check(target.active() && visible("Phone connected"))
                     } finally {
+                        if(fixture.optBoolean("hostedEnrollment")){
+                            target.deleteFile("fixture-confirm")
+                        }
                         inst.runOnMainSync { screen.finish() }
                         target.session(0)
                     }

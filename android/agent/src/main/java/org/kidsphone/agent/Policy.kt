@@ -346,11 +346,15 @@ internal fun Context.claimPlatform(id:String):Boolean =
 internal fun Context.claimApk(grant:ApprovedApk):Boolean =
     exchange(null,null,null,grant.id)=="Approval claimed"
 
-// A status check must never issue a new code or follow a restarted enrollment.
-internal fun Context.checkPairing(start:Long):String = synchronized(transportLock) {
-    check(active() && prefs().getLong("start",0)==start &&
-        prefs().contains("hosts") && !prefs().contains("policy"))
-    exchange(null,null,null)
+// Automatic checks must never issue a new code or follow a restarted enrollment.
+// Manual Sync now can also finish enrollment after the parent reopens setup.
+internal fun Context.syncSetup(start:Long?=null):String = synchronized(transportLock) {
+    val first=!prefs().contains("policy")
+    if(start!=null)check(active() && prefs().getLong("start",0)==start &&
+        prefs().contains("hosts") && first)
+    val result=exchange(null,null,null)
+    if(first && prefs().contains("policy"))reportEnrollment()
+    result
 }
 
 internal fun Context.renewConfirmation():String {

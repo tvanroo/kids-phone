@@ -65,6 +65,16 @@ internal fun Context.recordPeriod(projection:org.json.JSONObject,parent:Boolean)
     }
 }
 
+// The first download reported the pre-enrollment revision. Send the saved
+// revision without keeping the pairing code visible during network retries.
+internal fun Context.reportEnrollment(){
+    val app=applicationContext
+    val trigger=SystemClock.elapsedRealtimeNanos()
+    automaticWorker.execute {
+        if(!app.refreshSince(trigger))runCatching { app.waitForNetwork() }
+    }
+}
+
 // Accessed only by automaticWorker. A job and a callback can arrive together.
 // Only share a receipt if the request started after the triggering event.
 private var lastSuccess=-1L

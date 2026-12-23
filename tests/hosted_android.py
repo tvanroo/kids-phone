@@ -210,7 +210,17 @@ async def run(db, server, ca, cold_apks=()):
                          ("KIDS_PHONE_MIGRATION_TEST","KIDS_PHONE_NETWORK_TEST","KIDS_PHONE_OFFLINE_TEST")):
         raise ValueError("Use fresh ordinary emulators for the reconnect test")
     sms_bundle=os.getenv("KIDS_PHONE_STAGE_SMS_BUNDLE")
-    namespace="org.kidsphone.stage" if sms_bundle else "org.kidsphone"
+    enrollment=os.getenv("KIDS_PHONE_STAGE_ENROLL_BUNDLE")
+    if enrollment and (not __debug__ or reconnect or period_report or sms_bundle or
+                       any(os.getenv(name)=="1" for name in ("KIDS_PHONE_MIGRATION_TEST",
+                           "KIDS_PHONE_NETWORK_TEST","KIDS_PHONE_OFFLINE_TEST","KIDS_PHONE_UPGRADE_TEST"))):
+        raise ValueError("Use two fresh ordinary staging emulators for enrollment")
+    namespace="org.kidsphone.stage" if sms_bundle or enrollment else "org.kidsphone"
+    if enrollment:
+        from scripts import package_preview as pkg
+        version,archive=pkg.integration(pkg.ROOT)
+        pkg.verify(Path(enrollment),version,archive,"stage")
+        names=pkg.filenames(version,"stage")
     agent=namespace+".agent"
     if sms_bundle:
         from scripts import package_preview as pkg
@@ -252,7 +262,7 @@ async def run(db, server, ca, cold_apks=()):
             assert (await adb(port,"emu","avd","name")).splitlines()[0] == b"KidsPair"
             assert (await adb(port,"shell","getprop","sys.boot_completed")).strip() == b"1"
             network_test=port==FIRST_PORT and os.getenv("KIDS_PHONE_NETWORK_TEST")=="1"
-            if migration or reconnect or upgrade:
+            if migration or reconnect or upgrade or enrollment:
                 assert (await adb(port,"shell","getprop","ro.kernel.qemu")).strip()==b"1"
                 assert (await adb(port,"shell","dpm","list-owners")).strip()==b"no owners"
             if upgrade:
@@ -261,7 +271,10 @@ async def run(db, server, ca, cold_apks=()):
                     assert installed.startswith(b"package:"), "Install both baseline debug APKs first"
                     if sms_bundle:
                         await verify_installed(port,module,baseline_dir/baseline_names[module])
-            if reconnect or upgrade:
+            if enrollment:
+                for module in ("agent","launcher"):
+                    await verify_installed(port,module,Path(enrollment)/names[module])
+            if reconnect or upgrade or enrollment:
                 accounts_on_device=await adb(port,"shell","dumpsys","account")
                 assert [v.strip() for v in accounts_on_device.splitlines() if v.strip().startswith(b"Accounts:")]==[b"Accounts: 0"]
                 assert (await adb(port,"shell","cmd","connectivity","airplane-mode")).strip()==b"disabled"
@@ -291,6 +304,34 @@ async def run(db, server, ca, cold_apks=()):
             result = command("child",name="Demo",profile="Young Kids")
             result = command("contact",child="Demo",name="Sample",family=True,number="+1"+"20255501"+str(port)[-2:])
             result = command("pair",child="Demo")
+            if enrollment:
+                # Only the visible code can approve this phone. Leave the Agent on
+                # its setup screen throughout and wait for its own receipt.
+                async def approve_screen():
+                    for _ in range(100):
+                        code=await adb(port,"shell",f"run-as {agent} sh -c 'if test -f files/fixture-confirm; then cat files/fixture-confirm; fi'")
+                        if len(code)==8 and code.isdigit():
+                            break
+                        await asyncio.sleep(0.25)
+                    else:
+                        raise RuntimeError("No numeric confirmation displayed")
+                    device,=command("read")["phones"]
+                    assert result["phones"][device]["status"]=="Awaiting code"
+                    assert command("confirm",device=device,confirmation=code.decode())["action"]["ok"]
+                    for _ in range(40):
+                        phone=command("read")["phones"][device]
+                        if phone.get("settingsReceipt")=="current":
+                            assert phone["confirmed"] and phone["status"]=="Parent mode"
+                            await adb(port,"shell","run-as",agent,"touch","files/receipt-"+test_run)
+                            return device
+                        await asyncio.sleep(0.5)
+                    raise RuntimeError("Hosted enrollment did not automatically acknowledge settings")
+                _,device=await asyncio.gather(
+                    step(port,"autoPair",hostedEnrollment=True,png=result["action"]["qr"].split(",",1)[1]),
+                    approve_screen())
+                accounts.append(device)
+                print("PASS displayed code, automatic enrollment and current settings receipt")
+                continue
             await step(port,"pair",png=result["action"]["qr"].split(",",1)[1])
             confirmation = await adb(port,"exec-out","run-as",agent,"cat","files/fixture-confirm")
             result = command("read")
