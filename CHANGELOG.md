@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+- Reopening unfinished setup in parent mode now checks for approval automatically. The previous code stays hidden. A temporary loss of connectivity can recover through either saved address.
+
 - The Agent now reports the first settings revision automatically after pairing. Parents can see that the phone received its settings without tapping Sync now.
 
 - A canceled scan or malformed QR now leaves the phone ready to scan again. Pairing requires the parent session that opened the scanner.

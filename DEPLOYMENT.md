@@ -220,7 +220,7 @@ If the PIN is lost and the phone can reach Home Assistant, use **Request parent 
 
 ## Interrupted pairing
 
-If the phone closes or loses its connection during setup, reopen the agent and choose **Sync now**. Check the selected child and pending phone in Home Assistant. If the parent already confirmed the device, sync retrieves the policy.
+If setup closes after scanning, reopen the Agent and unlock parent mode if prompted. Check the selected child and phone in the dashboard. If you already confirmed the phone, keep the Agent open. It checks for approval automatically and tries both saved addresses when needed. Look for **Phone connected** and a current settings report. If automatic checks time out, restore connectivity and choose **Sync now** before restarting pairing.
 
 If a phone is still awaiting confirmation and the code is gone, unlock parent mode on that phone and choose **Get replacement code**. For multiple pending phones under one child, match the ID under **Phone details** to the dashboard. Enter the latest eight digits, confirm and keep the agent open while it syncs. Each replacement invalidates the previous code. The three-minute window starts at QR creation and allows three failed confirmation attempts in total. Ordinary sync never shows or replaces the code.
 

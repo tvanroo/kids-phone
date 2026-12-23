@@ -1,5 +1,9 @@
 # Acceptance matrix
 
+## Interrupted approval
+
+Use the second phone in the [hosted enrollment check](docs/hosted.md#automatic-enrollment-check). Require closure before approval, an offline retry without exposing digits after reopening, automatic recovery using only the secondary address, the original enrollment ID and a current report. Reject automatic checks for a stale parent session or mismatched enrollment. This exercises Activity recreation in one process. Physical handoff and process death require separate verification.
+
 ## First settings receipt
 
 On two fresh ordinary staging emulators, follow the [hosted enrollment check](docs/hosted.md#automatic-enrollment-check). Require different device IDs, visible eight-digit approval codes and current settings reports during parent mode. For Home Assistant run the automatic pairing rehearsal with the matched integration ZIP. The test waits for a parent-mode report at the household revision before closing setup. Neither run changes the SMS role.

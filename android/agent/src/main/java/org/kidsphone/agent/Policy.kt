@@ -348,9 +348,10 @@ internal fun Context.claimApk(grant:ApprovedApk):Boolean =
 
 // Automatic checks must never issue a new code or follow a restarted enrollment.
 // Manual Sync now can also finish enrollment after the parent reopens setup.
-internal fun Context.syncSetup(start:Long?=null):String = synchronized(transportLock) {
+internal fun Context.syncSetup(start:Long?=null,enrollment:String?=null):String = synchronized(transportLock) {
     val first=!prefs().contains("policy")
     if(start!=null)check(active() && prefs().getLong("start",0)==start &&
+        enrollment!=null && prefs().getString("id",null)==enrollment &&
         prefs().contains("hosts") && first)
     val result=exchange(null,null,null)
     if(first && prefs().contains("policy"))reportEnrollment()

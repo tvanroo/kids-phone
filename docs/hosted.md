@@ -149,7 +149,7 @@ done
 PYTHONPATH=. KIDS_PHONE_STAGE_ENROLL_BUNDLE="$bundle" python tests/hosted_android.py
 ```
 
-The harness checks both installed APK hashes and creates two synthetic households in a local TLS service. It passes decoded QR images to the scanner callback and reads the confirmation digits from the Agent screen. Each phone must stay in parent mode until the console reports the saved revision as current. This checks settings delivery. Kiosk enforcement and physical camera operation need separate tests. Use fresh emulators for the SMS upgrade run.
+The harness checks both installed APK hashes and creates two synthetic households in a local TLS service. It passes decoded QR images to the scanner callback and reads the confirmation digits from the Agent screen. The first phone stays on setup. The second closes the Activity before approval and reopens while both test routes are disconnected. After the Agent shows an automatic retry with the previous code hidden, the test restores only the secondary route. Each phone must retain its identity and remain in parent mode until the console reports the saved revision as current. This checks settings delivery. Kiosk enforcement and physical camera operation need separate tests. Use fresh emulators for the SMS upgrade run.
 
 ### Check SMS access
 

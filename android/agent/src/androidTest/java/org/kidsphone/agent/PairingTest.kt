@@ -283,8 +283,9 @@ class PairingTest {
                     val pin=randomHex(12)+"A"
                     target.preparePin(pin,pin,true).finish()
                     target.session(2)
-                    val screen=inst.startActivitySync(android.content.Intent(target,Main::class.java)
+                    fun openSetup()=inst.startActivitySync(android.content.Intent(target,Main::class.java)
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) as Main
+                    var screen=openSetup()
                     try {
                         val until=android.os.SystemClock.elapsedRealtime()+45000L
                         fun await(condition:()->Boolean){
@@ -309,6 +310,9 @@ class PairingTest {
                         inst.runOnMainSync { screen.scanned(raw,start) }
                         await { visible("Pairing code") || target.prefs().contains("policy") }
                         check(!target.prefs().contains("policy"))
+                        val enrollment=requireNotNull(target.prefs().getString("id",null))
+                        check(runCatching { target.syncSetup(start-1,enrollment) }.exceptionOrNull() is IllegalStateException)
+                        check(runCatching { target.syncSetup(start,"other") }.exceptionOrNull() is IllegalStateException)
                         if(fixture.optBoolean("hostedEnrollment")){
                             fun displayedCode(node:android.view.accessibility.AccessibilityNodeInfo?):String? {
                                 if(node==null)return null
@@ -317,10 +321,25 @@ class PairingTest {
                                 return (0 until node.childCount).firstNotNullOfOrNull { displayedCode(node.getChild(it)) }
                             }
                             val code=requireNotNull(displayedCode(inst.uiAutomation.rootInActiveWindow))
+                            val reopen=fixture.optBoolean("reopenEnrollment")
+                            if(reopen){
+                                inst.runOnMainSync { screen.finish() }
+                                await { screen.isDestroyed }
+                            }
                             target.openFileOutput("fixture-confirm",0).use { it.write(code.toByteArray()) }
+                            if(reopen){
+                                await { target.getFileStreamPath("approved-$run").exists() }
+                                check(!target.prefs().contains("policy"))
+                                screen=openSetup()
+                                await { visible("Retrying automatically") }
+                                check(!visible("Pairing code") && !visible(code.chunked(4).joinToString(" ")))
+                                check(!target.prefs().contains("policy"))
+                                target.openFileOutput("retry-$run",0).close()
+                            }
                         }
                         await { target.prefs().contains("policy") && visible("Phone connected") }
                         check(!visible("Pairing code") && target.policy().getLong("revision")>0)
+                        check(target.prefs().getString("id",null)==enrollment)
                         await { target.getFileStreamPath("receipt-$run").exists() }
                         check(target.active() && visible("Phone connected"))
                     } finally {

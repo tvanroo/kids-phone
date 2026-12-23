@@ -1,5 +1,7 @@
 # Implementation checklist
 
+[Interrupted setup](DEPLOYMENT.md#interrupted-pairing) resumes approval checks in an active parent session after reopening. The Android test checks the same enrollment ID across Activity closure, offline retry and secondary address recovery.
+
 [First settings receipt](docs/hosted.md#automatic-enrollment-check) uses the saved phone revision. The parent can keep the setup screen open while the dashboard receives a follow-up report. Hardware camera checks and live deployment remain open.
 
 [Matched installation rehearsal](docs/validation.md#hacs-custom-repository) compares the HACS download and packaged component from the same checkout. Android preview verification checks each module’s expected role declarations and requested permissions across all four variants.

@@ -305,8 +305,8 @@ async def run(db, server, ca, cold_apks=()):
             result = command("contact",child="Demo",name="Sample",family=True,number="+1"+"20255501"+str(port)[-2:])
             result = command("pair",child="Demo")
             if enrollment:
-                # Only the visible code can approve this phone. Leave the Agent on
-                # its setup screen throughout and wait for its own receipt.
+                # One uninterrupted setup and one approval while setup is closed.
+                reopen=port==SECOND_PORT
                 async def approve_screen():
                     for _ in range(100):
                         code=await adb(port,"shell",f"run-as {agent} sh -c 'if test -f files/fixture-confirm; then cat files/fixture-confirm; fi'")
@@ -317,7 +317,23 @@ async def run(db, server, ca, cold_apks=()):
                         raise RuntimeError("No numeric confirmation displayed")
                     device,=command("read")["phones"]
                     assert result["phones"][device]["status"]=="Awaiting code"
+                    if reopen:
+                        for route in ("tcp:18463","tcp:18464"):
+                            await adb(port,"reverse","--remove",route)
+                            forwarded.remove((port,route))
                     assert command("confirm",device=device,confirmation=code.decode())["action"]["ok"]
+                    if reopen:
+                        await adb(port,"shell","run-as",agent,"touch","files/approved-"+test_run)
+                        for _ in range(50):
+                            ready=await adb(port,"shell",f"run-as {agent} sh -c 'if test -f files/retry-{test_run}; then echo ready; fi'")
+                            if ready.strip()==b"ready":
+                                break
+                            await asyncio.sleep(0.25)
+                        else:
+                            raise RuntimeError("Reopened setup did not show the offline retry")
+                        assert command("read")["phones"][device]["settingsReceipt"]!="current"
+                        await adb(port,"reverse","--no-rebind","tcp:18464",f"tcp:{server.server_port}")
+                        forwarded.append((port,"tcp:18464"))
                     for _ in range(40):
                         phone=command("read")["phones"][device]
                         if phone.get("settingsReceipt")=="current":
@@ -327,10 +343,12 @@ async def run(db, server, ca, cold_apks=()):
                         await asyncio.sleep(0.5)
                     raise RuntimeError("Hosted enrollment did not automatically acknowledge settings")
                 _,device=await asyncio.gather(
-                    step(port,"autoPair",hostedEnrollment=True,png=result["action"]["qr"].split(",",1)[1]),
+                    step(port,"autoPair",hostedEnrollment=True,reopenEnrollment=reopen,png=result["action"]["qr"].split(",",1)[1]),
                     approve_screen())
                 accounts.append(device)
                 print("PASS displayed code, automatic enrollment and current settings receipt")
+                if reopen:
+                    print("PASS reopened setup while offline, hidden digits and recovery via secondary route")
                 continue
             await step(port,"pair",png=result["action"]["qr"].split(",",1)[1])
             confirmation = await adb(port,"exec-out","run-as",agent,"cat","files/fixture-confirm")

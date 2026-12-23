@@ -1,5 +1,7 @@
 # Supervised phone acceptance
 
+**Interrupted setup.** During a separately approved new enrollment, leave setup after reading the digits. Confirm in the dashboard while the Agent is closed. Reopen it and unlock parent mode if needed. Require the digits to stay hidden and the same phone to show current settings without another scan or manual sync. Repeat across a Wi-Fi to cellular handoff when approved. Keep existing family enrollments intact.
+
 **Outgoing SMS line.** On a separately approved dual-SIM pilot, open a synthetic draft, change the default SMS line and return to Messages. Require a blank draft and no automatic submission. Where Android permits clearing the default, check that the inbox stays readable without a composer or SIM picker. Verify the originating line only during a separately authorized carrier send.
 
 **Incoming SMS country.** Only during an explicitly approved SMS pilot with dedicated lines, compare a national address and an international address for the same approved sender. Test both receiving SIMs, a different default SIM and a visited network where available. Record only format and outcome. Check silent retention, parent visibility and correct reply targeting. Mark unobserved carrier formats untested.

@@ -34,8 +34,8 @@ class Main:ComponentActivity(){
             if(status.startsWith("Confirm ") && !confirmationVisible())status="Unlock for a replacement code"
         }
     }
-    private var foreground=false
-    private var visibilityEpoch=0L
+    private var foreground by mutableStateOf(false)
+    private var visibilityEpoch by mutableLongStateOf(0L)
     internal var busy by mutableStateOf(false)
         private set
     internal var pin by mutableStateOf("")
@@ -72,7 +72,7 @@ class Main:ComponentActivity(){
         if(intent.getBooleanExtra("showContacts",false)) ContactUpdates.screen(this,false)
         invalidatePin()
         visibilityEpoch++
-        if(status.startsWith("Confirm "))status="Sync or unlock for a replacement code"
+        if(status.startsWith("Confirm "))status="Previous code hidden."
         super.onPause()
     }
 
@@ -218,7 +218,7 @@ class Main:ComponentActivity(){
             runOnUiThread {
                 confirmationStart=start
                 status=if(result.startsWith("Confirm ") && (epoch!=visibilityEpoch || !confirmationVisible()))
-                    "Sync or unlock for a replacement code" else result
+                    "Previous code hidden." else result
                 busy=false
                 version++
             }
@@ -271,16 +271,22 @@ class Main:ComponentActivity(){
                 }
             }
             val code=pairingCode(status)?.takeIf { confirmationVisible() }
-            if(code!=null){
-                LaunchedEffect(code,confirmationStart){
-                    val original=status
-                    val start=confirmationStart
+            // Leaving setup hides the digits. Approval can still arrive while
+            // the parent is away, so resume checks without requesting a new code.
+            val enrollment=pref.getString("id",null)
+            val start=pref.getLong("start",0)
+            if(foreground && active() && enrollment!=null && pref.contains("hosts")){
+                // Revealing or clearing a code must not restart the retry timer.
+                LaunchedEffect(enrollment,start,visibilityEpoch){
+                    if(pref.contains("policy"))return@LaunchedEffect
                     val epoch=visibilityEpoch
                     val until=SystemClock.elapsedRealtime()+180_000L
-                    fun waiting()=epoch==visibilityEpoch && confirmationVisible() && status==original
+                    fun waiting()=foreground && epoch==visibilityEpoch && active() &&
+                        start==pref.getLong("start",0) && enrollment==pref.getString("id",null)
                     while(waiting()){
                         kotlinx.coroutines.delay(2500)
                         if(!waiting())break
+                        if(busy)continue
                         if(pref.contains("policy")){
                             status="Phone connected. Settings received."
                             break
@@ -289,14 +295,22 @@ class Main:ComponentActivity(){
                             status="Still waiting. Check your connection and tap Sync now. If the code expired, restart pairing."
                             break
                         }
-                        if(busy)continue
+                        val previous=status
                         val response=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
-                            runCatching { syncSetup(start) }.getOrNull()
+                            runCatching { syncSetup(start,enrollment) }.getOrNull()
                         }
                         if(!waiting())break
-                        if(pref.contains("policy"))status="Phone connected. Settings received."
-                        else if(response?.startsWith("Pairing rejected")==true)
+                        if(busy || previous!=status)continue
+                        if(pref.contains("policy")){
+                            status="Phone connected. Settings received."
+                            break
+                        }
+                        if(response?.startsWith("Pairing rejected")==true){
                             status="Code expired or rejected. Restart pairing and scan a new QR code."
+                            break
+                        }
+                        if(pairingCode(status)==null)status=if(response?.startsWith("Waiting for confirmation")==true)
+                            "Waiting for approval." else "Connection interrupted. Retrying automatically."
                     }
                 }
             }
@@ -342,7 +356,7 @@ class Main:ComponentActivity(){
                             !parent -> "Enter your recovery $kind and tap Unlock offline to continue pairing."
                             !connected -> "In Home Assistant, open Kids Phone, choose the child and tap Pair phone."
                             code!=null -> "Enter this code in Home Assistant and select Confirm phone."
-                            else -> "Already confirmed? Tap Sync now. Otherwise get a replacement code."
+                            else -> "If you already confirmed, keep this screen open. If you need a new code, tap Get replacement code."
                         })
                     } else if(!changing)Text(if(parent) "Parent mode" else "Kids mode")
                     if(code!=null){
