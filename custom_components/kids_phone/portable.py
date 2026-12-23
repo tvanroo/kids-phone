@@ -10,7 +10,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from . import directory, studio
-from .policy import PORTABLE_OVERRIDES, Household, initial, require, valid_app_package, child_settings
+from .policy import PORTABLE_OVERRIDES, validate_portable_overrides, Household, initial, require, valid_app_package, child_settings
 
 FORMAT = b"KidsPhone.family.v1"
 
@@ -55,7 +55,8 @@ def prepare(uid, blob, phrase):
     for child in children:
         require(set(child)=={"name","profile","overrides"} and type(child["overrides"]) is dict)
         overrides=child["overrides"]
-        require(set(overrides)<=PORTABLE_OVERRIDES and child["name"].strip() not in state["children"])
+        validate_portable_overrides(child["overrides"])
+        require(child["name"].strip() not in state["children"])
         if "vpn" in overrides:
             require(overrides["vpn"]=="" or valid_app_package(overrides["vpn"]))
         h.admin(uid,"child",child)
@@ -143,6 +144,11 @@ def export_family(home,phrase):
             labels=actual["dns"].split(".")
             require(len(actual["dns"])<=253 and all(len(s)<=63 and not s.startswith("-")
                     and not s.endswith("-") for s in labels))
+        schedule=actual["requests"]["schedule"]
+        if schedule!=base["requests"]["schedule"] or "schedule" in c["overrides"].get("requests",{}):
+            if schedule["minutes"]>60:
+                raise UnsupportedSettings("Schedule requests must be limited to 60 minutes before transfer.")
+            overrides["requests"]={"schedule":{key:schedule[key] for key in ("enabled","minutes","expires","cooldown")}}
         projected=child_settings(base,overrides)
         inactive={"weekday","weekend","individual","appMinutes","warnings","bonus"}
         changed={k for k in actual.keys()-inactive if actual[k]!=projected.get(k)}

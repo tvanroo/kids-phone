@@ -58,7 +58,10 @@ def sync(db, device, proof, body, now):
             record = state["home"]["devices"][device]
             child = record["child"]
             pending = sorted(k for k,v in state["home"].get("suggestions",{}).items() if v["child"]==child)
-            return digest(json.dumps([record["keyHash"],child,state["home"]["revision"],pending]))
+            # Wake the requesting phone's existing contact listener on a decision.
+            schedule=[(rid,r["state"]) for rid,r in state["home"]["requests"].items()
+                      if r["device"]==device and r["kind"]=="schedule"]
+            return digest(json.dumps([record["keyHash"],child,state["home"]["revision"],pending,schedule]))
 
         if "contactWait" in body:
             record = state["home"]["devices"][device]
@@ -128,6 +131,21 @@ def network_status(home, record, now):
     return "matched"
 
 
+def schedule_requests(home):
+    from custom_components.kids_phone.policy import reconcile_time_requests
+    # A read must never extend, consume or revoke an approval.
+    snapshot=dict(home,requests={key:dict(r) for key,r in home["requests"].items() if r["kind"]=="schedule"})
+    reconcile_time_requests(snapshot,int(time.time()))
+    result={}
+    for key,row in snapshot["requests"].items():
+        device=home["devices"][row["device"]]
+        if not device.get("confirmed") or device.get("rollbackDetected") or row["state"]=="denied":
+            continue
+        result[key]=dict(child=device["child"], **{k:row[k] for k in
+                         ("device","scope","minutes","state","until","revision")})
+    return result
+
+
 def unlocks(home, approved=False):
     from custom_components.kids_phone.policy import parent_requests
     wanted = "approved" if approved else "pending"
@@ -172,6 +190,7 @@ def summary(home, now):
                 "current" if current else "stale")
             result[device]["dialerReady"] = (report["dialerReady"] if current and
                 type(report.get("dialerReady")) is bool else None)
+            result[device]["scheduleExceptions"]=current and report.get("scheduleExceptions") is True
             result[device]["scheduleBreaks"]=current and report.get("scheduleBreaks") is True
             if current and (mode:=agent_texting(report)):
                 result[device]["agentTexting"]=mode

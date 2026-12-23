@@ -211,6 +211,16 @@ In **Family**, open **Weekly app breaks** on a child's card. Choose **Add break*
 
 Breaks narrow the daily routine even if the active policy allows an app. They pause child-facing apps, including required apps, while keeping calls and background services available. Ordinary installation only limits launcher shortcuts. Check each phone for a current support report and verify behavior before handoff. Use **Schedules** to change which policies apply during a period.
 
+### Ask for a schedule exception
+
+Under **Family**, open **Schedule requests** for a child. Young Kids and Older Kids start with this off. Teens start with a 15-minute maximum, 30 minutes to respond and a 30-minute wait after decline. Set a maximum of 1–60 minutes and response and retry windows of 1–1,440 minutes each. Save changes before testing. Confirm both apps report support and the managed Agent has Alarms & reminders access.
+
+1. While exactly one daily pause or weekly break applies, open **Parent access** on the child’s Home screen. Select **Ask for a schedule exception**. No recovery credential is needed to ask.
+2. On **Family**, check the child, phone suffix and interval. Enter the number of minutes, select **Approve exception**, and confirm **Allow once**. Use **Decline exception** to start the retry wait. Viewers cannot review requests.
+3. Leave the request screen open on the updated Agent, or return to a connected Home screen. Approval starts the timer immediately. The phone needs a sync before the exception takes effect. An offline phone may miss the window.
+
+The exception covers only the original pause on the requesting phone. It cannot open parent mode or override school rules. A policy revision or removal of the approving parent invalidates the server grant. A disconnected phone can continue using a previously received grant until its local deadline. The console shows server approval, which does not confirm use on the phone.
+
 ### Family contacts
 
 Children and active parent accounts appear under Contacts → Family. Pending invitations and viewers do not appear. Edit a child from Family or Contacts. Profile changes preserve individual overrides. Parents can change their own display name without changing their sign-in username. The owner can edit all parent contacts.

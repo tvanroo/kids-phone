@@ -302,6 +302,26 @@ def run(browser, server, width):
         expect(page.locator("#pending")).to_be_empty()
         assert sync(server.db,device,proof,access,server.clock())["decision"]["state"]=="expired"
         print("PASS hosted parent approval withdrawn before another phone check")
+        page.get_by_text("Schedule requests · Off",exact=True).click()
+        page.get_by_label("Let Demo ask for a schedule exception").check()
+        page.get_by_label("Maximum approval (minutes)").fill("10")
+        click("Save request settings")
+        expect(page.get_by_text("Schedule requests · Up to 10 min",exact=True)).to_be_visible()
+        ask=dict(kind="schedule",request=secrets.token_hex(16),scope="break:0",
+                 status=dict(revision=owner("read")["revision"],scheduleExceptions=True))
+        assert sync(server.db,device,proof,ask,server.clock())["decision"]["state"]=="pending"
+        expect(page.locator("#pending")).to_contain_text("Weekly break · 15:45–16:00",timeout=12000)
+        page.get_by_label("Minutes to allow (up to 10)").fill("11")
+        click("Approve exception")
+        expect(page.locator("#confirm")).to_be_hidden()
+        page.get_by_label("Minutes to allow (up to 10)").fill("3")
+        click("Approve exception")
+        fits()
+        click("Allow once")
+        expect(page.locator("#pending")).to_contain_text("Approved for 3 min")
+        grant=sync(server.db,device,proof,ask,server.clock())["scheduleGrant"]
+        assert grant["scope"]=="break:0" and grant["minutes"]==3
+        print("PASS weekly exception review, duration validation and one-phone grant")
         companion="io.homeassistant.companion.android"
         sync(server.db,device,proof,dict(studioStatus=dict(period="Everyday",revision=owner("read")["revision"],
              apps={companion:"installed"},checks={companion:"controlMissing"})),server.clock())

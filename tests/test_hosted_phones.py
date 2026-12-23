@@ -454,3 +454,83 @@ def test_weekly_break_support_requires_current_boolean_report():
     assert not supported()
     del status["scheduleBreaks"]
     assert not supported()
+
+
+def test_schedule_decision_is_scoped_and_revocable(tmp_path):
+    db=tmp_path/"schedule.sqlite"
+    initialize(db)
+    now=int(time.time())
+    phrase=secrets.token_urlsafe(24)
+    state,owner=dispatch(db,"",dict(op="register",name="primary",phrase=phrase),now)
+    def call(op,session=owner,**args):
+        command=dict(op=op,period=state["plan"]["id"],revision=state["revision"])
+        return dispatch(db,session,{**command,**args},now,["https://example.org"])[0]
+
+    def join(role):
+        code=call("invite",name=role,role=role)["invitation"]
+        return dispatch(db,"",dict(op="join",name=role,phrase=phrase,code=code),now)[1]
+
+    viewer,parent=join("viewer"),join("parent")
+    state=call("child",name="Demo",profile="Young Kids")
+    assert state["rules"]["Demo"]["scheduleRequest"]["enabled"] is False
+    for rule in ({"minutes":61},{"enabled":1},{"permanent":True},{"expires":0}):
+        with pytest.raises(ValueError):
+            call("rules",child="Demo",changes=dict(requests=dict(schedule=rule)))
+    with pytest.raises(ValueError):
+        call("rules",child="Demo",changes=dict(requests=dict(app=dict(enabled=True))))
+    changes=dict(requests=dict(schedule=dict(enabled=True,minutes=12,expires=10,cooldown=1)),
+                 breaks=[dict(days=[1,2],start="16:00",end="17:00")])
+    state=call("rules",parent,child="Demo",changes=changes)
+    def pair():
+        with patch("segno.make") as encoder:
+            call("pair",child="Demo")
+            ticket=json.loads(encoder.call_args.args[0])["ticket"]
+        phone=(secrets.token_hex(16),secrets.token_hex(32))
+        code=sync(db,*phone,dict(ticket=ticket),now)["confirmation"]
+        call("confirm",device=phone[0],confirmation=code)
+        return phone
+    phone=pair()
+    second=pair()
+    def ask(device,scope):
+        rid=secrets.token_hex(16)
+        body=dict(request=rid,kind="schedule",scope=scope,addressBook=True,
+                  status=dict(scheduleExceptions=True,revision=state["revision"]))
+        result=sync(db,*device,body,now)
+        assert result["decision"]["state"]=="pending"
+        row=call("read",owner)["scheduleRequests"][rid]
+        assert row["scope"]==scope and row["minutes"]==12
+        return dict(request=rid,**row,approve=True),result["contactStamp"]
+
+    decision,stamp=ask(phone,"break:0")
+    assert not call("read",viewer)["scheduleRequests"]
+    with pytest.raises(ValueError):
+        call("scheduleDecision",viewer,**decision)
+    for change in (dict(device=second[0]),dict(child="Other"),dict(scope="early"),dict(minutes=True),
+                   dict(minutes=13),dict(revision=0),dict(until=decision["until"]+1),dict(approve=1)):
+        with pytest.raises(ValueError):
+            call("scheduleDecision",parent,**{**decision,**change})
+    with patch("hosted.phones.time.time",return_value=decision["until"]):
+        assert not call("read")["scheduleRequests"]
+        with pytest.raises(ValueError):
+            call("scheduleDecision",parent,**decision)
+    assert not sync(db,*phone,dict(contactWait=stamp),now)["changed"]
+    approved=call("scheduleDecision",parent,**dict(decision,minutes=3))
+    assert approved["scheduleRequests"][decision["request"]]["state"]=="approved"
+    assert not approved["unlockApprovals"]
+    assert sync(db,*phone,dict(contactWait=stamp),now)["changed"]
+    grant=sync(db,*phone,{},now)["scheduleGrant"]
+    assert grant["minutes"]==3 and grant["scope"]=="break:0"
+    assert "scheduleGrant" not in sync(db,*second,{},now)
+    with pytest.raises(ValueError):
+        call("scheduleDecision",**decision)
+    call("remove",name="parent")
+    assert call("read",parent)["signedOut"]
+    assert "scheduleGrant" not in sync(db,*phone,{},now)
+    decline,_=ask(second,"late")
+    call("scheduleDecision",**dict(decline,approve=False))
+    assert not call("read")["scheduleRequests"]
+    assert "scheduleGrant" not in sync(db,*second,{},now)
+    again,_=ask(phone,"early")
+    call("scheduleDecision",**again)
+    state=call("rules",child="Demo",changes={"end":"19:15"})
+    assert not state["scheduleRequests"] and "scheduleGrant" not in sync(db,*phone,{},now)

@@ -210,6 +210,43 @@ class ManagedPinTest {
         click(launcher,"Back home")
     }
 
+    internal fun requestScheduleFromHome() {
+        check(locked() && c.owner() && !c.active() && c.scheduleTarget()?.scope=="break:0")
+        fun tap(pkg:String,label:String) {
+            repeat(6){
+                if(button(pkg,label)!=null){
+                    click(pkg,label)
+                    return
+                }
+                val scroll=nodes().firstOrNull { it.packageName==pkg && it.isScrollable }
+                scroll?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                Thread.sleep(300)
+            }
+            error("Missing schedule control")
+        }
+        await("Home focus") {
+            shell("dumpsys window").lineSequence().any {
+                "mCurrentFocus" in it && "$launcher/" in it && ".Home}" in it
+            }
+        }
+        val monitor=inst.addMonitor(Main::class.java.name,null,false)
+        val activity=try {
+            tap(launcher,"Parent access")
+            requireNotNull(inst.waitForMonitorWithTimeout(monitor,15000) as? Main)
+        } finally { inst.removeMonitor(monitor) }
+        fun focused():Boolean {
+            var ready=false
+            inst.runOnMainSync { ready=activity.hasWindowFocus() && !activity.busy }
+            return ready
+        }
+        await("agent focus") { focused() }
+        // Expire the Launcher's foreground lease before the child asks.
+        Thread.sleep(7500)
+        check(focused() && locked() && !c.active())
+        tap(c.packageName,"Ask for a schedule exception")
+        await("submitted") { c.scheduleState()!=null }
+    }
+
     private fun verifyHome() {
         await("locked") { locked() && !c.active() }
         // KioskBase shares the package and both buttons with Home.

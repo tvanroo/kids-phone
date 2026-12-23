@@ -17,7 +17,7 @@ Update both apps together. The current preview pauses [screen time](ROADMAP.md#d
 
 ## Import a hosted family backup
 
-Weekly app breaks travel in both directions. Update both installations before moving a schedule. Home Assistant profile breaks become a separate list for each child. Review each list under **Family → Weekly app breaks** in the hosted console. Returning the family to Home Assistant preserves the lists as child overrides. Later profile changes only apply after you choose **Follow profile**.
+Weekly app breaks and schedule request settings travel in both directions. Review maximum minutes, reply time and the wait after a decline. Active approvals and pending requests stay behind. To transfer a schedule request limit above 60 minutes, first reduce it to the supported maximum. Update both installations before moving a schedule. Home Assistant profile breaks become a separate list for each child. Review each list under **Family → Weekly app breaks** in the hosted console. Returning the family to Home Assistant preserves the lists as child overrides. Later profile changes only apply after you choose **Follow profile**.
 
 Online and offline parent timers travel with the child in both directions. Update both installations before transferring a family with customized timers. Older readers may reject the file. Check each child’s two durations before pairing. Active parent sessions and recovery PINs stay on the original phones.
 

@@ -275,3 +275,23 @@ def test_hosted_break_edit_preserves_siblings_and_rejects_stale_or_invalid_chang
     assert current["rules"]["First"]["breaks"]==[rule] and current["rules"]["Second"]["breaks"]==[]
     state=edit("rules",child="First",changes={"breaks":[]})
     assert state["rules"]["First"]["breaks"]==[]
+
+
+def test_schedule_request_settings_transfer_without_other_request_rights():
+    from custom_components.kids_phone.policy import Household, initial, effective
+    from custom_components.kids_phone.portable import export_family, prepare
+    from hosted.portable import seal
+    h=Household(initial("owner"))
+    rule=dict(enabled=True,minutes=12,expires=7,cooldown=4)
+    h.admin("owner","child",dict(name="Demo",profile="Young Kids",overrides=dict(requests=dict(schedule=rule))))
+    phrase=token_urlsafe(24)
+    hosted,_=open_settings(export_family(h.state,phrase),phrase)
+    restored,_=prepare("other",seal(hosted,phrase),phrase)
+    assert effective(restored,"Demo")["requests"]==effective(h.state,"Demo")["requests"]
+    for bad in (dict(schedule=dict(permanent=True)),dict(app=dict(enabled=True)),dict(schedule=dict(enabled=1))):
+        h.state["children"]["Demo"]["overrides"]["requests"]=bad
+        archive=seal(h.state,phrase)
+        with pytest.raises(ValueError):
+            open_settings(archive,phrase)
+        with pytest.raises(ValueError):
+            prepare("other",archive,phrase)

@@ -1422,6 +1422,22 @@ class PairingTest {
                             val dialer=c.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage
                             check(dpm.isLockTaskPermitted(requireNotNull(dialer)))
                         }
+                        if(fixture.optBoolean("exception")){
+                            check(weekly && c.scheduleTarget()?.scope=="break:0")
+                            val screen=fixture.optBoolean("requestScreen")
+                            if(screen) ManagedPinTest().requestScheduleFromHome()
+                            else check(c.askForSchedule()=="Waiting for a parent")
+                            // Wait for a decision through Home or the open Agent.
+                            val limit=android.os.SystemClock.elapsedRealtime()+20000
+                            while(c.scheduleState()?.granted!=true && android.os.SystemClock.elapsedRealtime()<limit)
+                                Thread.sleep(200)
+                            synchronized(transportLock){
+                                check(c.scheduleState()?.granted==true)
+                                check(c.policy().getLong("revision")==revision && !c.active())
+                                check(am.lockTaskModeState==locked && dpm.isLockTaskPermitted(pkg))
+                                check(!c.packageManager.isPackageSuspended(pkg))
+                            }
+                        }
                     } finally {
                         c.session(1)
                         if(prefs.getBoolean("managedKiosk",false))kiosk.configure(false)

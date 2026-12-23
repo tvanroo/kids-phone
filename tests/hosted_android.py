@@ -194,8 +194,8 @@ async def run(db, server, ca, cold_apks=()):
     test_run = secrets.token_hex(8)
     accounts = []
     period_mode=os.getenv("KIDS_PHONE_PERIOD_REPORT","")
-    if period_mode not in ("","1","offline","weekly"):
-        raise ValueError("Choose 1, offline or weekly for period reporting")
+    if period_mode not in ("","1","offline","weekly","exception","exception-screen"):
+        raise ValueError("Choose 1, offline, weekly, exception or exception-screen for period reporting")
     period_report=bool(period_mode)
     if period_report and FIRST_PORT!=5586:
         raise ValueError("Period observations use emulator-5586")
@@ -251,7 +251,7 @@ async def run(db, server, ca, cold_apks=()):
             return
         if b"OK (1 test)" not in result:
             import re
-            lines = re.findall(rb"PairingTest.kt:[0-9]+",result)
+            lines = re.findall(rb"(?:PairingTest|ManagedPinTest).kt:[0-9]+",result)
             raise RuntimeError(f"Hosted Android step {op} failed {lines[:2]}")
 
     async def verify_installed(port,module,apk):
@@ -404,8 +404,11 @@ async def run(db, server, ca, cold_apks=()):
                     if current.second<=30:
                         break
                     await asyncio.sleep(61-current.second)
-                weekly=period_mode=="weekly"
+                exception=period_mode in ("exception","exception-screen")
+                weekly=exception or period_mode=="weekly"
                 if weekly:
+                    if exception:
+                        command("rules",child="Demo",changes=dict(requests=dict(schedule=dict(enabled=True,minutes=5))))
                     result=command("assign",child="Demo",rows={"everyday":{"required":reader}})
                     result=command("rules",child="Demo",changes=dict(breaks=[dict(days=list(range(1,8)),
                         start=(current+timedelta(minutes=1)).strftime("%H:%M"),
@@ -416,7 +419,8 @@ async def run(db, server, ca, cold_apks=()):
                         end=(current+timedelta(minutes=4)).strftime("%H:%M")))
                     school,=result["studio"]["periods"]
                     result=command("assign",child="Demo",rows={"everyday":{"required":reader},school:{"required":"0"}})
-                probe=asyncio.create_task(step(port,"periodReport",revision=result["revision"],weekly=weekly))
+                probe=asyncio.create_task(step(port,"periodReport",revision=result["revision"],weekly=weekly,exception=exception,
+                                                   requestScreen=period_mode=="exception-screen"))
                 baseline=False
                 restored=False
                 while not probe.done():
@@ -435,7 +439,22 @@ async def run(db, server, ca, cold_apks=()):
                                     if b"suspended=true" in await adb(port,"shell","dumpsys","package",pkg):
                                         await asyncio.to_thread(foreground,HOME,8)
                                         await adb(port,"shell","run-as","org.kidsphone.agent","touch","files/period-received")
+                                        if exception:
+                                            for _ in range(76):
+                                                requests=command("read")["scheduleRequests"]
+                                                if requests or probe.done():
+                                                    break
+                                                await asyncio.sleep(.25)
+                                            if probe.done():
+                                                await probe
+                                            (rid,request),=requests.items()
+                                            assert request["scope"]=="break:0" and request["device"]==device
+                                            assert request["minutes"]==5 and request["state"]=="pending"
+                                            command("scheduleDecision",request=rid,device=device,child="Demo",
+                                                    scope=request["scope"],until=request["until"],approve=True,minutes=1)
                                         await probe
+                                        if exception:
+                                            print("PASS one-minute hosted exception delivered without manual sync",period_mode)
                                         print("PASS hosted weekly break suspended required app and returned to locked Home")
                                         return
                                     await asyncio.sleep(.5)

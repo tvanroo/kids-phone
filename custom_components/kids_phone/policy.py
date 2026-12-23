@@ -62,6 +62,18 @@ def merge(base, patch):
         result[k] = merge(base[k],v) if isinstance(v,dict) and k not in ("apps","appMinutes") else deepcopy(v)
     return result
 
+def validate_portable_overrides(values):
+    require(type(values) is dict and values.keys() <= PORTABLE_OVERRIDES | {"requests"})
+    if "requests" in values:
+        requests=values["requests"]
+        require(type(requests) is dict and set(requests)=={"schedule"})
+        rule=requests["schedule"]
+        require(type(rule) is dict and rule and rule.keys() <= {"enabled","minutes","expires","cooldown"})
+        for key,value in rule.items():
+            require(type(value) is bool if key=="enabled" else
+                    type(value) is int and 1<=value<=(60 if key=="minutes" else 1440))
+
+
 def validate_breaks(breaks):
     """Each day uses half-open local clock intervals. Adjacent breaks may touch."""
     require(type(breaks) is list and len(breaks)<=14)

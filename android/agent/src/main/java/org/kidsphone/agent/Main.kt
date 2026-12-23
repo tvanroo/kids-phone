@@ -506,8 +506,32 @@ class Main:ComponentActivity(){
                                 if(state?.granted==true) {
                                     val seconds=(state.deadline-android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0)/1000
                                     Text("Schedule exception · $seconds seconds left")
-                                } else Button(enabled=!busy,onClick={task{askForSchedule()}}) {
-                                    Text(if(state==null)"Ask for a schedule exception" else "Check schedule request")
+                                } else if(state==null) {
+                                    Button(enabled=!busy,onClick={task{askForSchedule()}}) {
+                                        Text("Ask for a schedule exception")
+                                    }
+                                } else {
+                                    Text("Waiting for a parent. This screen checks automatically.")
+                                    if(foreground)LaunchedEffect(state.id,visibilityEpoch){
+                                        val epoch=visibilityEpoch
+                                        var delayMs=4000L
+                                        while(foreground && epoch==visibilityEpoch){
+                                            kotlinx.coroutines.delay(delayMs)
+                                            if(busy || !foreground || epoch!=visibilityEpoch || active())continue
+                                            val current=scheduleState()
+                                            if(current?.id!=state.id || current.granted)break
+                                            val before=status
+                                            // Only retry the original ID. Never start a new request
+                                            // when the pause ends or a policy change invalidates it.
+                                            val result=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                                                runCatching { sync(schedule=state.id) }.getOrNull()
+                                            }
+                                            if(!foreground || epoch!=visibilityEpoch || active())break
+                                            if(!busy && before==status && result!=null)status=result
+                                            delayMs=(delayMs*2).coerceAtMost(30000L)
+                                            version++
+                                        }
+                                    }
                                 }
                             }
                             val accessRequest=pendingRequest()

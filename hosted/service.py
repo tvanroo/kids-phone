@@ -7,7 +7,7 @@ import secrets
 import sqlite3
 from contextlib import closing
 
-from custom_components.kids_phone.policy import Household, initial, require, PRESETS
+from custom_components.kids_phone.policy import Household, initial, require, PRESETS, REVIEW_RIGHTS, validate_portable_overrides
 
 DAY = 86400
 ANNUAL = 1999
@@ -76,6 +76,7 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
         from custom_components.kids_phone.policy import reconcile_time_requests
         import time
         home["permissions"].pop("hosted:"+removed, None)
+        home["permissions"].pop("schedule:"+removed, None)
         reconcile_time_requests(home, int(time.time()))
     if removed and "parent:"+removed in home.get("cards", {}):
         family.save(home, "parent:"+removed, None)
@@ -134,6 +135,16 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                     require(empty_for_restore(state))
                     home,_ = open_settings(data["archive"],data["archivePhrase"])
                     state["home"] = home
+                elif op == "scheduleDecision":
+                    require(actor in parents and type(data["approve"]) is bool)
+                    current=phones.schedule_requests(home).get(data["request"])
+                    require(current and current["state"]=="pending" and
+                            all(data[k]==current[k] for k in ("device","scope","child","until","revision")))
+                    minutes=data["minutes"]
+                    require(type(minutes) is int and 1<=minutes<=current["minutes"])
+                    issuer="schedule:"+actor
+                    home["permissions"][issuer]=sorted(REVIEW_RIGHTS)
+                    action=engine.admin(issuer,"decision",dict(id=data["request"],approve=data["approve"],minutes=minutes))
                 elif op == "withdrawAccess":
                     require(actor in parents)
                     issuer = "hosted:" + actor
@@ -165,10 +176,15 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                     child = home["children"][data["child"]]
                     changes = data["changes"]
                     require(type(changes) is dict and changes and
-                            set(changes) <= {"breaks","apps","texting","weekdayStart","weekendStart","end",
+                            set(changes) <= {"requests","breaks","apps","texting","weekdayStart","weekendStart","end",
                                              "onlineMinutes","offlineMinutes"})
                     require(type(changes.get("apps",{})) is dict)
                     overrides = {**child["overrides"],**changes}
+                    if "requests" in changes:
+                        validate_portable_overrides({"requests":changes["requests"]})
+                        previous=child["overrides"].get("requests",{})
+                        overrides["requests"]={**previous,"schedule":{**previous.get("schedule",{}),
+                                                                     **changes["requests"]["schedule"]}}
                     for key in ("onlineMinutes","offlineMinutes"):
                         if key in changes:
                             if changes[key] is None:
@@ -220,11 +236,14 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
     for child, values in home["children"].items():
         profile = home["profiles"][values["profile"]]
         rules[child]["breaks"] = values["overrides"].get("breaks", profile.get("breaks", []))
+        schedule={**profile["requests"]["schedule"],**values["overrides"].get("requests",{}).get("schedule",{})}
+        rules[child]["scheduleRequest"]={k:schedule[k] for k in ("enabled","minutes","expires","cooldown")}
         rules[child]["parentDefaults"] = {key:profile[key] for key in ("onlineMinutes","offlineMinutes")}
     can_restore = empty_for_restore(state)
     pending = phones.unlocks(home) if actor in parents and plan and active(plan,now) else {}
     approvals = phones.unlocks(home, approved=True) if actor in parents and plan and active(plan,now) else {}
-    return dict(unlocks=pending,unlockApprovals=approvals,studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
+    exceptions=phones.schedule_requests(home) if actor in parents and plan and active(plan,now) else {}
+    return dict(scheduleRequests=exceptions,unlocks=pending,unlockApprovals=approvals,studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
                 controls=studio.CONTROLS,groups=studio.book(home)["groups"],canRestore=can_restore, familyCards=family.roster(home, parents), rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
                 suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
                 price=ANNUAL, profiles=PRESETS, events=events, revision=home["revision"],

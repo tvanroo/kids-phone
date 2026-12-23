@@ -83,7 +83,7 @@ async function refreshIfChanged(){
     }
     const pairings=s=>JSON.stringify(Object.entries(s.phones).map(([id,d])=>[id,d.child,d.confirmed]));
     const changed=pairings(next)!==pairings(state) ||
-      ["familyCards","revision","available","members","suggestions","unlocks","unlockApprovals","plan","linkStatus"]
+      ["familyCards","revision","available","members","suggestions","unlocks","unlockApprovals","scheduleRequests","plan","linkStatus"]
       .some(field=>JSON.stringify(next[field])!==JSON.stringify(state[field]));
     el("activity").textContent="";
     // Keep delivery feedback current even while the parent is typing.
@@ -242,7 +242,9 @@ async function send(op, fields={}) {
     render(state);
     return true;
   } catch {
-    el("error").textContent = op==="parentAccess" ?
+    el("error").textContent = op==="scheduleDecision" ?
+      "Decision unconfirmed. Refresh to check for an expired request, policy change or another parent’s reply." :
+      op==="parentAccess" ?
       "Approval wasn’t confirmed. Refresh to check the request, then verify your passphrase. Requests expire after two minutes." :
       ["register","join","login","recover"].includes(op) ?
       "Check your username, passphrase and any code. After five failed attempts, wait five minutes." : ["child","editChild","parentContact","contact"].includes(op) ? "Check for a duplicate name or number. Use a valid email and include the country code with the phone number." :
@@ -454,6 +456,8 @@ function phoneReport(card,s,device,d){
   if(d.confirmed){
     if(s.rules[d.child]?.breaks?.length && d.scheduleBreaks!==true)
       append(card,"p","Weekly breaks unconfirmed. Update both Kids Phone apps and sync before relying on breaks.").className="warning";
+    if(s.rules[d.child]?.scheduleRequest?.enabled && d.scheduleExceptions!==true)
+      append(card,"p","Schedule requests unconfirmed. Update both Kids Phone apps and sync.").className="warning";
     const dialer=d.settingsReceipt==="current"?d.dialerReady:null;
     const note=append(card,"p",dialer===false?
       "Check calling before handoff. Review the default Phone app, outgoing call restrictions and kiosk access.":
@@ -570,6 +574,7 @@ function familyControls(s,kids){
   const edit=s.available && s.role!=="viewer";
   const owner=edit && s.role==="owner";
   el("pending").replaceChildren();
+  if(edit) for(const [request,item] of Object.entries(s.scheduleRequests||{}))scheduleReview(s,request,item);
   if(edit) for(const [request,item] of Object.entries(s.unlocks||{}))accessRequest(request,item);
   if(edit) for(const [request,item] of Object.entries(s.unlockApprovals||{})){
     const row=append(el("pending"),"article","");
@@ -623,6 +628,7 @@ function familyControls(s,kids){
     }
     assignmentCard(card,s,child,edit);
     weeklyBreaks(card,s,child,edit);
+    if(edit && s.rules[child].scheduleRequest) scheduleOptions(card,s,child);
     if(edit)control(card,"Network protection",()=>editNetwork(child));
     if(edit)control(card,"Edit child",()=>editPerson("child:"+child));
     if(edit){
@@ -830,4 +836,64 @@ function weeklyBreaks(card,s,child,edit){
       el("activity").textContent=breaks.length?"Weekly app breaks saved for "+child+".":"Weekly app breaks turned off for "+child+".";
     }else error.textContent="Couldn’t save breaks. Refresh status and review this child’s settings.";
   };
+}
+
+function scheduleOptions(card,s,child){
+  const rule=s.rules[child].scheduleRequest;
+  const area=append(card,"details","");
+  append(area,"summary","Schedule requests · "+(rule.enabled?"Up to "+rule.minutes+" min":"Off"));
+  const form=append(area,"form","");
+  const enabled=checkBox(form,"Let "+child+" ask for a schedule exception",rule.enabled);
+  append(form,"p","A parent can lift one weekly break, early start or bedtime pause on one phone. Other restrictions stay in place.");
+  const limits=append(form,"div","");
+  const inputs={};
+  for(const [key,label,max] of [["minutes","Maximum approval",60],["expires","Time to respond",1440],["cooldown","Wait after decline",1440]]){
+    const input=append(append(limits,"label",label+" (minutes)"),"input","");
+    Object.assign(input,{type:"number",required:true,min:1,max,step:1,value:rule[key]});
+    inputs[key]=input;
+  }
+  enabled.onchange=()=>{
+    limits.hidden=!enabled.checked;
+    for(const input of Object.values(inputs))input.disabled=!enabled.checked;
+  };
+  enabled.onchange();
+  append(form,"button","Save request settings");
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const schedule={enabled:enabled.checked};
+    if(enabled.checked)for(const [key,input] of Object.entries(inputs))schedule[key]=input.valueAsNumber;
+    await send("rules",{child,revision:s.revision,changes:{requests:{schedule}}});
+  };
+}
+
+function scheduleReview(s,request,item){
+  const row=append(el("pending"),"article","");
+  const rules=s.rules[item.child];
+  let interval;
+  if(item.scope==="early")interval="Before opening";
+  else if(item.scope==="late")interval="Bedtime from "+rules.end;
+  else{
+    const rule=rules.breaks[Number(item.scope.split(":")[1])];
+    interval="Weekly break · "+rule.start+"–"+rule.end;
+  }
+  const phone=item.child+" · Phone "+item.device.slice(-6);
+  const until=new Date(item.until*1000).toLocaleTimeString();
+  append(row,"h2",phone);
+  append(row,"strong",interval+" (phone time)");
+  if(item.state==="approved"){
+    append(row,"p","Approved for "+item.minutes+" min, ending by "+until+". The phone must sync before the pause ends.");
+    return;
+  }
+  append(row,"p","Reply by "+until+". The timer starts on approval and stops when this pause ends. Other restrictions still apply.");
+  const minutes=append(append(row,"label","Minutes to allow (up to "+item.minutes+")"),"input","");
+  Object.assign(minutes,{type:"number",min:1,max:item.minutes,step:1,required:true,value:Math.min(15,item.minutes)});
+  const decide=(approve,duration)=>send("scheduleDecision",{request,child:item.child,device:item.device,
+    revision:item.revision,scope:item.scope,until:item.until,approve,minutes:duration});
+  control(row,"Approve exception",()=>{
+    if(!minutes.reportValidity())return;
+    const duration=minutes.valueAsNumber;
+    confirmAction("Allow "+duration+" min for "+item.child+"?",phone+" · "+interval+". Only this pause can be lifted. Parent mode stays locked.",
+      "Allow once",()=>decide(true,duration));
+  });
+  control(row,"Decline exception",()=>decide(false,item.minutes));
 }

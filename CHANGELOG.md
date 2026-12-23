@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+- Hosted parents can enable schedule requests for each child and approve or decline one pause on one phone. The updated Agent checks for a decision while the request screen is open. Family backups include schedule request settings and exclude pending requests and active exceptions.
+
 - Parents can set up to 14 weekly app breaks per child in the hosted console. Encrypted family transfers preserve breaks between Home Assistant and hosted management. The console warns when a phone has not confirmed support.
 
 - Managed Home warns children to tell a parent if the Agent loses Phone permission. The Phone button stays available. While Home is visible, the Agent automatically reports permission changes to the paired service.
