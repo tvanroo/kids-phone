@@ -219,9 +219,8 @@ form.panelCard{background:var(--surface);border:1px solid var(--border);border-r
 label{display:block;font-size:13px;font-weight:600;color:var(--ink);margin-bottom:14px}
 .fieldGroup{margin-bottom:14px}
 .fieldGroup>label{margin-bottom:6px}
-.fieldGrid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.fieldGrid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px;margin-bottom:14px}
 .fieldGrid2>label,.fieldGrid2>.fieldGroup{margin-bottom:0}
-.fieldGrid2{margin-bottom:14px}
 
 input,select{
   display:block;width:100%;
@@ -242,7 +241,7 @@ input:focus,select:focus{
   outline:none;border-color:var(--primary);
   box-shadow:0 0 0 3px rgba(0,69,65,.14);
 }
-/* Fix native <select> so it NEVER wraps onto 2 lines */
+/* Fix native <select> so it NEVER wraps onto 2 lines; hide enhanced native selects */
 select{
   appearance:none;-webkit-appearance:none;
   padding-right:34px;
@@ -253,6 +252,8 @@ select{
   background-size:16px 16px;
   cursor:pointer;
 }
+select.nativeSelectHidden{display:none !important}
+select::picker-icon{display:none !important}
 .fieldHint{
   display:block;
   margin:6px 0 14px;
@@ -314,11 +315,31 @@ body[aria-busy="true"] button:disabled{opacity:.55;cursor:progress}
 }
 .comboToggle:hover{background:var(--surface-low);color:var(--ink)}
 .comboMenu{
-  position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:40;
+  position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:60;
   background:var(--surface);border:1px solid var(--border);border-radius:10px;
   box-shadow:0 10px 28px rgba(20,29,28,.12);
   max-height:240px;overflow-y:auto;padding:4px;
+  font-weight:400;color:var(--ink);
 }
+.selectPicker{position:relative;width:100%}
+.selectTrigger{
+  height:40px;width:100%;margin-top:6px;padding:0 12px;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  background:var(--surface);color:var(--ink);
+  border:1px solid var(--border);border-radius:var(--radius-control);
+  font:400 14px/1.4 var(--font-ui);text-align:left;cursor:pointer;
+}
+.selectTrigger:hover{border-color:var(--outline);background:var(--surface)}
+.selectTrigger:focus-visible,.selectTrigger[aria-expanded="true"]{
+  outline:none;border-color:var(--primary);
+  box-shadow:0 0 0 3px rgba(0,69,65,.14);
+}
+.selectTrigger:disabled{opacity:.55;cursor:not-allowed;background:var(--surface-low)}
+.selectTriggerText{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.selectTriggerChevron{width:15px;height:15px;color:var(--ink-muted);flex:none;transition:transform .14s ease-out}
+.selectTrigger[aria-expanded="true"] .selectTriggerChevron{transform:rotate(180deg)}
+.selectSearchWrap{padding:6px;border-bottom:1px solid var(--border-subtle)}
+.selectSearchInput{margin:0;height:34px;font-size:13px;width:100%}
 .comboOption{
   display:flex;align-items:center;justify-content:space-between;gap:10px;
   width:100%;padding:8px 10px;border-radius:6px;cursor:pointer;
@@ -470,6 +491,16 @@ body[aria-busy="true"] button:disabled{opacity:.55;cursor:progress}
   color:var(--warning-ink);background:var(--warning-bg);
   padding:10px 12px;border-radius:var(--radius-control);font-size:13px;line-height:1.45;margin:6px 0;
 }
+.nextStepsBox{
+  background:#f3faf8;border:1px solid var(--primary-container);border-radius:var(--radius-control);
+  padding:12px 14px;font-size:13px;
+}
+.nextStepsBox strong{display:block;color:var(--primary);font-size:13.5px;margin-bottom:6px}
+.nextStepsBox ol{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;color:var(--ink)}
+.nextStepsReady{
+  background:var(--success-bg);border:1px solid #86efac;color:var(--success-ink);
+  border-radius:var(--radius-control);padding:10px 12px;font-size:13px;font-weight:600;
+}
 .childHealthPanel details,.childPolicyPanel details{
   padding:10px 12px;border-radius:var(--radius-control);background:var(--surface-low);border:1px solid var(--border-subtle);margin:4px 0;
 }
@@ -541,8 +572,14 @@ dialog h2{margin-bottom:14px}
 
 .siteFooter{font-size:12.5px;color:var(--ink-muted);margin-top:32px;padding-top:16px;border-top:1px solid var(--border-subtle)}
 
-/* Responsive breakpoints: tablet & mobile (<= 900px) */
-@media(max-width:960px){
+/* Responsive breakpoints: side-pane, tablet & mobile */
+@media(max-width:1180px){
+  .setupWorkspace{grid-template-columns:1fr}
+  .setupRail{flex-direction:row;flex-wrap:wrap;padding:8px}
+  .railTitle{width:100%;padding:2px 6px 4px}
+  .railItem{flex:1 1 160px;padding:8px}
+}
+@media(max-width:1120px){
   .childGrid{grid-template-columns:1fr}
   .childHealthPanel{border-right:0;border-bottom:1px solid var(--border-subtle)}
 }
@@ -561,10 +598,6 @@ dialog h2{margin-bottom:14px}
   }
   .sidebarFooter .fullBtn{width:auto}
   .workspaceMain{padding:18px 16px 36px}
-  .setupWorkspace{grid-template-columns:1fr}
-  .setupRail{flex-direction:row;flex-wrap:wrap;padding:8px}
-  .railTitle{width:100%;padding:2px 6px 4px}
-  .railItem{flex:1 1 160px;padding:8px}
   .inlineInviteForm{grid-template-columns:1fr}
 }
 @media(max-width:600px){

@@ -39,6 +39,9 @@
         <activity android:name=".KioskBase" android:directBootAware="true" android:process=":kiosk" android:taskAffinity="org.kidsphone.launcher.kiosk"
             android:permission="org.kidsphone.POLICY" android:exported="true" android:excludeFromRecents="true"
             android:lockTaskMode="if_whitelisted" android:launchMode="singleTask"/>
+        <activity android:name=".SmsRolePrompt" android:permission="org.kidsphone.POLICY"
+            android:exported="true" android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
         <activity android:name=".Home" android:directBootAware="true" android:exported="true" android:excludeFromRecents="true" android:launchMode="singleTask">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

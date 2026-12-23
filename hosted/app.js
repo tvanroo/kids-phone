@@ -390,6 +390,334 @@ for(const formId of ["child","contact","editContact","person"]){
   enhanceAddressInput(el(formId)?.elements?.address);
 }
 
+// Universal Direction 2 custom select picker (replaces native <select> visually)
+const openSelectClosers=new Set();
+function closeAllSelects(except){
+  for(const close of [...openSelectClosers]){
+    if(close!==except)close();
+  }
+}
+document.addEventListener("mousedown",e=>{
+  if(!e.target.closest?.(".selectPicker"))closeAllSelects();
+});
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape" && openSelectClosers.size){
+    const last=[...openSelectClosers].at(-1);
+    e.preventDefault();
+    e.stopPropagation();
+    last(true);
+  }
+},true);
+
+function extractSelectLabel(select){
+  const explicit=select.getAttribute("aria-label");
+  if(explicit && explicit.trim())return explicit.trim();
+  const labelEl=(select.id && document.querySelector('label[for="'+CSS.escape(select.id)+'"]'))
+    || select.closest("label");
+  if(!labelEl)return "";
+  const directText=[...labelEl.childNodes]
+    .filter(n=>n.nodeType===Node.TEXT_NODE)
+    .map(n=>n.textContent.trim())
+    .filter(Boolean)
+    .join(" ");
+  if(directText)return directText;
+  const clone=labelEl.cloneNode(true);
+  clone.querySelectorAll("select,.selectPicker,input,button,textarea,.fieldHint,small").forEach(n=>n.remove());
+  return clone.textContent.trim().replace(/\s+/g," ");
+}
+
+function enhanceSelect(select){
+  if(!select || select.dataset.selectEnhanced || select.closest(".selectPicker"))return;
+  select.dataset.selectEnhanced="1";
+  const labelText=extractSelectLabel(select);
+
+  const picker=document.createElement("div");
+  picker.className="combo selectPicker";
+
+  const trigger=document.createElement("button");
+  trigger.type="button";
+  trigger.className="selectTrigger";
+  trigger.setAttribute("aria-haspopup","listbox");
+  trigger.setAttribute("aria-expanded","false");
+  if(labelText)trigger.setAttribute("aria-label",labelText);
+
+  const triggerText=document.createElement("span");
+  triggerText.className="selectTriggerText";
+  const chevron=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  chevron.setAttribute("class","selectTriggerChevron");
+  chevron.setAttribute("viewBox","0 0 24 24");
+  chevron.setAttribute("fill","none");
+  chevron.setAttribute("stroke","currentColor");
+  chevron.setAttribute("stroke-width","2");
+  chevron.setAttribute("stroke-linecap","round");
+  chevron.setAttribute("stroke-linejoin","round");
+  chevron.setAttribute("aria-hidden","true");
+  const path=document.createElementNS("http://www.w3.org/2000/svg","path");
+  path.setAttribute("d","m6 9 6 6 6-6");
+  chevron.append(path);
+  trigger.append(triggerText,chevron);
+
+  const menu=document.createElement("div");
+  menu.id="selmenu_"+Math.random().toString(36).slice(2,9);
+  menu.className="comboMenu";
+  menu.setAttribute("role","listbox");
+  if(labelText)menu.setAttribute("aria-label",labelText+" options");
+  menu.hidden=true;
+  trigger.setAttribute("aria-controls",menu.id);
+
+  const listWrap=document.createElement("div");
+  let searchWrap=null, searchInput=null;
+  let activeIndex=-1;
+  let visibleOptions=[];
+
+  const parent=select.parentNode;
+  if(!parent)return;
+  parent.insertBefore(picker,select);
+  select.classList.add("nativeSelectHidden");
+  select.tabIndex=-1;
+  select.setAttribute("aria-hidden","true");
+  picker.append(select,trigger,menu);
+
+  const valueProto=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value");
+  const indexProto=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"selectedIndex");
+
+  function syncTrigger(){
+    const idx=indexProto.get.call(select);
+    const chosen=idx>=0?select.options[idx]:select.options[0];
+    triggerText.textContent=chosen?chosen.text:"";
+    trigger.disabled=select.disabled;
+    if(select.disabled && !menu.hidden)closeMenu(false);
+  }
+
+  function guardLabelEvent(node,allowFocus){
+    node.addEventListener("mousedown",e=>{
+      e.preventDefault();
+      e.stopPropagation();
+      if(allowFocus)node.focus();
+    });
+    node.addEventListener("click",e=>{
+      e.preventDefault();
+      e.stopPropagation();
+    });
+  }
+  guardLabelEvent(menu,false);
+
+  function ensureSearch(){
+    if(searchWrap)return;
+    searchWrap=document.createElement("div");
+    searchWrap.className="selectSearchWrap";
+    searchInput=document.createElement("input");
+    searchInput.type="text";
+    searchInput.className="selectSearchInput";
+    searchInput.placeholder="Filter options...";
+    searchInput.autocomplete="off";
+    searchInput.setAttribute("aria-label","Filter options");
+    guardLabelEvent(searchWrap,false);
+    guardLabelEvent(searchInput,true);
+    searchInput.addEventListener("input",()=>{
+      activeIndex=0;
+      renderOptions();
+    });
+    searchInput.addEventListener("keydown",e=>{
+      if(e.key==="ArrowDown"){
+        e.preventDefault();
+        moveActive(1);
+      }else if(e.key==="ArrowUp"){
+        e.preventDefault();
+        moveActive(-1);
+      }else if(e.key==="Enter"){
+        e.preventDefault();
+        if(visibleOptions[activeIndex])chooseOption(visibleOptions[activeIndex]);
+      }else if(e.key==="Escape"){
+        e.preventDefault();
+        e.stopPropagation();
+        closeMenu(true);
+      }
+    });
+    searchWrap.append(searchInput);
+  }
+
+  function updateActiveClass(){
+    const rows=[...listWrap.children];
+    rows.forEach((row,i)=>{
+      row.classList.toggle("isActive",i===activeIndex);
+      if(i===activeIndex)row.scrollIntoView({block:"nearest"});
+    });
+  }
+
+  function moveActive(delta){
+    if(!visibleOptions.length)return;
+    let next=activeIndex;
+    for(let step=0;step<visibleOptions.length;step++){
+      next=(next+delta+visibleOptions.length)%visibleOptions.length;
+      if(!visibleOptions[next].disabled){
+        activeIndex=next;
+        updateActiveClass();
+        return;
+      }
+    }
+  }
+
+  function chooseOption(opt){
+    if(!opt || opt.disabled)return;
+    const prev=valueProto.get.call(select);
+    valueProto.set.call(select,opt.value);
+    syncTrigger();
+    closeMenu(true);
+    if(select.closest("#dashboard") && !select.closest("#unlock"))dirty=true;
+    if(prev!==opt.value || select.onchange)select.dispatchEvent(new Event("change",{bubbles:true}));
+  }
+
+  function renderOptions(){
+    const all=[...select.options];
+    const showSearch=all.length>=7;
+    if(showSearch){
+      ensureSearch();
+      if(!menu.contains(searchWrap))menu.prepend(searchWrap);
+    }else if(searchWrap && menu.contains(searchWrap)){
+      searchWrap.remove();
+    }
+    const q=showSearch && searchInput ? searchInput.value.trim().toLowerCase() : "";
+    visibleOptions=all.filter(o=>!q || o.text.toLowerCase().includes(q) || o.value.toLowerCase().includes(q));
+    listWrap.replaceChildren();
+    if(!visibleOptions.length){
+      const empty=document.createElement("div");
+      empty.className="comboEmpty";
+      empty.textContent="No matching options";
+      listWrap.append(empty);
+      activeIndex=-1;
+    }else{
+      const currentVal=valueProto.get.call(select);
+      if(activeIndex<0 || activeIndex>=visibleOptions.length){
+        const selIdx=visibleOptions.findIndex(o=>o.value===currentVal);
+        activeIndex=selIdx>=0?selIdx:0;
+      }
+      visibleOptions.forEach((opt,idx)=>{
+        const row=document.createElement("div");
+        const isSelected=opt.value===currentVal;
+        row.className="comboOption"+(isSelected?" isSelected":"")+(idx===activeIndex?" isActive":"");
+        row.setAttribute("role","option");
+        row.setAttribute("aria-selected",String(isSelected));
+        if(opt.disabled)row.setAttribute("aria-disabled","true");
+        const main=document.createElement("span");
+        main.className="comboOptionMain";
+        main.textContent=opt.text;
+        row.append(main);
+        if(isSelected){
+          const ck=document.createElement("span");
+          ck.className="comboCheck";
+          ck.textContent="✓";
+          row.append(ck);
+        }
+        row.addEventListener("mousedown",e=>{
+          e.preventDefault();
+          e.stopPropagation();
+          chooseOption(opt);
+        });
+        row.addEventListener("click",e=>{
+          e.preventDefault();
+          e.stopPropagation();
+        });
+        listWrap.append(row);
+      });
+    }
+    if(!menu.contains(listWrap))menu.append(listWrap);
+  }
+
+  function closeMenu(returnFocus=false){
+    if(menu.hidden)return;
+    menu.hidden=true;
+    trigger.setAttribute("aria-expanded","false");
+    openSelectClosers.delete(closeMenu);
+    if(searchInput)searchInput.value="";
+    activeIndex=-1;
+    if(returnFocus && document.body.contains(trigger))trigger.focus();
+  }
+
+  function openMenu(){
+    if(trigger.disabled)return;
+    closeAllSelects(closeMenu);
+    activeIndex=-1;
+    renderOptions();
+    menu.hidden=false;
+    trigger.setAttribute("aria-expanded","true");
+    openSelectClosers.add(closeMenu);
+    if(searchWrap && menu.contains(searchWrap) && searchInput){
+      queueMicrotask(()=>searchInput.focus());
+    }else{
+      updateActiveClass();
+    }
+  }
+
+  trigger.addEventListener("click",e=>{
+    e.preventDefault();
+    e.stopPropagation();
+    if(menu.hidden)openMenu();
+    else closeMenu(false);
+  });
+  trigger.addEventListener("keydown",e=>{
+    if(e.key==="ArrowDown"){
+      e.preventDefault();
+      if(menu.hidden)openMenu();
+      else moveActive(1);
+    }else if(e.key==="ArrowUp"){
+      e.preventDefault();
+      if(menu.hidden)openMenu();
+      else moveActive(-1);
+    }else if(e.key==="Enter" || e.key===" "){
+      e.preventDefault();
+      if(menu.hidden)openMenu();
+      else if(visibleOptions[activeIndex])chooseOption(visibleOptions[activeIndex]);
+    }else if(e.key==="Escape" && !menu.hidden){
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenu(true);
+    }
+  });
+
+  Object.defineProperty(select,"value",{
+    configurable:true,
+    get(){return valueProto.get.call(this);},
+    set(v){
+      valueProto.set.call(this,v);
+      syncTrigger();
+      if(!menu.hidden)renderOptions();
+    }
+  });
+  Object.defineProperty(select,"selectedIndex",{
+    configurable:true,
+    get(){return indexProto.get.call(this);},
+    set(v){
+      indexProto.set.call(this,v);
+      syncTrigger();
+      if(!menu.hidden)renderOptions();
+    }
+  });
+  select.addEventListener("change",syncTrigger);
+
+  const selectObserver=new MutationObserver(()=>{
+    syncTrigger();
+    if(!menu.hidden)renderOptions();
+  });
+  selectObserver.observe(select,{childList:true,attributes:true,subtree:true,characterData:true});
+  syncTrigger();
+}
+
+function enhanceAllSelects(root=document){
+  root.querySelectorAll?.("select").forEach(enhanceSelect);
+}
+const selectTreeObserver=new MutationObserver(mutations=>{
+  for(const m of mutations){
+    for(const node of m.addedNodes){
+      if(node.nodeType!==Node.ELEMENT_NODE)continue;
+      if(node.closest?.(".selectPicker"))continue;
+      if(node.tagName==="SELECT")enhanceSelect(node);
+      else node.querySelectorAll?.("select").forEach(enhanceSelect);
+    }
+  }
+});
+selectTreeObserver.observe(document.body,{childList:true,subtree:true});
+
 let activePair=null, pairTimerId=null;
 function clearPairTimer(){if(pairTimerId){clearInterval(pairTimerId);pairTimerId=null;}}
 let homeCountry;
@@ -878,6 +1206,7 @@ el("import").onclick=async()=>{
     tab("family");
   }
 };
+enhanceAllSelects();
 tab("family");
 send("read");
 
@@ -1023,7 +1352,12 @@ function phoneReport(card,s,device,d){
   head.className="panelSubhead";
   const statusPill=append(head,"span",device.slice(-6)+" · "+d.status);
   const kioskGood=typeof d.status==="string" && d.status.toLowerCase().includes("locked kiosk");
-  statusPill.className="pill mono "+(kioskGood?"ok":d.confirmed?"warn":"mutedPill");
+  const inParentMode=d.status==="Parent mode";
+  statusPill.className="pill mono "+(kioskGood?"ok":inParentMode?"warn":d.confirmed?"warn":"mutedPill");
+
+  const diag=document.createElement("details");
+  diag.dataset.report="diagnostics";
+  append(diag,"summary","Detailed device checks");
 
   if(d.confirmed){
     const healthGrid=append(card,"div","");
@@ -1037,12 +1371,33 @@ function phoneReport(card,s,device,d){
     addHealthBadge(healthGrid,"SMS filtering",smsOk?"ok":smsBad?"warn":"muted");
     addHealthBadge(healthGrid,"Network protection",d.network==="matched"?"ok":(d.network==="setup"||d.network==="review")?"warn":"muted");
 
+    if(d.settingsReceipt==="current"){
+      const steps=[];
+      if(d.phoneStateAccess===false || d.network==="setup" || (!kioskGood && !inParentMode))
+        steps.push("In Kids Phone Agent on the phone, tap Enable full phone protection.");
+      if(d.smsAccess?.sms===false)
+        steps.push("In Kids Phone Agent on the phone, tap Set Kids Phone as default SMS app and confirm Android’s prompt.");
+      else if(d.smsAccess?.sms===true && d.agentTexting==="approved" && d.smsAccess?.smsLine===false)
+        steps.push("Choose a default SIM for texts in Android Settings while in Parent mode, then tap Sync now.");
+      if(inParentMode)
+        steps.push("When finished on the phone, tap Return to kids mode to lock the home screen for your child.");
+      if(steps.length){
+        const box=append(card,"div","");
+        box.className="nextStepsBox";
+        append(box,"strong","Next steps on the phone");
+        const list=append(box,"ol","");
+        for(const step of steps)append(list,"li",step);
+      }else if(kioskGood && callsOk && (smsOk || s.rules[d.child]?.texting==="off") && d.network==="matched"){
+        append(card,"div","✓ Phone is locked and fully protected.").className="nextStepsReady";
+      }
+    }
+
     if(s.rules[d.child]?.breaks?.length && d.scheduleBreaks!==true)
-      append(card,"p","Weekly breaks unconfirmed. Update both Kids Phone apps and sync before relying on breaks.").className="warning";
+      append(diag,"p","Weekly breaks unconfirmed. Update both Kids Phone apps and sync before relying on breaks.").className="warning";
     if(s.rules[d.child]?.scheduleRequest?.enabled && d.scheduleExceptions!==true)
-      append(card,"p","Schedule requests unconfirmed. Update both Kids Phone apps and sync.").className="warning";
+      append(diag,"p","Schedule requests unconfirmed. Update both Kids Phone apps and sync.").className="warning";
     const dialer=d.settingsReceipt==="current"?d.dialerReady:null;
-    const note=append(card,"p",dialer===false?
+    const note=append(diag,"p",dialer===false?
       "Check calling before handoff. Review the default Phone app, outgoing call restrictions and kiosk access.":
       dialer===true?"Dialer checks passed. Verify calls on the phone.":
       "Dialer access unconfirmed. Update the Agent and sync.");
@@ -1051,26 +1406,30 @@ function phoneReport(card,s,device,d){
   if(Object.hasOwn(d,"phoneStateAccess")){
     const access=d.settingsReceipt==="current"?d.phoneStateAccess:null;
     if(access===false)
-      append(card,"p","Incoming calls may be hidden in kiosk mode. In parent mode, allow Phone access for the Agent and test a call.").className="warning";
-    else append(card,"small",access===true?"Agent Phone permission granted. Test incoming calls before handoff.":"Incoming call permission unconfirmed. Update the Agent and sync.");
+      append(diag,"p","Incoming calls may be hidden in kiosk mode. In parent mode, allow Phone access for the Agent and test a call.").className="warning";
+    else append(diag,"small",access===true?"Agent Phone permission granted. Test incoming calls before handoff.":"Incoming call permission unconfirmed. Update the Agent and sync.");
   }
   if(d.timerAccess===false){
-    const warning=append(card,"p","Alarms & reminders are off. Temporary apps and schedule exceptions need this permission. Automatic return to kids mode may be late. In parent mode, enable Alarms & reminders for Kids Phone Agent, then sync.");
+    const warning=append(diag,"p","Alarms & reminders are off. Temporary apps and schedule exceptions need this permission. Automatic return to kids mode may be late. In parent mode, enable Alarms & reminders for Kids Phone Agent, then sync.");
     warning.className="warning";
   }else if(d.timerAccess===null){
-    append(card,"p","Timer access unconfirmed. Sync the Agent to check Alarms & reminders.").className="mutedSmall";
+    append(diag,"p","Timer access unconfirmed. Sync the Agent to check Alarms & reminders.").className="mutedSmall";
   }
   if(d.network){
-    const notice=append(card,"p",networkReport[d.network]);
+    const notice=append(diag,"p",networkReport[d.network]);
     notice.className=(d.network==="review" || d.network==="setup")?"warning":"mutedSmall";
   }
   if(d.smsAccess){
     const access=d.smsAccess;
     const modes={approved:"Send and receive",receive:"Receive only",off:"Off"};
     const mode=Object.hasOwn(modes,d.agentTexting)?d.agentTexting:null;
-    if(mode)append(card,"p","Agent reported · "+modes[mode]).className="mutedSmall";
+    if(mode)append(diag,"p","Agent reported · "+modes[mode]).className="mutedSmall";
     else if(d.settingsReceipt==="current" && d.status!=="Parent mode")
-      append(card,"p","Texting mode unconfirmed. Update both apps and sync.").className="mutedSmall";
+      append(diag,"p","Texting mode unconfirmed. Update both apps and sync.").className="mutedSmall";
+    if(diag.children.length>1){
+      if(diag.querySelector(".warning"))diag.open=true;
+      card.append(diag);
+    }
     const detail=append(card,"details","");
     detail.dataset.report="sms";
     const smsState=access.sms===false?"Kids Phone isn’t the default":
@@ -1096,6 +1455,9 @@ function phoneReport(card,s,device,d){
     append(detail,"p",access.sms===false?
       "Kids Phone cannot filter alerts from another messaging app.":
       "These are Android permissions. Contacts and Messages policies control who can text and how. Carrier delivery is unverified.");
+  }else if(diag.children.length>1){
+    if(diag.querySelector(".warning"))diag.open=true;
+    card.append(diag);
   }
   if(d.studioStatus){
     const report=append(card,"details","");

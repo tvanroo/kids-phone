@@ -189,10 +189,12 @@
               </div>
               <p class="muted">Invite one or more co-parents or caregivers. Each person gets a private one-use invitation code.</p>
               <div id="setupMembers" class="memberList"></div>
-              <form id="setupInvite" class="inlineInviteForm">
-                <label>Parent or guardian username<input name="name" required maxlength="40" minlength="3" placeholder="co-parent"></label>
-                <label>Access level<select name="role"><option value="parent">Manage children, contacts and parent mode</option><option value="viewer">View family and contacts</option></select></label>
-                <div class="inviteBtnWrap"><button type="submit">Invite parent or guardian</button></div>
+              <form id="setupInvite" class="stepForm">
+                <div class="fieldGrid2">
+                  <label>Parent or guardian username<input name="name" required maxlength="40" minlength="3" placeholder="co-parent"></label>
+                  <label>Access level<select name="role"><option value="parent">Manage children, contacts and parent mode</option><option value="viewer">View family and contacts</option></select></label>
+                </div>
+                <div class="formFooter"><button type="submit">Invite parent or guardian</button></div>
               </form>
             </article>
           </div>

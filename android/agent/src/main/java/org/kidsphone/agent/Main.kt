@@ -29,16 +29,75 @@ internal fun pairingCode(status:String):String? =
     Regex("Confirm ([0-9a-f]{8})")
         .matchEntire(status)?.groupValues?.get(1)
 
+internal fun Context.launcherSupportsSms(): Boolean =
+    runCatching {
+        packageManager.queryBroadcastReceivers(
+            Intent("android.provider.Telephony.SMS_DELIVER").setPackage("org.kidsphone.launcher"), 0
+        ).isNotEmpty()
+    }.getOrDefault(false)
+
+internal fun Context.launcherHoldsSmsRole(): Boolean {
+    val report = org.json.JSONObject()
+    reportSmsAccess(report)
+    return report.optBoolean("sms", false)
+}
+
+internal fun Context.grantLauncherSmsPermissions() {
+    if (!owner() || !launcherSupportsSms()) return
+    val dpm = getSystemService(android.app.admin.DevicePolicyManager::class.java)
+    val admin = ComponentName(this, Admin::class.java)
+    val perms = listOf(
+        android.Manifest.permission.READ_SMS,
+        android.Manifest.permission.RECEIVE_SMS,
+        android.Manifest.permission.SEND_SMS
+    )
+    for (perm in perms) {
+        runCatching {
+            dpm.setPermissionGrantState(
+                admin, "org.kidsphone.launcher", perm,
+                android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
+            )
+        }
+    }
+}
+
+internal fun Context.requiredPermissionsReady(): Boolean {
+    if (!phoneStateAccess()) return false
+    val pm = packageManager
+    val launcher = "org.kidsphone.launcher"
+    val base = listOf(
+        android.Manifest.permission.READ_CONTACTS,
+        android.Manifest.permission.READ_CALENDAR,
+        android.Manifest.permission.WRITE_CALENDAR
+    )
+    val all = if (launcherSupportsSms()) {
+        base + listOf(
+            android.Manifest.permission.READ_SMS,
+            android.Manifest.permission.RECEIVE_SMS,
+            android.Manifest.permission.SEND_SMS
+        )
+    } else base
+    return all.all {
+        pm.checkPermission(it, launcher) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+}
+
 internal fun Context.enableFullProtection():String = synchronized(transportLock) {
     check(owner() && active() && prefs().contains("policy"))
     val dpm=getSystemService(android.app.admin.DevicePolicyManager::class.java)
     val admin=ComponentName(this,Admin::class.java)
     val steps=mutableListOf<String>()
-    val perms=listOf(
+    val perms=mutableListOf(
         packageName to android.Manifest.permission.READ_PHONE_STATE,
         "org.kidsphone.launcher" to android.Manifest.permission.READ_CONTACTS,
-        "org.kidsphone.launcher" to android.Manifest.permission.READ_CALENDAR
+        "org.kidsphone.launcher" to android.Manifest.permission.READ_CALENDAR,
+        "org.kidsphone.launcher" to android.Manifest.permission.WRITE_CALENDAR
     )
+    if(launcherSupportsSms()){
+        perms.add("org.kidsphone.launcher" to android.Manifest.permission.READ_SMS)
+        perms.add("org.kidsphone.launcher" to android.Manifest.permission.RECEIVE_SMS)
+        perms.add("org.kidsphone.launcher" to android.Manifest.permission.SEND_SMS)
+    }
     var granted=0
     for((pkg,perm) in perms){
         val ok=runCatching {
@@ -441,6 +500,9 @@ class Main:ComponentActivity(){
             val phonePermission=rememberLauncherForActivityResult(
                 androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
             ){ version++ }
+            val smsRoleLauncher=rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+            ){ task { sync() } }
             var pairingSession by rememberSaveable { mutableLongStateOf(-1L) }
             val scanner=rememberLauncherForActivityResult(ScanContract()){ result ->
                 val start=pairingSession
@@ -551,6 +613,26 @@ class Main:ComponentActivity(){
                     val savedPassword=pref.getBoolean("recoveryPassword",false)
                     val kind=if(savedPassword)"password" else "PIN"
                     val kioskActive=pref.getBoolean("managedKiosk",false)
+                    var smsSupported by remember { mutableStateOf(false) }
+                    var smsReady by remember { mutableStateOf(false) }
+                    var permsReady by remember { mutableStateOf(false) }
+                    var dnsReady by remember { mutableStateOf(false) }
+                    LaunchedEffect(version,foreground,paired,parent){
+                        if(owner() && parent && paired){
+                            val (sSupp,sReady,pReady,dReady)=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                                val supported=launcherSupportsSms()
+                                val holds=if(supported) launcherHoldsSmsRole() else true
+                                val perms=requiredPermissionsReady()
+                                val dns=policy().optString("dns").isEmpty() ||
+                                    (pref.contains("networkChange") && runCatching { NetworkPolicy(this@Main).setupIntact() }.getOrDefault(false))
+                                arrayOf(supported,holds,perms,dns)
+                            }
+                            smsSupported=sSupp
+                            smsReady=sReady
+                            permsReady=pReady
+                            dnsReady=dReady
+                        }
+                    }
                     Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
                         Text("KIDS PHONE",style=MaterialTheme.typography.labelSmall,
                             color=MaterialTheme.colorScheme.primary,letterSpacing=1.5.sp,fontWeight=FontWeight.Bold)
@@ -634,20 +716,95 @@ class Main:ComponentActivity(){
                     KioskSupervisor(this@Main).warning()?.let { NoticeBanner(it,warning=true) }
                     if(!parent && kioskActive && !phoneStateAccess())
                         NoticeBanner("Incoming calls may be hidden. Have a parent restore Phone access for the Agent.",warning=true)
-                    if(owner() && parent && paired && !kioskActive){
+                    if(owner() && parent && paired){
                         AgentCard(accent=true){
-                            Text("Enable full phone protection",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-                            Text("One tap turns on and verifies everything needed for kiosk lockdown:",
-                                style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                            Column(verticalArrangement=Arrangement.spacedBy(7.dp)) {
-                                ChecklistRow("Phone, Contacts & Calendar permissions", done=phoneStateAccess(), active=!phoneStateAccess())
-                                ChecklistRow("Private DNS & VPN lockdown", done=pref.contains("networkChange"), active=!pref.contains("networkChange"))
-                                ChecklistRow("Kids Phone locked Home launcher", done=kioskActive, active=!kioskActive)
-                                ChecklistRow("App install, account & settings guards", done=kioskActive, active=!kioskActive)
+                            val needsCore=!kioskActive || !permsReady || !dnsReady
+                            val needsSmsRole=!needsCore && smsSupported && !smsReady
+                            val heading=when {
+                                needsCore -> "Set up phone protection"
+                                needsSmsRole -> "One step left: Set default SMS app"
+                                else -> "Phone protection ready"
                             }
-                            Button(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
-                                task { enableFullProtection() }
-                            }){Text("Enable full phone protection",fontWeight=FontWeight.SemiBold)}
+                            Text(heading,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                            if(needsCore){
+                                Text("One tap turns on permissions, network filtering, and the locked Kids Phone home screen.",
+                                    style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else if(needsSmsRole){
+                                Text("Android requires your confirmation to switch text messaging to Kids Phone so unapproved texts are filtered.",
+                                    style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Column(verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                                ChecklistRow(
+                                    if(smsSupported) "Call, Contact, Calendar & SMS permissions" else "Call, Contact & Calendar permissions",
+                                    done=permsReady, active=!permsReady
+                                )
+                                ChecklistRow("Network filtering (Private DNS)", done=dnsReady, active=!dnsReady)
+                                ChecklistRow("Locked Kids Phone home screen", done=kioskActive, active=!kioskActive)
+                                if(smsSupported) ChecklistRow("Default SMS app for text filtering", done=smsReady, active=!smsReady)
+                            }
+                            when {
+                                needsCore -> {
+                                    Button(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
+                                        if(busy)return@Button
+                                        invalidatePin()
+                                        busy=true
+                                        val epoch=visibilityEpoch
+                                        val sStart=prefs().getLong("start",0)
+                                        if(status.startsWith("Confirm "))status="Checking…"
+                                        io.execute {
+                                            val result=runCatching { enableFullProtection() }.getOrDefault("Check setup or input and retry")
+                                            val supported=runCatching { launcherSupportsSms() }.getOrDefault(false)
+                                            val holds=if(supported) runCatching { launcherHoldsSmsRole() }.getOrDefault(false) else true
+                                            val perms=runCatching { requiredPermissionsReady() }.getOrDefault(false)
+                                            val dns=runCatching {
+                                                policy().optString("dns").isEmpty() ||
+                                                    (pref.contains("networkChange") && NetworkPolicy(this@Main).setupIntact())
+                                            }.getOrDefault(false)
+                                            runOnUiThread {
+                                                confirmationStart=sStart
+                                                status=if(result.startsWith("Confirm ") && (epoch!=visibilityEpoch || !confirmationVisible()))
+                                                    "Previous code hidden." else result
+                                                smsSupported=supported
+                                                smsReady=holds
+                                                permsReady=perms
+                                                dnsReady=dns
+                                                busy=false
+                                                version++
+                                                if(supported && !holds && active()){
+                                                    runCatching {
+                                                        smsRoleLauncher.launch(
+                                                            Intent().setComponent(ComponentName("org.kidsphone.launcher","org.kidsphone.launcher.SmsRolePrompt"))
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }){Text("Enable full phone protection",fontWeight=FontWeight.SemiBold)}
+                                }
+                                needsSmsRole -> {
+                                    Button(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
+                                        if(busy)return@Button
+                                        busy=true
+                                        io.execute {
+                                            runCatching { grantLauncherSmsPermissions() }
+                                            runOnUiThread {
+                                                busy=false
+                                                version++
+                                                if(active()){
+                                                    runCatching {
+                                                        smsRoleLauncher.launch(
+                                                            Intent().setComponent(ComponentName("org.kidsphone.launcher","org.kidsphone.launcher.SmsRolePrompt"))
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }){Text("Set Kids Phone as default SMS app",fontWeight=FontWeight.SemiBold)}
+                                }
+                                else -> {
+                                    NoticeBanner("All protections are active and synced. Tap Return to kids mode below to lock the phone for your child.")
+                                }
+                            }
                         }
                     }
                     if(!active()){
@@ -705,9 +862,28 @@ class Main:ComponentActivity(){
                                     scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))
                                 }){Text("Scan pairing QR",fontWeight=FontWeight.SemiBold)}
                             }
-                            if(paired)ParentWorkspace(this@Main,busy)
-                            Button(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(46.dp),onClick={ session(0);version++;status="Session ended" }) { Text("Return to kids mode",fontWeight=FontWeight.SemiBold) }
-                            if(paired)OutlinedButton(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(44.dp),onClick={packageManager.getLaunchIntentForPackage("org.kidsphone.launcher")?.let{startActivity(it)}}){Text("Open launcher")}
+                            if(paired){
+                                Text("Lock phone for child",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                                Text("Ends Parent Mode, opens the locked Kids Phone home screen, and updates your web console.",
+                                    style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Button(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
+                                    session(0)
+                                    version++
+                                    status="Locked in kids mode"
+                                    KioskSupervisor(this@Main).reconcile()
+                                    if(pref.getBoolean("managedKiosk",false)){
+                                        packageManager.getLaunchIntentForPackage("org.kidsphone.launcher")
+                                            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            ?.let { runCatching { startActivity(it) } }
+                                    }
+                                    io.execute {
+                                        SystemClock.sleep(800)
+                                        runCatching { sync() }
+                                    }
+                                }) { Text("Return to kids mode",fontWeight=FontWeight.SemiBold) }
+                            } else {
+                                Button(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(46.dp),onClick={ session(0);version++;status="Session ended" }) { Text("Return to kids mode",fontWeight=FontWeight.SemiBold) }
+                            }
                             val lastSync=pref.getLong("lastPolicySyncAt",0)
                             if(paired && lastSync>0){
                                 val date=java.text.DateFormat.getDateTimeInstance(
@@ -730,44 +906,6 @@ class Main:ComponentActivity(){
                                     OutlinedButton(enabled=!busy,shape=ActionShape,onClick={task{renewConfirmation()}}){Text("Get replacement code")}
                                     OutlinedButton(enabled=!busy,shape=ActionShape,onClick={task{restartPairing()}}){Text("Restart pairing")}
                                 }
-                            }
-                        }
-                        if(active() && pref.contains("studio")){
-                            val report=studioReport()?.optJSONObject("apps")
-                            val pendingApps=report?.keys()?.asSequence()?.filter { report.optString(it) in setOf("requested","missing") }?.toList().orEmpty()
-                            if(pendingApps.isNotEmpty()){
-                                AgentCard{
-                                    Text("Apps awaiting installation",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
-                                    for(pkg in pendingApps){
-                                        OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth(),onClick={
-                                            if(active() && studioReport()?.optJSONObject("apps")?.optString(pkg) in setOf("requested","missing")){
-                                                runCatching {
-                                                    startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                                                        android.net.Uri.parse("market://details?id="+android.net.Uri.encode(pkg)))
-                                                        .setPackage("com.android.vending"))
-                                                }.onFailure { status="Google Play unavailable. Check the app in parent setup." }
-                                            }
-                                        }){Text("Open in Google Play · "+pkg)}
-                                    }
-                                }
-                            }
-                        }
-                        if(active() && pref.contains("policy")){
-                            ExpandableCard(
-                                title="Repair or switch household",
-                                subtitle="Scan a repair QR, switch families, or get a restore code"
-                            ){
-                                Text("Scan a repair QR to restore connectivity, or a new pairing QR to switch households (asks for confirmation first).",
-                                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth(),onClick={
-                                    if(active()){
-                                        repairSession=pref.getLong("start",0)
-                                        repairScanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))
-                                    }
-                                }){Text("Scan repair or pairing QR")}
-                                Text("After restoring a backup, use this code only in the owner’s recovery panel.",
-                                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth(),onClick={task{requestRestoreCode()}}){Text("Get restore code")}
                             }
                         }
                         if(!active() && pref.contains("policy")){
@@ -862,99 +1000,161 @@ class Main:ComponentActivity(){
                         }
                     }
                     if(active() && pref.contains("policy")) {
-                        ExpandableCard(
-                            title="Apps & accounts",
-                            subtitle="Google accounts, installed apps, and platform updates"
-                        ){
-                            GoogleAccounts(this@Main,busy) { foreground }
-                            ParentApps(this@Main,busy,version)
-                            PlatformUpdate(this@Main,busy,version) { grant,start,agent,launcher->
-                                task {
-                                    runCatching {
-                                        check(active() && platformApproval()==grant && pref.getLong("start",-1)==start)
-                                        require(agent.scheme=="content" && launcher.scheme=="content" && agent!=launcher)
-                                        requireNotNull(contentResolver.openInputStream(agent)).use { a->
-                                            requireNotNull(contentResolver.openInputStream(launcher)).use { l->
-                                                installPlatform(a,l,grant,start)
-                                            }
+                        var advancedExpanded by rememberSaveable { mutableStateOf(false) }
+                        AgentCard{
+                            OutlinedButton(
+                                shape=ActionShape,
+                                modifier=Modifier.fillMaxWidth().height(44.dp),
+                                onClick={ advancedExpanded=!advancedExpanded }
+                            ){ Text("Advanced parent tools") }
+                            Text(
+                                "Preview launcher, workspace apps, accounts, diagnostics, and household repair",
+                                style=MaterialTheme.typography.bodySmall,
+                                color=MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if(advancedExpanded){
+                                HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.6f))
+                                Text("Preview home screen unlocked",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
+                                Text("Open Kids Phone without locking Parent Mode",
+                                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(
+                                    shape=ActionShape,
+                                    modifier=Modifier.fillMaxWidth().height(44.dp),
+                                    onClick={ packageManager.getLaunchIntentForPackage("org.kidsphone.launcher")?.let{startActivity(it)} }
+                                ){ Text("Preview Kids Phone unlocked") }
+
+                                HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.5f))
+                                Text("Preinstalled phone apps",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
+                                Text("Temporarily open Contacts, Calendar, or Mail during Parent Mode",
+                                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                ParentWorkspace(this@Main,busy)
+
+                                HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.5f))
+                                Text("Google accounts & installed apps",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
+                                if(pref.contains("studio")){
+                                    val report=studioReport()?.optJSONObject("apps")
+                                    val pendingApps=report?.keys()?.asSequence()?.filter { report.optString(it) in setOf("requested","missing") }?.toList().orEmpty()
+                                    if(pendingApps.isNotEmpty()){
+                                        Text("Apps awaiting installation",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.SemiBold)
+                                        for(pkg in pendingApps){
+                                            OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth(),onClick={
+                                                if(active() && studioReport()?.optJSONObject("apps")?.optString(pkg) in setOf("requested","missing")){
+                                                    runCatching {
+                                                        startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                                            android.net.Uri.parse("market://details?id="+android.net.Uri.encode(pkg)))
+                                                            .setPackage("com.android.vending"))
+                                                    }.onFailure { status="Google Play unavailable. Check the app in parent setup." }
+                                                }
+                                            }){Text("Open in Google Play · "+pkg)}
                                         }
-                                        "Update submitted. Check both versions after sync."
-                                    }.getOrElse { it.installFailure("Update not confirmed. Check both files, parent access, approval and connection.") }
+                                    }
+                                }
+                                GoogleAccounts(this@Main,busy) { foreground }
+                                ParentApps(this@Main,busy,version)
+                                PlatformUpdate(this@Main,busy,version) { grant,start,agent,launcher->
+                                    task {
+                                        runCatching {
+                                            check(active() && platformApproval()==grant && pref.getLong("start",-1)==start)
+                                            require(agent.scheme=="content" && launcher.scheme=="content" && agent!=launcher)
+                                            requireNotNull(contentResolver.openInputStream(agent)).use { a->
+                                                requireNotNull(contentResolver.openInputStream(launcher)).use { l->
+                                                    installPlatform(a,l,grant,start)
+                                                }
+                                            }
+                                            "Update submitted. Check both versions after sync."
+                                        }.getOrElse { it.installFailure("Update not confirmed. Check both files, parent access, approval and connection.") }
+                                    }
+                                }
+                                ApprovedInstall(this@Main,busy,version) { grant,start,uri->
+                                    task {
+                                        runCatching {
+                                            check(active() && uri.scheme=="content" && apkApproval()==grant)
+                                            requireNotNull(contentResolver.openInputStream(uri)).use { installApproved(it,grant,start) }
+                                            "Submitted to Android. Check installation status."
+                                        }.getOrElse { it.installFailure("Could not install. Check the file, approval, connection and parent session.") }
+                                    }
+                                }
+
+                                if(owner()){
+                                    HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.5f))
+                                    Text("Protection & network diagnostics",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
+                                    val exact=KioskSupervisor(this@Main).exactAccess()
+                                    Text(if(exact) "Alarms & reminders · available" else
+                                        "Android may delay automatic return if the agent stops. Allow Alarms & reminders for Kids Phone Agent before handoff.")
+                                    if(!exact) OutlinedButton(enabled=!busy,onClick={
+                                        runCatching {
+                                            val target=requireNotNull(alarmSettings())
+                                            check(active())
+                                            startActivity(target)
+                                        }.onFailure {
+                                            status="In Android Settings, open Special app access, then Alarms & reminders and choose Kids Phone Agent."
+                                        }
+                                    }) { Text("Open Alarms & reminders") }
+                                    val usesSchool=policy().optJSONObject("school")?.optString("zone").orEmpty().isNotEmpty()
+                                    val zones=policy().optJSONObject("textPlan")?.optJSONArray("rules")
+                                    val usesTextZone=zones!=null && (0 until zones.length()).any { zones.getJSONObject(it).optString("zone").orEmpty().isNotEmpty() }
+                                    if(usesSchool || usesTextZone) {
+                                        Text("Location rules · Checks the last available location when needed. No location history is saved by Kids Phone. Missing or uncertain location uses the normal schedule.")
+                                        if(usesSchool && !pref.contains("boundary"))Text("No school boundary received. Check the zone in your family console and sync.")
+                                        if(!schoolAccess(background=true)){
+                                            Text("For checks outside the launcher, open Permissions, choose Location, enable precise location and allow all the time. Give the launcher precise access while in use separately.")
+                                            OutlinedButton(onClick={
+                                                runCatching {
+                                                    check(active())
+                                                    startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                        android.net.Uri.parse("package:"+packageName)))
+                                                }.onFailure { status="Open the agent's app permissions in Android settings." }
+                                            }){Text("Open agent location settings")}
+                                        }else Text("Agent location permission granted. This does not confirm a recent location.")
+                                    }
+                                    val dns=policy().optString("dns")
+                                    val vpn=policy().optString("vpn")
+                                    if(pref.contains("networkChange")){
+                                        if(!NetworkPolicy(this@Main).setupIntact())
+                                            Text("Network setup needs attention. Check that your VPN app is installed and enabled. Restore settings before switching providers.")
+                                        Button(enabled=!busy,onClick={task{NetworkPolicy(this@Main).release()}}){Text("Restore network settings")}
+                                    } else if(dns.isNotEmpty()){
+                                        Text("Strict DNS · "+dns)
+                                        Text(if(vpn.isEmpty()) "No managed VPN" else "Always-on VPN · "+vpn+" · lockdown")
+                                        Text("Blocks changes to DNS and VPN. May interrupt internet. Verify your recovery PIN first.")
+                                        Button(enabled=!busy,onClick={task{NetworkPolicy(this@Main).apply(dns,vpn)}}){Text("Apply test network settings")}
+                                    }
+                                    Text("Kids mode limits app installs, account and user changes, date and network settings, overlays and secure lock screen notifications. Verify the dialer, lock screen and recovery PIN before handoff.")
+                                    val phoneAccess=phoneStateAccess()
+                                    if(!phoneAccess){
+                                        Text("Incoming calls can be hidden in kiosk mode. Allow Phone access so the Agent can open Android’s call screen when the phone rings. The Agent does not read caller numbers or answer calls.")
+                                        OutlinedButton(enabled=!busy,onClick={
+                                            if(active())phonePermission.launch(android.Manifest.permission.READ_PHONE_STATE)
+                                        }) { Text("Allow Phone access") }
+                                        Text("If no prompt appears, open Android Settings → Apps → Kids Phone Agent → Permissions → Phone.")
+                                    } else Text("Phone permission granted. Test incoming calls before handoff.")
+                                    Button(enabled=phoneAccess && !busy,onClick={
+                                        if(!active() || !phoneStateAccess())return@Button
+                                        status=runCatching { KioskSupervisor(this@Main).configure(true) }.getOrDefault("Setup incomplete. Check the dialer and launcher.")
+                                    }){Text("Prepare test kiosk")}
+                                    OutlinedButton(onClick={
+                                        status=runCatching { KioskSupervisor(this@Main).configure(false) }.getOrDefault("Check test kiosk configuration")
+                                    }){Text("Release test kiosk")}
+                                }
+
+                                HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.5f))
+                                Text("Switch household or repair connection",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
+                                Text("Scan a repair QR to restore connectivity, or a new pairing QR to switch households (asks for confirmation first).",
+                                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth(),onClick={
+                                    if(active()){
+                                        repairSession=pref.getLong("start",0)
+                                        repairScanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))
+                                    }
+                                }){Text("Scan repair or pairing QR")}
+                                var showRestore by remember { mutableStateOf(false) }
+                                TextButton(onClick={ showRestore=!showRestore }){ Text("Backup restore recovery") }
+                                if(showRestore){
+                                    Text("After restoring a backup, use this code only in the owner’s recovery panel.",
+                                        style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                    OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth(),onClick={task{requestRestoreCode()}}){Text("Get restore code")}
                                 }
                             }
-                            ApprovedInstall(this@Main,busy,version) { grant,start,uri->
-                                task {
-                                    runCatching {
-                                        check(active() && uri.scheme=="content" && apkApproval()==grant)
-                                        requireNotNull(contentResolver.openInputStream(uri)).use { installApproved(it,grant,start) }
-                                        "Submitted to Android. Check installation status."
-                                    }.getOrElse { it.installFailure("Could not install. Check the file, approval, connection and parent session.") }
-                                }
-                            }
-                        }
-                    }
-                    if(owner() && active() && pref.contains("policy")){
-                        ExpandableCard(
-                            title="Device protection & kiosk details",
-                            subtitle="Alarms, location, Private DNS, Phone permission, and manual kiosk controls"
-                        ){
-                        val exact=KioskSupervisor(this@Main).exactAccess()
-                        Text(if(exact) "Alarms & reminders · available" else
-                            "Android may delay automatic return if the agent stops. Allow Alarms & reminders for Kids Phone Agent before handoff.")
-                        if(!exact) OutlinedButton(enabled=!busy,onClick={
-                            runCatching {
-                                val target=requireNotNull(alarmSettings())
-                                check(active())
-                                startActivity(target)
-                            }.onFailure {
-                                status="In Android Settings, open Special app access, then Alarms & reminders and choose Kids Phone Agent."
-                            }
-                        }) { Text("Open Alarms & reminders") }
-                        val usesSchool=policy().optJSONObject("school")?.optString("zone").orEmpty().isNotEmpty()
-                        val zones=policy().optJSONObject("textPlan")?.optJSONArray("rules")
-                        val usesTextZone=zones!=null && (0 until zones.length()).any { zones.getJSONObject(it).optString("zone").isNotEmpty() }
-                        if(usesSchool || usesTextZone) {
-                            Text("Location rules · Checks the last available location when needed. No location history is saved by Kids Phone. Missing or uncertain location uses the normal schedule.")
-                            if(usesSchool && !pref.contains("boundary"))Text("No school boundary received. Check the zone in your family console and sync.")
-                            if(!schoolAccess(background=true)){
-                                Text("For checks outside the launcher, open Permissions, choose Location, enable precise location and allow all the time. Give the launcher precise access while in use separately.")
-                                OutlinedButton(onClick={
-                                    runCatching {
-                                        check(active())
-                                        startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                            android.net.Uri.parse("package:"+packageName)))
-                                    }.onFailure { status="Open the agent's app permissions in Android settings." }
-                                }){Text("Open agent location settings")}
-                            }else Text("Agent location permission granted. This does not confirm a recent location.")
-                        }
-                        val dns=policy().optString("dns")
-                        val vpn=policy().optString("vpn")
-                        if(pref.contains("networkChange")){
-                            if(!NetworkPolicy(this@Main).setupIntact())
-                                Text("Network setup needs attention. Check that your VPN app is installed and enabled. Restore settings before switching providers.")
-                            Button(enabled=!busy,onClick={task{NetworkPolicy(this@Main).release()}}){Text("Restore network settings")}
-                        } else if(dns.isNotEmpty()){
-                            Text("Strict DNS · "+dns)
-                            Text(if(vpn.isEmpty()) "No managed VPN" else "Always-on VPN · "+vpn+" · lockdown")
-                            Text("Blocks changes to DNS and VPN. May interrupt internet. Verify your recovery PIN first.")
-                            Button(enabled=!busy,onClick={task{NetworkPolicy(this@Main).apply(dns,vpn)}}){Text("Apply test network settings")}
-                        }
-                        Text("Kids mode limits app installs, account and user changes, date and network settings, overlays and secure lock screen notifications. Verify the dialer, lock screen and recovery PIN before handoff.")
-                        val phoneAccess=phoneStateAccess()
-                        if(!phoneAccess){
-                            Text("Incoming calls can be hidden in kiosk mode. Allow Phone access so the Agent can open Android’s call screen when the phone rings. The Agent does not read caller numbers or answer calls.")
-                            OutlinedButton(enabled=!busy,onClick={
-                                if(active())phonePermission.launch(android.Manifest.permission.READ_PHONE_STATE)
-                            }) { Text("Allow Phone access") }
-                            Text("If no prompt appears, open Android Settings → Apps → Kids Phone Agent → Permissions → Phone.")
-                        } else Text("Phone permission granted. Test incoming calls before handoff.")
-                        Button(enabled=phoneAccess && !busy,onClick={
-                            if(!active() || !phoneStateAccess())return@Button
-                            status=runCatching { KioskSupervisor(this@Main).configure(true) }.getOrDefault("Setup incomplete. Check the dialer and launcher.")
-                        }){Text("Prepare test kiosk")}
-                        OutlinedButton(onClick={
-                            status=runCatching { KioskSupervisor(this@Main).configure(false) }.getOrDefault("Check test kiosk configuration")
-                        }){Text("Release test kiosk")}
                         }
                     }
                 }

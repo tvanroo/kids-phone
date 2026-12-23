@@ -1,5 +1,6 @@
 """Isolated browser acceptance. Run from the repository root with PYTHONPATH=."""
 import os
+import re
 import secrets
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,8 +26,23 @@ def run(browser, server, width):
     page.set_default_timeout(4000)
     def click(label):
         page.get_by_role("button",name=label,exact=True).click()
+    def pick(scope, label=None, option_text=None, index=None):
+        trigger = scope.get_by_role("button", name=label, exact=True) if label is not None else scope.locator(".selectTrigger")
+        expect(trigger).to_be_visible()
+        trigger.click()
+        picker = trigger.locator("xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' selectPicker ')][1]")
+        menu = picker.locator(".comboMenu")
+        expect(menu).to_be_visible()
+        if option_text is not None:
+            exact = menu.locator(".comboOptionMain").filter(has_text=re.compile(r"^" + re.escape(option_text) + r"$"))
+            target = exact.first if exact.count() else menu.locator(".comboOption").filter(has_text=option_text).first
+            target.click()
+        elif index is not None:
+            menu.locator(".comboOption").nth(index).click()
+        expect(menu).to_be_hidden()
     def fits():
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert page.locator("select:visible").count() == 0
 
     page.goto(origin)
     def credentials():
@@ -86,7 +102,7 @@ def run(browser, server, width):
     click("Apps")
     page.get_by_label("Search shared catalog").fill("Khan")
     click("Add to policy")
-    page.get_by_label("App policy",exact=True).select_option(label="Optional · Learning")
+    pick(page, label="App policy", option_text="Optional · Learning")
     click("Save to policy")
     expect(page.locator("#builder")).to_be_hidden()
     click("New Required policy")
@@ -98,18 +114,18 @@ def run(browser, server, width):
     click("Family")
     click("Assign policies")
     dialog=page.locator("#builder")
-    dialog.get_by_label("Required",exact=True).select_option(label="Music essentials")
-    dialog.get_by_label("Optional",exact=True).select_option(label="Music")
+    pick(dialog, label="Required", option_text="Music essentials")
+    pick(dialog, label="Optional", option_text="Music")
     expect(dialog).to_contain_text("Required wins over Optional")
     click("School")
     dialog.get_by_label("Use School").check()
-    dialog.get_by_label("Messages",exact=True).select_option(label="Receive only")
+    pick(dialog, label="Messages", option_text="Receive only")
     click("Save assignments")
     expect(page.locator("#people")).to_contain_text("Music essentials")
     click("Edit child")
     expect(page.locator("#person input[name=number]")).to_have_value("(202) 555-0108")
     page.locator("#person input[name=name]").fill("New name")
-    page.locator("#person select").select_option(index=1)
+    pick(page.locator("#person"), label="Profile", index=1)
     click("Save changes")
     expect(page.locator("#people")).to_contain_text("New name")
     click("Contacts")
@@ -219,7 +235,7 @@ def run(browser, server, width):
         expect(page.get_by_text("Weekly app breaks · Off",exact=True)).to_be_visible()
     click("Network protection")
     expect(page.locator("#resolver")).to_have_value("")
-    page.get_by_label("Private DNS provider").select_option("custom")
+    pick(page, label="Private DNS provider", option_text="Custom provider")
     page.get_by_label("Private DNS hostname").fill("safe.example.org")
     page.get_by_text("Optional VPN lockdown",exact=True).click()
     page.get_by_label("VPN package name").fill("org.example.filter")
@@ -229,7 +245,7 @@ def run(browser, server, width):
     click("Network protection")
     expect(page.locator("#dnsHost")).to_have_value("safe.example.org")
     expect(page.locator("#vpnPackage")).to_have_value("org.example.filter")
-    page.locator("#resolver").select_option("")
+    pick(page.locator("#network"), label="Private DNS provider", option_text="Use starting profile")
     click("Save network settings")
     expect(page.locator("#network")).to_be_hidden()
     expect(page.locator("#people")).to_contain_text("8:30 PM")
@@ -425,7 +441,7 @@ def run(browser, server, width):
     edit=page.locator("#editContact")
     edit.locator("input[name=name]").fill("Example Coach")
     edit.locator("input[name=address]").fill("Test Road")
-    edit.locator("select").select_option("Demo")
+    pick(edit, label="Share with", option_text="Demo only")
     fits()
     edit.get_by_text("Save changes").click()
     expect(page.locator("#detail")).to_contain_text("Only Demo")
@@ -437,7 +453,7 @@ def run(browser, server, width):
     expect(ordinary).to_contain_text("Test Road")
     ordinary.get_by_text("Edit contact").click()
     edit.locator("input[name=number]").fill("(202) 555-0112")
-    edit.locator("select").select_option("")
+    pick(edit, label="Share with", option_text="Whole family")
     edit.get_by_text("Save changes").click()
     expect(page.locator("#detail")).to_contain_text("without any groups")
     click("Update access")
@@ -545,7 +561,7 @@ if __name__ == "__main__":
         Thread(target=server.serve_forever,daemon=True).start()
         try:
             with pw.chromium.launch(executable_path=os.getenv("CHROME_BIN")) as browser:
-                for width in (360,768,1280):
+                for width in (360,768,920,1280):
                     run(browser,server,width)
                     print("PASS hosted lifecycle at",width)
         finally:

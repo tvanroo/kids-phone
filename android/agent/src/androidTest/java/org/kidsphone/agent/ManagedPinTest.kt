@@ -509,6 +509,7 @@ class ManagedPinTest {
             val contacts=checkNotNull(c.workspaceIntent(WorkspaceApp.CONTACTS,start))
             val pkg=checkNotNull(contacts.component).packageName
             check(pkg in setOf("com.android.contacts","com.google.android.contacts") && contacts.data==null && contacts.extras==null)
+            click(c.packageName,"Advanced parent tools")
             click(c.packageName,"Open Workspace")
             click(c.packageName,"Contacts")
             saveContact(pkg)
