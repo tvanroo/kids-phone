@@ -114,6 +114,19 @@ def check(port, extended=False, secure=False, interruptions=False):
         require(not pid or re.fullmatch("[1-9][0-9]*", pid), "Expected a single Agent process")
         return pid
 
+    def phone_notice(missing):
+        for _ in range(3):
+            locked(HOME)
+            xml = adb("exec-out", "uiautomator", "dump", "/dev/tty")
+            if "</hierarchy>" not in xml:
+                continue
+            root = ElementTree.fromstring(xml.split("</hierarchy>")[0] + "</hierarchy>")
+            labels = {n.get("text") for n in root.iter("node") if n.get("package") == HOME.split("/")[0]}
+            notice = "Incoming calls may be hidden. Tell a parent."
+            if {"KIDS PHONE", "Phone"} <= labels and (notice in labels) == missing:
+                return
+        raise RuntimeError("Launcher did not reflect current Phone access")
+
     def wait_state(expected, seconds=5):
         until = time.monotonic() + seconds
         while state() != expected:
@@ -244,10 +257,11 @@ def check(port, extended=False, secure=False, interruptions=False):
             require(state() == "0", "Expected idle modem before permission loss")
             adb("shell", "pm", "revoke", AGENT, PERMISSION)
             phase("permissionLost")
-            locked(HOME)
+            phone_notice(True)
             adb("shell", "pm", "grant", AGENT, PERMISSION)
             phase("verify")
-            print("PASS Phone permission loss and restoration in kiosk report")
+            phone_notice(False)
+            print("PASS Phone permission loss and restoration on Home and in kiosk report")
             exercise(True, local=True)
             missed(True)
             missed(False)

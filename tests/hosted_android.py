@@ -435,8 +435,8 @@ async def run(db, server, ca, cold_apks=()):
                                     raise AssertionError("Default network still available")
                                 before=await adb(port,"shell","dumpsys","package",pkg)
                                 assert b"suspended=false" in before
-                            if not baseline:
-                                # Restore access without a manual sync or policy change.
+                            if offline and not baseline:
+                                # Restore access while disconnected.
                                 restore_phone=True
                                 await adb(port,"shell","pm","grant","org.kidsphone.agent",
                                           "android.permission.READ_PHONE_STATE")
@@ -454,7 +454,24 @@ async def run(db, server, ca, cold_apks=()):
                                     restored=True
                         if status["period"]=="School" and check=="suspended":
                             await asyncio.to_thread(foreground,HOME,8)
-                            assert phone["dialerReady"] is True and phone["phoneStateAccess"] is True
+                            assert phone["dialerReady"] is True and phone["phoneStateAccess"] is offline
+                            if not offline:
+                                # Let the scheduled receipt finish. Only a permission
+                                # change on visible Home should trigger the next report.
+                                await asyncio.sleep(2)
+                                assert command("read")["phones"][device]["phoneStateAccess"] is False
+                                restore_phone=True
+                                await adb(port,"shell","pm","grant","org.kidsphone.agent",
+                                          "android.permission.READ_PHONE_STATE")
+                                for _ in range(32):
+                                    latest=command("read")["phones"][device]
+                                    if latest["phoneStateAccess"] is True:
+                                        assert latest["studioStatus"]==status
+                                        break
+                                    await asyncio.sleep(.25)
+                                else:
+                                    raise AssertionError("No foreground Phone permission report")
+                                print("PASS permission recovery while Home remains in School without manual sync")
                             await adb(port,"shell","run-as","org.kidsphone.agent","touch","files/period-received")
                             break
                     await asyncio.sleep(0.5)

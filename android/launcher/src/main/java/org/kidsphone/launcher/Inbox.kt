@@ -19,7 +19,7 @@ import org.kidsphone.TextingMode
 
 data class Snapshot(val parent:Boolean=false,val settings:JSONObject=JSONObject(),val periods:JSONObject=JSONObject(),val owner:Boolean=false,
                     val parentStart:Long=0,val parentDeadline:Long=0,val parentUsage:LongArray=longArrayOf(),
-                    val usageCheckpoint:String?=null) {
+                    val usageCheckpoint:String?=null,val incomingCallsHidden:Boolean=false) {
     val texting = if(parent) TextingMode.APPROVED else TextingMode.fromWire(settings.opt("texting"))
     val homeCountry=settings.opt("contactCountry") as? String
     private val access=settings.optJSONObject("localTextAccess")
@@ -42,7 +42,8 @@ fun Context.snapshot(foreground:Boolean=false):Snapshot = runCatching {
     // the restricted empty snapshot below. Acquire a fresh client on each read.
     val b=requireNotNull(callAgent("read",if(foreground)"foreground" else null,null))
     Snapshot(b.getBoolean("parent"),JSONObject(b.getString("policy")!!),JSONObject(b.getString("periods")!!),b.getBoolean("owner"),
-        b.getLong("parentStart"),b.getLong("parentDeadline"),b.getLongArray("parentUsage") ?: longArrayOf(),b.getString("usageCheckpoint"))
+        b.getLong("parentStart"),b.getLong("parentDeadline"),b.getLongArray("parentUsage") ?: longArrayOf(),b.getString("usageCheckpoint"),
+        b.getBoolean("incomingCallsHidden"))
 }.getOrDefault(Snapshot())
 
 private fun Context.receivedNumber(raw:String,home:String?,delivery:Intent?):String? = runCatching {

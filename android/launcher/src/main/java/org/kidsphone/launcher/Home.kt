@@ -23,6 +23,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -288,7 +291,15 @@ class Home:ComponentActivity(){
                             if(!state.parent && state.workspaceAllowed("Calendar") && canRead("Calendar"))
                                 state.settings.optJSONObject("calendarRules")?.let { AgendaReminder(it) }
                             if(state.settings.has("boundary")) Text("School rules use this phone’s location when available")
-                            Button(onClick={openPhone()},modifier=Modifier.fillMaxWidth().height(68.dp)){Text("Phone",fontSize=22.sp)}
+                            Button(onClick={openPhone()},modifier=Modifier.fillMaxWidth().heightIn(min=68.dp)){
+                                Text("Phone",fontSize=22.sp)
+                            }
+                            if(state.incomingCallsHidden){
+                                Surface(color=MaterialTheme.colorScheme.errorContainer,shape=RoundedCornerShape(12.dp)){
+                                    Text("Incoming calls may be hidden. Tell a parent.",Modifier.fillMaxWidth()
+                                        .padding(12.dp).semantics { liveRegion=LiveRegionMode.Polite })
+                                }
+                            }
                             listOf("Messages","Contacts","Calendar").forEach { item->
                                 if(item!="Messages" && !state.workspaceAllowed(item))return@forEach
                                 if(item=="Messages" && (!smsCapable || !state.texting.read))return@forEach

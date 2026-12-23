@@ -65,6 +65,39 @@ internal fun Context.recordPeriod(projection:org.json.JSONObject,parent:Boolean)
     }
 }
 
+// Compare with the acknowledged report across process death on permission
+// revocation. Home polls frequently, so allow one request and bound retries.
+private object PhoneReport {
+    private var pending=false
+    private var retryAfter=0L
+
+    @Synchronized fun check(app:Context, granted:Boolean) {
+        val now=SystemClock.elapsedRealtime()
+        if(pending || now<retryAfter || !app.paired())return
+        val prefs=app.prefs()
+        if(prefs.getBoolean("reportedPhoneAccess",!granted)==granted)return
+        pending=true
+        val trigger=SystemClock.elapsedRealtimeNanos()
+        automaticWorker.execute {
+            var failed=false
+            try {
+                if(app.paired() && !app.active() && prefs.getBoolean("managedKiosk",false) &&
+                    prefs.getBoolean("reportedPhoneAccess",!granted)!=app.phoneStateAccess()){
+                    failed=!app.refreshSince(trigger)
+                    if(failed)runCatching { app.waitForNetwork() }
+                }
+            } finally {
+                synchronized(this){
+                    pending=false
+                    if(failed)retryAfter=SystemClock.elapsedRealtime()+30000
+                }
+            }
+        }
+    }
+}
+
+internal fun Context.checkPhoneReport(granted:Boolean)=PhoneReport.check(applicationContext,granted)
+
 // The first download reported the pre-enrollment revision. Send the saved
 // revision without keeping the pairing code visible during network retries.
 internal fun Context.reportEnrollment(){

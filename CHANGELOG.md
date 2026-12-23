@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+- Managed Home warns children to tell a parent if the Agent loses Phone permission. The Phone button stays available. While Home is visible, the Agent automatically reports permission changes to the paired service.
+
 - Expanded incoming call tests to cover Agent restart, app withdrawal, sleep, Android PIN lock, Phone permission recovery, local hangup and missed calls.
 
 - In a managed kiosk, the Agent asks Android to show its own call screen when a call rings. Parent setup and both dashboards now check Phone permission. Existing managed phones need a parent to grant it after updating.
