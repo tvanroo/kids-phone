@@ -1,5 +1,7 @@
 # Implementation checklist
 
+[Process termination during enrollment](docs/hosted.md#process-termination-during-enrollment) covers reopening during the original session and requiring the original password after expiry. A pending phone hides the manual sync action while locked. Ordinary sync on paired phones remains available.
+
 [Interrupted setup](DEPLOYMENT.md#interrupted-pairing) resumes approval checks in an active parent session after reopening. The Android test checks the same enrollment ID across Activity closure, offline retry and secondary address recovery.
 
 [First settings receipt](docs/hosted.md#automatic-enrollment-check) uses the saved phone revision. The parent can keep the setup screen open while the dashboard receives a follow-up report. Hardware camera checks and live deployment remain open.

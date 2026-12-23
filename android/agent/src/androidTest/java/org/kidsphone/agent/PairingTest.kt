@@ -269,35 +269,84 @@ class PairingTest {
                 return QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source)),
                     mapOf(DecodeHintType.PURE_BARCODE to true)).text
             }
+            fun pendingSnapshot(save:Boolean){
+                val store=target.prefs()
+                check(!store.contains("policy"))
+                checkpoint("pending",save,
+                    *listOf("hosts","id","proof","verifier","salt","sessionInstall").map {
+                        requireNotNull(store.getString(it,null))
+                    }.toTypedArray(),
+                    store.getLong("start",-1).toString(),store.getInt("minutes",0).toString(),
+                    store.getInt("boot",-1).toString())
+            }
             when (op) {
-                "autoPair" -> {
+                "autoPair", "resumeEnrollment" -> {
                     val inst=InstrumentationRegistry.getInstrumentation()
-                    check(!target.owner() && target.prefs().all.isEmpty())
+                    check(!target.owner())
                     check(android.os.ParcelFileDescriptor.AutoCloseInputStream(
                         inst.uiAutomation.executeShellCommand("getprop ro.boot.qemu.avd_name")
                     ).bufferedReader().use { it.readText().trim() }=="KidsPair")
+                    val stop=fixture.optBoolean("stopEnrollment")
+                    val expire=fixture.optBoolean("expireEnrollment")
+                    val pin=if(stop || op=="resumeEnrollment")run+"A" else randomHex(12)+"A"
+                    fun openSetup()=inst.startActivitySync(android.content.Intent(target,Main::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) as Main
+                    val until=android.os.SystemClock.elapsedRealtime()+45000L
+                    fun await(condition:()->Boolean){
+                        while(!condition()){
+                            check(android.os.SystemClock.elapsedRealtime()<until)
+                            Thread.sleep(200)
+                        }
+                    }
+                    fun visible(text:String,node:android.view.accessibility.AccessibilityNodeInfo?=inst.uiAutomation.rootInActiveWindow):Boolean {
+                        if(node==null)return false
+                        return node.text?.contains(text)==true || (0 until node.childCount).any { visible(text,node.getChild(it)) }
+                    }
+                    if(op=="resumeEnrollment"){
+                        pendingSnapshot(false)
+                        val oldPid=target.getFileStreamPath("stopped-$run").readText().toInt()
+                        check(oldPid!=android.os.Process.myPid())
+                        check(target.active()!=expire)
+                        val code=target.getFileStreamPath("fixture-confirm").readText()
+                        check(target.deleteFile("fixture-confirm"))
+                        val resumed=openSetup()
+                        try {
+                            if(expire){
+                                await { visible("Unlock to pair") }
+                                val start=target.prefs().getLong("start",-1)
+                                val id=target.prefs().getString("id",null)
+                                check(runCatching { target.syncSetup(start,id) }.exceptionOrNull() is IllegalStateException)
+                                Thread.sleep(3500)
+                                check(!target.active() && !visible("Sync now") && !visible("Get replacement code"))
+                                pendingSnapshot(false)
+                                inst.runOnMainSync {
+                                    resumed.pin=pin
+                                    resumed.submitPin()
+                                }
+                                await { target.active() && !resumed.busy }
+                                check(resumed.pin.isEmpty())
+                            }
+                            await { visible("Confirm this phone") }
+                            check(!visible("Pairing code") && !visible(code.chunked(4).joinToString(" ")))
+                            if(!expire)pendingSnapshot(false)
+                            await { target.prefs().contains("policy") && visible("Phone connected") }
+                            await { target.getFileStreamPath("receipt-$run").exists() }
+                            check(target.active() && target.policy().getLong("revision")>0)
+                        } finally {
+                            inst.runOnMainSync { resumed.finish() }
+                            target.session(0)
+                        }
+                        return
+                    }
+                    check(target.prefs().all.isEmpty())
                     val raw=decodeQr()
                     val hosts=JSONObject(raw).getJSONArray("hosts")
                     check(hosts.length()==2 && hosts.getString(0)=="https://127.0.0.1:18463" &&
                         hosts.getString(1)=="https://127.0.0.1:18464")
-                    val pin=randomHex(12)+"A"
                     target.preparePin(pin,pin,true).finish()
-                    target.session(2)
-                    fun openSetup()=inst.startActivitySync(android.content.Intent(target,Main::class.java)
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) as Main
+                    target.session(if(expire)1 else 2)
                     var screen=openSetup()
                     try {
-                        val until=android.os.SystemClock.elapsedRealtime()+45000L
-                        fun await(condition:()->Boolean){
-                            while(!condition()){
-                                check(android.os.SystemClock.elapsedRealtime()<until)
-                                Thread.sleep(200)
-                            }
-                        }
-                        fun visible(text:String,node:android.view.accessibility.AccessibilityNodeInfo?=inst.uiAutomation.rootInActiveWindow):Boolean {
-                            if(node==null)return false
-                            return node.text?.contains(text)==true || (0 until node.childCount).any { visible(text,node.getChild(it)) }
-                        }
                         val start=target.prefs().getLong("start",0)
                         fun rejected(value:String?,session:Long,reason:String){
                             inst.runOnMainSync { screen.scanned(value,session) }
@@ -327,6 +376,13 @@ class PairingTest {
                                 await { screen.isDestroyed }
                             }
                             target.openFileOutput("fixture-confirm",0).use { it.write(code.toByteArray()) }
+                            if(stop){
+                                pendingSnapshot(true)
+                                val pid=android.os.Process.myPid()
+                                target.getFileStreamPath("stopped-$run").writeText(pid.toString())
+                                android.os.Process.killProcess(pid)
+                                error("Agent still running")
+                            }
                             if(reopen){
                                 await { target.getFileStreamPath("approved-$run").exists() }
                                 check(!target.prefs().contains("policy"))

@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+- On a phone still awaiting its first settings, **Sync now** requires the same active parent session as automatic approval checks. Paired phones keep their usual sync controls.
+
 - Reopening unfinished setup in parent mode now checks for approval automatically. The previous code stays hidden. A temporary loss of connectivity can recover through either saved address.
 
 - The Agent now reports the first settings revision automatically after pairing. Parents can see that the phone received its settings without tapping Sync now.

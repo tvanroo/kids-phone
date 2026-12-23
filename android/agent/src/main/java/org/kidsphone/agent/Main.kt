@@ -438,7 +438,9 @@ class Main:ComponentActivity(){
                                 java.text.DateFormat.SHORT,java.text.DateFormat.SHORT)
                             Text("Last policy sync · "+date.format(java.util.Date(lastSync)))
                         }
-                        if(code==null)Button(enabled=!busy,onClick={task{syncSetup()}}){Text("Sync now")}
+                        if(code==null && (paired || parent))Button(enabled=!busy,onClick={
+                            task { if(paired)sync() else syncSetup(start,enrollment) }
+                        }){Text("Sync now")}
                         if(active() && pref.contains("studio")){
                             val report=studioReport()?.optJSONObject("apps")
                             if(report!=null)for(pkg in report.keys()){

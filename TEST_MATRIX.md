@@ -1,8 +1,12 @@
 # Acceptance matrix
 
+## Process termination during approval
+
+Repeat the [process test](docs/hosted.md#process-termination-during-enrollment) on two fresh emulators. Require a stopped process before server confirmation, a new process ID on return, matching enrollment credentials and original session timing, no visible old digits and exactly one phone per household. After the one-minute session expires, require the unlock screen, no manual enrollment sync and no policy download before the original password succeeds. Both reports must reach the current settings revision.
+
 ## Interrupted approval
 
-Use the second phone in the [hosted enrollment check](docs/hosted.md#automatic-enrollment-check). Require closure before approval, an offline retry without exposing digits after reopening, automatic recovery using only the secondary address, the original enrollment ID and a current report. Reject automatic checks for a stale parent session or mismatched enrollment. This exercises Activity recreation in one process. Physical handoff and process death require separate verification.
+Use the second phone in the [hosted enrollment check](docs/hosted.md#automatic-enrollment-check). Require closure before approval, an offline retry without exposing digits after reopening, automatic recovery using only the secondary address, the original enrollment ID and a current report. Reject automatic checks for a stale parent session or mismatched enrollment. This exercises Activity recreation in one process. Physical handoff requires separate verification.
 
 ## First settings receipt
 

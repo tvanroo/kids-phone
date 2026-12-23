@@ -211,6 +211,9 @@ async def run(db, server, ca, cold_apks=()):
         raise ValueError("Use fresh ordinary emulators for the reconnect test")
     sms_bundle=os.getenv("KIDS_PHONE_STAGE_SMS_BUNDLE")
     enrollment=os.getenv("KIDS_PHONE_STAGE_ENROLL_BUNDLE")
+    process_test=os.getenv("KIDS_PHONE_STAGE_PROCESS_TEST")=="1"
+    if process_test and not enrollment:
+        raise ValueError("Process testing requires an ordinary staging enrollment bundle")
     if enrollment and (not __debug__ or reconnect or period_report or sms_bundle or
                        any(os.getenv(name)=="1" for name in ("KIDS_PHONE_MIGRATION_TEST",
                            "KIDS_PHONE_NETWORK_TEST","KIDS_PHONE_OFFLINE_TEST","KIDS_PHONE_UPGRADE_TEST"))):
@@ -240,6 +243,10 @@ async def run(db, server, ca, cold_apks=()):
         await write_pair_fixture(port, agent, payload)
         result = await adb(port,"shell","am","instrument","-w","-e","class",agent+".PairingTest",
                            "-e","pairStep",op,agent+".test/androidx.test.runner.AndroidJUnitRunner")
+        if op=="autoPair" and kwargs.get("stopEnrollment"):
+            assert b"Process crashed" in result and b"OK (1 test)" not in result
+            assert not (await adb(port,"shell",f"pidof {agent} || true")).strip()
+            return
         if b"OK (1 test)" not in result:
             import re
             lines = re.findall(rb"PairingTest.kt:[0-9]+",result)
@@ -306,7 +313,9 @@ async def run(db, server, ca, cold_apks=()):
             result = command("pair",child="Demo")
             if enrollment:
                 # One uninterrupted setup and one approval while setup is closed.
-                reopen=port==SECOND_PORT
+                reopen=port==SECOND_PORT and not process_test
+                expire=process_test and port==SECOND_PORT
+                approved=asyncio.Event()
                 async def approve_screen():
                     for _ in range(100):
                         code=await adb(port,"shell",f"run-as {agent} sh -c 'if test -f files/fixture-confirm; then cat files/fixture-confirm; fi'")
@@ -322,6 +331,13 @@ async def run(db, server, ca, cold_apks=()):
                             await adb(port,"reverse","--remove",route)
                             forwarded.remove((port,route))
                     assert command("confirm",device=device,confirmation=code.decode())["action"]["ok"]
+                    if process_test:
+                        if expire:
+                            # Let Android's elapsed clock consume the original one-minute session.
+                            await asyncio.sleep(61)
+                        assert not (await adb(port,"shell",f"pidof {agent} || true")).strip()
+                        assert command("read")["phones"][device]["settingsReceipt"]!="current"
+                        approved.set()
                     if reopen:
                         await adb(port,"shell","run-as",agent,"touch","files/approved-"+test_run)
                         for _ in range(50):
@@ -342,9 +358,20 @@ async def run(db, server, ca, cold_apks=()):
                             return device
                         await asyncio.sleep(0.5)
                     raise RuntimeError("Hosted enrollment did not automatically acknowledge settings")
-                _,device=await asyncio.gather(
-                    step(port,"autoPair",hostedEnrollment=True,reopenEnrollment=reopen,png=result["action"]["qr"].split(",",1)[1]),
-                    approve_screen())
+                png=result["action"]["qr"].split(",",1)[1]
+                if process_test:
+                    await step(port,"autoPair",hostedEnrollment=True,stopEnrollment=True,
+                               expireEnrollment=expire,png=png)
+                    async def restart():
+                        await approved.wait()
+                        await step(port,"resumeEnrollment",expireEnrollment=expire)
+                    _,device=await asyncio.gather(restart(),approve_screen())
+                    assert list(command("read")["phones"])==[device]
+                    print("PASS process restart with", "expired session and original password" if expire else "original parent deadline")
+                else:
+                    _,device=await asyncio.gather(
+                        step(port,"autoPair",hostedEnrollment=True,reopenEnrollment=reopen,png=png),
+                        approve_screen())
                 accounts.append(device)
                 print("PASS displayed code, automatic enrollment and current settings receipt")
                 if reopen:

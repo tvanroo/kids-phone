@@ -151,6 +151,16 @@ PYTHONPATH=. KIDS_PHONE_STAGE_ENROLL_BUNDLE="$bundle" python tests/hosted_androi
 
 The harness checks both installed APK hashes and creates two synthetic households in a local TLS service. It passes decoded QR images to the scanner callback and reads the confirmation digits from the Agent screen. The first phone stays on setup. The second closes the Activity before approval and reopens while both test routes are disconnected. After the Agent shows an automatic retry with the previous code hidden, the test restores only the secondary route. Each phone must retain its identity and remain in parent mode until the console reports the saved revision as current. This checks settings delivery. Kiosk enforcement and physical camera operation need separate tests. Use fresh emulators for the SMS upgrade run.
 
+### Process termination during enrollment
+
+Repeat the [automatic enrollment check](#automatic-enrollment-check) on a fresh pair of disposable emulators. Replace the final Python command with the following.
+
+```bash
+PYTHONPATH=. KIDS_PHONE_STAGE_PROCESS_TEST=1 KIDS_PHONE_STAGE_ENROLL_BUNDLE="$bundle" python tests/hosted_android.py
+```
+
+The instrumentation terminates its own Agent process once on each emulator after reading the synthetic code. The local service confirms the phone while the Agent is absent. The first Agent returns within the original parent session. The second stays stopped for 61 seconds so its one-minute session expires. Its normal unlock handler must accept the original synthetic password before polling resumes. Both phones must report current settings. Discard both emulators after testing. This drill leaves Android running throughout.
+
 ### Check SMS access
 
 The Family page checks phone reports while you edit. A report expires after 15 minutes. If the console cannot reach the service, it hides the protection details until the next successful check. If you see **Recovery required**, keep the phone with a parent until recovery is complete and a fresh report arrives.
