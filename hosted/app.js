@@ -1373,7 +1373,9 @@ function phoneReport(card,s,device,d){
 
     if(d.settingsReceipt==="current"){
       const steps=[];
-      if(d.phoneStateAccess===false || d.network==="setup" || (!kioskGood && !inParentMode))
+      if(!kioskGood && !inParentMode)
+        steps.push("On the phone, tap Parent access to unlock Parent mode, tap Enable full phone protection if shown, then tap Return to kids mode.");
+      else if(d.phoneStateAccess===false || d.network==="setup")
         steps.push("In Kids Phone Agent on the phone, tap Enable full phone protection.");
       if(d.smsAccess?.sms===false)
         steps.push("In Kids Phone Agent on the phone, tap Set Kids Phone as default SMS app and confirm Android’s prompt.");

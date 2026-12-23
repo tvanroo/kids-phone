@@ -718,7 +718,8 @@ class Main:ComponentActivity(){
                         NoticeBanner("Incoming calls may be hidden. Have a parent restore Phone access for the Agent.",warning=true)
                     if(owner() && parent && paired){
                         AgentCard(accent=true){
-                            val needsCore=!kioskActive || !permsReady || !dnsReady
+                            val kioskReady=kioskActive && !pref.getBoolean("lockTaskLost",false)
+                            val needsCore=!kioskReady || !permsReady || !dnsReady
                             val needsSmsRole=!needsCore && smsSupported && !smsReady
                             val heading=when {
                                 needsCore -> "Set up phone protection"
@@ -739,7 +740,7 @@ class Main:ComponentActivity(){
                                     done=permsReady, active=!permsReady
                                 )
                                 ChecklistRow("Network filtering (Private DNS)", done=dnsReady, active=!dnsReady)
-                                ChecklistRow("Locked Kids Phone home screen", done=kioskActive, active=!kioskActive)
+                                ChecklistRow("Locked Kids Phone home screen", done=kioskReady, active=!kioskReady)
                                 if(smsSupported) ChecklistRow("Default SMS app for text filtering", done=smsReady, active=!smsReady)
                             }
                             when {
@@ -867,17 +868,13 @@ class Main:ComponentActivity(){
                                 Text("Ends Parent Mode, opens the locked Kids Phone home screen, and updates your web console.",
                                     style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 Button(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
+                                    if(owner() && active()) runCatching { KioskSupervisor(this@Main).acknowledgeInterruption() }
                                     session(0)
                                     version++
                                     status="Locked in kids mode"
-                                    KioskSupervisor(this@Main).reconcile()
-                                    if(pref.getBoolean("managedKiosk",false)){
-                                        packageManager.getLaunchIntentForPackage("org.kidsphone.launcher")
-                                            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            ?.let { runCatching { startActivity(it) } }
-                                    }
+                                    KioskSupervisor(this@Main).reconcile(forceHome=true)
                                     io.execute {
-                                        SystemClock.sleep(800)
+                                        SystemClock.sleep(1000)
                                         runCatching { sync() }
                                     }
                                 }) { Text("Return to kids mode",fontWeight=FontWeight.SemiBold) }

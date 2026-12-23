@@ -347,7 +347,7 @@ class KioskSupervisor internal constructor(
             dpm.setLockTaskPackages(admin,desired.toTypedArray())
             check(dpm.getLockTaskPackages(admin).toSet()==desired)
             dpm.addPersistentPreferredActivity(admin,filter,home)
-            check(prefs.edit().putBoolean(ENABLED,true).putStringSet(APPROVED,selected).putStringSet(PREPARED_ASK,ask).commit())
+            check(prefs.edit().putBoolean(ENABLED,true).remove(LOST).putStringSet(APPROVED,selected).putStringSet(PREPARED_ASK,ask).commit())
         } catch (failure: Exception) {
             if (!existing) runCatching { dpm.clearPackagePersistentPreferredActivities(admin,LAUNCHER) }
             dpm.setLockTaskPackages(admin,original)
@@ -355,6 +355,11 @@ class KioskSupervisor internal constructor(
         }
         reconcile(forceHome=true)
         "Test allowlist applied"
+    }
+
+    internal fun acknowledgeInterruption() = synchronized(monitor) {
+        check(c.owner() && c.active())
+        if(prefs.contains(LOST)) check(prefs.edit().remove(LOST).commit())
     }
 
     internal fun recoverExit() = synchronized(monitor) {
