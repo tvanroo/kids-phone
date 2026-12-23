@@ -270,6 +270,61 @@ class ManagedPinTest {
         await("Android unlocked") { !keyguard.isDeviceLocked && !keyguard.isKeyguardLocked }
     }
 
+    // The host controls only the synthetic modem. Keep Android credentials here.
+    internal fun secureIncomingCall() {
+        check(Build.MODEL.contains("sdk") && shell("getprop ro.kernel.qemu")=="1")
+        check(shell("getprop ro.boot.qemu.avd_name")=="KidsPair")
+        check(shell("dumpsys account").lineSequence().map { it.trim() }
+            .filter { it.startsWith("Accounts:") }.toList()==listOf("Accounts: 0"))
+        check(c.owner() && c.phoneStateAccess() && !c.prefs().contains("hosts"))
+        val run=requireNotNull(InstrumentationRegistry.getArguments().getString("ringRun"))
+        check(run.matches(Regex("[a-f0-9]{16}")))
+        val dialer=requireNotNull(c.getSystemService(TelecomManager::class.java).defaultDialerPackage)
+        check(dialer=="com.google.android.dialer")
+        val power=c.getSystemService(PowerManager::class.java)
+        val phone=c.getSystemService(android.telephony.TelephonyManager::class.java)
+        @Suppress("DEPRECATION")
+        fun state()=phone.callState
+        fun protected(){
+            check(locked() && !c.active() && keyguard.isDeviceSecure && keyguard.isDeviceLocked)
+        }
+        verifyHome()
+        val digits=setupScreenLock()
+        shell("input keyevent KEYCODE_SLEEP")
+        await("screen locked before ring") { !power.isInteractive && keyguard.isDeviceLocked }
+        protected()
+        check(c.getFileStreamPath("ring-$run").createNewFile())
+        var control:AccessibilityNodeInfo?=null
+        await("incoming screen above keyguard") {
+            protected()
+            control=nodes().firstOrNull { it.packageName==dialer &&
+                it.viewIdResourceName=="$dialer:id/incoming_call_puck_container" }
+            power.isInteractive && control!=null && state()==android.telephony.TelephonyManager.CALL_STATE_RINGING
+        }
+        val rect=android.graphics.Rect()
+        requireNotNull(control).getBoundsInScreen(rect)
+        check(!rect.isEmpty)
+        protected()
+        shell("input swipe ${rect.centerX()} ${rect.centerY()} ${rect.centerX()} ${rect.centerY()/3} 160")
+        await("answer while locked") {
+            protected()
+            state()==android.telephony.TelephonyManager.CALL_STATE_OFFHOOK
+        }
+        check(c.getFileStreamPath("answered-$run").createNewFile())
+        await("remote hangup") {
+            protected()
+            state()==android.telephony.TelephonyManager.CALL_STATE_IDLE
+        }
+        shell("input keyevent KEYCODE_WAKEUP")
+        await("secure keyguard after hangup") {
+            protected()
+            power.isInteractive && keyguard.isKeyguardLocked &&
+                inst.uiAutomation.rootInActiveWindow?.packageName=="com.android.systemui"
+        }
+        unlockScreen(digits)
+        verifyHome()
+    }
+
     private fun expireBehindLock(digits:String,idle:Boolean) {
         val power=c.getSystemService(PowerManager::class.java)
         val end=c.prefs().getLong("start",-1)+60000L

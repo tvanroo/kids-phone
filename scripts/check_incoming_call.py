@@ -1,11 +1,14 @@
 """Exercise the Google dialer on a fresh disposable KidsPair owner emulator."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+import secrets
 import re
 import subprocess
 import time
 from xml.etree import ElementTree
 
 AGENT = "org.kidsphone.agent"
+FIXTURE = "org.example.kidsfixture/android.app.Activity"
 HOME = "org.kidsphone.launcher/.Home"
 DIALER = "com.google.android.dialer"
 PERMISSION = "android.permission.READ_PHONE_STATE"
@@ -17,13 +20,15 @@ def require(ok, reason):
         raise RuntimeError(reason)
 
 
-def check(port):
+def check(port, extended=False, secure=False):
+    run = secrets.token_hex(8)
+
     def adb(*args):
         # Retry only observations across transient ADB transport loss.
         observe = args[:1] == ("shell",) and args[1] in ("getprop", "dumpsys", "dpm")
         for _ in range(6 if observe else 1):
             result = subprocess.run(["adb", "-s", f"emulator-{port}", *args],
-                                    timeout=40, capture_output=True)
+                                    timeout=120 if "instrument" in args else 40, capture_output=True)
             if result.returncode == 0:
                 break
             if observe:
@@ -41,10 +46,11 @@ def check(port):
                 "Expected an empty KidsPair Device Owner emulator")
 
     def phase(name):
-        output = adb("shell", "am", "instrument", "-w", "-e", "incomingPhase", name,
+        output = adb("shell", "am", "instrument", "-w", "-e", "incomingPhase", name, "-e", "ringRun", run,
                      "-e", "class", AGENT + ".IncomingCallTest",
                      AGENT + ".test/androidx.test.runner.AndroidJUnitRunner")
-        require("OK (1 test)" in output, "Kiosk fixture failed during " + name)
+        lines = re.findall(r"(?:IncomingCallTest|ManagedPinTest)\.kt:\d+", output)
+        require("OK (1 test)" in output, f"Kiosk fixture failed during {name} at {lines[:3]}")
 
     def state():
         states = re.findall(r"mCallState=(\d+)", adb("shell", "dumpsys", "telephony.registry"))
@@ -61,13 +67,83 @@ def check(port):
             time.sleep(.15)
         raise RuntimeError("Expected foreground window did not appear")
 
-    def exercise(answer):
+    def secure_call():
         guard()
         locked(HOME)
         require(state() == "0", "Expected idle modem")
+
+        def wait_marker(marker):
+            until = time.monotonic() + 25
+            while time.monotonic() < until:
+                if worker.done():
+                    worker.result()
+                    raise RuntimeError("Secure test ended before " + marker)
+                command = f"run-as {AGENT} sh -c 'if test -f files/{marker}-{run}; then echo ready; fi'"
+                if adb("shell", command) == "ready":
+                    return
+                time.sleep(.15)
+            raise RuntimeError("Secure fixture did not reach " + marker)
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            worker = executor.submit(phase, "secure")
+            wait_marker("ring")
+            power("Asleep")
+            require(adb("emu", "gsm", "call", NUMBER) == "OK", "Synthetic ring failed")
+            try:
+                wait_marker("answered")
+                locked(DIALER + "/")
+                require(state() == "2", "Expected active call behind secure keyguard")
+            finally:
+                adb("emu", "gsm", "cancel", NUMBER)
+            worker.result()
+        require(state() == "0", "Expected idle modem after hangup")
+        locked(HOME)
+        print("PASS secure keyguard during ring, answer and hangup, then PIN unlock to locked Home")
+
+    def power(expected):
+        until = time.monotonic() + 6
+        while time.monotonic() < until:
+            if "mWakefulness=" + expected in adb("shell", "dumpsys", "power"):
+                return
+            time.sleep(.15)
+        raise RuntimeError("Expected display state " + expected)
+
+    def agent_pid():
+        pid = adb("shell", "pidof " + AGENT + " || true")
+        require(not pid or re.fullmatch("[1-9][0-9]*", pid), "Expected a single Agent process")
+        return pid
+
+    def exercise(answer, *, app=False, withdraw=False, asleep=False, cold=False):
+        guard()
+        source = FIXTURE if app else HOME
+        locked(source)
+        if cold:
+            # Stop only a background, disposable Agent. A force-stop would
+            # also change broadcast delivery and invalidate this rehearsal.
+            time.sleep(2)
+            previous = agent_pid()
+            require(previous, "Expected a running Agent before the cold test")
+            adb("shell", "am", "kill", AGENT)
+            for _ in range(30):
+                if not agent_pid():
+                    break
+                time.sleep(.1)
+        if asleep:
+            adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+            power("Asleep")
+            time.sleep(.6)
+            power("Asleep")
+        require(state() == "0", "Expected idle modem")
+        if cold:
+            require(not agent_pid(), "Agent still running before the cold test")
         require(adb("emu", "gsm", "call", NUMBER) == "OK", "Synthetic ring failed")
         try:
             locked(DIALER + "/")
+            if cold:
+                current = agent_pid()
+                require(current and current != previous, "No new Agent process during ringing")
+            if asleep:
+                power("Awake")
             xml = adb("exec-out", "uiautomator", "dump", "/dev/tty")
             require("</hierarchy>" in xml, "Could not observe call UI")
             root = ElementTree.fromstring(xml.split("</hierarchy>")[0] + "</hierarchy>")
@@ -86,15 +162,26 @@ def check(port):
             require(state() == ("2" if answer else "0"), "Unexpected answer or decline outcome")
             if answer:
                 locked(DIALER + "/")
+                if withdraw:
+                    phase("withdraw")
+                    locked(DIALER + "/", 1)
                 time.sleep(.5)
                 require(state() == "2", "Answered call ended unexpectedly")
             else:
-                locked(HOME)
+                locked(source)
         finally:
             adb("emu", "gsm", "cancel", NUMBER)
-        locked(HOME)
+        destination = HOME if withdraw else source
+        locked(destination)
         require(state() == "0", "Expected idle modem after hangup")
-        print("PASS", "answer and remote hangup" if answer else "decline", "and locked Home")
+        event = "answer and remote hangup" if answer else "decline"
+        if asleep:
+            event += " from sleep"
+        if withdraw:
+            event += " during withdrawal"
+        if cold:
+            event += " after Agent process restart"
+        print("PASS", event, "and locked return to", destination)
 
     guard()
     require(adb("shell", "cmd", "role", "get-role-holders", "android.app.role.DIALER") == DIALER,
@@ -103,12 +190,23 @@ def check(port):
             "Expected fresh Agent with Phone permission ungranted")
     require("mLockTaskModeState=NONE" in adb("shell", "dumpsys", "activity", "activities"),
             "Expected unprepared kiosk")
+    if extended:
+        require(adb("shell", "pm", "path", FIXTURE.split("/")[0]).startswith("package:"),
+                "Install the disposable fixture APK first")
     adb("shell", "pm", "grant", AGENT, PERMISSION)
     try:
-        phase("prepare")
+        phase("prepareApp" if extended else "prepare")
         time.sleep(2)
         exercise(True)
         exercise(False)
+        if extended:
+            adb("shell", "am", "start", "-n", FIXTURE)
+            exercise(False, app=True, cold=True)
+            exercise(True, app=True, withdraw=True)
+            exercise(True, asleep=True)
+        if secure:
+            secure_call()
+        phase("verify")
     finally:
         guard()
         try:
@@ -123,4 +221,9 @@ def check(port):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", type=int, choices=(5586, 5588, 5590))
-    check(parser.parse_args().port)
+    parser.add_argument("--extended", action="store_true",
+                        help="Also check app withdrawal and screen-off calls with the disposable fixture")
+    parser.add_argument("--secure", action="store_true",
+                        help="Set a temporary Android PIN on a disposable image. Discard the emulator afterward.")
+    args = parser.parse_args()
+    check(args.port, args.extended, args.secure)

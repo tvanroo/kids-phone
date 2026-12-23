@@ -28,17 +28,45 @@ class IncomingCallTest {
         val admin=ComponentName(c,Admin::class.java)
         val dpm=c.getSystemService(DevicePolicyManager::class.java)
         val tasks=c.getSystemService(ActivityManager::class.java)
+        val app="org.example.kidsfixture"
+        fun applyRule(rule:String?){
+            val apps=JSONObject()
+            if(rule!=null)apps.put(app,rule)
+            c.applyPolicy(JSONObject().put("schema",1).put("revision",c.policy().optLong("revision")+1)
+                .put("numbers",JSONArray()).put("apps",apps)
+                .put("weekdayStart","00:00").put("weekendStart","00:00").put("end","23:59:59"))
+        }
         when(phase){
-            "prepare" -> {
+            "prepare","prepareApp" -> {
                 check((p.all.isEmpty() || p.getBoolean("incomingFixture",false)) && dpm.getLockTaskPackages(admin).isEmpty())
                 check(p.edit().putBoolean("incomingFixture",true).commit())
                 c.session(2)
-                c.applyPolicy(JSONObject().put("schema",1).put("revision",c.policy().optLong("revision")+1)
-                    .put("numbers",JSONArray()).put("apps",JSONObject()))
+                if(phase=="prepareApp"){
+                    check(!c.packageManager.isPackageSuspended(app))
+                    applyRule("allow")
+                } else applyRule(null)
                 supervisor.configure(true)
                 c.session(0)
                 check(p.getBoolean("managedKiosk",false))
                 check(JSONObject().also(supervisor::report).getBoolean("phoneStateAccess"))
+            }
+            "secure" -> {
+                check(p.getBoolean("incomingFixture",false) && p.getBoolean("managedKiosk",false))
+                ManagedPinTest().secureIncomingCall()
+            }
+            "withdraw","verify" -> {
+                check(p.getBoolean("incomingFixture",false) && p.getBoolean("managedKiosk",false))
+                check(!c.active() && tasks.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED)
+                if(phase=="withdraw"){
+                    check(dpm.isLockTaskPermitted(app) && !c.packageManager.isPackageSuspended(app))
+                    applyRule("block")
+                    supervisor.reconcile()
+                    check(!dpm.isLockTaskPermitted(app) && c.packageManager.isPackageSuspended(app))
+                }
+                val report=JSONObject().also(supervisor::report)
+                check(report.getBoolean("kiosk") && report.getBoolean("dialerReady") &&
+                    report.getBoolean("systemGuard") && report.getBoolean("activityGuard") &&
+                    !report.getBoolean("lockInterrupted") && !report.getBoolean("parent"))
             }
             "release" -> {
                 check(p.getBoolean("incomingFixture",false))
@@ -48,6 +76,7 @@ class IncomingCallTest {
                     SystemClock.elapsedRealtime()<until)Thread.sleep(100)
                 check(tasks.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_NONE)
                 supervisor.configure(false)
+                if(c.policy().getJSONObject("apps").has(app))check(!c.packageManager.isPackageSuspended(app))
                 c.session(0)
                 check(dpm.getLockTaskPackages(admin).isEmpty() && !p.contains("guardBaseline"))
             }

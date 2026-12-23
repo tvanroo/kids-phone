@@ -248,6 +248,13 @@ Use a fresh disposable English-language KidsPair API 36 emulator with one simula
 
 The harness temporarily grants Phone access, prepares a synthetic kiosk and injects two calls using only the emulator modem. It checks the foreground dialer and actual incoming control before swiping, verifies the modem goes off-hook on Answer, simulates remote hangup, then tests Decline. Require locked Home after each call, release of the kiosk and restoration of the permission. Discard the emulator afterward, including after failures.
 
+For all six cases, start with a fresh read-only emulator without a screen lock. Install the inert fixture APK built with `-PwithInstallFixture :fixture:assembleDebug` from the Android project. Run `python3 scripts/check_incoming_call.py 5590 --extended --secure` once in place of the basic command.
+
+* `--extended` stops the background Agent with the approved fixture in front. Verify a new Agent process during ringing and return to the fixture after Decline. On the next answered call a local test policy withdraws the fixture. Verify suspension, continued call and return to locked Home. Then check that a call wakes the sleeping display.
+* `--secure` creates a random Android PIN inside instrumentation. Verify the keyguard stays locked during ringing, Answer and remote hangup, then unlock to kiosk Home. The PIN remains configured. Discard the emulator even on failure and use a fresh image for each run.
+
+This exercises local policy application. Verify remote delivery and carrier behavior separately.
+
 On the API 36 image, the original kiosk hid the heads-up call banner. Calling Telecom immediately at broadcast delivery also left Home visible. Waiting 1.2 seconds and checking that ringing continued exposed the system controls. Two complete runs passed with the final harness. This timing may vary with the dialer and handset. No carrier or emergency call was placed.
 
 ## Kiosk protection

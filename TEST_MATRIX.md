@@ -2,7 +2,7 @@
 
 ## Incoming calls
 
-[Android 16 simulated modem](docs/validation.md#incoming-calls-under-lock-task) passed Answer, remote hangup, Decline, lock task sampling, Home return and cleanup. One earlier run lost the ADB connection during observation. The harness retries read-only checks and never repeats a swipe on failure. Check real handset behavior separately, including locked screen, incoming calls during app use and simultaneous calls.
+[Android 16 simulated modem](docs/validation.md#incoming-calls-under-lock-task) passed Answer, remote hangup, Decline, lock task sampling, Home return and cleanup. The extended run also passed Agent restart with an approved app open, app withdrawal during a call, wake from sleep and Answer behind a secure keyguard. One earlier run lost the ADB connection during observation. The harness retries read-only checks and never repeats a swipe on failure. Check real handset behavior separately, including locked screen, incoming calls during app use and simultaneous calls.
 
 ## Phone access
 
