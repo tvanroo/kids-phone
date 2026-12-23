@@ -197,6 +197,8 @@ async def run(db, server, ca, cold_apks=()):
     if period_mode not in ("","1","offline"):
         raise ValueError("Choose 1 or offline for period reporting")
     period_report=bool(period_mode)
+    if period_report and FIRST_PORT!=5586:
+        raise ValueError("Period observations use emulator-5586")
     message_test=os.getenv("KIDS_PHONE_FOREGROUND_SMS_TEST")=="1"
     foreground_test=message_test or os.getenv("KIDS_PHONE_FOREGROUND_TEST")=="1"
     reconnect=bool(cold_apks) or os.getenv("KIDS_PHONE_RECONNECT_TEST")=="1"
@@ -262,6 +264,7 @@ async def run(db, server, ca, cold_apks=()):
     migration=os.getenv("KIDS_PHONE_MIGRATION_TEST")=="1"
     if migration and os.getenv("KIDS_PHONE_NETWORK_TEST")=="1":
         raise ValueError("Use separate disposable emulators for migration and network tests")
+    restore_phone=False
     forwarded = []
     restore_radios=False
     try:
@@ -387,6 +390,8 @@ async def run(db, server, ca, cold_apks=()):
                 from datetime import datetime, timedelta
                 from scripts.check_alarm_recovery import foreground, APP, HOME
                 offline=period_mode=="offline"
+                assert b"android.permission.READ_PHONE_STATE: granted=false" in await adb(
+                    port,"shell","dumpsys","package","org.kidsphone.agent")
                 result=command("rules",child="Demo",changes=dict(weekdayStart="00:00",weekendStart="00:00",end="23:59"))
                 assert (await adb(port,"shell","cmd","connectivity","airplane-mode")).strip()==b"disabled"
                 pkg="org.example.kidsfixture"
@@ -415,6 +420,7 @@ async def run(db, server, ca, cold_apks=()):
                         if status["period"]=="Everyday" and check=="removalBlocked":
                             if not baseline:
                                 await asyncio.to_thread(foreground,APP,10,True)
+                                assert phone["dialerReady"] is True and phone["phoneStateAccess"] is False
                             if offline and not baseline:
                                 for route in ("tcp:18463","tcp:18464"):
                                     await adb(port,"reverse","--remove",route)
@@ -429,12 +435,18 @@ async def run(db, server, ca, cold_apks=()):
                                     raise AssertionError("Default network still available")
                                 before=await adb(port,"shell","dumpsys","package",pkg)
                                 assert b"suspended=false" in before
+                            if not baseline:
+                                # Restore access without a manual sync or policy change.
+                                restore_phone=True
+                                await adb(port,"shell","pm","grant","org.kidsphone.agent",
+                                          "android.permission.READ_PHONE_STATE")
                             baseline=True
                             if offline and not restored:
                                 state=await adb(port,"shell","dumpsys","package",pkg)
                                 if b"suspended=true" in state:
                                     await asyncio.to_thread(foreground,HOME,8)
-                                    assert command("read")["phones"][device]["studioStatus"]==status
+                                    cached=command("read")["phones"][device]
+                                    assert cached["studioStatus"]==status and cached["phoneStateAccess"] is False
                                     await adb(port,"reverse","--no-rebind","tcp:18464",f"tcp:{server.server_port}")
                                     forwarded.append((port,"tcp:18464"))
                                     await adb(port,"shell","cmd","connectivity","airplane-mode","disable")
@@ -442,6 +454,7 @@ async def run(db, server, ca, cold_apks=()):
                                     restored=True
                         if status["period"]=="School" and check=="suspended":
                             await asyncio.to_thread(foreground,HOME,8)
+                            assert phone["dialerReady"] is True and phone["phoneStateAccess"] is True
                             await adb(port,"shell","run-as","org.kidsphone.agent","touch","files/period-received")
                             break
                     await asyncio.sleep(0.5)
@@ -449,6 +462,7 @@ async def run(db, server, ca, cold_apks=()):
                 assert baseline and status["apps"][pkg]=="paused" and (not offline or restored)
                 if offline:
                     print("PASS restriction applied offline before report through secondary route")
+                print("PASS hosted parent readback of missing and restored Phone permission over TLS")
                 print("PASS locked foreground app withdrawal, Home return and dialer permission")
                 print("PASS same-revision managed period switch, Android suspension and automatic service receipt")
                 return
@@ -721,6 +735,10 @@ async def run(db, server, ca, cold_apks=()):
             await adb(FIRST_PORT,"shell","cmd","connectivity","airplane-mode","disable")
         for port,local in forwarded:
             await adb(port,"reverse","--remove",local)
+        if restore_phone:
+            await adb(FIRST_PORT,"shell","pm","revoke","org.kidsphone.agent","android.permission.READ_PHONE_STATE")
+            assert b"android.permission.READ_PHONE_STATE: granted=false" in await adb(
+                FIRST_PORT,"shell","dumpsys","package","org.kidsphone.agent")
 
 
 if __name__ == "__main__":

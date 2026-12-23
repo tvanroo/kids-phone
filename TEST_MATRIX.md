@@ -6,6 +6,8 @@
 
 ## Phone access
 
+[Managed period reporting](docs/validation.md#automatic-reports-at-period-changes) passed on Android 16 online and after restoring only the secondary TLS route. The hosted parent account distinguished a ready dialer from missing Phone permission, retained the last report offline and received the grant with the automatic School report. This checks the console data separately from browser rendering.
+
 On an isolated Android 16 owner emulator, [kiosk protection](docs/validation.md#kiosk-protection) rejected preparation with outgoing calls restricted. After restoration, the actual Phone button opened the default dialer and Back returned to locked Home. A first run failed the Home-key assertion before the dialer test. The retry and a fresh emulator passed. No call was placed. Test handset, carrier, incoming call, emergency UI and notification behavior separately.
 
 Verify both dashboards show a warning for a negative check and withdraw positive results on stale or mismatched reports. No SIM, number or dialer package is included in this check.
