@@ -135,24 +135,50 @@ def dispatch(db, cookie, data, now, hosts=()):
             return {"signedOut":True}, ""
         if op in ("link","unlink"):
             data = {"op":"read"}
+        invite_parent = None
         if op in ("invite","remove"):
             target = username(data)
             require(name != target)
             if op == "invite":
-                require(data["role"] in ("parent","viewer"))
+                invite_role = data["role"]
+                require(invite_role in ("parent","viewer"))
                 require(not con.execute("SELECT 1 FROM parents WHERE name=?", (target,)).fetchone())
+                full_name = str(data.get("fullName", "")).strip()
+                phone_number = str(data.get("number", "")).strip()
+                if invite_role == "parent" and (full_name or phone_number):
+                    current = transact(con, tenant, {"op": "read"}, now)
+                    require(current["available"])
+                    contact_data = dict(
+                        op="parentContact",
+                        period=current["plan"]["id"],
+                        revision=current["revision"],
+                        parent=target,
+                        name=full_name or target,
+                        number=phone_number,
+                        email=data.get("email", ""),
+                        address=data.get("address", ""),
+                    )
+                    if data.get("suggestedCountry"):
+                        contact_data["suggestedCountry"] = data["suggestedCountry"]
+                    data = contact_data
+                    invite_parent = target
+                else:
+                    data = {"op":"read"}
                 invitation = secrets.token_urlsafe(32)
                 con.execute("INSERT OR REPLACE INTO invites VALUES(?,?,?,?,?)",
-                            (digest(invitation),tenant,target,data["role"],now+DAY))
+                            (digest(invitation),tenant,target,invite_role,now+DAY))
             else:
-                con.execute("DELETE FROM invites WHERE tenant=? AND name=?",(tenant,target))
-                if con.execute("DELETE FROM parents WHERE name=? AND tenant=? AND role!='owner'",
-                               (target,tenant)).rowcount:
-                    removed = target
+                removed_invite = con.execute("DELETE FROM invites WHERE tenant=? AND name=?",(tenant,target)).rowcount
+                removed_parent = con.execute("DELETE FROM parents WHERE name=? AND tenant=? AND role!='owner'",
+                                             (target,tenant)).rowcount
+                if removed_parent:
                     con.execute("DELETE FROM sessions WHERE name=?",(target,))
-            data = {"op":"read"}
+                if removed_invite or removed_parent:
+                    removed = target
+                data = {"op":"read"}
         parents = [row[0] for row in con.execute(
             "SELECT name FROM parents WHERE tenant=? AND role IN ('owner','parent') ORDER BY name", (tenant,))]
+        tx_parents = sorted(set(parents) | {invite_parent}) if invite_parent else parents
         con.execute("CREATE TABLE IF NOT EXISTS public_apps (package TEXT PRIMARY KEY, title TEXT)")
         if op=="listing":
             current=transact(con,tenant,{"op":"read"},now)
@@ -162,7 +188,7 @@ def dispatch(db, cookie, data, now, hosts=()):
                 require(con.execute("SELECT count(*) FROM public_apps").fetchone()[0]<1000)
                 con.execute("INSERT INTO public_apps VALUES(?,?)",(pkg,catalog.verify(pkg)))
             data={"op":"read"}
-        result = transact(con,tenant,data,now,hosts,parents=parents,removed=removed,actor=name)
+        result = transact(con,tenant,data,now,hosts,parents=tx_parents,removed=removed,actor=name)
         result["catalog"]={**result["catalog"],**dict(con.execute("SELECT package,title FROM public_apps"))}
         result.update(user=name,role=role)
         if role=="viewer":

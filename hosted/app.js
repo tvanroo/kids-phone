@@ -17,9 +17,75 @@ const displayNumber=raw=>{
   if(!parsed)return raw;
   return homeCountry && parsed.country===homeCountry ? parsed.formatNational() : parsed.formatInternational();
 };
+const STREET_SUFFIXES={
+  street:"St",avenue:"Ave",road:"Rd",drive:"Dr",
+  boulevard:"Blvd",lane:"Ln",court:"Ct",place:"Pl",parkway:"Pkwy"
+};
+const DIRECTIONALS={
+  north:"N",south:"S",east:"E",west:"W",
+  northeast:"NE",northwest:"NW",southeast:"SE",southwest:"SW"
+};
+const US_STATES={
+  alabama:"AL",alaska:"AK",arizona:"AZ",arkansas:"AR",california:"CA",colorado:"CO",
+  connecticut:"CT",delaware:"DE","district of columbia":"DC",florida:"FL",georgia:"GA",
+  hawaii:"HI",idaho:"ID",illinois:"IL",indiana:"IN",iowa:"IA",kansas:"KS",kentucky:"KY",
+  louisiana:"LA",maine:"ME",maryland:"MD",massachusetts:"MA",michigan:"MI",minnesota:"MN",
+  mississippi:"MS",missouri:"MO",montana:"MT",nebraska:"NE",nevada:"NV","new hampshire":"NH",
+  "new jersey":"NJ","new mexico":"NM","new york":"NY","north carolina":"NC","north dakota":"ND",
+  ohio:"OH",oklahoma:"OK",oregon:"OR",pennsylvania:"PA","rhode island":"RI","south carolina":"SC",
+  "south dakota":"SD",tennessee:"TN",texas:"TX",utah:"UT",vermont:"VT",virginia:"VA",
+  washington:"WA","west virginia":"WV",wisconsin:"WI",wyoming:"WY"
+};
+const SUFFIX_RE=/\b(street|avenue|road|drive|boulevard|lane|court|place|parkway)\b\.?/gi;
+const UNIT_RE=/\b(apartment|suite)\b\.?/gi;
+const POST_NUM_DIR_RE=/^(\s*\d+[A-Za-z]?(?:-\d+)?\s+)(north|south|east|west|northeast|northwest|southeast|southwest)\b\.?/i;
+const POST_SUFFIX_DIR_RE=/(\b(?:St|Ave|Rd|Dr|Blvd|Ln|Ct|Pl|Pkwy|Way|Ter|Cir)\.?\s+)(north|south|east|west|northeast|northwest|southeast|southwest)\b\.?(?=\s|$)/i;
+const STATE_NAME_ZIP_RE=new RegExp("(,\\s*|\\s+)("+Object.keys(US_STATES).sort((a,b)=>b.length-a.length).join("|")+")(\\s+\\d{5}(?:-\\d{4})?)$","i");
+const STATE_CODE_ZIP_RE=/(,\s*|\s+)([a-z]{2})(\s+\d{5}(?:-\d{4})?)$/i;
+const CA_POSTAL_RE=/\b([A-Za-z]\d[A-Za-z])[\s-]?(\d[A-Za-z]\d)\b/g;
+
 function normalizeAddress(raw){
-  if(!raw)return "";
-  return raw.trim().replace(/\s+/g," ").replace(/,\s*([a-z]{2})\s+(\d{5}(?:-\d{4})?)$/i,(_,st,zip)=>", "+st.toUpperCase()+" "+zip);
+  const text=(raw||"").trim().replace(/\s+/g," ");
+  if(!text)return "";
+  const parts=text.split(",").map(p=>p.trim());
+  let street=parts[0].replace(SUFFIX_RE,(_,w)=>STREET_SUFFIXES[w.toLowerCase()]);
+  street=street.replace(POST_NUM_DIR_RE,(_,lead,dir)=>lead+DIRECTIONALS[dir.toLowerCase()]);
+  street=street.replace(POST_SUFFIX_DIR_RE,(_,lead,dir)=>lead+DIRECTIONALS[dir.toLowerCase()]);
+  parts[0]=street;
+  let out=parts.join(", ");
+  out=out.replace(UNIT_RE,(_,w)=>w.toLowerCase()==="apartment"?"Apt":"Ste");
+  out=out.replace(STATE_NAME_ZIP_RE,(_,sep,st,zip)=>sep+US_STATES[st.toLowerCase()]+zip);
+  out=out.replace(STATE_CODE_ZIP_RE,(_,sep,st,zip)=>sep+st.toUpperCase()+zip);
+  out=out.replace(CA_POSTAL_RE,(_,a,b)=>(a+" "+b).toUpperCase());
+  return out;
+}
+
+const REGION_COMPLETIONS_BY_TZ={
+  "America/Los_Angeles":["Seattle, WA","Bellevue, WA","Portland, OR","San Francisco, CA","Los Angeles, CA"],
+  "America/Denver":["Denver, CO","Salt Lake City, UT","Boulder, CO","Albuquerque, NM","Boise, ID"],
+  "America/Phoenix":["Phoenix, AZ","Tucson, AZ","Scottsdale, AZ","Mesa, AZ"],
+  "America/Chicago":["Chicago, IL","Austin, TX","Dallas, TX","Minneapolis, MN","Houston, TX"],
+  "America/New_York":["New York, NY","Boston, MA","Atlanta, GA","Philadelphia, PA","Washington, DC"],
+  "America/Anchorage":["Anchorage, AK","Fairbanks, AK","Juneau, AK"],
+  "Pacific/Honolulu":["Honolulu, HI","Kailua, HI","Hilo, HI"],
+  "America/Toronto":["Toronto, ON","Ottawa, ON","Montreal, QC","Mississauga, ON","Hamilton, ON"],
+  "America/Vancouver":["Vancouver, BC","Victoria, BC","Surrey, BC","Burnaby, BC"],
+  "Europe/London":["London, SW1A 1AA","Manchester","Birmingham","Bristol","Edinburgh"],
+  "Europe/Dublin":["Dublin","Cork","Galway"],
+  "Europe/Paris":["Paris","Lyon","Marseille","Toulouse"],
+  "Europe/Berlin":["Berlin","Munich","Hamburg","Frankfurt"]
+};
+const REGION_COMPLETIONS_BY_COUNTRY={
+  US:["Seattle, WA","Denver, CO","Chicago, IL","New York, NY","Austin, TX"],
+  CA:["Toronto, ON","Vancouver, BC","Montreal, QC","Calgary, AB","Ottawa, ON"],
+  GB:["London, SW1A 1AA","Manchester","Birmingham","Bristol","Edinburgh"],
+  AU:["Sydney NSW","Melbourne VIC","Brisbane QLD","Perth WA"]
+};
+function regionalAddressCities(){
+  const tz=state?.timezone || browserZone;
+  if(REGION_COMPLETIONS_BY_TZ[tz])return REGION_COMPLETIONS_BY_TZ[tz];
+  if(homeCountry && REGION_COMPLETIONS_BY_COUNTRY[homeCountry])return REGION_COMPLETIONS_BY_COUNTRY[homeCountry];
+  return REGION_COMPLETIONS_BY_COUNTRY.US;
 }
 function formatClock(hhmm){
   if(!hhmm || typeof hhmm!=="string")return "";
@@ -284,7 +350,7 @@ function createCombobox({container,hiddenInput,inputId,placeholder,options=[],fr
   };
 }
 
-// Enhance existing address <input name="address"> with a styled free-entry picklist
+// Enhance existing address <input name="address"> with a styled free-entry picklist & live normalization hint
 let addressOptions=[];
 const addressPickers=[];
 function enhanceAddressInput(input){
@@ -296,28 +362,89 @@ function enhanceAddressInput(input){
   menu.className="comboMenu";
   menu.setAttribute("role","listbox");
   menu.hidden=true;
+  const hint=document.createElement("span");
+  hint.className="fieldHint addressHint";
+  hint.setAttribute("aria-live","polite");
   input.parentNode.insertBefore(wrap,input);
   wrap.append(input,menu);
+  wrap.parentNode.insertBefore(hint,wrap.nextSibling);
   let active=-1, matches=[];
+  const updateHint=()=>{
+    const raw=input.value.trim();
+    const norm=normalizeAddress(raw);
+    hint.textContent=(raw && norm && norm!==raw)?"Will save as "+norm:"";
+  };
+  const buildMatches=()=>{
+    const raw=input.value.trim();
+    const q=raw.toLowerCase();
+    const norm=normalizeAddress(raw);
+    const out=[];
+    const seen=new Set();
+    const push=(value,tag,label=value)=>{
+      const key=value.toLowerCase();
+      if(!value || seen.has(key))return;
+      seen.add(key);
+      out.push({value,label,tag});
+    };
+    if(raw && norm && norm!==raw)push(norm,"Normalized");
+    for(const addr of addressOptions){
+      if(!q || addr.toLowerCase().includes(q))push(addr,"Household");
+    }
+    const cities=regionalAddressCities();
+    if(!raw){
+      for(const city of cities)push(city,"Region");
+    }else if(!raw.includes(",")){
+      const base=norm || raw;
+      if(/\d/.test(base) || base.length>=3){
+        for(const city of cities)push(base+", "+city,"Region");
+      }
+    }else{
+      const idx=raw.lastIndexOf(",");
+      const prefix=normalizeAddress(raw.slice(0,idx));
+      const tail=raw.slice(idx+1).trim().toLowerCase();
+      if(prefix){
+        for(const city of cities){
+          if(!tail || city.toLowerCase().includes(tail))push(prefix+", "+city,"Region");
+        }
+      }
+    }
+    return out.slice(0,10);
+  };
   const draw=()=>{
-    const q=input.value.trim().toLowerCase();
-    matches=addressOptions.filter(a=>!q || a.toLowerCase().includes(q)).slice(0,12);
+    updateHint();
+    matches=buildMatches();
     if(!matches.length){menu.hidden=true;return;}
     menu.replaceChildren();
-    matches.forEach((addr,i)=>{
+    matches.forEach((opt,i)=>{
       const row=document.createElement("div");
       row.className="comboOption"+(i===active?" isActive":"");
       row.setAttribute("role","option");
-      row.textContent=addr;
+      const main=document.createElement("span");
+      main.className="comboOptionMain";
+      main.textContent=opt.tag+" · "+opt.label;
+      row.append(main);
+      const meta=document.createElement("span");
+      meta.className="comboOptionMeta";
+      meta.textContent=opt.tag;
+      row.append(meta);
       row.onmousedown=e=>{
         e.preventDefault();
-        input.value=addr;
+        input.value=opt.value;
         dirty=true;
+        updateHint();
         menu.hidden=true;
       };
       menu.append(row);
     });
     menu.hidden=false;
+    menu.classList.remove("openUp");
+    const scope=input.closest("dialog") || input.closest("form");
+    const rect=input.getBoundingClientRect();
+    const bounds=scope ? scope.getBoundingClientRect() : {top:0,bottom:window.innerHeight};
+    const spaceBelow=Math.min(bounds.bottom,window.innerHeight)-rect.bottom;
+    const spaceAbove=rect.top-Math.max(bounds.top,0);
+    const needed=Math.min(240,menu.scrollHeight||240)+16;
+    menu.classList.toggle("openUp",(spaceBelow<260 && spaceAbove>=120) || (spaceBelow<needed && spaceAbove>spaceBelow));
   };
   input.addEventListener("focus",()=>{active=-1;draw();});
   input.addEventListener("input",()=>{active=-1;draw();});
@@ -325,10 +452,16 @@ function enhanceAddressInput(input){
     if(menu.hidden)return;
     if(e.key==="ArrowDown"){e.preventDefault();active=(active+1)%matches.length;draw();}
     else if(e.key==="ArrowUp"){e.preventDefault();active=(active-1+matches.length)%matches.length;draw();}
-    else if(e.key==="Enter" && active>=0 && matches[active]){e.preventDefault();input.value=matches[active];menu.hidden=true;}
-    else if(e.key==="Escape"){menu.hidden=true;}
+    else if(e.key==="Enter" && active>=0 && matches[active]){
+      e.preventDefault();
+      input.value=matches[active].value;
+      dirty=true;
+      updateHint();
+      menu.hidden=true;
+    }else if(e.key==="Escape"){menu.hidden=true;}
   });
-  input.addEventListener("blur",()=>setTimeout(()=>{menu.hidden=true;},120));
+  input.addEventListener("blur",()=>setTimeout(()=>{updateHint();menu.hidden=true;},120));
+  input.form?.addEventListener("reset",()=>queueMicrotask(()=>{updateHint();menu.hidden=true;}));
   addressPickers.push(input);
 }
 
@@ -385,6 +518,16 @@ const timezoneCombo=createCombobox({
   options:timezoneOptions
 });
 const timeSeg=bindSegmented(el("timeFormatSeg"),el("timeFormat"));
+const ruleCatalogCombo=createCombobox({
+  container:el("ruleCatalogCombo"),
+  inputId:"ruleCatalogInput",
+  placeholder:"Search app by name to fill package ID...",
+  options:[],
+  onChange:pkg=>{
+    el("package").value=pkg || "";
+    dirty=true;
+  }
+});
 
 for(const formId of ["child","contact","editContact","person"]){
   enhanceAddressInput(el(formId)?.elements?.address);
@@ -723,6 +866,87 @@ function clearPairTimer(){if(pairTimerId){clearInterval(pairTimerId);pairTimerId
 let homeCountry;
 let editingLocale=null;
 let editingParent=null;
+let showSetupWhenReady=false;
+
+const PROFILE_META={
+  "Young Kids":{age:"Ages 6–9",desc:"Bedtime 7:30 PM · Opens 3:00 PM wkdy / 8:00 AM wknd · Approved contacts · Malware & adult DNS filter · Extra-time requests"},
+  "Older Kids":{age:"Ages 10–12",desc:"Bedtime 8:30 PM · Opens 3:00 PM wkdy / 8:00 AM wknd · Approved contacts · Malware & adult DNS filter · Time, app & contact requests"},
+  "Teens":{age:"Ages 13–17",desc:"Bedtime 10:00 PM · Opens 3:00 PM wkdy / 8:00 AM wknd · Approved contacts · Malware & adult DNS filter · Time, app, contact & install requests"}
+};
+function syncProfileCards(){
+  const current=el("profiles").value;
+  for(const btn of el("profileCards").querySelectorAll(".profileCard")){
+    const active=btn.dataset.profile===current;
+    btn.classList.toggle("isSelected",active);
+    btn.setAttribute("aria-pressed",String(active));
+  }
+}
+function renderProfileCards(profiles){
+  const box=el("profileCards");
+  if(!box)return;
+  box.replaceChildren();
+  for(const name of profiles){
+    const meta=PROFILE_META[name] || {age:"Preset",desc:"Age-appropriate starting defaults"};
+    const btn=document.createElement("button");
+    btn.type="button";
+    btn.className="profileCard";
+    btn.dataset.profile=name;
+    btn.setAttribute("aria-pressed","false");
+    const head=document.createElement("span");
+    head.className="profileCardHead";
+    const title=document.createElement("span");
+    title.className="profileCardTitle";
+    title.textContent=name;
+    const age=document.createElement("span");
+    age.className="profileCardAge";
+    age.textContent=meta.age;
+    head.append(title,age);
+    const desc=document.createElement("span");
+    desc.className="profileCardDesc";
+    desc.textContent=meta.desc;
+    btn.append(head,desc);
+    btn.onclick=()=>{
+      el("profiles").value=name;
+      el("profiles").dispatchEvent(new Event("change",{bubbles:true}));
+      syncProfileCards();
+    };
+    box.append(btn);
+  }
+  syncProfileCards();
+}
+el("profiles").addEventListener("change",syncProfileCards);
+el("child").addEventListener("reset",()=>queueMicrotask(syncProfileCards));
+
+function syncInviteRole(formId){
+  const form=el(formId);
+  if(!form)return;
+  const isViewer=form.elements.role.value==="viewer";
+  const fields=el(formId+"ContactFields");
+  const note=el(formId+"ViewerNote");
+  if(fields){
+    fields.hidden=isViewer;
+    fields.querySelectorAll("input").forEach(inp=>{
+      inp.disabled=isViewer;
+      if(isViewer && inp.type==="tel")inp.setCustomValidity("");
+    });
+  }
+  if(note)note.hidden=!isViewer;
+}
+function inviteFields(form){
+  const role=form.elements.role.value;
+  const nameInput=form.elements.name;
+  nameInput.value=nameInput.value.trim().toLowerCase();
+  const base={name:nameInput.value,role};
+  if(role==="viewer")return base;
+  const fields=contactFields(form);
+  if(!fields)return null;
+  if(fields.fullName)base.fullName=fields.fullName.trim().replace(/\s+/g," ");
+  if(fields.number){
+    base.number=fields.number;
+    if(fields.suggestedCountry)base.suggestedCountry=fields.suggestedCountry;
+  }
+  return base;
+}
 
 function countrySuggestion(contacts){
   const votes=[...new Set(contacts.map(c=>c.number))].map(n=>phone.parsePhoneNumberFromString(n)?.country).filter(Boolean);
@@ -755,7 +979,7 @@ function contactFields(form){
   if("address" in data && typeof data.address==="string") data.address=normalizeAddress(data.address);
   return data;
 }
-for(const form of ["child","person","contact","editContact","setupParent"].map(el)){
+for(const form of ["child","person","contact","editContact","setupParent","setupInvite","invite"].map(el)){
   const input=form.elements.number;
   const hint=document.createElement("span");
   hint.id=form.id+"NumberHint";
@@ -763,8 +987,23 @@ for(const form of ["child","person","contact","editContact","setupParent"].map(e
   input.closest("label").append(hint);
   input.setAttribute("aria-describedby",hint.id);
   input.oninput=()=>numberPreview(input);
-  form.addEventListener("reset",()=>queueMicrotask(()=>numberPreview(input)));
+  form.addEventListener("reset",()=>queueMicrotask(()=>{
+    numberPreview(input);
+    if(form.id==="setupInvite" || form.id==="invite")syncInviteRole(form.id);
+  }));
 }
+for(const formId of ["setupInvite","invite"]){
+  const form=el(formId);
+  form.elements.role.addEventListener("change",()=>syncInviteRole(formId));
+  form.elements.name.addEventListener("blur",()=>{
+    form.elements.name.value=form.elements.name.value.trim().toLowerCase();
+  });
+  syncInviteRole(formId);
+}
+const accessNameInput=el("access").elements.name;
+accessNameInput.addEventListener("blur",()=>{
+  accessNameInput.value=accessNameInput.value.trim().toLowerCase();
+});
 
 el("countryForm").onsubmit=async e=>{
   e.preventDefault();
@@ -779,7 +1018,7 @@ el("localeForm").onsubmit=async e=>{
 function renderCountry(s){
   const next=s.contactCountry || countrySuggestion(s.contacts);
   if(homeCountry && homeCountry!==next){
-    for(const id of ["child","contact","person","editContact","setupParent"]){
+    for(const id of ["child","contact","person","editContact","setupParent","setupInvite","invite"]){
       const input=el(id).elements.number;
       if(input.value && !input.value.trim().startsWith("+"))input.value=numberPreview(input).number;
     }
@@ -794,7 +1033,7 @@ function renderCountry(s){
   timeSeg.setValue(s.timeFormat || "12h");
   const tzDisplay=formatTimezoneLabel(tz) || "Phone local";
   el("localeSummary").textContent="Time zone & clock · "+tzDisplay+" · "+(s.timeFormat==="24h"?"24-hour":"12-hour");
-  for(const id of ["child","contact","setupParent"])numberPreview(el(id).elements.number);
+  for(const id of ["child","contact","setupParent","setupInvite","invite"])numberPreview(el(id).elements.number);
 }
 function renderAddressSuggestions(s){
   const addresses=new Set();
@@ -982,7 +1221,14 @@ function render(s) {
   el("members").replaceChildren();
   for (const [name,role,expires] of s.members || []) {
     const row=document.createElement("article");
-    const info=append(row,"div",name+" · "+role+(expires?" · invitation pending":""));
+    const card=s.familyCards?.["parent:"+name];
+    const details=[
+      name+" · "+role,
+      card && card.name && card.name!==name ? card.name : "",
+      card?.number ? displayNumber(card.number) : "",
+      expires?"invitation pending":""
+    ].filter(Boolean).join(" · ");
+    append(row,"div",details);
     const btns=append(row,"div","");
     btns.className="btnRow";
     if(!expires && role!=="viewer" && s.available)
@@ -1010,14 +1256,31 @@ function render(s) {
   renderAddressSuggestions(s);
   const kids = Object.keys(s.children);
   const onboarding = owner && s.available && !kids.length;
-  el("setup").hidden = !onboarding;
+  if(onboarding)showSetupWhenReady=false;
+  const toggleBtn=el("toggleSetup");
+  const canRevisit=owner && s.available && kids.length>0;
+  if(toggleBtn){
+    toggleBtn.hidden=!canRevisit;
+    toggleBtn.textContent=showSetupWhenReady?"Hide household settings":"Household & time settings";
+    toggleBtn.setAttribute("aria-expanded",String(showSetupWhenReady));
+  }
+  const showSetup=onboarding || (canRevisit && showSetupWhenReady);
+  el("setup").hidden = !showSetup;
+  el("setupContinue").textContent = onboarding ? "Continue to Step 2: Add a child →" : "Done";
   el("childHeading").textContent = onboarding ? "Step 2 · Add a child" : "Add a child";
-  if(onboarding){
+  if(showSetup){
     updateSetupSections(s);
     el("setupMembers").replaceChildren();
     for(const [name,role,expires] of (s.members||[]).filter(([,r])=>r!=="owner")){
       const row=append(el("setupMembers"),"article","");
-      append(row,"span",name+" · "+role+(expires?" · invitation pending":""));
+      const card=s.familyCards?.["parent:"+name];
+      const details=[
+        name+" · "+role,
+        card && card.name && card.name!==name ? card.name : "",
+        card?.number ? displayNumber(card.number) : "",
+        expires?"invitation pending":""
+      ].filter(Boolean).join(" · ");
+      append(row,"span",details);
       control(row,expires?"Revoke invitation":"Remove access",()=>confirmAction("Remove "+name+"?",
         "This ends access immediately and removes their linked family contact and number.","Remove",()=>send("remove",{name})),"danger smallBtn");
     }
@@ -1028,7 +1291,10 @@ function render(s) {
   el("contact").hidden = !s.available || s.role==="viewer" || !kids.length;
   el("empty").hidden = !!kids.length || !s.available;
   const previousScope=el("scope").value;
+  const previousProfile=el("profiles").value;
   el("profiles").replaceChildren(...s.profiles.map(name => new Option(name,name)));
+  if(s.profiles.includes(previousProfile))el("profiles").value=previousProfile;
+  renderProfileCards(s.profiles);
   el("scope").replaceChildren(new Option("Whole family",""), ...kids.map(k=>new Option(k+" only",k)));
   if(kids.includes(previousScope))el("scope").value=previousScope;
   function cards(id, rows) {
@@ -1122,11 +1388,14 @@ function confirmAction(title,detail,label,action) {
 el("no").onclick=()=>el("confirm").close();
 el("access").onsubmit=async e=>{
   e.preventDefault();
+  const nameInput=el("access").elements.name;
+  nameInput.value=nameInput.value.trim().toLowerCase();
   if(await send(e.submitter.value,Object.fromEntries(new FormData(el("access"))))) el("access").reset();
 };
 el("invite").onsubmit=async e=>{
   e.preventDefault();
-  if(await send("invite",Object.fromEntries(new FormData(el("invite"))))) el("invite").reset();
+  const payload=inviteFields(el("invite"));
+  if(payload && await send("invite",payload)) el("invite").reset();
 };
 el("setupLocale").onsubmit=async e=>{
   e.preventDefault();
@@ -1150,11 +1419,22 @@ el("setupParent").onsubmit=async e=>{
 };
 el("setupInvite").onsubmit=async e=>{
   e.preventDefault();
-  if(await send("invite",Object.fromEntries(new FormData(el("setupInvite"))))) el("setupInvite").reset();
+  const payload=inviteFields(el("setupInvite"));
+  if(payload && await send("invite",payload)) el("setupInvite").reset();
 };
 el("setupContinue").onclick=()=>{
+  if(state && Object.keys(state.children||{}).length>0){
+    showSetupWhenReady=false;
+    render(state);
+    return;
+  }
   el("child").scrollIntoView({behavior:"smooth",block:"start"});
   el("child").elements.name.focus();
+};
+el("toggleSetup").onclick=()=>{
+  showSetupWhenReady=!showSetupWhenReady;
+  render(state);
+  if(showSetupWhenReady)el("setup").scrollIntoView({behavior:"smooth",block:"start"});
 };
 el("hide").onclick=()=>{el("notice").hidden=true; el("once").textContent="";};
 el("logout").onclick=()=>send("logout");
@@ -1292,6 +1572,11 @@ function editRules(child,rules){
   el("ruleTitle").textContent=child+" · Daily routine";
   const apps={...rules.apps};
   for(const name of ["texting","weekdayStart","weekendStart","end"]) form.elements[name].value=rules[name];
+  const catalogEntries=Object.entries(state.catalog || {})
+    .sort((a,b)=>a[1].localeCompare(b[1]))
+    .map(([pkg,title])=>({value:pkg,label:title,meta:pkg,keywords:(title+" "+pkg).toLowerCase()}));
+  ruleCatalogCombo.setOptions(catalogEntries);
+  ruleCatalogCombo.setValue("");
   el("package").value="";
   el("appList").replaceChildren();
   for(const [pkg,mode] of Object.entries(apps)){
@@ -1666,6 +1951,27 @@ function familyControls(s,kids){
     const policyHead=append(policyPanel,"div","");
     policyHead.className="panelSubhead";
     append(policyHead,"h3","Plain-language policy summary");
+    const r=s.rules[child];
+    const routineStrip=append(policyPanel,"div","");
+    routineStrip.className="routineStrip";
+    const hoursRow=append(routineStrip,"div","");
+    hoursRow.className="routineRow";
+    const hoursCopy=append(hoursRow,"div","");
+    hoursCopy.className="routineCopy";
+    append(hoursCopy,"span","Hours & bedtime").className="routineLabel";
+    append(hoursCopy,"span","Weekdays "+formatClock(r.weekdayStart)+" – "+formatClock(r.end)+" · Weekends "+formatClock(r.weekendStart)+" – "+formatClock(r.end)).className="routineValue";
+    if(edit)control(hoursRow,"Customize hours",()=>editRules(child,r),"quiet smallBtn");
+    if(r.dns){
+      const dnsRow=append(routineStrip,"div","");
+      dnsRow.className="routineRow";
+      const dnsCopy=append(dnsRow,"div","");
+      dnsCopy.className="routineCopy";
+      append(dnsCopy,"span","Web & DNS safety").className="routineLabel";
+      const dnsText=r.dns==="family.cloudflare-dns.com"?"Cloudflare Families · Malware & adult content blocked":
+        r.dns==="security.cloudflare-dns.com"?"Cloudflare Security · Malware blocked":
+        r.dns==="one.one.one.one"?"No DNS content filter":"Custom DNS · "+r.dns;
+      append(dnsCopy,"span",dnsText+(r.vpn?" · VPN "+r.vpn:"")).className="routineValue";
+    }
     assignmentCard(policyPanel,s,child,edit);
     weeklyBreaks(policyPanel,s,child,edit);
     if(edit && s.rules[child].scheduleRequest) scheduleOptions(policyPanel,s,child);

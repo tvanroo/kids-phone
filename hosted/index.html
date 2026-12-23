@@ -78,6 +78,7 @@
           <p id="status" class="muted"></p>
         </div>
         <div class="headerActions">
+          <button type="button" class="quiet" id="toggleSetup" aria-expanded="false" hidden>Household &amp; time settings</button>
           <button class="quiet" id="refresh">Refresh status</button>
         </div>
       </div>
@@ -194,6 +195,11 @@
                   <label>Parent or guardian username<input name="name" required maxlength="40" minlength="3" placeholder="co-parent"></label>
                   <label>Access level<select name="role"><option value="parent">Manage children, contacts and parent mode</option><option value="viewer">View family and contacts</option></select></label>
                 </div>
+                <div class="fieldGrid2" id="setupInviteContactFields">
+                  <label>Full name (optional)<input name="fullName" maxlength="64" placeholder="Jordan Rivera"></label>
+                  <label>Phone number (optional)<input name="number" type="tel" maxlength="32" placeholder="206-555-0142"></label>
+                </div>
+                <p id="setupInviteViewerNote" class="mutedSmall" hidden>Viewer accounts don’t sync a parent phone contact.</p>
                 <div class="formFooter"><button type="submit">Invite parent or guardian</button></div>
               </form>
             </article>
@@ -211,6 +217,10 @@
         </div>
         <h3>Apps</h3>
         <div id="appList"></div>
+        <div class="fieldGroup">
+          <label for="ruleCatalogInput">Catalog quick-pick</label>
+          <div class="combo" id="ruleCatalogCombo"></div>
+        </div>
         <div class="fieldGrid2">
           <label>Android package<input id="package" placeholder="org.example.reader"></label>
           <label>New app rule<select id="mode"><option value="allow">Allow</option><option value="hide">Hide</option><option value="block">Block</option><option value="ask">Ask a parent</option></select></label>
@@ -227,6 +237,7 @@
           <label>First name<input name="name" required maxlength="64" placeholder="Maya"></label>
           <label>Starting profile<select name="profile" id="profiles"></select></label>
         </div>
+        <div id="profileCards" class="profileCards" role="group" aria-label="Age profile presets"></div>
         <details class="subDisclosure">
           <summary>Phone, email and address (optional)</summary>
           <div class="fieldGrid2">
@@ -318,6 +329,11 @@
           <label>Invited username<input name="name" required maxlength="40" minlength="3"></label>
           <label>Access<select name="role"><option value="viewer">View family and contacts</option><option value="parent">Manage children, contacts and parent mode</option></select></label>
         </div>
+        <div class="fieldGrid2" id="inviteContactFields" hidden>
+          <label>Full name (optional)<input name="fullName" maxlength="64" placeholder="Jordan Rivera" disabled></label>
+          <label>Phone number (optional)<input name="number" type="tel" maxlength="32" placeholder="206-555-0142" disabled></label>
+        </div>
+        <p id="inviteViewerNote" class="mutedSmall">Viewer accounts don’t sync a parent phone contact.</p>
         <div class="formFooter"><button>Create invitation</button></div>
       </form>
     </section>

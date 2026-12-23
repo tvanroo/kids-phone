@@ -73,7 +73,11 @@ function assignmentCard(card,s,child,edit){
 function fallback(s,child,k){
   if(k==="messages")return {approved:"Send and receive",receive:"Receive only",off:"Off"}[s.rules[child].texting];
   if(k==="contacts")return "All approved";
-  if(k==="settings"||k==="calendars")return "Phone defaults";
+  if(k==="required")return "Core phone tools";
+  if(k==="background")return "System essentials";
+  if(k==="optional")return "None added yet";
+  if(k==="calendars")return "View phone calendar";
+  if(k==="settings")return "Standard locked settings";
   return "Default profile rules";
 }
 function assign(s,child,source){
@@ -220,46 +224,61 @@ function policyEditor(s,kind,id,policy){
 function renderStudio(s){
   const edit=s.available&&s.role!=="viewer";
   const schedules=el("lib-schedules");schedules.replaceChildren();
-  append(schedules,"p","Create once. Assign to a child in Family. Only the highest priority matching period applies.");
+  const schedCard=append(schedules,"article","");
+  schedCard.className="panelCard studioToolbar";
+  append(schedCard,"p","Create once. Assign to a child in Family. Only the highest priority matching period applies.").className="muted";
   if(edit){
-    control(schedules,"New period",()=>schedule(s));
+    const schedBtns=append(schedCard,"div","");
+    schedBtns.className="btnRow";
+    control(schedBtns,"New period",()=>schedule(s));
     for(const [name,start,end,priority,days] of [["School","08:00","15:00",10,[1,2,3,4,5]],["Sleep","20:00","07:00",20,[1,2,3,4,5,6,7]]]){
-      if(!periodsOf(s).some(([,p])=>p.name===name))control(schedules,"Use "+name,()=>schedule(s,undefined,{name,start,end,priority,days}));
+      if(!periodsOf(s).some(([,p])=>p.name===name))control(schedBtns,"Use "+name,()=>schedule(s,undefined,{name,start,end,priority,days}),"quiet");
     }
   }
   for(const [id,p] of periodsOf(s)){
     const card=append(schedules,"article","");
+    card.className="panelCard periodCard";
     append(card,"h2",p.name+" · Priority "+p.priority);
-    append(card,"p",p.days.map(i=>weekdays[i-1]).join(" ")+" · "+p.start+" – "+p.end);
-    append(card,"p","Used by "+(impacted(s,id).join(", ")||"no children"));
+    append(card,"p",p.days.map(i=>weekdays[i-1]).join(" ")+" · "+p.start+" – "+p.end).className="muted";
+    append(card,"p","Used by "+(impacted(s,id).join(", ")||"no children")).className="mutedSmall";
     if(edit){
-      control(card,"Edit period",()=>schedule(s,id,p));
-      control(card,"Remove period",()=>confirmAction("Remove "+p.name+"?","This removes its overrides for every child.","Remove",()=>send("period",{id,remove:true})));
+      const btns=append(card,"div","");
+      btns.className="btnRow";
+      control(btns,"Edit period",()=>schedule(s,id,p),"quiet smallBtn");
+      control(btns,"Remove period",()=>confirmAction("Remove "+p.name+"?","This removes its overrides for every child.","Remove",()=>send("period",{id,remove:true})),"danger smallBtn");
     }
   }
   const apps=el("lib-apps");apps.replaceChildren();
-  append(apps,"p","One list of each type can apply. Background apps take priority over required apps, then optional apps. Background service health and location permissions still need parent verification.");
-  if(edit)control(apps,"Add public listing",()=>{
-    const root=openBuilder("Add public listing","Verify and share",async()=>{
-      let url;
-      try{url=new URL(link.value.trim());}catch{throw Error("Paste the app’s Google Play link.");}
-      if(url.origin!=="https://play.google.com"||url.pathname!=="/store/apps/details"||!url.searchParams.get("id"))
-        throw Error("Use a Google Play app listing.");
-      const ok=await send("listing",{package:url.searchParams.get("id")});
-      if(!ok)throw Error("Could not verify this public listing. Try again later or add it privately in a policy.");
-      return true;
+  const appsIntro=append(apps,"article","");
+  appsIntro.className="panelCard studioToolbar";
+  append(appsIntro,"p","One list of each type can apply. Background apps take priority over required apps, then optional apps. Background service health and location permissions still need parent verification.").className="muted";
+  if(edit){
+    const appBtns=append(appsIntro,"div","");
+    appBtns.className="btnRow";
+    control(appBtns,"Add public listing",()=>{
+      const root=openBuilder("Add public listing","Verify and share",async()=>{
+        let url;
+        try{url=new URL(link.value.trim());}catch{throw Error("Paste the app’s Google Play link.");}
+        if(url.origin!=="https://play.google.com"||url.pathname!=="/store/apps/details"||!url.searchParams.get("id"))
+          throw Error("Use a Google Play app listing.");
+        const ok=await send("listing",{package:url.searchParams.get("id")});
+        if(!ok)throw Error("Could not verify this public listing. Try again later or add it privately in a policy.");
+        return true;
+      });
+      const link=field(root,"Google Play link","","url");link.required=true;
+      append(root,"p","Only the package ID goes to Play for verification. All families can find the public title and package. This does not grant access.");
     });
-    const link=field(root,"Google Play link","","url");link.required=true;
-    append(root,"p","Only the package ID goes to Play for verification. All families can find the public title and package. This does not grant access.");
-  });
-  const search=field(apps,"Search shared catalog","","search");
-  const results=append(apps,"div","");
+  }
+  const search=field(appsIntro,"Search shared catalog","","search");
+  search.parentElement.className="studioSearchField";
+  const results=append(appsIntro,"div","");
+  results.className="studioResults";
   search.oninput=()=>{
     results.replaceChildren();
     const q=search.value.trim().toLowerCase();
     if(!q)return;
     for(const [pkg,title] of Object.entries(s.catalog).filter(pair=>pair.join(" ").toLowerCase().includes(q)).slice(0,20)){
-      const card=append(results,"article","");append(card,"h2",title);append(card,"p",pkg);
+      const card=append(results,"article","");append(card,"h2",title);append(card,"p",pkg).className="mutedSmall";
       if(edit)control(card,"Add to policy",()=>{
         const root=openBuilder("Add "+title,"Save to policy",()=>{
           const [kind,id]=choice.value.split("/");
@@ -271,15 +290,51 @@ function renderStudio(s){
         const note=append(root,"p","");
         choice.onchange=()=>{const [kind,id]=choice.value.split("/");note.textContent="Used by "+(impacted(s,id,kind).join(", ")||"no children");};
         choice.onchange();
-      });
+      },"smallBtn");
     }
-    if(!results.childElementCount)append(results,"p","No matching apps. Add a public listing or paste a private link in a policy.");
+    if(!results.childElementCount)append(results,"p","No matching apps. Add a public listing or paste a private link in a policy.").className="muted";
+  };
+  const sectionDescriptions={
+    calendars:"Control which synced calendars appear on your child’s phone and whether event reminders are shown.",
+    messages:"Choose whether your child can send and receive texts, receive only, or turn texting off.",
+    settings:"Select which device controls your child can adjust on the phone."
   };
   for(const [kind,label] of Object.entries(kinds)){
-    const root=appTypes.includes(kind)?append(apps,"article",""):el("lib-"+kind);
-    if(root!==apps&&!appTypes.includes(kind))root.replaceChildren();
-    if(appTypes.includes(kind))append(root,"h2",label);
-    if(edit)control(root,"New "+label+" policy",()=>policyEditor(s,kind));
+    let root;
+    if(appTypes.includes(kind)){
+      root=append(apps,"article","");
+      root.className="panelCard studioSectionCard";
+      const head=append(root,"div","");
+      head.className="panelSubhead";
+      append(head,"h2",label);
+      if(edit){
+        const btns=append(head,"div","");
+        btns.className="btnRow";
+        control(btns,"New "+label+" policy",()=>policyEditor(s,kind),"quiet smallBtn");
+      }
+    }else if(kind==="contacts"){
+      root=el("lib-"+kind);
+      root.replaceChildren();
+    }else{
+      const host=el("lib-"+kind);
+      host.replaceChildren();
+      root=append(host,"article","");
+      root.className="panelCard studioSectionCard";
+      const head=append(root,"div","");
+      head.className="panelSubhead";
+      append(head,"h2",label+" policies");
+      if(edit){
+        const btns=append(head,"div","");
+        btns.className="btnRow";
+        control(btns,"New "+label+" policy",()=>policyEditor(s,kind),"smallBtn");
+      }
+      if(sectionDescriptions[kind])append(root,"p",sectionDescriptions[kind]).className="muted";
+    }
+    if(kind==="contacts" && edit){
+      const btns=append(root,"div","");
+      btns.className="btnRow";
+      control(btns,"New "+label+" policy",()=>policyEditor(s,kind),"smallBtn");
+    }
     for(const [id,p] of Object.entries(s.studio.policies[kind])){
       const row=append(root,"div","");row.className="listing";
       const info=append(row,"div","");append(info,"b",p.name);
@@ -291,20 +346,24 @@ function renderStudio(s){
   }
   const contacts=el("lib-contacts");
   append(contacts,"h2","Contact groups");
-  append(contacts,"p","Group names are shared. Choose members separately for each child. A contact can belong to more than one group.");
+  append(contacts,"p","Group names are shared. Choose members separately for each child. A contact can belong to more than one group.").className="muted";
   const names=append(contacts,"div","");names.className="groupNames";
   for(const name of s.groups)append(names,"span",name);
-  if(edit && s.groups.length<32)control(contacts,"New group",()=>{
-    const root=openBuilder("New contact group","Create group",()=>{
-      const value=name.value.trim();
-      if(!value || [...s.groups,"All","Family"].some(g=>g.toLowerCase()===value.toLowerCase()))
-        throw Error("Choose a unique group name. All and Family are reserved.");
-      return send("addGroup",{name:value});
-    });
-    const name=field(root,"Group name");name.required=true;name.maxLength=32;
-    append(root,"p","Start with an empty group. Add members below, then select the group in a Contacts policy.");
-    name.focus();
-  });
+  if(edit && s.groups.length<32){
+    const groupBtns=append(contacts,"div","");
+    groupBtns.className="btnRow";
+    control(groupBtns,"New group",()=>{
+      const root=openBuilder("New contact group","Create group",()=>{
+        const value=name.value.trim();
+        if(!value || [...s.groups,"All","Family"].some(g=>g.toLowerCase()===value.toLowerCase()))
+          throw Error("Choose a unique group name. All and Family are reserved.");
+        return send("addGroup",{name:value});
+      });
+      const name=field(root,"Group name");name.required=true;name.maxLength=32;
+      append(root,"p","Start with an empty group. Add members below, then select the group in a Contacts policy.");
+      name.focus();
+    },"quiet smallBtn");
+  }
   if(edit)for(const child of Object.keys(s.children)){
     const group=append(contacts,"details","");append(group,"summary","Groups for "+child);
     for(const c of s.contacts.filter(c=>!c.child||c.child===child)){

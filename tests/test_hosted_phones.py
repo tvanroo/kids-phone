@@ -178,7 +178,7 @@ def test_linked_family_and_delete(tmp_path):
     assert state["familyCards"]["child:Renamed"]["email"] == "demo@example.org"
     response = sync(db,*phone,dict(addressBook=True),now)
     assert {c["name"] for c in response["addressBook"]} == {"Parent","Renamed","Friend","New"}
-    assert any(c.get("address")=="Example Street" for c in response["addressBook"])
+    assert any(c.get("address")=="Example St" for c in response["addressBook"])
     admin("deleteChild",child="Renamed")
     assert set(state["children"]) == {"Sibling"}
     assert not state["phones"] and not state["suggestions"]
@@ -569,3 +569,55 @@ def test_preferences_and_pairing_ux_helpers(tmp_path):
     call("confirm",device=phone[0],confirmation=spaced)
     assert state["action"]["ok"] is True
     assert state["phones"][phone[0]]["confirmed"] is True
+
+
+def test_normalize_address_us_ca_and_international():
+    from hosted.family import normalize_address
+    assert normalize_address("  123  north  maple  street ,  seattle ,  wa  98101  ") == "123 N maple St, seattle, WA 98101"
+    assert normalize_address("456 Oak Avenue, Apartment 3B, Bellevue, Washington 98004") == "456 Oak Ave, Apt 3B, Bellevue, WA 98004"
+    assert normalize_address("789 Pine Drive Northeast, Suite 12, Portland, or 97201-1234") == "789 Pine Dr NE, Ste 12, Portland, OR 97201-1234"
+    assert normalize_address("100 Queen Road, Boulevard Plaza, Lane Ct, Toronto, ON a1a1a1") == "100 Queen Rd, Boulevard Plaza, Lane Ct, Toronto, ON A1A 1A1"
+    assert normalize_address("50 Main Parkway West, West Hollywood, ca 90069") == "50 Main Pkwy W, West Hollywood, CA 90069"
+    assert normalize_address("200 River Court") == "200 River Ct"
+    assert normalize_address("300 Elm Place") == "300 Elm Pl"
+    assert normalize_address("14 Rue de Rivoli, 75004 Paris, France") == "14 Rue de Rivoli, 75004 Paris, France"
+    assert normalize_address("Unter den Linden 77, 10117 Berlin, Germany") == "Unter den Linden 77, 10117 Berlin, Germany"
+    assert normalize_address("1-1-2 Oshiage, Sumida City, Tokyo 131-0045") == "1-1-2 Oshiage, Sumida City, Tokyo 131-0045"
+
+
+def test_invite_with_optional_contact_details_and_revoke(tmp_path):
+    db = tmp_path / "invite_contact.sqlite"
+    initialize(db)
+    now = int(time.time())
+    phrase = secrets.token_urlsafe(24)
+    state, owner = dispatch(db, "", dict(op="register", name="owner", phrase=phrase), now)
+
+    def call(op, **args):
+        nonlocal state
+        state, _ = dispatch(db, owner, dict(op=op, period=state["plan"]["id"], revision=state["revision"], **args), now)
+        return state
+
+    # Username-only invite does NOT create an empty parent:* card.
+    call("invite", name="plainparent", role="parent")
+    assert "parent:plainparent" not in state["familyCards"]
+
+    # Invite with fullName + number pre-populates familyCards["parent:<target>"] and family directory.
+    number = "+1" + "206" + "5550142"
+    call("invite", name="coparent", role="parent", fullName="  Jordan   Rivera ", number=number, suggestedCountry="US")
+    assert "parent:coparent" in state["familyCards"]
+    card = state["familyCards"]["parent:coparent"]
+    assert card["name"] == "Jordan Rivera" and card["number"] == number
+    assert state["contactCountry"] == "US"
+    assert any(c["number"] == number for c in state["contacts"])
+
+    # Viewer invite ignores contact details and creates no parent:* card.
+    viewer_number = "+1" + "206" + "5550199"
+    call("invite", name="watcher", role="viewer", fullName="Watcher Person", number=viewer_number)
+    assert "parent:watcher" not in state["familyCards"]
+    assert all(c["number"] != viewer_number for c in state["contacts"])
+
+    # Revoking the pending invite cleans up the pre-saved parent:* card and phone number.
+    call("remove", name="coparent")
+    assert "parent:coparent" not in state["familyCards"]
+    assert all(c["number"] != number for c in state["contacts"])
+    assert all(m[0] != "coparent" for m in state["members"])

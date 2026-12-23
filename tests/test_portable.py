@@ -68,7 +68,7 @@ def test_linked_contact_restore(tmp_path):
     assert cards["parent:destination"]["address"] == ""
     assert "parent:source" not in cards
     saved, = [k for k in cards if k.startswith("saved:")]
-    assert cards[saved]["address"] == "Test Road"
+    assert cards[saved]["address"] == "Test Rd"
     state = run("editChild",child="Example",name="Renamed",profile="Young Kids")
     assert len(state["contacts"]) == 1 and state["contacts"][0]["name"] == "Renamed"
 

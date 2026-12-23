@@ -6,11 +6,71 @@ from custom_components.kids_phone import directory
 from custom_components.kids_phone.policy import Household, label, require
 from . import phones
 
+_STREET_SUFFIXES = {
+    "street": "St", "avenue": "Ave", "road": "Rd", "drive": "Dr",
+    "boulevard": "Blvd", "lane": "Ln", "court": "Ct", "place": "Pl",
+    "parkway": "Pkwy",
+}
+_DIRECTIONALS = {
+    "north": "N", "south": "S", "east": "E", "west": "W",
+    "northeast": "NE", "northwest": "NW", "southeast": "SE", "southwest": "SW",
+}
+_US_STATES = {
+    "alabama": "AL", "alaska": "AK", "arizona": "AZ", "arkansas": "AR",
+    "california": "CA", "colorado": "CO", "connecticut": "CT", "delaware": "DE",
+    "district of columbia": "DC", "florida": "FL", "georgia": "GA", "hawaii": "HI",
+    "idaho": "ID", "illinois": "IL", "indiana": "IN", "iowa": "IA",
+    "kansas": "KS", "kentucky": "KY", "louisiana": "LA", "maine": "ME",
+    "maryland": "MD", "massachusetts": "MA", "michigan": "MI", "minnesota": "MN",
+    "mississippi": "MS", "missouri": "MO", "montana": "MT", "nebraska": "NE",
+    "nevada": "NV", "new hampshire": "NH", "new jersey": "NJ", "new mexico": "NM",
+    "new york": "NY", "north carolina": "NC", "north dakota": "ND", "ohio": "OH",
+    "oklahoma": "OK", "oregon": "OR", "pennsylvania": "PA", "rhode island": "RI",
+    "south carolina": "SC", "south dakota": "SD", "tennessee": "TN", "texas": "TX",
+    "utah": "UT", "vermont": "VT", "virginia": "VA", "washington": "WA",
+    "west virginia": "WV", "wisconsin": "WI", "wyoming": "WY",
+}
+_SUFFIX_RE = re.compile(r"\b(" + "|".join(_STREET_SUFFIXES) + r")\b\.?", re.IGNORECASE)
+_UNIT_RE = re.compile(r"\b(apartment|suite)\b\.?", re.IGNORECASE)
+_POST_NUM_DIR_RE = re.compile(
+    r"^(\s*\d+[A-Za-z]?(?:-\d+)?\s+)(" + "|".join(_DIRECTIONALS) + r")\b\.?",
+    re.IGNORECASE,
+)
+_POST_SUFFIX_DIR_RE = re.compile(
+    r"(\b(?:St|Ave|Rd|Dr|Blvd|Ln|Ct|Pl|Pkwy|Way|Ter|Cir)\.?\s+)(" + "|".join(_DIRECTIONALS) + r")\b\.?(?=\s|$)",
+    re.IGNORECASE,
+)
+_STATE_NAME_ZIP_RE = re.compile(
+    r"(,\s*|\s+)(" + "|".join(sorted(_US_STATES, key=len, reverse=True)) + r")(\s+\d{5}(?:-\d{4})?)$",
+    re.IGNORECASE,
+)
+_STATE_CODE_ZIP_RE = re.compile(r"(,\s*|\s+)([a-z]{2})(\s+\d{5}(?:-\d{4})?)$", re.IGNORECASE)
+_CA_POSTAL_RE = re.compile(r"\b([A-Za-z]\d[A-Za-z])[\s-]?(\d[A-Za-z]\d)\b")
+
+
+def normalize_address(raw):
+    """Normalize common US/CA address formatting while preserving international strings."""
+    text = " ".join((raw or "").split())
+    if not text:
+        return ""
+    parts = [p.strip() for p in text.split(",")]
+    street = _SUFFIX_RE.sub(lambda m: _STREET_SUFFIXES[m.group(1).lower()], parts[0])
+    street = _POST_NUM_DIR_RE.sub(lambda m: m.group(1) + _DIRECTIONALS[m.group(2).lower()], street)
+    street = _POST_SUFFIX_DIR_RE.sub(lambda m: m.group(1) + _DIRECTIONALS[m.group(2).lower()], street)
+    parts[0] = street
+    text = ", ".join(parts)
+    text = _UNIT_RE.sub(lambda m: "Apt" if m.group(1).lower() == "apartment" else "Ste", text)
+    text = _STATE_NAME_ZIP_RE.sub(lambda m: m.group(1) + _US_STATES[m.group(2).lower()] + m.group(3), text)
+    text = _STATE_CODE_ZIP_RE.sub(lambda m: m.group(1) + m.group(2).upper() + m.group(3), text)
+    text = _CA_POSTAL_RE.sub(lambda m: (m.group(1) + " " + m.group(2)).upper(), text)
+    return text
+
 
 def roster(home, parents):
     people = {"child:"+name: name for name in home["children"]}
     people.update({"parent:"+name: name for name in parents})
-    people.update({key:card["name"] for key,card in home.get("cards", {}).items() if key.startswith("saved:")})
+    people.update({key:card["name"] for key,card in home.get("cards", {}).items()
+                   if key.startswith(("saved:", "parent:"))})
     return {key: home.get("cards", {}).get(key, dict(name=name, number="", email="", address=""))
             for key, name in people.items()}
 
@@ -26,10 +86,10 @@ def save(home, key, data):
         entries[:] = [c for c in entries if c["id"] != old["id"]]
     if data is not None:
         name = " ".join(directory.clean(data["name"], 64).split())
-        raw_email = directory.clean(data.get("email", ""), 254)
+        raw_email = directory.clean(data.get("email", ""), 254).strip()
         email = (raw_email.rsplit("@", 1)[0] + "@" + raw_email.rsplit("@", 1)[1].lower()) if "@" in raw_email else raw_email
         require(name and (not email or re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email)))
-        address = " ".join(directory.clean(data.get("address", ""), 160).split())
+        address = normalize_address(directory.clean(data.get("address", ""), 160))
         card = dict(name=name, email=email, address=address,
                     number=directory.clean(data.get("number", ""), 32))
         if card["number"]:

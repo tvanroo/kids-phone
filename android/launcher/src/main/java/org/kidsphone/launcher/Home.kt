@@ -353,7 +353,25 @@ class Home:ComponentActivity(){
                                 if(today.isNotEmpty()) Text(today,style=MaterialTheme.typography.titleSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         } else {
-                            Text(title,fontSize=32.sp,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onBackground)
+                            Row(
+                                modifier=Modifier.fillMaxWidth(),
+                                verticalAlignment=Alignment.CenterVertically,
+                                horizontalArrangement=Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    title,
+                                    modifier=Modifier.weight(1f),
+                                    style=MaterialTheme.typography.headlineMedium,
+                                    fontWeight=FontWeight.Bold,
+                                    color=MaterialTheme.colorScheme.onBackground
+                                )
+                                OutlinedButton(
+                                    onClick={closeView()},
+                                    shape=RoundedCornerShape(8.dp),
+                                    border=BorderStroke(1.dp,MaterialTheme.colorScheme.outline),
+                                    contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp)
+                                ){Text("Back home")}
+                            }
                         }
                         if(title=="Home"){
                             if(!state.parent && state.workspaceAllowed("Calendar") && canRead("Calendar"))
@@ -489,19 +507,53 @@ class Home:ComponentActivity(){
                             if(state.parent && homeCapable && !roles.isRoleHeld(RoleManager.ROLE_HOME))TextButton(onClick={role.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))}){Text("Set home app")}
                             if(notice.isNotEmpty()) Text(notice,color=MaterialTheme.colorScheme.error)
                         }else{
-                            TextButton(onClick={closeView()}){Text("Back home")}
                             if(title=="Calendar" && !state.parent)key(viewGeneration,providerChange){
                                 state.settings.optJSONObject("calendarRules")?.let { EventComposer(it) }
                             }
-                            if(title=="Messages" && state.texting.read && !state.texting.send)
-                                Text("Read only · Approved numbers")
+                            if(title=="Messages" && state.texting.read && !state.texting.send) {
+                                Surface(
+                                    shape=RoundedCornerShape(50),
+                                    color=MaterialTheme.colorScheme.surfaceVariant,
+                                    border=BorderStroke(1.dp,MaterialTheme.colorScheme.outline)
+                                ) {
+                                    Text(
+                                        "Read only · Approved numbers",
+                                        modifier=Modifier.padding(horizontal=12.dp,vertical=6.dp),
+                                        style=MaterialTheme.typography.labelMedium,
+                                        fontWeight=FontWeight.SemiBold,
+                                        color=MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                             var reply:((String)->Unit)?=null
                             val composer=title=="Messages" && state.texting.send
                             val line=draftLine
                             if(composer && !hasSendPermission()){
-                                Text("Read only · Ask a parent to check SMS permissions")
+                                Surface(
+                                    shape=RoundedCornerShape(12.dp),
+                                    color=if(dark) Color(0xFF3E2D12) else Color(0xFFFEF3C7),
+                                    modifier=Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        "Read only · Ask a parent to check SMS permissions",
+                                        modifier=Modifier.padding(14.dp),
+                                        style=MaterialTheme.typography.bodyMedium,
+                                        color=if(dark) Color(0xFFFDE68A) else Color(0xFF78350F)
+                                    )
+                                }
                             }else if(composer && line==null){
-                                Text("Read only · Ask a parent to choose a default SIM for texts")
+                                Surface(
+                                    shape=RoundedCornerShape(12.dp),
+                                    color=if(dark) Color(0xFF3E2D12) else Color(0xFFFEF3C7),
+                                    modifier=Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        "Read only · Ask a parent to choose a default SIM for texts",
+                                        modifier=Modifier.padding(14.dp),
+                                        style=MaterialTheme.typography.bodyMedium,
+                                        color=if(dark) Color(0xFFFDE68A) else Color(0xFF78350F)
+                                    )
+                                }
                             }else if(composer && line!=null){
                                 val generation=viewGeneration
                                 val draft=remember(generation) {state}
@@ -516,54 +568,127 @@ class Home:ComponentActivity(){
                                         scope.launch { scroll.scrollTo(0) }
                                     }else closeView()
                                 }
-                                val contacts=draft.settings.optJSONObject("localNames")
-                                if(!draft.parent && contacts!=null){
-                                    val choices=remember(generation){
-                                        contacts.keys().asSequence().filter { draft.allows(it) }
-                                            .sortedBy { contacts.getString(it).lowercase() }.toList()
+                                Surface(
+                                    modifier=Modifier.fillMaxWidth(),
+                                    shape=RoundedCornerShape(12.dp),
+                                    color=MaterialTheme.colorScheme.surface,
+                                    border=BorderStroke(1.dp,MaterialTheme.colorScheme.outline)
+                                ) {
+                                    Column(
+                                        modifier=Modifier.padding(16.dp),
+                                        verticalArrangement=Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        val contacts=draft.settings.optJSONObject("localNames")
+                                        if(!draft.parent && contacts!=null){
+                                            val choices=remember(generation){
+                                                contacts.keys().asSequence().filter { draft.allows(it) }
+                                                    .sortedBy { contacts.getString(it).lowercase() }.toList()
+                                            }
+                                            if(choices.isNotEmpty()) Box {
+                                                var expanded by remember(generation){mutableStateOf(false)}
+                                                OutlinedButton(
+                                                    onClick={expanded=true},
+                                                    shape=RoundedCornerShape(8.dp),
+                                                    border=BorderStroke(1.dp,MaterialTheme.colorScheme.outline)
+                                                ) { Text("Choose contact") }
+                                                DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){
+                                                    choices.forEach { n ->
+                                                        DropdownMenuItem(text={Text(contacts.getString(n)+" · "+n)},
+                                                            onClick={address=n;expanded=false})
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        val destination=remember(address,draft.homeCountry){
+                                            ContactNumber.normalize(address,draft.homeCountry)
+                                        }
+                                        OutlinedTextField(
+                                            address,
+                                            {if(it.length<=32)address=it},
+                                            modifier=Modifier.fillMaxWidth(),
+                                            singleLine=true,
+                                            keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(
+                                                keyboardType=androidx.compose.ui.text.input.KeyboardType.Phone),
+                                            label={Text("Phone number")},
+                                            supportingText={
+                                                Text(when {
+                                                    destination!=null && !draft.allows(destination) -> "You can’t text this number right now"
+                                                    destination!=null -> "To "+ContactNumber.display(destination)
+                                                    address.isBlank() || draft.homeCountry==null -> ContactNumber.hint(draft.homeCountry)
+                                                    else -> "Check the number and area code"
+                                                })
+                                            }
+                                        )
+                                        OutlinedTextField(
+                                            body,
+                                            {body=it},
+                                            modifier=Modifier.fillMaxWidth(),
+                                            label={Text("Text message")}
+                                        )
+                                        Button(
+                                            enabled=destination!=null && draft.allows(destination) && body.isNotBlank() && body.length<=1000,
+                                            shape=RoundedCornerShape(8.dp),
+                                            modifier=Modifier.fillMaxWidth().height(46.dp),
+                                            onClick={runCatching{
+                                                check(page=="Messages" && generation==viewGeneration && hasWindowFocus())
+                                                send(address,body,draft,line)
+                                            }.onSuccess{body="";notice="Submitted"}.onFailure{notice="Unable to send. Check the approved number."}}
+                                        ){Text("Send",fontWeight=FontWeight.SemiBold)}
+                                        if(notice.isNotEmpty()) Text(
+                                            notice,
+                                            style=MaterialTheme.typography.bodySmall,
+                                            color=if(notice=="Submitted") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                                        )
                                     }
-                                    if(choices.isNotEmpty()) Box {
-                                        var expanded by remember(generation){mutableStateOf(false)}
-                                        OutlinedButton(onClick={expanded=true}) { Text("Choose contact") }
-                                        DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){
-                                            choices.forEach { n ->
-                                                DropdownMenuItem(text={Text(contacts.getString(n)+" · "+n)},
-                                                    onClick={address=n;expanded=false})
+                                }
+                            }
+                            if(lines.isEmpty()) {
+                                Surface(
+                                    modifier=Modifier.fillMaxWidth(),
+                                    shape=RoundedCornerShape(12.dp),
+                                    color=MaterialTheme.colorScheme.surfaceVariant,
+                                    border=BorderStroke(1.dp,MaterialTheme.colorScheme.outline)
+                                ) {
+                                    Text(
+                                        "Nothing to show",
+                                        modifier=Modifier.padding(horizontal=16.dp,vertical=20.dp),
+                                        style=MaterialTheme.typography.bodyMedium,
+                                        color=MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                                lines.forEach { entry ->
+                                    Surface(
+                                        modifier=Modifier.fillMaxWidth(),
+                                        shape=RoundedCornerShape(12.dp),
+                                        color=MaterialTheme.colorScheme.surface,
+                                        border=BorderStroke(1.dp,MaterialTheme.colorScheme.outline)
+                                    ) {
+                                        Row(
+                                            modifier=Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=12.dp),
+                                            verticalAlignment=Alignment.CenterVertically,
+                                            horizontalArrangement=Arrangement.spacedBy(10.dp)
+                                        ){
+                                            Text(
+                                                entry.text,
+                                                modifier=Modifier.weight(1f),
+                                                style=MaterialTheme.typography.bodyMedium,
+                                                color=MaterialTheme.colorScheme.onSurface
+                                            )
+                                            val target=entry.replyTo
+                                            val choose=reply
+                                            if(target!=null && choose!=null) {
+                                                OutlinedButton(
+                                                    onClick={choose(target)},
+                                                    shape=RoundedCornerShape(8.dp),
+                                                    border=BorderStroke(1.dp,MaterialTheme.colorScheme.outline),
+                                                    contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp)
+                                                ){Text("Reply",style=MaterialTheme.typography.labelLarge)}
                                             }
                                         }
                                     }
                                 }
-                                val destination=remember(address,draft.homeCountry){
-                                    ContactNumber.normalize(address,draft.homeCountry)
-                                }
-                                OutlinedTextField(address,{if(it.length<=32)address=it},singleLine=true,
-                                    keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(
-                                        keyboardType=androidx.compose.ui.text.input.KeyboardType.Phone),
-                                    label={Text("Phone number")},supportingText={
-                                        Text(when {
-                                            destination!=null && !draft.allows(destination) -> "You can’t text this number right now"
-                                            destination!=null -> "To "+ContactNumber.display(destination)
-                                            address.isBlank() || draft.homeCountry==null -> ContactNumber.hint(draft.homeCountry)
-                                            else -> "Check the number and area code"
-                                        })
-                                    })
-                                OutlinedTextField(body,{body=it},label={Text("Text message")})
-                                Button(enabled=destination!=null && draft.allows(destination) && body.isNotBlank() && body.length<=1000,
-                                    onClick={runCatching{
-                                    check(page=="Messages" && generation==viewGeneration && hasWindowFocus())
-                                    send(address,body,draft,line)
-                                }.onSuccess{body="";notice="Submitted"}.onFailure{notice="Unable to send. Check the approved number."}}){Text("Send")}
-                                Text(notice)
-                            }
-                            if(lines.isEmpty())Text("Nothing to show")
-                            lines.forEach { entry ->
-                                Row(Modifier.fillMaxWidth()){
-                                    Text(entry.text,modifier=Modifier.weight(1f).padding(vertical=8.dp))
-                                    val target=entry.replyTo
-                                    val choose=reply
-                                    if(target!=null && choose!=null)TextButton(onClick={choose(target)}){Text("Reply")}
-                                }
-                                HorizontalDivider()
                             }
                         }
                     }

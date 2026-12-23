@@ -263,8 +263,72 @@ select::picker-icon{display:none !important}
   letter-spacing:0;
   color:var(--secondary);
 }
+.fieldHint:empty{display:none}
 .fieldHint.isError{color:var(--danger)}
 .fieldGrid2 .fieldHint{margin-top:6px;margin-bottom:0}
+.addressHint{margin:6px 0 0}
+
+/* Age profile preset cards */
+.profileCards{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:10px;
+  margin:0 0 16px;
+}
+.profileCard{
+  display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;
+  gap:4px;height:auto;padding:12px 14px;white-space:normal;text-align:left;
+  background:var(--surface);color:var(--ink);
+  border:1px solid var(--border);border-radius:10px;
+  font-weight:400;line-height:1.4;
+  transition:border-color .14s ease-out,background .14s ease-out,box-shadow .14s ease-out;
+}
+.profileCard:hover{
+  background:var(--surface-low);border-color:var(--outline);
+}
+.profileCard.isSelected{
+  background:var(--primary-tint);border-color:var(--primary);
+  box-shadow:0 0 0 1px var(--primary);
+}
+.profileCardHead{
+  display:flex;align-items:baseline;justify-content:space-between;gap:8px;width:100%;flex-wrap:wrap;
+}
+.profileCardTitle{font-family:var(--font-display);font-size:14px;font-weight:700;color:var(--ink)}
+.profileCard.isSelected .profileCardTitle{color:var(--primary)}
+.profileCardAge{
+  font-size:11.5px;font-weight:600;color:var(--secondary);
+  background:var(--surface-low);padding:2px 8px;border-radius:var(--radius-pill);
+}
+.profileCard.isSelected .profileCardAge{background:rgba(255,255,255,.75);color:var(--primary)}
+.profileCardDesc{font-size:12px;color:var(--ink-muted);line-height:1.45}
+
+/* Active daily routine summary strip inside .childPolicyPanel */
+.routineStrip{
+  display:flex;flex-direction:column;gap:8px;
+  padding:12px 14px;
+  background:var(--surface-low);
+  border:1px solid var(--border-subtle);
+  border-radius:10px;
+}
+.routineRow{
+  display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  font-size:13px;line-height:1.4;
+}
+.routineCopy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 200px}
+.routineLabel{font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--secondary)}
+.routineValue{color:var(--ink);font-weight:500}
+
+/* Toolbar & studio polish */
+.studioToolbar{display:flex;flex-direction:column;gap:12px}
+.studioToolbar p{margin:0}
+.studioToolbar .btnRow{margin-top:0}
+.studioSectionCard .panelSubhead{margin-bottom:10px}
+.studioSectionCard .muted{margin-bottom:10px}
+.studioSearchField{margin:4px 0 0}
+.studioSearchField input{margin-top:6px}
+.studioResults{margin-top:12px;display:flex;flex-direction:column;gap:10px}
+.studioResults article{margin:0}
+.periodCard .btnRow{margin-top:12px}
 
 /* Buttons */
 button{
@@ -320,6 +384,10 @@ body[aria-busy="true"] button:disabled{opacity:.55;cursor:progress}
   box-shadow:0 10px 28px rgba(20,29,28,.12);
   max-height:240px;overflow-y:auto;padding:4px;
   font-weight:400;color:var(--ink);
+}
+.comboMenu.openUp{
+  top:auto;bottom:calc(100% + 4px);
+  box-shadow:0 -10px 28px rgba(20,29,28,.12);
 }
 .selectPicker{position:relative;width:100%}
 .selectTrigger{
@@ -599,6 +667,7 @@ dialog h2{margin-bottom:14px}
   .sidebarFooter .fullBtn{width:auto}
   .workspaceMain{padding:18px 16px 36px}
   .inlineInviteForm{grid-template-columns:1fr}
+  .profileCards{grid-template-columns:1fr}
 }
 @media(max-width:600px){
   .fieldGrid2{grid-template-columns:1fr}
