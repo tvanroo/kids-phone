@@ -459,6 +459,12 @@ function phoneReport(card,s,device,d){
       "Dialer access unconfirmed. Update the Agent and sync.");
     if(dialer===false)note.className="warning";
   }
+  if(Object.hasOwn(d,"phoneStateAccess")){
+    const access=d.settingsReceipt==="current"?d.phoneStateAccess:null;
+    if(access===false)
+      append(card,"p","Incoming calls may be hidden in kiosk mode. In parent mode, allow Phone access for the Agent and test a call.").className="warning";
+    else append(card,"small",access===true?"Agent Phone permission granted. Test incoming calls before handoff.":"Incoming call permission unconfirmed. Update the Agent and sync.");
+  }
   if(d.timerAccess===false){
     const warning=append(card,"p","Alarms & reminders are off. Temporary apps and schedule exceptions need this permission. Automatic return to kids mode may be late. In parent mode, enable Alarms & reminders for Kids Phone Agent, then sync.");
     warning.className="warning";

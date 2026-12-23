@@ -236,6 +236,9 @@ class Main:ComponentActivity(){
         pref.registerOnSharedPreferenceChangeListener(sessionListener)
         ensurePeriodicSync()
         setContent {
+            val phonePermission=rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+            ){ version++ }
             var pairingSession by rememberSaveable { mutableLongStateOf(-1L) }
             val scanner=rememberLauncherForActivityResult(ScanContract()){ result ->
                 val start=pairingSession
@@ -373,6 +376,8 @@ class Main:ComponentActivity(){
                         if(details)Text("Phone ID ending in "+pref.getString("id","")!!.takeLast(8))
                     } else if(!status.startsWith("Confirm ") || confirmationVisible())Text(status)
                     KioskSupervisor(this@Main).warning()?.let { Text(it) }
+                    if(!parent && pref.getBoolean("managedKiosk",false) && !phoneStateAccess())
+                        Text("Incoming calls may be hidden. Have a parent restore Phone access for the Agent.")
                     if(!active()){
                         val retry=pinRetrySeconds()
                         val ready=!busy && retry==0L
@@ -589,7 +594,16 @@ class Main:ComponentActivity(){
                             Button(enabled=!busy,onClick={task{NetworkPolicy(this@Main).apply(dns,vpn)}}){Text("Apply test network settings")}
                         }
                         Text("Kids mode limits app installs, account and user changes, date and network settings, overlays and secure lock screen notifications. Verify the dialer, lock screen and recovery PIN before handoff.")
-                        Button(onClick={
+                        val phoneAccess=phoneStateAccess()
+                        if(!phoneAccess){
+                            Text("Incoming calls can be hidden in kiosk mode. Allow Phone access so the Agent can open Android’s call screen when the phone rings. The Agent does not read caller numbers or answer calls.")
+                            OutlinedButton(enabled=!busy,onClick={
+                                if(active())phonePermission.launch(android.Manifest.permission.READ_PHONE_STATE)
+                            }) { Text("Allow Phone access") }
+                            Text("If no prompt appears, open Android Settings → Apps → Kids Phone Agent → Permissions → Phone.")
+                        } else Text("Phone permission granted. Test incoming calls before handoff.")
+                        Button(enabled=phoneAccess && !busy,onClick={
+                            if(!active() || !phoneStateAccess())return@Button
                             status=runCatching { KioskSupervisor(this@Main).configure(true) }.getOrDefault("Setup incomplete. Check the dialer and launcher.")
                         }){Text("Prepare test kiosk")}
                         OutlinedButton(onClick={

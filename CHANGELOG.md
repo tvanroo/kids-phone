@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+- In a managed kiosk, the Agent asks Android to show its own call screen when a call rings. Parent setup and both dashboards now check Phone permission. Existing managed phones need a parent to grant it after updating.
+
 - The Launcher and recovery screen prefer the default Phone app. Kiosk preparation checks the empty dial pad and outgoing call restrictions first. Home Assistant and the hosted console show dialer checks separately from verified calling.
 
 - On a phone still awaiting its first settings, **Sync now** requires the same active parent session as automatic approval checks. Paired phones keep their usual sync controls.

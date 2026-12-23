@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
     <uses-permission android:name="org.kidsphone.POLICY"/>
     <permission android:name="org.kidsphone.POLICY" android:protectionLevel="signature"/>
@@ -40,6 +41,9 @@
         <receiver android:name=".Admin" android:permission="android.permission.BIND_DEVICE_ADMIN" android:exported="true">
             <meta-data android:name="android.app.device_admin" android:resource="@xml/admin"/>
             <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED"/></intent-filter>
+        </receiver>
+        <receiver android:name=".RingingReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.PHONE_STATE"/></intent-filter>
         </receiver>
         <receiver android:name=".KioskReceiver" android:exported="false">
             <intent-filter>

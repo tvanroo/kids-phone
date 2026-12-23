@@ -186,10 +186,11 @@ def run(browser, server, width):
         expect(page.locator("#people")).to_contain_text("SMS · Awaiting phone report")
         report=dict(owner=True,revision=owner("read")["revision"])
         for value in (False,True):
-            sync(server.db,device,proof,dict(status=dict(report,exactAlarms=value,dialerReady=value,sms=value,
+            sync(server.db,device,proof,dict(status=dict(report,exactAlarms=value,phoneStateAccess=value,dialerReady=value,sms=value,
                  smsRead=value,smsReceive=value,smsSend=value,smsLine=value)),server.clock())
             page.locator("#refresh").click()
             expect(page.locator("#people")).to_contain_text("Dialer checks passed" if value else "Check calling before handoff")
+            expect(page.locator("#people")).to_contain_text("Agent Phone permission granted" if value else "Incoming calls may be hidden")
             label="Default app, permissions and line reported" if value else "Kids Phone isn’t the default"
             page.get_by_text("SMS · "+label,exact=True).click()
             expect(page.get_by_text("Receive — "+("Yes" if value else "No"),exact=True)).to_be_visible()
@@ -212,7 +213,7 @@ def run(browser, server, width):
         draft.fill("Unsaved report test")
         click("Family")
         people=page.locator("#people")
-        locked=dict(report,managed=True,home=True,kiosk=True,activityGuard=True,dialerReady=True,
+        locked=dict(report,managed=True,home=True,kiosk=True,activityGuard=True,dialerReady=True,phoneStateAccess=True,
                     systemGuard=True,parent=False,lockInterrupted=False,sms=True,
                     smsRead=True,smsReceive=True,smsSend=False,exactAlarms=True,
                     textingModes=True,agentTexting="receive",smsLine=False)
@@ -227,6 +228,8 @@ def run(browser, server, width):
         expect(people).not_to_contain_text("Phone reported a locked kiosk")
         expect(people).to_contain_text("Dialer access unconfirmed")
         expect(people).not_to_contain_text("Dialer checks passed")
+        expect(people).to_contain_text("Incoming call permission unconfirmed")
+        expect(people).not_to_contain_text("Agent Phone permission granted")
         expect(people).not_to_contain_text("Agent reported ·")
         expect(page.get_by_text("Receive — Unknown",exact=True)).to_be_visible()
         expect(page.locator("#contactSync")).to_contain_text("No recent settings report")

@@ -1383,6 +1383,11 @@ class KidsPanel extends HTMLElement {
                 el(b,"small","Kiosk safeguards need attention. Check the agent on this phone.");
             }else el(b,"small","Kiosk safeguard status unknown. Check the agent version and sync.");
             if(v.status.owner===true){
+              const incoming=v.freshness==="recent" && rev===d.revision && !v.rollbackDetected?v.status.phoneStateAccess:null;
+              el(b,incoming===false?"p":"small",incoming===false?
+                "Incoming calls may be hidden in kiosk mode. In parent mode, allow Phone access for the Agent and test a call.":
+                incoming===true?"Agent Phone permission granted. Test incoming calls before handoff.":
+                "Incoming call permission unconfirmed. Update the Agent and sync.");
               const access=v.freshness==="recent"?v.status.exactAlarms:undefined;
               el(b,"small",access===true?
                 "Alarms & reminders available. This does not confirm on-time enforcement.":

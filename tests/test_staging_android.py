@@ -32,6 +32,8 @@ def test_generated_roles(tmp_path, managed, sms):
         components = {node.get(name) for node in tree.findall("./application/*")}
         handlers={".Inbox",".Reply",".Media"}
         assert components.intersection(handlers)==(handlers if enabled else set())
+        assert ("android.permission.READ_PHONE_STATE" in permissions)==(module=="agent" and managed)
+        assert (".RingingReceiver" in components)==(module=="agent" and managed)
         if module=="agent":
             assert (".Admin" in components)==managed
             assert ("android.permission.REQUEST_INSTALL_PACKAGES" in permissions)==managed

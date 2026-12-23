@@ -94,7 +94,7 @@ def test_bound_package_names(phone):
 
 def test_guard_booleans_are_strict_on_sync_and_read(phone):
     home, device, sync, read = phone
-    values = dict(managed=True, parent=False, exactAlarms=True, lockInterrupted=False, activityGuard=False, systemGuard=True, dialerReady=False)
+    values = dict(managed=True, parent=False, exactAlarms=True, lockInterrupted=False, activityGuard=False, systemGuard=True, dialerReady=False, phoneStateAccess=True)
     sync({}, **values)
     assert {k:read()["status"][k] for k in values} == values
     for invalid in (0, 1, -1, "true", None, [], {}):

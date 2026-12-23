@@ -1,5 +1,9 @@
 # Acceptance matrix
 
+## Incoming calls
+
+[Android 16 simulated modem](docs/validation.md#incoming-calls-under-lock-task) passed Answer, remote hangup, Decline, lock task sampling, Home return and cleanup. One earlier run lost the ADB connection during observation. The harness retries read-only checks and never repeats a swipe on failure. Check real handset behavior separately, including locked screen, incoming calls during app use and simultaneous calls.
+
 ## Phone access
 
 On an isolated Android 16 owner emulator, [kiosk protection](docs/validation.md#kiosk-protection) rejected preparation with outgoing calls restricted. After restoration, the actual Phone button opened the default dialer and Back returned to locked Home. A first run failed the Home-key assertion before the dialer test. The retry and a fresh emulator passed. No call was placed. Test handset, carrier, incoming call, emergency UI and notification behavior separately.

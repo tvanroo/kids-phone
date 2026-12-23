@@ -220,6 +220,10 @@ If the PIN is lost and the phone can reach Home Assistant, use **Request parent 
 
 ## Check Phone access
 
+For a Device Owner phone, enter parent mode, open the Agent and choose **Allow Phone access** before **Prepare test kiosk**. If Android does not prompt, open **Settings → Apps → Kids Phone Agent → Permissions → Phone** and allow access. Existing managed phones need the same check after upgrade. Sync and verify the permission in the dashboard. Ordinary installs continue to use Android’s usual incoming call notifications.
+
+Kiosk mode can hide Android’s incoming call banner. The Agent uses Phone permission to ask Android to show its own call screen while ringing. Test Answer, Decline and return to locked Home on the actual handset before handoff. Keep the phone with a parent if controls are missing or the permission is revoked.
+
 Before handoff, check the phone report in Home Assistant or the hosted Family page. A positive check means Android reported a default dial pad, no user restriction on outgoing calls and, when managed, permission for that package in lock task. It cannot establish carrier service or emergency calling. Open **Phone** on the child’s screen and verify the dial pad and return to Home. If access is unconfirmed, update both apps and sync. If the check fails, review the default Phone app, outgoing call restrictions and kiosk configuration with the parent.
 
 ## Interrupted pairing

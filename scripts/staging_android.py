@@ -35,9 +35,9 @@ for relative in subprocess.check_output(["git","ls-files","android"],cwd=root,te
         for node in list(app):
             if sms and node.get(attr) in (".Inbox",".Media",".Reply"):
                 continue
-            if node.get(attr)==".Admin" and args.managed:
+            if node.get(attr) in (".Admin",".RingingReceiver") and args.managed:
                 continue
-            if node.get(attr) in (".Admin",".Inbox",".Media",".Reply"):
+            if node.get(attr) in (".Admin",".RingingReceiver",".Inbox",".Media",".Reply"):
                 app.remove(node)
             elif node.get(attr)==".Home":
                 for flow in node.findall("intent-filter"):
@@ -52,10 +52,10 @@ for relative in subprocess.check_output(["git","ls-files","android"],cwd=root,te
             if sms and node.get(attr) in {"android.permission."+p for p in ("READ_SMS","SEND_SMS","RECEIVE_SMS")}:
                 continue
             if args.managed and node.get(attr,"").split(".")[-1] in {
-                    "REQUEST_INSTALL_PACKAGES","ACCESS_COARSE_LOCATION","ACCESS_FINE_LOCATION","ACCESS_BACKGROUND_LOCATION"}:
+                    "READ_PHONE_STATE","REQUEST_INSTALL_PACKAGES","ACCESS_COARSE_LOCATION","ACCESS_FINE_LOCATION","ACCESS_BACKGROUND_LOCATION"}:
                 continue
             if node.get(attr,"").split(".")[-1] in {
-                    "REQUEST_INSTALL_PACKAGES","READ_SMS","SEND_SMS","RECEIVE_SMS","RECEIVE_MMS",
+                    "READ_PHONE_STATE","REQUEST_INSTALL_PACKAGES","READ_SMS","SEND_SMS","RECEIVE_SMS","RECEIVE_MMS",
                     "RECEIVE_WAP_PUSH","ACCESS_COARSE_LOCATION","ACCESS_FINE_LOCATION","ACCESS_BACKGROUND_LOCATION"}:
                 manifest.remove(node)
         content=ET.tostring(manifest,encoding="unicode")

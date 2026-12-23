@@ -242,6 +242,14 @@ Require one passing test from each command. Discard the emulator afterwards.
 
 The request and exact file approval rehearsal passed on Android 12 and 16. Android 12 also passed the independent parent-directed variant. Both ordinary installation UI runs passed. The isolated mobile browser verified that cancelling the file approval left the review window intact. These tests used a disposable APK, without a real Play account or purchase.
 
+## Incoming calls under lock task
+
+Use a fresh disposable English-language KidsPair API 36 emulator with one simulated modem, Google Phone as the default dialer, no accounts, no paired household and the standard Agent as Device Owner. Install the matched Agent, Launcher and Agent test APK. Leave Agent Phone permission ungranted. Run `python3 scripts/check_incoming_call.py 5590` for emulator-5590.
+
+The harness temporarily grants Phone access, prepares a synthetic kiosk and injects two calls using only the emulator modem. It checks the foreground dialer and actual incoming control before swiping, verifies the modem goes off-hook on Answer, simulates remote hangup, then tests Decline. Require locked Home after each call, release of the kiosk and restoration of the permission. Discard the emulator afterward, including after failures.
+
+On the API 36 image, the original kiosk hid the heads-up call banner. Calling Telecom immediately at broadcast delivery also left Home visible. Waiting 1.2 seconds and checking that ringing continued exposed the system controls. Two complete runs passed with the final harness. This timing may vary with the dialer and handset. No carrier or emergency call was placed.
+
 ## Kiosk protection
 
 Use an otherwise unconfigured disposable owner emulator with both debug applications and both instrumentation APKs installed. Check the serial and owner before running. The test temporarily sets and restores the outgoing-call restriction, verifies that kiosk preparation refuses it, then opens the dialer from the Launcher without dialing. Require locked mode in both the default Phone app and Home after returning. The ordinary Launcher test also checks for an empty dial intent with no extras.

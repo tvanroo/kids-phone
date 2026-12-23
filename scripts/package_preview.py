@@ -112,7 +112,9 @@ def inspect_apk(path, module, version, variant="standard"):
     for permission in ("READ_SMS","SEND_SMS","RECEIVE_SMS","RECEIVE_MMS","RECEIVE_WAP_PUSH"):
         expected=sms and permission in ("READ_SMS","SEND_SMS","RECEIVE_SMS")
         require(("android.permission."+permission in permissions)==expected, "Unexpected messaging permission")
-    for permission in ("REQUEST_INSTALL_PACKAGES","ACCESS_FINE_LOCATION","ACCESS_COARSE_LOCATION",
+    for permission in ("CALL_PHONE","ANSWER_PHONE_CALLS","READ_CALL_LOG","WRITE_CALL_LOG","READ_PHONE_NUMBERS"):
+        require("android.permission."+permission not in permissions, "Unexpected call control or history permission")
+    for permission in ("READ_PHONE_STATE","REQUEST_INSTALL_PACKAGES","ACCESS_FINE_LOCATION","ACCESS_COARSE_LOCATION",
                        "ACCESS_BACKGROUND_LOCATION"):
         expected=managed and (not launcher or permission in ("ACCESS_FINE_LOCATION","ACCESS_COARSE_LOCATION"))
         require(("android.permission."+permission in permissions)==expected, "Unexpected managed permission")

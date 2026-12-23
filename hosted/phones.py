@@ -182,6 +182,8 @@ def summary(home, now):
             access["smsLine"]=(report["smsLine"] if access["sms"] is True
                                and type(report.get("smsLine")) is bool else None)
             if report.get("owner") is True:
+                incoming=report.get("phoneStateAccess")
+                result[device]["phoneStateAccess"]=incoming if current and type(incoming) is bool else None
                 access=report.get("exactAlarms")
                 result[device]["timerAccess"]=access if current and type(access) is bool else None
         if record["confirmed"] and not record.get("rollbackDetected") and record["child"] in home.get("studio",{}).get("assignments",{}):

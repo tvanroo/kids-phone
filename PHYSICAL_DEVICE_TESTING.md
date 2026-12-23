@@ -1,5 +1,7 @@
 # Supervised phone acceptance
 
+**Incoming call screen.** On an authorized managed test phone, verify the Agent’s Phone permission and the current dashboard report. With a consenting test line, check that Android offers Answer and Decline from Home, from an approved app and with the screen off. Check both local and remote hangup, call waiting, a missed call and each SIM. Require the kiosk to stay locked, no general notifications or messaging access, and no parent access after return. Stop the handoff if Android hides the controls. Never dial emergency services during testing.
+
 **Phone shortcut.** In a supervised pilot, check the current dialer report, then use **Phone** from locked Home. Require the expected empty dial pad, no chooser and a return to locked Home with Back. Repeat after reboot. Keep the phone with a parent on any mismatch. Record actual inbound and outbound test calls separately only when authorized. Never place a test call to emergency services.
 
 **Interrupted setup.** During a separately approved new enrollment, leave setup after reading the digits. Confirm in the dashboard while the Agent is closed. Reopen it and unlock parent mode if needed. Require the digits to stay hidden and the same phone to show current settings without another scan or manual sync. Repeat across a Wi-Fi to cellular handoff when approved. Keep existing family enrollments intact.

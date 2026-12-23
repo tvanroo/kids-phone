@@ -77,7 +77,7 @@ def test_reject_invalid_apks(error, monkeypatch):
         if "xmltree" in args:
             return 'E: application (line=1) "org.kidsphone.agent.Admin" "android.permission.BIND_DEVICE_ADMIN"'
         header = debug_badging(app, {"android.permission."+p for p in (
-            "ACCESS_FINE_LOCATION","ACCESS_COARSE_LOCATION","ACCESS_BACKGROUND_LOCATION","REQUEST_INSTALL_PACKAGES")})
+            "READ_PHONE_STATE","ACCESS_FINE_LOCATION","ACCESS_COARSE_LOCATION","ACCESS_BACKGROUND_LOCATION","REQUEST_INSTALL_PACKAGES")})
         if error=="release":
             return header.replace("application-debuggable","")
         return header.replace("1.0.0-dev","1.1.0-dev") if error=="wrong.version" else header
@@ -106,7 +106,7 @@ def test_variant_identity_and_roles(monkeypatch, variant, module):
     if variant=="pilot":
         requested.update({"android.permission.ACCESS_COARSE_LOCATION","android.permission.ACCESS_FINE_LOCATION"})
         if module=="agent":
-            requested.update({"android.permission.ACCESS_BACKGROUND_LOCATION","android.permission.REQUEST_INSTALL_PACKAGES"})
+            requested.update({"android.permission.READ_PHONE_STATE","android.permission.ACCESS_BACKGROUND_LOCATION","android.permission.REQUEST_INSTALL_PACKAGES"})
 
     def sdk(command, *args):
         if command=="apksigner":
@@ -180,10 +180,11 @@ def test_standard_roles_and_permissions_are_module_specific(monkeypatch, module)
                 "android.permission.BROADCAST_SMS", "android.permission.BROADCAST_WAP_PUSH",
                 "android.permission.SEND_RESPOND_VIA_MESSAGE"}
     sms = {"android.permission."+p for p in ("READ_SMS","SEND_SMS","RECEIVE_SMS")}
-    agent_only = {"android.permission.REQUEST_INSTALL_PACKAGES","android.permission.ACCESS_BACKGROUND_LOCATION"}
+    agent_only = {"android.permission.READ_PHONE_STATE","android.permission.REQUEST_INSTALL_PACKAGES","android.permission.ACCESS_BACKGROUND_LOCATION"}
     location = {"android.permission.ACCESS_COARSE_LOCATION","android.permission.ACCESS_FINE_LOCATION"}
     required = location | (admin | agent_only if module=="agent" else home | handlers | sms)
     forbidden = (admin | home | handlers | sms | agent_only) - required
+    forbidden.update({"android.permission."+p for p in ("CALL_PHONE","ANSWER_PHONE_CALLS","READ_CALL_LOG","WRITE_CALL_LOG","READ_PHONE_NUMBERS")})
     forbidden.update({"android.permission.RECEIVE_MMS","android.permission.RECEIVE_WAP_PUSH"})
 
     def sdk(command, *args):
