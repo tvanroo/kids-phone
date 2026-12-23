@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+- Standard self-hosted APK verification now checks the Agent and Launcher roles and sensitive permissions separately. The HACS rehearsal accepts the integration ZIP from the same preview bundle.
+
 - Managed kiosks now suspend eligible prepared apps during pauses and while awaiting approval. Opening time or a valid approval restores access without another installation.
 
 - Fixed an idle bedtime delay on managed phones. The Agent now schedules a wake-up at the earliest shared period change, bedtime, weekly break start or configured school window start.

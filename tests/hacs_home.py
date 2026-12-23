@@ -53,7 +53,10 @@ async def install(hass,root):
         assert repo.data.installed
     _,archive=await asyncio.to_thread(integration,ROOT)
     def verify():
-        with ZipFile(BytesIO(archive)) as expected:
+        candidate = Path(os.environ["KIDS_PHONE_ZIP"]).read_bytes() if os.environ.get("KIDS_PHONE_ZIP") else archive
+        if candidate != archive:
+            raise ValueError("Candidate integration archive differs from this checkout")
+        with ZipFile(BytesIO(candidate)) as expected:
             files={p.relative_to(target).as_posix() for p in target.rglob("*")
                    if p.is_file() and "__pycache__" not in p.parts}
             assert files==set(expected.namelist())

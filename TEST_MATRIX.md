@@ -1,5 +1,9 @@
 # Acceptance matrix
 
+## Preview role checks
+
+Verify both APKs in each bundle. The standard Agent needs admin declarations and the Launcher needs Home and messaging declarations. The pilot omits messaging. Ordinary staging omits management and messaging unless the SMS Launcher is explicitly selected. [Packaging tests](tests/test_packaging.py) remove required markers, insert forbidden markers and check rejection. Confirm Android role assignment separately on a disposable emulator.
+
 ## App suspension during pauses
 
 On Android 16 Device Owner, the original opening test found the prepared fixture outside the allowlist but still unsuspended. The updated test observed suspension before opening and an unsuspended shortcut afterward. Assigning the fixture to a background role during closed hours kept it hidden and unsuspended. Run the [idle drills](docs/validation.md#timer-recovery-after-process-death) for bedtime and temporary app approval expiry. Both runs observed Android package suspension before wake, retained the dialer and cleared the suspension on release. The allowlist changed 763 ms and 687 ms after the respective deadlines. These times measure allowlist withdrawal only.

@@ -363,7 +363,16 @@ curl -fsSL --retry 2 https://github.com/hacs/integration/releases/download/2.0.5
 python tests/hacs_home.py
 ```
 
-The script verifies the archive against the SHA-256 recorded from the tested HACS 2.0.5 release before extraction. Investigate a mismatch before running a new version. The expected results are `PASS HACS installed files`, `PASS HACS installation and active household` and `PASS restart and retained child`.
+To check the actual integration ZIP from the [matched local bundle](../DEPLOYMENT.md#build-a-matched-local-bundle), run the following from the same shell after building. Keep the reviewed HACS client path in HACS_TEST_ZIP. The test rejects a different ZIP before comparing the downloaded files.
+
+```sh
+export KIDS_PHONE_HACS_REF="$(git rev-parse HEAD)"
+candidate="$(realpath "$bundle"/kids_phone-*.zip)"
+test -f "$candidate"
+KIDS_PHONE_ZIP="$candidate" python tests/hacs_home.py
+```
+
+The script verifies the HACS client archive against the SHA-256 recorded from the tested HACS 2.0.5 release before extraction. Investigate a mismatch before running a new version. The expected results are `PASS HACS installed files`, `PASS HACS installation and active household` and `PASS restart and retained child`.
 
 With Home Assistant 2026.2.3, HACS registered the public Kids Phone repository as an integration and downloaded main. Its installed files matched the integration ZIP generated from the checkout, including the icon and translations. Home Assistant completed the config flow, served the panel, accepted the first parent and saved a child override. A second Home Assistant process retained the override and one config entry. The test invokes the HACS client directly. It does not cover the HACS user interface, OAuth setup, default catalog inclusion, a tagged release or an upgrade through HACS.
 

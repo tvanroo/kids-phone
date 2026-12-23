@@ -93,30 +93,29 @@ def inspect_apk(path, module, version, variant="standard"):
     permissions = set(re.findall(r"^uses-permission(?:-sdk-\d+)?: name='([^']+)'", badging, re.M))
     require("android.permission.HIDE_OVERLAY_WINDOWS" in permissions, "Missing overlay protection")
     require("android.permission.SYSTEM_ALERT_WINDOW" not in permissions, "Unexpected overlay access")
-    if variant!="standard":
-        xml = sdk_tool("aapt2","dump","xmltree",path,"--file","AndroidManifest.xml")
-        # Package visibility queries can also mention HOME or SENDTO. Only inspect the app subtree.
-        app = xml.partition("E: application ")[2]
-        require(app, "Missing Android application")
-        managed = variant=="pilot"
-        sms = variant=="stage-sms" and module=="launcher"
-        if module=="agent":
-            for marker in (VARIANTS[variant]+".agent.Admin", "android.permission.BIND_DEVICE_ADMIN"):
-                require((f'"{marker}"' in app)==managed, "Unexpected admin declaration")
-        else:
-            require(('"android.intent.category.HOME"' in app)==managed, "Unexpected Home eligibility")
-            for marker in ("android.intent.action.SENDTO","android.provider.Telephony.SMS_DELIVER",
-                           "android.provider.Telephony.WAP_PUSH_DELIVER","android.intent.action.RESPOND_VIA_MESSAGE",
-                           "android.permission.BROADCAST_SMS","android.permission.BROADCAST_WAP_PUSH",
-                           "android.permission.SEND_RESPOND_VIA_MESSAGE"):
-                require((f'"{marker}"' in app)==sms, "Unexpected messaging handler")
-        for permission in ("READ_SMS","SEND_SMS","RECEIVE_SMS","RECEIVE_MMS","RECEIVE_WAP_PUSH"):
-            expected=sms and permission in ("READ_SMS","SEND_SMS","RECEIVE_SMS")
-            require((f'"android.permission.{permission}"' in xml)==expected, "Unexpected messaging permission")
-        if not managed:
-            for permission in ("REQUEST_INSTALL_PACKAGES","ACCESS_FINE_LOCATION","ACCESS_COARSE_LOCATION",
-                               "ACCESS_BACKGROUND_LOCATION"):
-                require(f'"android.permission.{permission}"' not in xml, "Unexpected managed permission")
+    xml = sdk_tool("aapt2","dump","xmltree",path,"--file","AndroidManifest.xml")
+    # Package visibility queries can also mention HOME or SENDTO. Only inspect the app subtree.
+    app = xml.partition("E: application ")[2]
+    require(app, "Missing Android application")
+    managed = variant in ("standard","pilot")
+    launcher = module=="launcher"
+    sms = launcher and variant in ("standard","stage-sms")
+    for marker in (VARIANTS[variant]+".agent.Admin", "android.permission.BIND_DEVICE_ADMIN"):
+        require((f'"{marker}"' in app)==(managed and not launcher), "Unexpected admin declaration")
+    require(('"android.intent.category.HOME"' in app)==(managed and launcher), "Unexpected Home eligibility")
+    for marker in ("android.intent.action.SENDTO","android.provider.Telephony.SMS_DELIVER",
+                   "android.provider.Telephony.WAP_PUSH_DELIVER","android.intent.action.RESPOND_VIA_MESSAGE",
+                   "android.permission.BROADCAST_SMS","android.permission.BROADCAST_WAP_PUSH",
+                   "android.permission.SEND_RESPOND_VIA_MESSAGE"):
+        require((f'"{marker}"' in app)==sms, "Unexpected messaging handler")
+    # A mention in a component attribute is not a requested permission.
+    for permission in ("READ_SMS","SEND_SMS","RECEIVE_SMS","RECEIVE_MMS","RECEIVE_WAP_PUSH"):
+        expected=sms and permission in ("READ_SMS","SEND_SMS","RECEIVE_SMS")
+        require(("android.permission."+permission in permissions)==expected, "Unexpected messaging permission")
+    for permission in ("REQUEST_INSTALL_PACKAGES","ACCESS_FINE_LOCATION","ACCESS_COARSE_LOCATION",
+                       "ACCESS_BACKGROUND_LOCATION"):
+        expected=managed and (not launcher or permission in ("ACCESS_FINE_LOCATION","ACCESS_COARSE_LOCATION"))
+        require(("android.permission."+permission in permissions)==expected, "Unexpected managed permission")
     code = int(fields["versionCode"])
     require(code > 0, "Invalid Android version code")
     report = sdk_tool("apksigner", "verify", "--print-certs", path)

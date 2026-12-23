@@ -74,12 +74,24 @@ def test_reject_invalid_apks(error, monkeypatch):
         if command == "apksigner":
             return "" if error == "unsigned" else "V2 Signer: certificate SHA-256 digest: " + "a"*64
         app = "org.example.other" if error == "wrong.package" else "org.kidsphone.agent"
-        version = "1.1.0-dev" if error == "wrong.version" else "1.0.0-dev"
-        debug = "" if error == "release" else "application-debuggable"
-        return f"package: name='{app}' versionCode='1' versionName='{version}'\n{debug}\nuses-permission: name='android.permission.HIDE_OVERLAY_WINDOWS'\n"
+        if "xmltree" in args:
+            return 'E: application (line=1) "org.kidsphone.agent.Admin" "android.permission.BIND_DEVICE_ADMIN"'
+        header = debug_badging(app, {"android.permission."+p for p in (
+            "ACCESS_FINE_LOCATION","ACCESS_COARSE_LOCATION","ACCESS_BACKGROUND_LOCATION","REQUEST_INSTALL_PACKAGES")})
+        if error=="release":
+            return header.replace("application-debuggable","")
+        return header.replace("1.0.0-dev","1.1.0-dev") if error=="wrong.version" else header
     monkeypatch.setattr(pkg, "sdk_tool", sdk)
-    with pytest.raises(pkg.PackageError):
+    expected = {"unsigned":"valid APK signer", "wrong.version":"versions",
+                "wrong.package":"app ID","release":"debug APK"}
+    with pytest.raises(pkg.PackageError, match=expected[error]):
         pkg.inspect_apk(Path("agent.apk"), "agent", "1.0.0")
+
+
+def debug_badging(app_id, requested):
+    return (f"package: name='{app_id}' versionCode='1' versionName='1.0.0-dev'\napplication-debuggable\n"
+            + "".join(f"uses-permission: name='{value}'\n" for value in
+                      {"android.permission.HIDE_OVERLAY_WINDOWS", *requested}))
 
 
 @pytest.mark.parametrize("variant", ["stage","pilot"])
@@ -90,13 +102,18 @@ def test_variant_identity_and_roles(monkeypatch, variant, module):
     home = '"android.intent.category.HOME"'
     role = admin if module=="agent" else home
     marker = role if variant=="pilot" else ""
+    requested=set()
+    if variant=="pilot":
+        requested.update({"android.permission.ACCESS_COARSE_LOCATION","android.permission.ACCESS_FINE_LOCATION"})
+        if module=="agent":
+            requested.update({"android.permission.ACCESS_BACKGROUND_LOCATION","android.permission.REQUEST_INSTALL_PACKAGES"})
 
     def sdk(command, *args):
         if command=="apksigner":
             return "V2 Signer: certificate SHA-256 digest: " + "a"*64
         if "xmltree" in args:
             return f"E: queries {home} E: application (line=1) {marker}"
-        return f"package: name='{app_id}' versionCode='1' versionName='1.0.0-dev'\napplication-debuggable\nuses-permission: name='android.permission.HIDE_OVERLAY_WINDOWS'\n"
+        return debug_badging(app_id,requested)
 
     monkeypatch.setattr(pkg,"sdk_tool",sdk)
     path=Path("test.apk")
@@ -106,7 +123,8 @@ def test_variant_identity_and_roles(monkeypatch, variant, module):
     marker = "" if variant=="pilot" else role
     with pytest.raises(pkg.PackageError,match="Home|admin"):
         pkg.inspect_apk(path,module,"1.0.0",variant)
-    marker = (role if variant=="pilot" else "") + ' "android.permission.READ_SMS"'
+    marker = role if variant=="pilot" else ""
+    requested.add("android.permission.READ_SMS")
     with pytest.raises(pkg.PackageError,match="messaging"):
         pkg.inspect_apk(path,module,"1.0.0",variant)
 
@@ -123,7 +141,7 @@ def test_sms_requires_opt_in_and_complete_handlers(monkeypatch):
             return "Signer #1 certificate SHA-256 digest: "+"a"*64
         if "xmltree" in args:
             return "E: application (line=1) "+" ".join(f'"{t}"' for t in manifest)
-        return f"package: name='{app_id}' versionCode='1' versionName='1.0.0-dev'\napplication-debuggable\nuses-permission: name='android.permission.HIDE_OVERLAY_WINDOWS'\n"
+        return debug_badging(app_id,manifest)
 
     monkeypatch.setattr(pkg,"sdk_tool",sdk)
     args=(Path("test.apk"),"launcher","1.0.0")
@@ -151,3 +169,36 @@ def test_preview_blocks_missing_protection_and_test_marker_access(monkeypatch, m
     header += "uses-permission: name='android.permission.SYSTEM_ALERT_WINDOW'\n"
     with pytest.raises(pkg.PackageError, match="Unexpected overlay access"):
         pkg.inspect_apk(Path("test.apk"),module,"1.0.0")
+
+
+@pytest.mark.parametrize("module", ["agent", "launcher"])
+def test_standard_roles_and_permissions_are_module_specific(monkeypatch, module):
+    admin = {"org.kidsphone.agent.Admin", "android.permission.BIND_DEVICE_ADMIN"}
+    home = {"android.intent.category.HOME"}
+    handlers = {"android.intent.action.SENDTO", "android.provider.Telephony.SMS_DELIVER",
+                "android.provider.Telephony.WAP_PUSH_DELIVER", "android.intent.action.RESPOND_VIA_MESSAGE",
+                "android.permission.BROADCAST_SMS", "android.permission.BROADCAST_WAP_PUSH",
+                "android.permission.SEND_RESPOND_VIA_MESSAGE"}
+    sms = {"android.permission."+p for p in ("READ_SMS","SEND_SMS","RECEIVE_SMS")}
+    agent_only = {"android.permission.REQUEST_INSTALL_PACKAGES","android.permission.ACCESS_BACKGROUND_LOCATION"}
+    location = {"android.permission.ACCESS_COARSE_LOCATION","android.permission.ACCESS_FINE_LOCATION"}
+    required = location | (admin | agent_only if module=="agent" else home | handlers | sms)
+    forbidden = (admin | home | handlers | sms | agent_only) - required
+    forbidden.update({"android.permission.RECEIVE_MMS","android.permission.RECEIVE_WAP_PUSH"})
+
+    def sdk(command, *args):
+        if command=="apksigner":
+            return "Signer #1 certificate SHA-256 digest: "+"a"*64
+        if "xmltree" in args:
+            queries = 'E: queries "android.intent.category.HOME" "android.intent.action.SENDTO" '
+            return queries+"E: application (line=1) "+" ".join(f'"{value}"' for value in manifest)
+        return debug_badging(f"org.kidsphone.{module}",manifest)
+
+    monkeypatch.setattr(pkg,"sdk_tool",sdk)
+    args = (Path("test.apk"),module,"1.0.0")
+    manifest = required
+    assert pkg.inspect_apk(*args)==(1,"a"*64)
+    for marker in required | forbidden:
+        manifest = required ^ {marker}
+        with pytest.raises(pkg.PackageError):
+            pkg.inspect_apk(*args)

@@ -81,7 +81,7 @@ The local bundle under `.lab/packages/<version>-dev/<content-id>/` contains four
 - The versioned integration ZIP contains a fixed list of integration files rooted at manifest.json. Compiled caches, secrets and household state are excluded.
 - SHA256SUMS contains exactly three checksums and relative filenames.
 
-Verification checks the integration bytes against this checkout and examines the Android packages using aapt2 and apksigner. The integration archive is deterministic for identical inputs. Debug APKs can differ across builds and hosts. Matching signers and checksums cannot establish publisher identity. Only install your own freshly built previews. Keep the checkout revision and verified bundle together for rollback. CI builds and checks the pair without uploading binaries.
+Verification checks the integration bytes against this checkout and examines the Android packages using aapt2 and apksigner. The standard Agent declares device administration, package installation and background location access. Only the standard Launcher in this pair declares Home and SMS handling. Installation does not grant those roles. For a pushed commit, [compare the HACS download with this exact ZIP](docs/validation.md#hacs-custom-repository). The integration archive is deterministic for identical inputs. Debug APKs can differ across builds and hosts. Matching signers and checksums cannot establish publisher identity. Only install your own freshly built previews. Keep the checkout revision and verified bundle together for rollback. CI builds and checks the pair without uploading binaries.
 
 ## Install into isolated Home Assistant
 

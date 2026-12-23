@@ -1,5 +1,7 @@
 # Implementation checklist
 
+[Matched installation rehearsal](docs/validation.md#hacs-custom-repository) compares the HACS download and packaged component from the same checkout. Android preview verification checks each module’s expected role declarations and requested permissions across all four variants.
+
 [App suspension during pauses](TEST_MATRIX.md#app-suspension-during-pauses) follows managed kiosk access. Android package state is checked independently from the lock-task allowlist. Test playback and notification behavior separately on target hardware.
 
 [Bedtime during sleep](TEST_MATRIX.md#bedtime-during-sleep) uses the cached policy on managed phones with prepared apps. Physical power management, alarm revocation and playback behavior need separate verification.
