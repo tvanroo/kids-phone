@@ -1,5 +1,9 @@
 # Acceptance matrix
 
+## Enrollment retry
+
+Run Agent instrumentation class `PairingQrTest` and the isolated two-emulator pairing rehearsal with `KIDS_PHONE_AUTO_PAIR=1`. Verify the Agent rejects a scan from another parent session, handles cancellation and rejects an invalid ticket without storing hosts, a phone ID or proof. A valid QR must then reach confirmation and finish automatically after approval. On hardware, repeat with the camera, including rotation during scanning and a parent session expiring before the scan returns.
+
 ## Preview role checks
 
 Verify both APKs in each bundle. The standard Agent needs admin declarations and the Launcher needs Home and messaging declarations. The pilot omits messaging. Ordinary staging omits management and messaging unless the SMS Launcher is explicitly selected. [Packaging tests](tests/test_packaging.py) remove required markers, insert forbidden markers and check rejection. Confirm Android role assignment separately on a disposable emulator.

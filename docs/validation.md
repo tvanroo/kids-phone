@@ -1,5 +1,9 @@
 # Development validation
 
+## Scanner retry rehearsal
+
+On API 36, three parser tests covered endpoint order, malformed documents and invalid origins. The Agent pairing screen handled a stale session, cancellation and a numeric ticket without persisting enrollment state. The same screen then accepted a QR image from the packaged integration and completed pairing after server approval. Both hosted and self-hosted pairing use the same ticket issuer. This run used isolated Home Assistant and simulated scanner callbacks. Camera access, rotation and a live hosted enrollment remain separate checks. A correctly formatted QR still requires a trusted source and a reachable server.
+
 The initial observations below cover one disposable API 36 emulator. Later sections record multi-device and isolated server rehearsals with synthetic data. It establishes individual behaviors only. The build remains unsuitable for a child’s phone.
 
 | Check | Observation |

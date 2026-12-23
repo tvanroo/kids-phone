@@ -2,6 +2,8 @@
 
 ## Unreleased · development preview
 
+- A canceled scan or malformed QR now leaves the phone ready to scan again. Pairing requires the parent session that opened the scanner.
+
 - Standard self-hosted APK verification now checks the Agent and Launcher roles and sensitive permissions separately. The HACS rehearsal accepts the integration ZIP from the same preview bundle.
 
 - Managed kiosks now suspend eligible prepared apps during pauses and while awaiting approval. Opening time or a valid approval restores access without another installation.

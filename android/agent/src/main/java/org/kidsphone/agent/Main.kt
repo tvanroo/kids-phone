@@ -10,6 +10,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -193,7 +194,17 @@ class Main:ComponentActivity(){
         }
     }
 
-    internal fun scanned(raw:String)=task { check(active()); sync(raw) }
+    internal fun scanned(raw:String?,start:Long)=task {
+        synchronized(transportLock) {
+            when {
+                start<0 || !active() || prefs().getLong("start",0)!=start ->
+                    "Parent session ended. Unlock and scan again."
+                prefs().contains("hosts") -> "Pairing already started."
+                raw==null -> "No code scanned. Check camera access and try again."
+                else -> sync(raw)
+            }
+        }
+    }
 
     private fun task(work:()->String){
         if(busy)return
@@ -225,7 +236,12 @@ class Main:ComponentActivity(){
         pref.registerOnSharedPreferenceChangeListener(sessionListener)
         ensurePeriodicSync()
         setContent {
-            val scanner=rememberLauncherForActivityResult(ScanContract()){r->r.contents?.let { scanned(it) }}
+            var pairingSession by rememberSaveable { mutableLongStateOf(-1L) }
+            val scanner=rememberLauncherForActivityResult(ScanContract()){ result ->
+                val start=pairingSession
+                pairingSession=-1L
+                scanned(result.contents,start)
+            }
             var repairSession by remember { mutableLongStateOf(-1L) }
             val repairScanner=rememberLauncherForActivityResult(ScanContract()){ result ->
                 val start=repairSession
@@ -388,7 +404,10 @@ class Main:ComponentActivity(){
                         }){Text(if(changing)"Cancel change" else "Change PIN or password")}
                     } else {
                         if(!setup && !connected){
-                            Button(enabled=!busy,onClick={scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))}){Text("Scan Home Assistant QR")}
+                            Button(enabled=!busy,onClick={
+                                pairingSession=pref.getLong("start",0)
+                                scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))
+                            }){Text("Scan Home Assistant QR")}
                         }
                         if(paired)ParentWorkspace(this@Main,busy)
                         Button(onClick={ session(0);version++;status="Session ended" }) { Text("Return to kids mode") }

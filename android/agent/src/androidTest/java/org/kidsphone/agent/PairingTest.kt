@@ -286,7 +286,6 @@ class PairingTest {
                     val screen=inst.startActivitySync(android.content.Intent(target,Main::class.java)
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) as Main
                     try {
-                        inst.runOnMainSync { screen.scanned(raw) }
                         val until=android.os.SystemClock.elapsedRealtime()+45000L
                         fun await(condition:()->Boolean){
                             while(!condition()){
@@ -298,6 +297,16 @@ class PairingTest {
                             if(node==null)return false
                             return node.text?.contains(text)==true || (0 until node.childCount).any { visible(text,node.getChild(it)) }
                         }
+                        val start=target.prefs().getLong("start",0)
+                        fun rejected(value:String?,session:Long,reason:String){
+                            inst.runOnMainSync { screen.scanned(value,session) }
+                            await { visible(reason) }
+                            check(listOf("hosts","id","proof").none { target.prefs().contains(it) })
+                        }
+                        rejected(raw,start-1,"Parent session ended")
+                        rejected(null,start,"No code scanned")
+                        rejected(JSONObject(raw).put("ticket",42).toString(),start,"Use the Kids Phone pairing QR")
+                        inst.runOnMainSync { screen.scanned(raw,start) }
                         await { visible("Pairing code") || target.prefs().contains("policy") }
                         check(!target.prefs().contains("policy"))
                         await { target.prefs().contains("policy") && visible("Phone connected") }

@@ -412,16 +412,15 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     if(claim!=null)message.put("apkClaim",claim)
     if(qr!=null) {
         require(active() && !pref.contains("hosts"))
-        val data=JSONObject(qr)
-        val hosts=data.getJSONArray("hosts")
-        require(hosts.length() in 1..2)
-        for(i in 0 until hosts.length()) URL(hosts.getString(i)).run {
-            require(protocol=="https" && userInfo==null && file.isEmpty() && ref==null)
+        val (hosts,ticket)=runCatching { parsePairingQr(qr) }.getOrElse {
+            return "Use the Kids Phone pairing QR for this child. Scan again."
         }
         val id=randomHex(16)
-        message.put("ticket",data.getString("ticket"))
+        message.put("ticket",ticket)
+        val proof=DeviceProof.seal(id,randomHex(32))
+        check(active() && pref.getLong("start",0)==sessionStart && !pref.contains("hosts"))
         check(pref.edit().putString("hosts",hosts.toString()).putString("id",id)
-            .putString("proof",DeviceProof.seal(id,randomHex(32))).commit())
+            .putString("proof",proof).commit())
     }
     val hosts=JSONArray(pref.getString("hosts","[]"))
     val id=pref.getString("id","")!!
