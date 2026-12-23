@@ -2,7 +2,7 @@
 
 ## Unreleased · development preview
 
-- Expanded emulator checks for incoming calls during Agent restart, app withdrawal, sleep and Android PIN lock.
+- Expanded incoming call tests to cover Agent restart, app withdrawal, sleep, Android PIN lock, Phone permission recovery, local hangup and missed calls.
 
 - In a managed kiosk, the Agent asks Android to show its own call screen when a call rings. Parent setup and both dashboards now check Phone permission. Existing managed phones need a parent to grant it after updating.
 

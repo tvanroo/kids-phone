@@ -20,7 +20,7 @@ def require(ok, reason):
         raise RuntimeError(reason)
 
 
-def check(port, extended=False, secure=False):
+def check(port, extended=False, secure=False, interruptions=False):
     run = secrets.token_hex(8)
 
     def adb(*args):
@@ -57,15 +57,16 @@ def check(port, extended=False, secure=False):
         require(len(states) == 1, "Expected a single emulator modem")
         return states[0]
 
+    def foreground(component):
+        tasks = adb("shell", "dumpsys", "activity", "activities")
+        require("mLockTaskModeState=LOCKED" in tasks, "Lock task interrupted")
+        return any("ResumedActivity" in row and component in row for row in tasks.splitlines())
+
     def locked(component, seconds=8):
         until = time.monotonic() + seconds
-        while time.monotonic() < until:
-            tasks = adb("shell", "dumpsys", "activity", "activities")
-            require("mLockTaskModeState=LOCKED" in tasks, "Lock task interrupted")
-            if any("ResumedActivity" in row and component in row for row in tasks.splitlines()):
-                return
+        while not foreground(component):
+            require(time.monotonic() < until, "Expected foreground window did not appear")
             time.sleep(.15)
-        raise RuntimeError("Expected foreground window did not appear")
 
     def secure_call():
         guard()
@@ -113,7 +114,37 @@ def check(port, extended=False, secure=False):
         require(not pid or re.fullmatch("[1-9][0-9]*", pid), "Expected a single Agent process")
         return pid
 
-    def exercise(answer, *, app=False, withdraw=False, asleep=False, cold=False):
+    def wait_state(expected, seconds=5):
+        until = time.monotonic() + seconds
+        while state() != expected:
+            require(time.monotonic() < until, "Modem did not reach expected state " + expected)
+            time.sleep(.1)
+
+    def missed(early):
+        guard()
+        locked(HOME)
+        require(state() == "0", "Expected idle modem")
+        require(adb("emu", "gsm", "call", NUMBER) == "OK", "Synthetic ring failed")
+        try:
+            wait_state("1")
+            if early:
+                require(foreground(HOME), "Short ring reached dialer before cancellation")
+            else:
+                locked(DIALER + "/")
+                require(state() == "1", "Expected missed call to still be ringing")
+        finally:
+            adb("emu", "gsm", "cancel", NUMBER)
+        wait_state("0")
+        locked(HOME)
+        # Observe past the Agent's delayed Telecom request. A late dialer
+        # appearance must fail immediately, even if Home comes back later.
+        until = time.monotonic() + 3
+        while time.monotonic() < until:
+            require(foreground(HOME), "Home lost focus after missed call")
+            time.sleep(.1)
+        print("PASS", "short ring" if early else "missed call", "and stable locked Home")
+
+    def exercise(answer, *, app=False, withdraw=False, asleep=False, cold=False, local=False):
         guard()
         source = FIXTURE if app else HOME
         locked(source)
@@ -156,10 +187,7 @@ def check(port, extended=False, secure=False):
             require(state() == "1", "Call no longer ringing")
             adb("shell", "input", "swipe", str(x), str(y), str(x),
                 str(height // 4 if answer else height - 2), "160")
-            until = time.monotonic() + 2
-            while state() == "1" and time.monotonic() < until:
-                time.sleep(.1)
-            require(state() == ("2" if answer else "0"), "Unexpected answer or decline outcome")
+            wait_state("2" if answer else "0")
             if answer:
                 locked(DIALER + "/")
                 if withdraw:
@@ -167,6 +195,10 @@ def check(port, extended=False, secure=False):
                     locked(DIALER + "/", 1)
                 time.sleep(.5)
                 require(state() == "2", "Answered call ended unexpectedly")
+                if local:
+                    phase("hangup")
+                    wait_state("0")
+                    locked(source)
             else:
                 locked(source)
         finally:
@@ -175,6 +207,8 @@ def check(port, extended=False, secure=False):
         locked(destination)
         require(state() == "0", "Expected idle modem after hangup")
         event = "answer and remote hangup" if answer else "decline"
+        if local:
+            event = "answer and local hangup"
         if asleep:
             event += " from sleep"
         if withdraw:
@@ -204,6 +238,19 @@ def check(port, extended=False, secure=False):
             exercise(False, app=True, cold=True)
             exercise(True, app=True, withdraw=True)
             exercise(True, asleep=True)
+        if interruptions:
+            guard()
+            locked(HOME)
+            require(state() == "0", "Expected idle modem before permission loss")
+            adb("shell", "pm", "revoke", AGENT, PERMISSION)
+            phase("permissionLost")
+            locked(HOME)
+            adb("shell", "pm", "grant", AGENT, PERMISSION)
+            phase("verify")
+            print("PASS Phone permission loss and restoration in kiosk report")
+            exercise(True, local=True)
+            missed(True)
+            missed(False)
         if secure:
             secure_call()
         phase("verify")
@@ -225,5 +272,7 @@ if __name__ == "__main__":
                         help="Also check app withdrawal and screen-off calls with the disposable fixture")
     parser.add_argument("--secure", action="store_true",
                         help="Set a temporary Android PIN on a disposable image. Discard the emulator afterward.")
+    parser.add_argument("--interruptions", action="store_true",
+                        help="Also test Phone permission recovery, local hangup, a short ring and a missed call")
     args = parser.parse_args()
-    check(args.port, args.extended, args.secure)
+    check(args.port, args.extended, args.secure, args.interruptions)

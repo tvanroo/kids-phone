@@ -50,11 +50,35 @@ class IncomingCallTest {
                 check(p.getBoolean("managedKiosk",false))
                 check(JSONObject().also(supervisor::report).getBoolean("phoneStateAccess"))
             }
+            "hangup" -> {
+                check(p.getBoolean("incomingFixture",false) && p.getBoolean("managedKiosk",false))
+                check(!c.active() && tasks.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED)
+                check(android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                    inst.uiAutomation.executeShellCommand("getprop ro.kernel.qemu")
+                ).bufferedReader().use { it.readText().trim() }=="1")
+                val dialer="com.google.android.dialer"
+                check(c.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage==dialer)
+                val until=SystemClock.elapsedRealtime()+6000
+                while(true){
+                    val root=inst.uiAutomation.rootInActiveWindow
+                    val end=root?.findAccessibilityNodeInfosByText("End call")?.singleOrNull {
+                        it.packageName==dialer && it.isVisibleToUser && it.isEnabled &&
+                            it.contentDescription?.toString().equals("End call",true)
+                    }
+                    if(end!=null){
+                        check(tasks.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED && !c.active())
+                        check(end.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+                        break
+                    }
+                    check(SystemClock.elapsedRealtime()<until)
+                    Thread.sleep(120)
+                }
+            }
             "secure" -> {
                 check(p.getBoolean("incomingFixture",false) && p.getBoolean("managedKiosk",false))
                 ManagedPinTest().secureIncomingCall()
             }
-            "withdraw","verify" -> {
+            "withdraw","verify","permissionLost" -> {
                 check(p.getBoolean("incomingFixture",false) && p.getBoolean("managedKiosk",false))
                 check(!c.active() && tasks.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED)
                 if(phase=="withdraw"){
@@ -64,6 +88,7 @@ class IncomingCallTest {
                     check(!dpm.isLockTaskPermitted(app) && c.packageManager.isPackageSuspended(app))
                 }
                 val report=JSONObject().also(supervisor::report)
+                check(report.getBoolean("phoneStateAccess") == (phase!="permissionLost"))
                 check(report.getBoolean("kiosk") && report.getBoolean("dialerReady") &&
                     report.getBoolean("systemGuard") && report.getBoolean("activityGuard") &&
                     !report.getBoolean("lockInterrupted") && !report.getBoolean("parent"))
