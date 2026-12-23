@@ -534,3 +534,38 @@ def test_schedule_decision_is_scoped_and_revocable(tmp_path):
     call("scheduleDecision",**again)
     state=call("rules",child="Demo",changes={"end":"19:15"})
     assert not state["scheduleRequests"] and "scheduleGrant" not in sync(db,*phone,{},now)
+
+
+def test_preferences_and_pairing_ux_helpers(tmp_path):
+    db=tmp_path/"prefs.sqlite"
+    initialize(db)
+    now=int(time.time())
+    phrase=secrets.token_urlsafe(24)
+    state,owner=dispatch(db,"",dict(op="register",name="primary",phrase=phrase),now)
+    def call(op,**args):
+        nonlocal state
+        state,_=dispatch(db,owner,dict(op=op,period=state["plan"]["id"],revision=state["revision"],**args),now,["https://example.org"])
+        return state
+    assert state["timeFormat"]=="12h" and state["timezone"]==""
+    call("preferences",timezone="America/Los_Angeles",timeFormat="24h",country="US")
+    assert state["timezone"]=="America/Los_Angeles" and state["timeFormat"]=="24h" and state["contactCountry"]=="US"
+    with pytest.raises(ValueError):
+        call("preferences",timeFormat="99h")
+    with pytest.raises(ValueError):
+        call("preferences",timezone="../bad")
+    call("parentContact",parent="primary",name="  Alex   Rivera  ",number="+1"+"2025550101",
+         email="Alex@"+"example.org".upper(),address="  123   Maple St  ")
+    card=state["familyCards"]["parent:primary"]
+    assert card["name"]=="Alex Rivera" and card["email"]=="Alex@example.org" and card["address"]=="123 Maple St"
+    call("child",name="Demo",profile="Young Kids")
+    with patch("segno.make") as encoder:
+        call("pair",child="Demo")
+        ticket=json.loads(encoder.call_args.args[0])["ticket"]
+    assert now+175 <= state["action"]["expiresAt"] <= now+190
+    phone=(secrets.token_hex(16),secrets.token_hex(32))
+    code=sync(db,*phone,dict(ticket=ticket),now)["confirmation"]
+    spaced=code[:4]+" "+code[4:]
+    call("read")
+    call("confirm",device=phone[0],confirmation=spaced)
+    assert state["action"]["ok"] is True
+    assert state["phones"][phone[0]]["confirmed"] is True

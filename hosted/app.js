@@ -4,7 +4,34 @@ const phone=phoneTools();
 const regions=new Intl.DisplayNames(["en"],{type:"region"});
 const regionLabel=code=>regions.of(code)+" (+"+phone.getCountryCallingCode(code)+")";
 const countries=phone.getCountries().sort((a,b)=>regionLabel(a).localeCompare(regionLabel(b)));
-const displayNumber=raw=>raw ? phone.parsePhoneNumberFromString(raw)?.formatInternational() || raw : "";
+const displayNumber=raw=>{
+  if(!raw)return "";
+  const parsed=phone.parsePhoneNumberFromString(raw);
+  if(!parsed)return raw;
+  return homeCountry && parsed.country===homeCountry ? parsed.formatNational() : parsed.formatInternational();
+};
+function normalizeAddress(raw){
+  if(!raw)return "";
+  return raw.trim().replace(/\s+/g," ").replace(/,\s*([a-z]{2})\s+(\d{5}(?:-\d{4})?)$/i,(_,st,zip)=>", "+st.toUpperCase()+" "+zip);
+}
+function formatClock(hhmm){
+  if(!hhmm || typeof hhmm!=="string")return "";
+  if(state?.timeFormat==="24h")return hhmm;
+  const m=/^(\d{2}):(\d{2})$/.exec(hhmm);
+  if(!m)return hhmm;
+  let h=Number(m[1]);
+  const suffix=h>=12?"PM":"AM";
+  h=h%12 || 12;
+  return h+":"+m[2]+" "+suffix;
+}
+function timezones(){
+  try{ return Intl.supportedValuesOf("timeZone"); }
+  catch{ return ["America/Los_Angeles","America/Denver","America/Chicago","America/New_York","America/Anchorage","Pacific/Honolulu","Europe/London","Europe/Paris","Europe/Berlin","Asia/Tokyo","Australia/Sydney","UTC"]; }
+}
+const browserZone=Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+el("timezoneList").replaceChildren(...timezones().map(z=>new Option(z,z)));
+let activePair=null, pairTimerId=null;
+function clearPairTimer(){if(pairTimerId){clearInterval(pairTimerId);pairTimerId=null;}}
 let homeCountry;
 function countrySuggestion(contacts){
   const votes=[...new Set(contacts.map(c=>c.number))].map(n=>phone.parsePhoneNumberFromString(n)?.country).filter(Boolean);
@@ -19,9 +46,10 @@ function numberPreview(input){
   const valid=parsed?.isPossible() && /^\+[1-9]\d{7,14}$/.test(parsed.number);
   const suggested=!state?.contactCountry && (homeCountry || (valid && !state?.contacts?.length && parsed.country));
   const hint=el(input.form.id+"NumberHint");
-  const error=raw && !valid ? (homeCountry?"Check the area code and number.":"Include + and the country code or choose a family home country in Contacts."):"";
+  const error=raw && !valid ? (homeCountry?"Check the area code and number.":"Include + and the country code or choose a family home country in Setup."):"";
   input.setCustomValidity(error);
-  hint.textContent=error || [valid?"Will save as "+parsed.formatInternational():"",
+  const preview=valid ? ((homeCountry && parsed.country===homeCountry) ? parsed.formatNational() : parsed.formatInternational()) : "";
+  hint.textContent=error || [preview?"Will save as "+preview:"",
     suggested?"Will set home country to "+regionLabel(suggested):
     homeCountry?"Home · "+regionLabel(homeCountry):"Include + and the country code"].filter(Boolean).join(" · ");
   return valid?{number:parsed.number,...(suggested?{suggestedCountry:suggested}:{})}:{number:""};
@@ -30,9 +58,12 @@ function contactFields(form){
   const input=form.elements.number;
   const fields=numberPreview(input);
   if(!input.reportValidity())return null;
-  return {...Object.fromEntries(new FormData(form)),...fields};
+  const data={...Object.fromEntries(new FormData(form)),...fields};
+  if("name" in data && typeof data.name==="string") data.name=data.name.trim().replace(/\s+/g," ");
+  if("address" in data && typeof data.address==="string") data.address=normalizeAddress(data.address);
+  return data;
 }
-for(const form of ["child","person","contact","editContact"].map(el)){
+for(const form of ["child","person","contact","editContact","setupParent"].map(el)){
   const input=form.elements.number;
   const hint=document.createElement("small");
   hint.id=form.id+"NumberHint";
@@ -42,14 +73,20 @@ for(const form of ["child","person","contact","editContact"].map(el)){
   form.addEventListener("reset",()=>queueMicrotask(()=>numberPreview(input)));
 }
 el("country").replaceChildren(new Option("Choose a country",""),...countries.map(code=>new Option(regionLabel(code),code)));
+el("setupCountry").replaceChildren(new Option("Choose a country",""),...countries.map(code=>new Option(regionLabel(code),code)));
 el("countryForm").onsubmit=async e=>{
   e.preventDefault();
   if(await send("country",{country:el("country").value}))el("countrySettings").open=false;
 };
+el("localeForm").onsubmit=async e=>{
+  e.preventDefault();
+  if(await send("preferences",{timezone:el("timezone").value.trim(),timeFormat:el("timeFormat").value}))
+    el("localeSettings").open=false;
+};
 function renderCountry(s){
   const next=s.contactCountry || countrySuggestion(s.contacts);
   if(homeCountry && homeCountry!==next){
-    for(const id of ["child","contact","person","editContact"]){
+    for(const id of ["child","contact","person","editContact","setupParent"]){
       const input=el(id).elements.number;
       // Preserve the destination of a national number already in progress.
       if(input.value && !input.value.trim().startsWith("+"))input.value=numberPreview(input).number;
@@ -59,7 +96,17 @@ function renderCountry(s){
   el("countrySettings").hidden=!s.available || s.role==="viewer";
   el("country").value=homeCountry||"";
   el("countrySummary").textContent=homeCountry?"Home country · "+regionLabel(homeCountry)+(s.contactCountry?"":" · Suggested"):"Choose a family home country";
-  for(const id of ["child","contact"])numberPreview(el(id).elements.number);
+  el("localeSettings").hidden=!s.available || s.role==="viewer";
+  el("timezone").value=s.timezone || browserZone;
+  el("timeFormat").value=s.timeFormat || "12h";
+  el("localeSummary").textContent="Time zone & clock · "+(s.timezone||browserZone||"Phone local")+" · "+(s.timeFormat==="24h"?"24-hour":"12-hour");
+  for(const id of ["child","contact","setupParent"])numberPreview(el(id).elements.number);
+}
+function renderAddressSuggestions(s){
+  const addresses=new Set();
+  for(const c of Object.values(s.familyCards||{}))if(c.address)addresses.add(c.address);
+  for(const c of s.contacts||[])if(c.address)addresses.add(c.address);
+  el("addressSuggestions").replaceChildren(...[...addresses].sort().map(a=>new Option(a,a)));
 }
 const money = n => "$" + (n / 100).toFixed(2);
 const date = n => new Date(n * 1000).toLocaleString();
@@ -90,8 +137,16 @@ async function refreshIfChanged(){
     // Never refresh the form or advance its revision behind their back.
     refreshReports(next);
     if(!changed)return;
-    const awaitingScan=state.action?.qr && !Object.entries(next.phones).some(([id,d])=>
-      !state.phones[id] && !d.confirmed && d.child===state.action.child);
+    const checkedIn=activePair && Object.entries(next.phones).some(([id,d])=>
+      !state.phones[id] && !d.confirmed && d.child===activePair.child);
+    if(checkedIn){
+      activePair=null;
+      clearPairTimer();
+      state=next;
+      render(state);
+      return;
+    }
+    const awaitingScan=!!activePair && Date.now()<activePair.expiresAt*1000;
     if(dirty || el("unlock").open || el("network").open || el("builder").open || el("editor").open || el("contactEditor").open || el("confirm").open || !el("notice").hidden || !el("rules").hidden ||
        el("linkCode").textContent || awaitingScan){
       el("activity").textContent="Family activity changed. Refresh status after saving your work.";
@@ -172,7 +227,33 @@ function render(s) {
     trial ? "No card on file." : s.available ? "Refund if you cancel now · " + money(s.quote) : "";
   }
   renderCountry(s);
+  renderAddressSuggestions(s);
   const kids = Object.keys(s.children);
+  const onboarding = owner && s.available && !kids.length;
+  el("setup").hidden = !onboarding;
+  el("childHeading").textContent = onboarding ? "Step 2 · Add a child" : "Add a child";
+  if(onboarding){
+    el("setupCountry").value = homeCountry || "";
+    el("setupTimezone").value = s.timezone || browserZone;
+    el("setupTimeFormat").value = s.timeFormat || "12h";
+    const own=s.familyCards?.["parent:"+s.user];
+    if(own){
+      if(!el("setupParent").contains(document.activeElement) && !dirty){
+        el("setupParent").elements.name.value=own.name;
+        el("setupParent").elements.number.value=displayNumber(own.number);
+      }
+      numberPreview(el("setupParent").elements.number);
+      el("setupParentStatus").textContent=own.number ?
+        "Saved · "+own.name+" · "+displayNumber(own.number) :
+        "Add your name and phone number so your child can reach you.";
+    }
+    el("setupMembers").replaceChildren();
+    for(const [name,role,expires] of (s.members||[]).filter(([n,r])=>r!=="owner")){
+      const row=append(el("setupMembers"),"article",name+" · "+role+(expires?" · invitation pending ":" "));
+      control(row,expires?"Revoke invitation":"Remove access",()=>confirmAction("Remove "+name+"?",
+        "This ends access immediately and removes their linked family contact and number.","Remove",()=>send("remove",{name})));
+    }
+  }
   el("restore").hidden = !owner || !s.available || !s.canRestore;
   el("restoreHelp").hidden = !owner || !s.available || s.canRestore;
   el("child").hidden = !s.available || s.role==="viewer";
@@ -271,6 +352,25 @@ el("access").onsubmit=async e=>{
 el("invite").onsubmit=async e=>{
   e.preventDefault();
   if(await send("invite",Object.fromEntries(new FormData(el("invite"))))) el("invite").reset();
+};
+el("setupLocale").onsubmit=async e=>{
+  e.preventDefault();
+  const payload={timezone:el("setupTimezone").value.trim(),timeFormat:el("setupTimeFormat").value};
+  if(el("setupCountry").value)payload.country=el("setupCountry").value;
+  await send("preferences",payload);
+};
+el("setupParent").onsubmit=async e=>{
+  e.preventDefault();
+  const data=contactFields(e.target);
+  if(data)await send("parentContact",{...data,parent:state.user});
+};
+el("setupInvite").onsubmit=async e=>{
+  e.preventDefault();
+  if(await send("invite",Object.fromEntries(new FormData(el("setupInvite"))))) el("setupInvite").reset();
+};
+el("setupContinue").onclick=()=>{
+  el("child").scrollIntoView({behavior:"smooth",block:"start"});
+  el("child").elements.name.focus();
 };
 el("hide").onclick=()=>{el("notice").hidden=true; el("once").textContent="";};
 el("logout").onclick=()=>send("logout");
@@ -597,19 +697,59 @@ function familyControls(s,kids){
       control(row,label,()=>send("review",{request,choice,
         groups:choice==="decline"?[]:boxes.filter(([,box])=>box.checked).map(([name])=>name)}));
   }
-  el("people").replaceChildren();
-  if(s.action.qr){
-    append(el("people"),"h2","Connect a test phone for "+s.action.child);
-    append(el("people"),"p","In Kids Phone Staging Agent, save a recovery code and tap Scan staging QR. Scan within three minutes. The phone will show eight digits to enter here.");
-    const img=append(el("people"),"img","");
-    img.src=s.action.qr;
-    img.alt="Pairing QR for the staging Agent";
+  if(s.action?.qr){
+    activePair={child:s.action.child,qr:s.action.qr,expiresAt:s.action.expiresAt || Math.floor(Date.now()/1000)+180};
   }
-  if(s.action.ok===false)append(el("people"),"p","Incorrect confirmation. Attempts left "+s.action.remaining);
+  el("people").replaceChildren();
+  if(activePair && Object.entries(s.phones).some(([,d])=>!d.confirmed && d.child===activePair.child)){
+    activePair=null;
+    clearPairTimer();
+  }
+  if(activePair){
+    const box=append(el("people"),"article","");
+    box.className="pairBox";
+    append(box,"h2","Connect a phone for "+activePair.child);
+    append(box,"p","In Kids Phone Agent, save a recovery PIN, tap Unlock offline, then tap Scan pairing QR. Scan before the timer expires, then enter the 8-digit code shown on the phone.");
+    const timer=append(box,"p","");
+    timer.className="pairTimer";
+    const img=append(box,"img","");
+    img.src=activePair.qr;
+    img.alt="Pairing QR for Kids Phone Agent";
+    const regen=append(box,"button","Generate new QR");
+    regen.type="button";
+    regen.hidden=true;
+    const updateTimer=()=>{
+      if(!activePair)return clearPairTimer();
+      const left=Math.max(0,Math.ceil(activePair.expiresAt-Date.now()/1000));
+      if(left>0){
+        const m=Math.floor(left/60),sec=String(left%60).padStart(2,"0");
+        timer.textContent="QR expires in "+m+":"+sec;
+        timer.className="pairTimer";
+        img.hidden=false;
+        regen.hidden=true;
+      }else{
+        timer.textContent="This QR code expired. Generate a new QR to pair.";
+        timer.className="pairTimer expired";
+        img.hidden=true;
+        regen.hidden=false;
+        clearPairTimer();
+      }
+    };
+    const targetChild=activePair.child;
+    regen.onclick=()=>{activePair=null;clearPairTimer();send("pair",{child:targetChild});};
+    clearPairTimer();
+    updateTimer();
+    pairTimerId=setInterval(updateTimer,1000);
+    const cancel=append(box,"button","Cancel pairing");
+    cancel.type="button";
+    cancel.className="quiet";
+    cancel.onclick=()=>{activePair=null;clearPairTimer();render(state);};
+  }
+  if(s.action?.ok===false)append(el("people"),"p","Incorrect confirmation. Attempts left "+s.action.remaining);
   for(const child of kids){
     const card=append(el("people"),"article","");
     append(card,"h2",child);
-    append(card,"p",s.children[child].profile+" · Bedtime "+s.rules[child].end);
+    append(card,"p",s.children[child].profile+" · Bedtime "+formatClock(s.rules[child].end));
     const phones=Object.entries(s.phones).filter(([,d])=>d.child===child);
     if(!phones.length)append(card,"p","No phone paired");
     for(const [device,d] of phones){
@@ -618,13 +758,18 @@ function familyControls(s,kids){
       phoneReport(region,s,device,d);
       if(!owner) continue;
       if(!d.confirmed){
-        const code=append(append(card,"label","Code on phone"),"input","");
+        const row=append(card,"div","");
+        row.className="pairCodeRow";
+        const code=append(append(row,"label","Code on phone"),"input","");
         code.inputMode="numeric";
-        code.maxLength=8;
+        code.maxLength=12;
+        code.placeholder="1234 5678";
         code.autocomplete="off";
-        control(card,"Confirm phone",()=>send("confirm",{device,confirmation:code.value}));
+        control(row,"Confirm phone",()=>send("confirm",{device,confirmation:code.value.replace(/[\s-]+/g,"")}));
       }
-      control(card,"Disconnect",()=>confirmAction("Disconnect phone?","Locally saved settings will remain.","Disconnect",()=>send("revoke",{device})));
+      const actions=append(card,"div","");
+      actions.className="phoneActions";
+      control(actions,"Disconnect",()=>confirmAction("Disconnect phone?","Locally saved settings will remain.","Disconnect",()=>send("revoke",{device})));
     }
     assignmentCard(card,s,child,edit);
     weeklyBreaks(card,s,child,edit);
@@ -871,10 +1016,10 @@ function scheduleReview(s,request,item){
   const rules=s.rules[item.child];
   let interval;
   if(item.scope==="early")interval="Before opening";
-  else if(item.scope==="late")interval="Bedtime from "+rules.end;
+  else if(item.scope==="late")interval="Bedtime from "+formatClock(rules.end);
   else{
     const rule=rules.breaks[Number(item.scope.split(":")[1])];
-    interval="Weekly break · "+rule.start+"–"+rule.end;
+    interval="Weekly break · "+formatClock(rule.start)+"–"+formatClock(rule.end);
   }
   const phone=item.child+" · Phone "+item.device.slice(-6);
   const until=new Date(item.until*1000).toLocaleTimeString();

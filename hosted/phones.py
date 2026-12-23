@@ -29,9 +29,11 @@ def manage(con, tenant, state, data, hosts):
     if op == "pair":
         require(hosts)
         raw = engine.admin("owner",op,dict(child=data["child"],hosts=hosts))
-        result = {"child":data["child"],"qr":segno.make(json.dumps(raw,separators=(",",":"))).png_data_uri(scale=5)}
+        expires_at = int(engine.tickets[digest(raw["ticket"])][1])
+        result = {"child":data["child"],"qr":segno.make(json.dumps(raw,separators=(",",":"))).png_data_uri(scale=5),"expiresAt":expires_at}
     elif op == "confirm":
-        result = engine.admin("owner",op,dict(device=data["device"],confirmation=data["confirmation"]))
+        code = re.sub(r"[\s-]+", "", str(data["confirmation"]))
+        result = engine.admin("owner",op,dict(device=data["device"],confirmation=code))
     else:
         require(op == "revoke")
         result = engine.admin("owner",op,dict(device=data["device"]))

@@ -2,6 +2,7 @@
 from calendar import isleap
 from datetime import datetime, timezone
 import json
+import re
 from . import phones, family, studio
 import secrets
 import sqlite3
@@ -195,6 +196,20 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                 elif op == "country":
                     engine.admin("owner","directory",dict(action="country",country=data["country"],
                                                           expectedRevision=home["revision"]))
+                elif op == "preferences":
+                    prefs = dict(home.get("preferences") or {})
+                    if "timezone" in data:
+                        tz = data["timezone"]
+                        require(type(tz) is str and len(tz) <= 64 and (tz == "" or re.fullmatch(r"[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+){0,2}", tz)))
+                        prefs["timezone"] = tz
+                    if "timeFormat" in data:
+                        fmt = data["timeFormat"]
+                        require(fmt in ("12h", "24h"))
+                        prefs["timeFormat"] = fmt
+                    home["preferences"] = prefs
+                    if data.get("country"):
+                        engine.admin("owner","directory",dict(action="country",country=data["country"],
+                                                              expectedRevision=home["revision"]))
                 elif op == "addGroup":
                     engine.admin("owner","directory",dict(action="group",name=data["name"],expectedRevision=home["revision"]))
                 elif op == "review":
@@ -248,4 +263,6 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                 suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
                 price=ANNUAL, profiles=PRESETS, events=events, revision=home["revision"],
                 contactCountry=studio.book(home).get("country"),
+                timezone=(home.get("preferences") or {}).get("timezone",""),
+                timeFormat=(home.get("preferences") or {}).get("timeFormat","12h"),
                 children=home["children"], contacts=home.get("directory", {}).get("entries", []))

@@ -69,7 +69,7 @@ internal fun setupIntent(action:String):Intent {
                 request=reply.optJSONObject("accountSetup")
                 val current=request
                 message=when {
-                    !supported -> "This Home Assistant version does not support account requests."
+                    !supported -> "This server version does not support account requests."
                     share!=null -> if(reply.optBoolean("accountsShared"))"Snapshot shared with parents." else "Could not share snapshot."
                     current==null -> "No current account request."
                     else -> ""
@@ -82,7 +82,7 @@ internal fun setupIntent(action:String):Intent {
                     activity.startActivity(setupIntent(current.getString("action")))
                 }
             }catch (_:Exception){
-                message="Could not complete the request. Check Android settings and review the request in Home Assistant."
+                message="Could not complete the request. Check Android settings and review the request in your family console."
             }finally{checking=false}
         }
     }
@@ -124,7 +124,7 @@ internal fun setupIntent(action:String):Intent {
                 Button(enabled=!checking && !busy,onClick={checkRequest("confirmed")}) { Text("I verified the change") }
                 TextButton(enabled=!checking && !busy,onClick={checkRequest("cancelled")}) { Text("Did not complete") }
             }
-            else -> Text("Result sent to Home Assistant")
+            else -> Text("Result sent to your family console")
         }
     }
     var visible by remember(start) { mutableStateOf<List<String>?>(null) }
@@ -137,7 +137,7 @@ internal fun setupIntent(action:String):Intent {
         if(names.isEmpty())Text("None visible. Other accounts may exist in Settings.")
         names.forEach { Text(it) }
         if(supported && names.isNotEmpty() && names.size<=20) {
-            Text("Share these addresses with device managers in Home Assistant for 15 minutes. Backups may retain them.")
+            Text("Share these addresses with device managers in your family console for 15 minutes. Backups may retain them.")
             OutlinedButton(enabled=!checking && !busy,onClick={checkRequest(share=names)}) {
                 Text("Share visible addresses")
             }

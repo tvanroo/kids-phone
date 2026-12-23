@@ -105,7 +105,7 @@ internal fun Context.repairCredential(raw:String):String {
         if(reply?.length()!=2 || reply.opt("repairPending")!=true ||
             code==null || !code.matches(Regex("[0-9a-f]{8}")))
             return@synchronized "Repair unavailable. Sync first, then check the owner’s repair QR."
-        "Confirm $code for phone "+id.takeLast(8)+" in Home Assistant repair, then sync."
+        "Confirm $code for phone "+id.takeLast(8)+" in your family console repair panel, then sync."
     }
 }
 

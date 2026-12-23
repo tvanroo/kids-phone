@@ -21,7 +21,7 @@ internal fun AddressBook(access:JSONObject?, country:String?, raw:String?, queue
         (0 until data.length()).map { data.getJSONObject(it) }.sortedBy { it.getString("name").lowercase() }
     }
     var adding by remember(queued) { mutableStateOf(false) }
-    if(raw==null) Text("Sync with an updated Kids Phone in Home Assistant to see contacts.")
+    if(raw==null) Text("Sync with your family console to see contacts.")
     if(queued!=null) {
         Text(JSONObject(queued).getString("name")+" · Saved on this phone. Waiting for confirmation. Your parent may already have the request.")
         TextButton(enabled=!busy,onClick=onCancel) { Text("Remove local copy") }

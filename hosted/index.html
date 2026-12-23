@@ -18,6 +18,28 @@
 <article id="notice" hidden><p id="instructions"></p><code id="once"></code><br><button id="hide">Done</button></article>
 <nav><button data-tab="family">Family</button><button data-tab="contacts">Contacts</button><button data-tab="apps">Apps</button><button data-tab="calendars">Calendars</button><button data-tab="messages">Messages</button><button data-tab="settings">Settings</button><button data-tab="schedules">Schedules</button><button data-tab="parents">Parents</button><button data-tab="billing">Subscription</button></nav>
 <section id="family"><h1>Your family</h1><p id="status"></p><button class="quiet" id="refresh">Refresh status</button><div id="pending"></div><div id="people"></div>
+<section id="setup" hidden>
+<article class="setupStep"><small>STEP 1 OF 2 · FAMILY BASICS &amp; GUARDIANS</small>
+<h2>Set up your household &amp; parents</h2>
+<p>Confirm your home country, time zone, and clock format, then add each parent or guardian before adding a child.</p>
+<form id="setupLocale">
+<label>Setup home country<select name="country" id="setupCountry"></select></label>
+<label>Time zone<input name="timezone" id="setupTimezone" list="timezoneList" placeholder="America/Los_Angeles" autocomplete="off"></label>
+<label>Time display format<select name="timeFormat" id="setupTimeFormat"><option value="12h">12-hour (8:30 PM)</option><option value="24h">24-hour (20:30)</option></select></label>
+<button>Save time &amp; region</button></form>
+<form id="setupParent"><h3>Your parent / guardian contact</h3>
+<p id="setupParentStatus"></p>
+<label>Your name<input name="name" maxlength="64" required placeholder="Alex Rivera"></label>
+<label>Your phone number<input name="number" type="tel" maxlength="32" placeholder="206-650-6555"></label>
+<button>Save parent details</button></form>
+<div class="setupInvites"><h3>Additional parents &amp; guardians</h3>
+<p>Invite one or more co-parents or caregivers. Each person gets a private one-use invitation code.</p>
+<div id="setupMembers"></div>
+<form id="setupInvite">
+<label>Parent or guardian username<input name="name" required maxlength="40" minlength="3" placeholder="co-parent"></label>
+<label>Access level<select name="role"><option value="parent">Manage children, contacts and parent mode</option><option value="viewer">View family and contacts</option></select></label>
+<button>Invite parent or guardian</button></form></div>
+<button type="button" id="setupContinue">Continue to Step 2: Add a child</button></article></section>
 <form id="rules" hidden><h2 id="ruleTitle"></h2>
 <label>Texting<select name="texting"><option value="approved">Approved contacts</option><option value="receive">Receive only</option><option value="off">Off</option></select></label>
 <label>Weekday opening<input type="time" required name="weekdayStart"></label>
@@ -27,10 +49,10 @@
 <label>Android package<input id="package" placeholder="org.example.reader"></label>
 <label>New app rule<select id="mode"><option value="allow">Allow</option><option value="hide">Hide</option><option value="block">Block</option><option value="ask">Ask a parent</option></select></label>
 <button>Save rules</button><button type="button" class="quiet" id="closeRules">Close</button></form>
-<form id="child"><h2>Add a child</h2><label>First name<input name="name" required maxlength="64"></label>
-<label>Starting profile<select name="profile" id="profiles"></select></label><details><summary>Phone, email and address (optional)</summary><label>Phone (optional)<input name="number" type="tel" maxlength="32" placeholder="+1 202 555 0100"></label>
+<form id="child"><h2 id="childHeading">Add a child</h2><label>First name<input name="name" required maxlength="64"></label>
+<label>Starting profile<select name="profile" id="profiles"></select></label><details><summary>Phone, email and address (optional)</summary><label>Phone (optional)<input name="number" type="tel" maxlength="32" placeholder="206-650-6555"></label>
 <label>Email (optional)<input name="email" type="email" maxlength="254"></label>
-<label>Address (optional)<input name="address" maxlength="160"></label>
+<label>Address (optional)<input name="address" maxlength="160" list="addressSuggestions" placeholder="123 Maple St, Seattle, WA 98101"></label>
 <p>Adding a number approves it for family texting when rules allow. The name and address go to paired phones with the number. Email stays in the console.</p></details><button>Add child</button></form>
 <details id="integrations"><summary>Integrations</summary><h2 id="linkStatus"></h2>
 <p>Optional, read-only counts of paired phones, current reports and contact requests. Requires the isolated connector test harness. A code expires in five minutes.</p>
@@ -39,12 +61,12 @@
 <div id="contactSync" role="status" aria-live="polite"></div>
 <details id="countrySettings"><summary id="countrySummary">Family home country</summary>
 <p>Use local numbers at home or abroad. A number starting with + or 00 includes its own country code. Changing this setting leaves saved numbers unchanged.</p>
-<form id="countryForm"><label>Family home country<select id="country" required></select></label><button>Save home country</button></form></details><details><summary>Contact policies and groups</summary><div id="lib-contacts"></div></details><h2>Family</h2>
+<form id="countryForm"><label>Family home country<select id="country" required></select></label><button>Save home country</button></form></details><details id="localeSettings"><summary id="localeSummary">Time zone &amp; clock</summary><form id="localeForm"><label>Household time zone<input id="timezone" name="timezone" list="timezoneList" placeholder="America/Los_Angeles" autocomplete="off"></label><label>Clock display<select id="timeFormat" name="timeFormat"><option value="12h">12-hour (8:30 PM)</option><option value="24h">24-hour (20:30)</option></select></label><button>Save time preferences</button></form></details><details><summary>Contact policies and groups</summary><div id="lib-contacts"></div></details><h2>Family</h2>
 <p>Children and parents appear here automatically when they join the family. Editing a child here also updates their profile.</p>
 <div id="familyBook"></div><h2>Other contacts</h2><div id="book"></div><p id="empty">Add a child to start adding other contacts.</p>
 <form id="contact"><h2>Add an approved contact</h2><label>Name<input required name="name" maxlength="64"></label>
-<label>Phone number<input name="number" type="tel" maxlength="32" placeholder="+1 202 555 0100" required></label>
-<label>Postal address (optional)<input name="address" maxlength="160"></label>
+<label>Phone number<input name="number" type="tel" maxlength="32" placeholder="206-650-6555" required></label>
+<label>Postal address (optional)<input name="address" maxlength="160" list="addressSuggestions" placeholder="123 Maple St, Seattle, WA 98101"></label>
 <label>Share with<select id="scope"></select></label><button>Save contact</button></form></section>
 <section id="apps" hidden><h1>Apps</h1><div id="lib-apps"></div></section><section id="calendars" hidden><h1>Calendars</h1><div id="lib-calendars"></div></section><section id="messages" hidden><h1>Messages</h1><div id="lib-messages"></div></section><section id="settings" hidden><h1>Settings</h1><div id="lib-settings"></div></section><section id="schedules" hidden><h1>Schedules</h1><div id="lib-schedules"></div></section><dialog id="builder"><form id="build"></form></dialog><section id="parents" hidden><h1>Parent access</h1><div id="members"></div>
 <form id="invite"><label>Invited username<input name="name" required maxlength="40" minlength="3"></label>
@@ -85,7 +107,7 @@
 <h2 id="contactTitle">Edit contact</h2>
 <label>Name<input name="name" required maxlength="64"></label>
 <label>Phone<input required name="number" type="tel" maxlength="32"></label>
-<label>Address (optional)<input name="address" maxlength="160"></label>
+<label>Address (optional)<input name="address" maxlength="160" list="addressSuggestions"></label>
 <label>Share with<select name="scope"></select></label>
 <p>Children in this list can see the name, number and address. Their policies decide when they can text.</p>
 <p role="alert" id="contactError"></p>
@@ -95,9 +117,9 @@
 <h2 id="editorTitle">Edit contact</h2><label>Name<input name="name" required maxlength="64"></label>
 <label id="profileLabel">Profile<select name="profile"></select></label>
 <p id="keepOverrides">Custom rules stay in place when you change profiles.</p>
-<label>Phone (optional)<input name="number" type="tel" maxlength="32" placeholder="+1 202 555 0100"></label>
+<label>Phone (optional)<input name="number" type="tel" maxlength="32" placeholder="206-650-6555"></label>
 <label>Email (optional)<input name="email" type="email" maxlength="254"></label>
-<label>Address (optional)<input name="address" maxlength="160"></label>
+<label>Address (optional)<input name="address" maxlength="160" list="addressSuggestions"></label>
 <p>Adding a number approves it for family texting when rules allow. The name and address go to paired phones with the number. Email stays in the console.</p>
 <p role="alert" id="editError"></p><button>Save changes</button><button type="button" class="quiet" id="cancelEdit">Cancel</button>
 </form></dialog>
@@ -108,4 +130,5 @@
 <button>Allow parent mode</button><button type="button" class="quiet" id="cancelUnlock">Go back</button>
 </form></dialog>
 <dialog id="confirm"><h2 id="title"></h2><p id="detail"></p><button id="yes"></button><button class="quiet" id="no">Go back</button></dialog>
+<datalist id="addressSuggestions"></datalist><datalist id="timezoneList"></datalist>
 <footer>Use fictional data only. Staging uses synthetic data only. No real payments or messages.</footer></main></body></html>

@@ -25,10 +25,12 @@ def save(home, key, data):
         numbers.remove(old["number"])
         entries[:] = [c for c in entries if c["id"] != old["id"]]
     if data is not None:
-        name = directory.clean(data["name"], 64)
-        email = directory.clean(data.get("email", ""), 254)
+        name = " ".join(directory.clean(data["name"], 64).split())
+        raw_email = directory.clean(data.get("email", ""), 254)
+        email = (raw_email.rsplit("@", 1)[0] + "@" + raw_email.rsplit("@", 1)[1].lower()) if "@" in raw_email else raw_email
         require(name and (not email or re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email)))
-        card = dict(name=name, email=email, address=directory.clean(data.get("address", ""), 160),
+        address = " ".join(directory.clean(data.get("address", ""), 160).split())
+        card = dict(name=name, email=email, address=address,
                     number=directory.clean(data.get("number", ""), 32))
         if card["number"]:
             card.update(directory.details(card))

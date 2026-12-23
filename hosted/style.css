@@ -47,3 +47,13 @@ body[aria-busy=true] button:disabled{opacity:.56;cursor:progress}
 .breakTimes label{flex:1 1 145px;min-width:0}
 .breakTimes input{margin-bottom:0}
 .breakEditor button:disabled{opacity:.55}
+.setupStep{border-color:#9cc2ba;background:#fbfdfc}
+.setupStep form{border-color:#dbe5e2;padding:16px;margin:14px 0}
+.setupStep h3{font-size:17px;margin:0 0 8px}
+.setupInvites{margin:16px 0}
+.phoneActions{display:block;margin:12px 0 14px}
+.pairBox{border-color:#09695e;background:#f7fbfa}
+.pairTimer{font-weight:600;color:#146b62;margin:8px 0}
+.pairTimer.expired{color:#a32914}
+.pairCodeRow{margin:12px 0}
+.pairCodeRow input{max-width:220px;font-variant-numeric:tabular-nums;letter-spacing:.12em}

@@ -103,7 +103,7 @@ internal fun ParentApps(activity:Main, busy:Boolean, tick:Int) {
                     }.getOrDefault("Check the request and parent session again.")
                 }) { Text("Review requested app in Google Play") }
             } else Text("A supported Google Play listing is unavailable here.")
-            Text("For a local APK, approve the exact file separately in Home Assistant, then sync.")
+            Text("For a local APK, approve the exact file separately in your family console, then sync.")
             if(result.isNotEmpty()) Text(result)
         }
     }
@@ -114,7 +114,7 @@ internal fun ParentApps(activity:Main, busy:Boolean, tick:Int) {
     if (!expanded) return
     val apps = activity.configuredApps()
     if (apps.isEmpty()) {
-        Text("Add an app rule in Home Assistant and sync this phone.")
+        Text("Add an app rule in your family console and sync this phone.")
         return
     }
     var index by remember { mutableIntStateOf(0) }
@@ -158,7 +158,7 @@ internal fun ParentApps(activity:Main, busy:Boolean, tick:Int) {
                 Text("Open in Google Play")
             }
         } else if (apps[pkg]=="install" && installed==null && handoff?.pkg!=pkg) {
-            Text("Approve a request for this package in Home Assistant, then sync.")
+            Text("Approve a request for this package in your family console, then sync.")
         } else if (!protected && apps[pkg] != "block" && apps[pkg] != "install") {
             Text("Google Play is unavailable or this app is protected.")
         }

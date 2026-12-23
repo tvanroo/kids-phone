@@ -322,7 +322,7 @@ internal val transportLock=Any()
 fun Context.restartPairing():String = synchronized(transportLock) {
     check(active() && !prefs().contains("policy"))
     check(prefs().edit().remove("hosts").remove("proof").remove("id").commit())
-    "Scan a fresh code. Revoke the old pending enrollment in Home Assistant."
+    "Scan a fresh pairing QR code from your family console."
 }
 fun Context.sync(qr:String?=null, request:String?=null, timeRequest:String?=null,schedule:String?=null,contact:String?=null,app:String?=null,install:String?=null):String =
     synchronized(transportLock) { exchange(qr,request,timeRequest,schedule=schedule,contact=contact,app=app,install=install) }
@@ -510,7 +510,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     }
     if(hosts.length()==0)return "Unavailable · keeping saved policy"
     if((pref.contains("repairProof") || pref.contains("repairFallback")) && !resumeRepair(id,hosts))
-        return "Repair pending. Ask the owner to check Home Assistant. Saved restrictions remain."
+        return "Repair pending. Check your family console. Saved restrictions remain."
     val proof=try {
         DeviceProof.open(id,requireNotNull(pref.getString("proof",null)))
     } catch (_:Exception) {
@@ -541,7 +541,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             if(accountReply!=null)check(active() && pref.getLong("start",0)==sessionStart)
             con.outputStream.use{it.write(body)}
             if(restoreStart!=null && con.responseCode==403)
-                return "Restore code unavailable. Check the recovery status in Home Assistant."
+                return "Restore code unavailable. Check the recovery status in your family console."
             if(con.responseCode==403 && !pref.contains("policy")) {
                 // An earlier endpoint may have consumed the ticket before its reply was lost.
                 rejected++
@@ -556,9 +556,9 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
                 if(data.opt("restoreHold")==true && restoreStart!=null &&
                     code!=null && code.matches(Regex("[0-9a-f]{8}")) &&
                     active() && pref.getLong("start",0)==restoreStart)
-                    return "Confirm $code for phone "+id.takeLast(8)+" in Home Assistant recovery, then sync."
+                    return "Confirm $code for phone "+id.takeLast(8)+" in your family console recovery panel, then sync."
                 return if(data.opt("restoreHold")==true)
-                    "Restore pending. Keeping saved restrictions. Ask a parent to check Home Assistant."
+                    "Restore pending. Keeping saved restrictions. Check your family console."
                 else "Restore unavailable. Keeping saved restrictions."
             }
             if(data.optBoolean("pending")) {
@@ -690,7 +690,9 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     }
     if(!pref.contains("policy")) {
         if(rejected==hosts.length()) {
-            return "Pairing rejected or expired. Sync again or unlock and restart pairing."
+            if(qr!=null) check(pref.edit().remove("hosts").remove("id").remove("proof").commit())
+            return if(qr!=null) "This QR code has expired or was already used. Generate a new QR in your family console and scan again."
+            else "Pairing rejected or expired. Sync again or unlock and restart pairing."
         }
         return "Pairing interrupted. Sync again before restarting setup."
     }

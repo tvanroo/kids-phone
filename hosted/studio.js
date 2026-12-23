@@ -73,8 +73,8 @@ function assignmentCard(card,s,child,edit){
 function fallback(s,child,k){
   if(k==="messages")return {approved:"Send and receive",receive:"Receive only",off:"Off"}[s.rules[child].texting];
   if(k==="contacts")return "All approved";
-  if(k==="settings"||k==="calendars")return "Original phone settings";
-  return "Original app rules";
+  if(k==="settings"||k==="calendars")return "Phone defaults";
+  return "Default profile rules";
 }
 function assign(s,child,source){
   const rows=JSON.parse(JSON.stringify(source));rows.everyday??={};
