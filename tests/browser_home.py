@@ -75,6 +75,7 @@ async def exercise(root):
                         phrase=page.get_by_label("Backup passphrase",exact=True)
                         await phrase.fill(payload["phrase"])
                         await page.get_by_role("button",name="Review backup").click()
+                        await page.get_by_text("Weekly app breaks across children · 1",exact=True).wait_for()
                         await page.get_by_text("Your hosted Parents group",exact=False).wait_for()
                         assert not (await call("read"))["children"]
                         stage="confirm import"
@@ -99,7 +100,7 @@ async def exercise(root):
                         backup=await download.value
                         assert backup.suggested_filename=="family.kpf"
                         assert not await export_phrase.input_value() and not await repeat.input_value()
-                        archive=(await backup.path()).read_text()
+                        archive=await asyncio.to_thread((await backup.path()).read_text)
                         worker=await asyncio.create_subprocess_exec(sys.executable,str(Path(__file__).with_name("migrate_home.py")),
                             "verify-return",stdin=asyncio.subprocess.PIPE)
                         await worker.communicate(json.dumps(dict(archive=archive,phrase=password)).encode())

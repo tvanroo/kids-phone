@@ -10,12 +10,15 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 
+WEEKLY=[dict(days=[2,4],start="16:10",end="16:45")]
+
+
 def fixture():
     from hosted.portable import seal
     from custom_components.kids_phone.policy import Household, initial
     family = Household(initial("owner"))
     family.admin("owner","child",dict(name="Demo",profile="Young Kids",
-                 overrides={"onlineMinutes":9,"offlineMinutes":4,"end":"20:30","apps":{"org.example.reader":"allow"}}))
+                 overrides={"breaks":WEEKLY,"onlineMinutes":9,"offlineMinutes":4,"end":"20:30","apps":{"org.example.reader":"allow"}}))
     family.admin("owner","directory",dict(action="group",name="Team",expectedRevision=family.state["revision"]))
     family.admin("owner","directory",dict(child="Demo",family=True,expectedRevision=family.state["revision"],
                  action="save",name="Sample",number="+1"+"2025550103"))
@@ -48,6 +51,7 @@ def verify_return(payload):
         assert row["messages"]=="1" and state["rules"]["Demo"]["end"]=="20:30"
         assert state["contacts"][0]["memberships"]=={"Demo":["Imported parents","Team"]}
         assert state["children"]["Demo"]["overrides"]["onlineMinutes"]==9 and state["children"]["Demo"]["overrides"]["offlineMinutes"]==4
+        assert state["rules"]["Demo"]["breaks"]==WEEKLY
         assert not state["phones"]
         print("PASS encrypted HA download restored to a fresh hosted trial")
 
@@ -77,6 +81,7 @@ async def request_import(hass,ca,port,payload):
         await submit(owner,400,confirm=True,phrase=secrets.token_urlsafe(24))
         preview=await submit(owner,200)
         assert preview["children"]==["Demo"] and preview["contacts"]==1
+        assert preview["weeklyBreaks"]==1
         assert preview["renamed"]=="Imported parents"
         assert preview==await submit(owner,200,confirm=True)
         await submit(owner,403,confirm=True)
@@ -115,6 +120,7 @@ async def run(root):
         assert rows["everyday"]=={"contacts":"1"} and rows[period]["messages"]=="1"
         assert plan["policies"]["contacts"][rows[period]["contacts"]]=={"name":"Practice","value":["Team"]}
         timers=after["children"]["Demo"]["overrides"]
+        assert timers["breaks"]==WEEKLY
         assert timers["onlineMinutes"]==9 and timers["offlineMinutes"]==4
         assert after["children"]["Demo"]["overrides"]["end"]=="20:30"
         assert after["children"]["Demo"]["overrides"]["apps"]["org.example.reader"]=="allow"
