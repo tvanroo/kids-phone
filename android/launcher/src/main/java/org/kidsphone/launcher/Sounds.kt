@@ -105,7 +105,7 @@ internal fun Context.chooseTone(uri:Uri){
             TextButton(onClick={error=runCatching { at=setChildAlarm(null) }.isFailure}){Text("Cancel alarm")}
         }
         if(!getSystemService(AlarmManager::class.java).canScheduleExactAlarms())
-            Text("Ask a parent to allow Alarms & reminders for Kids Phone.")
+            Text("Ask a parent to allow Alarms & reminders for Family Phone.")
         else {
             Text("Chimes for six seconds if alarms are allowed at that time.")
             OutlinedTextField(text,{text=it.take(5)},singleLine=true,label={Text("Time (24-hour HH:mm)")})

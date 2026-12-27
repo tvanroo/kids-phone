@@ -107,7 +107,7 @@ def test_server_health_static_origin_auth_and_sync(tmp_path):
             html = await client.get("/")
             assert html.status == 200
             assert "text/html" in html.headers["Content-Type"]
-            assert "Kids Phone" in await html.text()
+            assert "Family Phone" in await html.text()
             assert html.headers["X-Content-Type-Options"] == "nosniff"
             assert html.headers["Referrer-Policy"] == "no-referrer"
 
@@ -259,5 +259,21 @@ def test_server_health_static_origin_auth_and_sync(tmp_path):
         assert db.is_file()
         assert (db.stat().st_mode & 0o777) == 0o600
         assert (db.parent.stat().st_mode & 0o777) == 0o700
+
+    asyncio.run(run())
+
+
+def test_www_redirects_to_apex(tmp_path):
+    async def run():
+        db = tmp_path / "data" / "kids-phone.sqlite"
+        app = application(db, "https://example.org")
+        async with TestClient(TestServer(app)) as client:
+            res = await client.get("/", headers={"Host": "www.example.org"}, allow_redirects=False)
+            assert res.status == 308
+            assert res.headers["Location"] == "https://example.org/"
+
+            res_q = await client.get("/?reset=abc", headers={"Host": "www.example.org:443"}, allow_redirects=False)
+            assert res_q.status == 308
+            assert res_q.headers["Location"] == "https://example.org/?reset=abc"
 
     asyncio.run(run())

@@ -1501,7 +1501,7 @@ el("export").onclick=async()=>{
 };
 el("import").onclick=async()=>{
   const file=el("archive").files[0];
-  if(!file || file.size>1450000){el("error").textContent="Choose a Kids Phone backup under 1.45 MB.";return;}
+  if(!file || file.size>1450000){el("error").textContent="Choose a Family Phone backup under 1.45 MB.";return;}
   if(await send("import",{archive:await file.text(),archivePhrase:el("archivePhrase").value})){
     el("archivePhrase").value="";
     el("archive").value="";
@@ -1708,7 +1708,7 @@ function phoneReport(card,s,device,d){
       if(!kioskGood && !inParentMode)
         steps.push("On the phone, tap Parent access to unlock Parent mode, tap Enable full phone protection if shown, then tap Return to kids mode.");
       else if(d.phoneStateAccess===false || d.network==="setup")
-        steps.push("In Kids Phone Agent on the phone, tap Enable full phone protection.");
+        steps.push("In Family Phone Agent on the phone, tap Enable full phone protection.");
       if(inParentMode)
         steps.push("When finished on the phone, tap Return to kids mode to lock the home screen for your child.");
       if(steps.length){
@@ -1723,9 +1723,9 @@ function phoneReport(card,s,device,d){
     }
 
     if(s.rules[d.child]?.breaks?.length && d.scheduleBreaks!==true)
-      append(diag,"p","Weekly breaks unconfirmed. Update both Kids Phone apps and sync before relying on breaks.").className="warning";
+      append(diag,"p","Weekly breaks unconfirmed. Update both Family Phone apps and sync before relying on breaks.").className="warning";
     if(s.rules[d.child]?.scheduleRequest?.enabled && d.scheduleExceptions!==true)
-      append(diag,"p","Schedule requests unconfirmed. Update both Kids Phone apps and sync.").className="warning";
+      append(diag,"p","Schedule requests unconfirmed. Update both Family Phone apps and sync.").className="warning";
     const dialer=d.settingsReceipt==="current"?d.dialerReady:null;
     const note=append(diag,"p",dialer===false?
       "Check calling before handoff. Review the default Phone app, outgoing call restrictions and kiosk access.":
@@ -1740,7 +1740,7 @@ function phoneReport(card,s,device,d){
     else append(diag,"small",access===true?"Agent Phone permission granted. Test incoming calls before handoff.":"Incoming call permission unconfirmed. Update the Agent and sync.");
   }
   if(d.timerAccess===false){
-    const warning=append(diag,"p","Alarms & reminders are off. Temporary apps and schedule exceptions need this permission. Automatic return to kids mode may be late. In parent mode, enable Alarms & reminders for Kids Phone Agent, then sync.");
+    const warning=append(diag,"p","Alarms & reminders are off. Temporary apps and schedule exceptions need this permission. Automatic return to kids mode may be late. In parent mode, enable Alarms & reminders for Family Phone Agent, then sync.");
     warning.className="warning";
   }else if(d.timerAccess===null){
     append(diag,"p","Timer access unconfirmed. Sync the Agent to check Alarms & reminders.").className="mutedSmall";
@@ -1849,12 +1849,12 @@ function familyControls(s,kids){
     const box=append(el("people"),"article","");
     box.className="pairBox";
     append(box,"h2","Connect a phone for "+activePair.child);
-    append(box,"p","In Kids Phone Agent, save a recovery PIN, tap Unlock offline, then tap Scan pairing QR. Scan before the timer expires, then enter the 8-digit code shown on the phone.").className="muted";
+    append(box,"p","In Family Phone Agent, save a recovery PIN, tap Unlock offline, then tap Scan pairing QR. Scan before the timer expires, then enter the 8-digit code shown on the phone.").className="muted";
     const timer=append(box,"p","");
     timer.className="pairTimer";
     const img=append(box,"img","");
     img.src=activePair.qr;
-    img.alt="Pairing QR for Kids Phone Agent";
+    img.alt="Pairing QR for Family Phone Agent";
     const btns=append(box,"div","");
     btns.className="btnRow";
     const regen=append(btns,"button","Generate new QR");

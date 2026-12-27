@@ -285,7 +285,7 @@ class Home : ComponentActivity() {
                                             agentIntent()
                                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                                         )
-                                    }.onFailure { notice = "Install Kids Phone Agent to manage this phone" }
+                                    }.onFailure { notice = "Install Family Phone Agent to manage this phone" }
                                 }
                             ) { Text("Parent access", style = MaterialTheme.typography.labelLarge) }
                         }

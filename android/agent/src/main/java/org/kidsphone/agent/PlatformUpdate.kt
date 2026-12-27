@@ -11,7 +11,7 @@ internal fun PlatformUpdate(activity:Main,busy:Boolean,tick:Int,
                             submit:(PlatformGrant,Long,Uri,Uri)->Unit) {
     val grant=remember(tick){activity.platformApproval()}
     val journal=activity.installPrefs()
-    journal.getString("platformState",null)?.let { Text("Kids Phone update · $it") }
+    journal.getString("platformState",null)?.let { Text("Family Phone update · $it") }
     if(!activity.supportsPlatformInstall()) {
         Text("Paired updates require Device Owner on Android 12 and 12L. Keep both apps on the same verified build.")
         return
@@ -27,7 +27,7 @@ internal fun PlatformUpdate(activity:Main,busy:Boolean,tick:Int,
     val pickLauncher=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
         launcher=uri?.takeIf { it.scheme=="content" && current() }
     }
-    Text("Update both Kids Phone apps",style=MaterialTheme.typography.titleMedium)
+    Text("Update both Family Phone apps",style=MaterialTheme.typography.titleMedium)
     if(!activity.owner()) Text("Confirm both Android prompts before parent access expires. If a prompt stays open afterward, tap Cancel and request a new approval.")
     Text("Version code ${grant.version} · Both files must match the approved release and installed signer.")
     if(!activity.owner() && !activity.packageManager.canRequestPackageInstalls()) {

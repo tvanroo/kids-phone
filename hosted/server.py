@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import sqlite3
 import time
+from urllib.parse import urlsplit
 
 from aiohttp import web
 
@@ -77,6 +78,7 @@ def application(db_path: Path, origin: str, *, clock=None, mailer=None) -> web.A
     origin = origin.rstrip("/")
     if not origin.startswith(("https://", "http://")):
         raise ValueError("KIDS_PHONE_ORIGIN must start with https:// or http://")
+    origin_host = (urlsplit(origin).hostname or "").lower()
     secure_cookie = origin.startswith("https://")
     db_path = Path(db_path)
     init_db(db_path)
@@ -108,6 +110,9 @@ def application(db_path: Path, origin: str, *, clock=None, mailer=None) -> web.A
             raise web.HTTPTooManyRequests()
 
         if req.method in ("GET", "HEAD"):
+            req_host = req.headers.get("Host", "").split(":", 1)[0].lower()
+            if origin_host and req_host == f"www.{origin_host}":
+                raise web.HTTPPermanentRedirect(location=f"{origin}{req.rel_url}", headers=HEADERS)
             item = STATIC_FILES.get(path)
             if not item:
                 raise web.HTTPNotFound()

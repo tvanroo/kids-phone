@@ -325,7 +325,7 @@ class Main:ComponentActivity(){
             }
         }
         if(choices.isNotEmpty() && !canTimeGrants()) {
-            Text("Temporary apps are paused. Ask a parent to enable Alarms & reminders for Kids Phone Agent.")
+            Text("Temporary apps are paused. Ask a parent to enable Alarms & reminders for Family Phone Agent.")
             return
         }
         if(choices.isNotEmpty()) Text("Temporary apps · School hours still apply")
@@ -545,7 +545,7 @@ class Main:ComponentActivity(){
                     Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
                         Text("KIDS PHONE",style=MaterialTheme.typography.labelSmall,
                             color=MaterialTheme.colorScheme.primary,letterSpacing=1.5.sp,fontWeight=FontWeight.Bold)
-                        Text("Kids Phone Agent",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+                        Text("Family Phone Agent",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             StatusPill(if(owner())"Device Owner" else "Ordinary install",positive=owner(),warning=!owner())
                             if(paired && !changing) StatusPill(if(parent)"Parent mode" else "Kids mode",positive=kioskActive || parent,warning=!parent && !kioskActive)
@@ -632,13 +632,13 @@ class Main:ComponentActivity(){
                             val heading=if(needsCore) "Set up phone protection" else "Phone protection ready"
                             Text(heading,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
                             if(needsCore){
-                                Text("One tap turns on permissions, network filtering, and the locked Kids Phone home screen.",
+                                Text("One tap turns on permissions, network filtering, and the locked Family Phone home screen.",
                                     style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Column(verticalArrangement=Arrangement.spacedBy(7.dp)) {
                                 ChecklistRow("Incoming call protection (Phone permission)", done=permsReady, active=!permsReady)
                                 ChecklistRow("Network filtering (Private DNS)", done=dnsReady, active=!dnsReady)
-                                ChecklistRow("Locked Kids Phone home screen", done=kioskReady, active=!kioskReady)
+                                ChecklistRow("Locked Family Phone home screen", done=kioskReady, active=!kioskReady)
                             }
                             if(needsCore) {
                                 Button(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
@@ -728,7 +728,7 @@ class Main:ComponentActivity(){
                             }
                             if(paired){
                                 Text("Lock phone for child",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-                                Text("Ends Parent Mode, opens the locked Kids Phone home screen, and updates your web console.",
+                                Text("Ends Parent Mode, opens the locked Family Phone home screen, and updates your web console.",
                                     style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 Button(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
                                     if(owner() && active()) runCatching { KioskSupervisor(this@Main).acknowledgeInterruption() }
@@ -776,7 +776,7 @@ class Main:ComponentActivity(){
                             scheduleTarget()?.let { pause ->
                                 val state=scheduleState()
                                 if(!canTimeGrants()) {
-                                    Text("Schedule exceptions are paused. Ask a parent to enable Alarms & reminders for Kids Phone Agent.")
+                                    Text("Schedule exceptions are paused. Ask a parent to enable Alarms & reminders for Family Phone Agent.")
                                     return@let
                                 }
                                 Text(pause.label+" · School rules still apply")
@@ -859,13 +859,13 @@ class Main:ComponentActivity(){
                             if(advancedExpanded){
                                 HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.6f))
                                 Text("Preview home screen unlocked",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
-                                Text("Open Kids Phone without locking Parent Mode",
+                                Text("Open Family Phone without locking Parent Mode",
                                     style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 OutlinedButton(
                                     shape=ActionShape,
                                     modifier=Modifier.fillMaxWidth().height(44.dp),
                                     onClick={ packageManager.getLaunchIntentForPackage("org.kidsphone.launcher")?.let{startActivity(it)} }
-                                ){ Text("Preview Kids Phone unlocked") }
+                                ){ Text("Preview Family Phone unlocked") }
 
                                 HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.5f))
                                 Text("Google accounts & installed apps",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
@@ -918,19 +918,19 @@ class Main:ComponentActivity(){
                                     Text("Protection & network diagnostics",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
                                     val exact=KioskSupervisor(this@Main).exactAccess()
                                     Text(if(exact) "Alarms & reminders · available" else
-                                        "Android may delay automatic return if the agent stops. Allow Alarms & reminders for Kids Phone Agent before handoff.")
+                                        "Android may delay automatic return if the agent stops. Allow Alarms & reminders for Family Phone Agent before handoff.")
                                     if(!exact) OutlinedButton(enabled=!busy,onClick={
                                         runCatching {
                                             val target=requireNotNull(alarmSettings())
                                             check(active())
                                             startActivity(target)
                                         }.onFailure {
-                                            status="In Android Settings, open Special app access, then Alarms & reminders and choose Kids Phone Agent."
+                                            status="In Android Settings, open Special app access, then Alarms & reminders and choose Family Phone Agent."
                                         }
                                     }) { Text("Open Alarms & reminders") }
                                     val usesSchool=policy().optJSONObject("school")?.optString("zone").orEmpty().isNotEmpty()
                                     if(usesSchool) {
-                                        Text("Location rules · Checks the last available location when needed. No location history is saved by Kids Phone. Missing or uncertain location uses the normal schedule.")
+                                        Text("Location rules · Checks the last available location when needed. No location history is saved by Family Phone. Missing or uncertain location uses the normal schedule.")
                                         if(usesSchool && !pref.contains("boundary"))Text("No school boundary received. Check the zone in your family console and sync.")
                                         if(!schoolAccess(background=true)){
                                             Text("For checks outside the launcher, open Permissions, choose Location, enable precise location and allow all the time. Give the launcher precise access while in use separately.")
@@ -962,7 +962,7 @@ class Main:ComponentActivity(){
                                         OutlinedButton(enabled=!busy,onClick={
                                             if(active())phonePermission.launch(android.Manifest.permission.READ_PHONE_STATE)
                                         }) { Text("Allow Phone access") }
-                                        Text("If no prompt appears, open Android Settings → Apps → Kids Phone Agent → Permissions → Phone.")
+                                        Text("If no prompt appears, open Android Settings → Apps → Family Phone Agent → Permissions → Phone.")
                                     } else Text("Phone permission granted. Test incoming calls before handoff.")
                                     Button(enabled=phoneAccess && !busy,onClick={
                                         if(!active() || !phoneStateAccess())return@Button

@@ -342,7 +342,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     if(qr!=null) {
         require(active() && !pref.contains("hosts"))
         val (hosts,ticket)=runCatching { parsePairingQr(qr) }.getOrElse {
-            return "Use the Kids Phone pairing QR for this child. Scan again."
+            return "Use the Family Phone pairing QR for this child. Scan again."
         }
         val id=randomHex(16)
         message.put("ticket",ticket)

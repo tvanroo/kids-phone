@@ -35,7 +35,7 @@ internal fun Context.scheduleState(p:JSONObject=policy()):ExceptionState? {
 
 internal fun Context.askForSchedule():String = synchronized(transportLock) {
     check(!active())
-    if(!canTimeGrants()) return "Ask a parent to enable Alarms & reminders for Kids Phone Agent."
+    if(!canTimeGrants()) return "Ask a parent to enable Alarms & reminders for Family Phone Agent."
     val state=scheduleState()
     check(state?.granted!=true)
     val id=state?.id ?: randomHex(16).also {

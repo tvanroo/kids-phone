@@ -114,7 +114,7 @@ internal fun setupIntent(action:String):Intent {
         when(r.getString("stage")){
             "review" -> {
                 if(remove)Text("Removal can erase synced data from this phone. Select only the requested account in Settings.")
-                else Text("Use the address above in Google sign-in. Kids Phone cannot choose it for you.")
+                else Text("Use the address above in Google sign-in. Family Phone cannot choose it for you.")
                 Button(enabled=!checking && !busy,onClick={checkRequest("open")}){
                     Text(if(remove)"Open Android account settings" else "Continue to Google sign-in")
                 }

@@ -58,7 +58,7 @@ class KioskBase:Activity() {
         setContentView(LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             gravity=Gravity.CENTER
-            addView(Button(context).apply { text="Return to Kids Phone"; setOnClickListener { home() } })
+            addView(Button(context).apply { text="Return to Family Phone"; setOnClickListener { home() } })
             addView(Button(context).apply {
                 text="Phone"
                 setOnClickListener { openPhone() }

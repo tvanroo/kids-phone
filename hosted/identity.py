@@ -140,9 +140,9 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None):
                 con.execute("INSERT INTO recovery_tokens (id,name,expires) VALUES(?,?,?)",
                             (digest(token), target_name, now + 900))
                 reset_url = f"{hosts[0].rstrip('/')}/?reset={token}"
-                subject = "Reset your Kids Phone passphrase"
+                subject = "Reset your Family Phone passphrase"
                 text = (
-                    f"Someone requested a passphrase reset for your Kids Phone account ({target_name}).\n\n"
+                    f"Someone requested a passphrase reset for your Family Phone account ({target_name}).\n\n"
                     f"Open this link within 15 minutes to choose a new passphrase:\n{reset_url}\n\n"
                     "If you did not request this, you can safely ignore this email."
                 )
