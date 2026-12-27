@@ -1603,7 +1603,13 @@ function editRules(child,rules){
   const picks=el("ruleQuickPicks");
   if(picks){
     picks.replaceChildren();
-    for(const [pkg,title] of Object.entries(COMMON_APPS_CATALOG)){
+    const installedForChild=state.installedApps?.[child];
+    const quickSource=installedForChild && Object.keys(installedForChild).length
+      ? Object.entries(installedForChild).sort((a,b)=>
+          (apps[b[0]]==="allow"?1:0)-(apps[a[0]]==="allow"?1:0) ||
+          a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]))
+      : Object.entries(COMMON_APPS_CATALOG);
+    for(const [pkg,title] of quickSource.slice(0,24)){
       const chip=control(picks,title,()=>{
         el("package").value=pkg;
         el("ruleError").textContent="";
@@ -1973,6 +1979,64 @@ function familyControls(s,kids){
       append(dnsCopy,"span",dnsText+(r.vpn?" · VPN "+r.vpn:"")).className="routineValue";
     }
     assignmentCard(policyPanel,s,child,edit);
+    const installedForChild=s.installedApps?.[child];
+    if(installedForChild && Object.keys(installedForChild).length){
+      const currentApps=r.apps||{};
+      const entries=Object.entries(installedForChild).sort((a,b)=>{
+        const score=p=>currentApps[p]==="allow"?2:currentApps[p]==="ask"?1:0;
+        return score(b[0])-score(a[0]) || a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]);
+      });
+      const approvedCount=entries.filter(([pkg])=>currentApps[pkg]==="allow").length;
+      const box=append(policyPanel,"details","");
+      box.className="installedAppsSection";
+      append(box,"summary","Installed apps · "+approvedCount+" approved · "+entries.length+" installed");
+      const wrap=append(box,"div","");
+      wrap.className="installedAppsBody";
+      let filterInput=null;
+      if(entries.length>6){
+        filterInput=append(wrap,"input","");
+        filterInput.type="search";
+        filterInput.placeholder="Filter installed apps…";
+        filterInput.className="installedAppsFilter";
+        filterInput.setAttribute("aria-label","Filter installed apps for "+child);
+      }
+      const list=append(wrap,"div","");
+      list.className="installedAppsList";
+      const drawInstalled=()=>{
+        list.replaceChildren();
+        const q=(filterInput?.value||"").trim().toLowerCase();
+        const shown=entries.filter(([pkg,title])=>!q||(title+" "+pkg).toLowerCase().includes(q));
+        if(!shown.length){
+          append(list,"p","No installed apps match your filter.").className="mutedSmall";
+          return;
+        }
+        for(const [pkg,title] of shown){
+          const mode=currentApps[pkg]||"";
+          const isAllowed=mode==="allow";
+          const statusLabel=mode==="allow"?"Allowed":mode==="ask"?"Ask":mode==="block"?"Blocked":mode==="hide"?"Hidden":"Not allowed";
+          const row=append(list,"div","");
+          row.className="installedAppRow";
+          const meta=append(row,"div","");
+          meta.className="installedAppMeta";
+          append(meta,"strong",title);
+          append(meta,"span",pkg);
+          const actions=append(row,"div","");
+          actions.className="installedAppActions";
+          const pill=append(actions,"span",statusLabel);
+          pill.className="pill "+(isAllowed?"ok":mode==="block"?"warn":"mutedPill");
+          if(edit && !BLOCKED_APP_STORES.has(pkg)){
+            control(actions,isAllowed?"Remove":"Approve",()=>{
+              const nextApps={...currentApps};
+              if(isAllowed) delete nextApps[pkg];
+              else nextApps[pkg]="allow";
+              send("rules",{child,changes:{apps:nextApps}});
+            },(isAllowed?"quiet":"")+" smallBtn");
+          }
+        }
+      };
+      if(filterInput) filterInput.oninput=drawInstalled;
+      drawInstalled();
+    }
     weeklyBreaks(policyPanel,s,child,edit);
     if(edit && s.rules[child].scheduleRequest) scheduleOptions(policyPanel,s,child);
     const policyActions=append(policyPanel,"div","");

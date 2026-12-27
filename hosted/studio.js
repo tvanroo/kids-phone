@@ -23,8 +23,15 @@ const COMMON_APPS_CATALOG={
   "com.sec.android.app.sbrowser":"Samsung Internet",
   "com.google.android.gm":"Gmail"
 };
+function allInstalledApps(s){
+  const merged={};
+  for(const map of Object.values(s?.installedApps||{})){
+    if(map && typeof map==="object")Object.assign(merged,map);
+  }
+  return merged;
+}
 function fullCatalog(s){
-  return {...COMMON_APPS_CATALOG,...(s?.catalog||{})};
+  return {...COMMON_APPS_CATALOG,...(s?.catalog||{}),...allInstalledApps(s)};
 }
 function field(root,title,value="",type="text"){
   const label=append(root,"label",title);
@@ -311,6 +318,39 @@ function renderStudio(s){
     }
     if(!results.childElementCount)append(results,"p","No matching apps. Add a public listing or paste a private link in a policy.").className="muted";
   };
+  const installedMap=allInstalledApps(s);
+  const installedEntries=Object.entries(installedMap).sort((a,b)=>a[1].localeCompare(b[1])||a[0].localeCompare(b[0]));
+  if(installedEntries.length){
+    append(appsIntro,"div","Installed on paired phones").className="commonAppsHeading";
+    const installedFilter=field(appsIntro,"Filter installed apps","","search");
+    installedFilter.parentElement.className="studioSearchField";
+    const installedGrid=append(appsIntro,"div","");
+    installedGrid.className="commonAppsGrid";
+    const drawInstalled=()=>{
+      installedGrid.replaceChildren();
+      const q=installedFilter.value.trim().toLowerCase();
+      const shown=installedEntries.filter(([pkg,title])=>!q||(title+" "+pkg).toLowerCase().includes(q));
+      if(!shown.length){
+        append(installedGrid,"p","No installed apps match your filter.").className="mutedSmall";
+        return;
+      }
+      for(const [pkg,title] of shown){
+        const tile=append(installedGrid,"div","");
+        tile.className="commonAppCard";
+        const info=append(tile,"div","");
+        info.className="commonAppInfo";
+        append(info,"strong",title);
+        append(info,"span",pkg);
+        if(BLOCKED_APP_STORES.has(pkg)){
+          append(tile,"span","Blocked").className="blockedTag";
+        }else if(edit){
+          control(tile,"Add to policy",()=>openAddToPolicy(s,pkg,title),"quiet smallBtn");
+        }
+      }
+    };
+    installedFilter.oninput=drawInstalled;
+    drawInstalled();
+  }
   append(appsIntro,"div","Common native apps").className="commonAppsHeading";
   const commonGrid=append(appsIntro,"div","");
   commonGrid.className="commonAppsGrid";

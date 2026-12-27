@@ -601,3 +601,92 @@ def test_invite_with_optional_contact_details_and_revoke(tmp_path):
     assert "parent:coparent" not in state["familyCards"]
     assert all(c["number"] != number for c in state["contacts"])
     assert all(m[0] != "coparent" for m in state["members"])
+
+
+def test_installed_apps_sync_and_parent_app_rule(tmp_path):
+    db = tmp_path / "installed_apps.sqlite"
+    initialize(db)
+    now = int(time.time())
+    state, key = dispatch(db, "", dict(op="register", name="ownerapps",
+                                       phrase=secrets.token_urlsafe(24)), now)
+
+    def admin(op, **fields):
+        nonlocal state
+        state, _ = dispatch(db, key, dict(op=op, period=state["plan"]["id"], revision=state["revision"],
+                                          **fields), now, ["https://example.org"])
+        return state
+
+    admin("child", name="Olive", profile="Older Kids")
+    with patch("segno.make") as encode:
+        admin("pair", child="Olive")
+        ticket = json.loads(encode.call_args.args[0])["ticket"]
+    device, proof = secrets.token_hex(16), secrets.token_hex(32)
+    pending = sync(db, device, proof, dict(ticket=ticket), now)
+    admin("confirm", device=device, confirmation=pending["confirmation"])
+
+    # Sync installedApps with disallowed entries (app store, kidsphone, invalid key/label)
+    inventory = {
+        "org.example.cardbox": "  CardBox   Demo ",
+        "org.example.reader": "Reader",
+        "com.android.vending": "Play Store",
+        "org.kidsphone.agent": "Kids Phone Agent",
+        "not a pkg": "Bad",
+        "org.example.badlabel": "Bad\n\x00Label",
+    }
+    sync(db, device, proof, dict(
+        status={"revision": state["revision"], "parent": False},
+        installedApps=inventory,
+    ), now)
+    state = admin("read")
+    assert state["installedApps"]["Olive"] == {
+        "org.example.cardbox": "CardBox Demo",
+        "org.example.reader": "Reader",
+    }
+    assert state["phones"][device]["installedApps"] == {
+        "org.example.cardbox": "CardBox Demo",
+        "org.example.reader": "Reader",
+    }
+
+    # parentAppRule rejected when not in parent mode
+    with pytest.raises(ValueError):
+        sync(db, device, proof, dict(
+            status={"revision": state["revision"], "parent": False},
+            parentAppRule={"package": "org.example.cardbox", "mode": "allow"},
+        ), now)
+
+    # parentAppRule rejected when revision is stale
+    with pytest.raises(ValueError):
+        sync(db, device, proof, dict(
+            status={"revision": state["revision"] - 1, "parent": True},
+            parentAppRule={"package": "org.example.cardbox", "mode": "allow"},
+        ), now)
+
+    # parentAppRule rejected for app stores
+    with pytest.raises(ValueError):
+        sync(db, device, proof, dict(
+            status={"revision": state["revision"], "parent": True},
+            parentAppRule={"package": "com.android.vending", "mode": "allow"},
+        ), now)
+
+    # parentAppRule allow succeeds in parent mode and increments revision
+    prev_rev = state["revision"]
+    reply = sync(db, device, proof, dict(
+        status={"revision": prev_rev, "parent": True},
+        parentAppRule={"package": "org.example.cardbox", "mode": "allow"},
+    ), now)
+    assert reply["policy"]["revision"] == prev_rev + 1
+    assert reply["policy"]["apps"]["org.example.cardbox"] == "allow"
+    state = admin("read")
+    assert state["rules"]["Olive"]["apps"]["org.example.cardbox"] == "allow"
+
+    # parentAppRule remove removes the rule and increments revision
+    prev_rev = state["revision"]
+    reply = sync(db, device, proof, dict(
+        status={"revision": prev_rev, "parent": True},
+        parentAppRule={"package": "org.example.cardbox", "mode": "remove"},
+    ), now)
+    assert reply["policy"]["revision"] == prev_rev + 1
+    assert "org.example.cardbox" not in reply["policy"]["apps"]
+    state = admin("read")
+    assert "org.example.cardbox" not in state["rules"]["Olive"]["apps"]
+

@@ -839,6 +839,11 @@ class Main:ComponentActivity(){
                         }
                     }
                     if(active() && pref.contains("policy")) {
+                        AgentCard{
+                            InstalledAppsApprovalCard(this@Main, busy, version) { pkg, allow ->
+                                task { sync(parentAppRule = pkg to if(allow) "allow" else "remove") }
+                            }
+                        }
                         var advancedExpanded by rememberSaveable { mutableStateOf(false) }
                         AgentCard{
                             OutlinedButton(

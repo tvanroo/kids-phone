@@ -7,11 +7,22 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
@@ -173,5 +184,119 @@ internal fun ParentApps(activity:Main, busy:Boolean, tick:Int) {
         TextButton(onClick={ refresh++; message="" }) { Text("Refresh installed status") }
         if (current>0) TextButton(onClick={index=current-1}) { Text("Previous app") }
         if (current+1<apps.size) TextButton(onClick={index=current+1}) { Text("Next app") }
+    }
+}
+
+@Composable
+internal fun InstalledAppsApprovalCard(
+    activity: Main,
+    busy: Boolean,
+    version: Int,
+    onToggle: (String, Boolean) -> Unit,
+) {
+    var refresh by remember { mutableIntStateOf(0) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    DisposableEffect(activity) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) refresh++
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
+    }
+    val installed = remember(version, refresh) { activity.installedLaunchableApps() }
+    val policy = remember(version, refresh) { activity.policy() }
+    val rawApps = remember(version, refresh) { activity.rawPolicy().optJSONObject("apps") ?: JSONObject() }
+    val allowedSet = remember(version, refresh) {
+        rawApps.keys().asSequence().filter { rawApps.optString(it) == "allow" }.toSet()
+    }
+    val hasStudioRequired = remember(version, refresh) {
+        activity.prefs().contains("studio") && (policy.optJSONArray("requiredApps")?.length() ?: 0) > 0
+    }
+    val allowedCount = remember(installed, allowedSet) { installed.count { it.pkg in allowedSet } }
+    val trimmed = query.trim().lowercase()
+    val filtered = remember(installed, allowedSet, trimmed) {
+        installed
+            .filter { trimmed.isEmpty() || it.label.lowercase().contains(trimmed) || it.pkg.lowercase().contains(trimmed) }
+            .sortedWith(
+                compareByDescending<InstalledApp> { it.pkg in allowedSet }
+                    .thenByDescending { it.userInstalled }
+                    .thenBy { it.label.lowercase() }
+                    .thenBy { it.pkg }
+            )
+    }
+    val limit = 12
+    val visible = if (showAll || trimmed.isNotEmpty()) filtered else filtered.take(limit)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Approved apps",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            "$allowedCount allowed · ${installed.size} installed",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (hasStudioRequired) {
+            Text(
+                "A scheduled Required Apps policy is active for this child; changes here update base app rules.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+        }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Filter installed apps") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (visible.isEmpty()) {
+            Text(
+                if (installed.isEmpty()) "No eligible launchable apps found." else "No installed apps match your filter.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            visible.forEachIndexed { idx, app ->
+                val isAllowed = app.pkg in allowedSet
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            app.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isAllowed) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            app.pkg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Switch(
+                        checked = isAllowed,
+                        enabled = !busy,
+                        onCheckedChange = { checked -> onToggle(app.pkg, checked) },
+                    )
+                }
+                if (idx < visible.lastIndex) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                }
+            }
+            if (trimmed.isEmpty() && filtered.size > limit) {
+                TextButton(onClick = { showAll = !showAll }) {
+                    Text(if (showAll) "Show fewer" else "Show all ${filtered.size} apps")
+                }
+            }
+        }
     }
 }

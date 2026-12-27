@@ -258,7 +258,12 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
     pending = phones.unlocks(home) if actor in parents and plan and active(plan,now) else {}
     approvals = phones.unlocks(home, approved=True) if actor in parents and plan and active(plan,now) else {}
     exceptions=phones.schedule_requests(home) if actor in parents and plan and active(plan,now) else {}
+    installed_apps = {}
+    for record in home["devices"].values():
+        if record.get("confirmed") and not record.get("rollbackDetected") and record.get("installedApps"):
+            installed_apps.setdefault(record["child"], {}).update(record["installedApps"])
     return dict(scheduleRequests=exceptions,unlocks=pending,unlockApprovals=approvals,studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
+                installedApps=installed_apps,
                 controls=studio.CONTROLS,groups=studio.book(home)["groups"],canRestore=can_restore, familyCards=family.roster(home, parents), rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
                 suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
                 price=ANNUAL, profiles=PRESETS, events=events, revision=home["revision"],

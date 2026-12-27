@@ -181,6 +181,8 @@ def summary(home, now):
         result[device] = dict(child=record["child"],confirmed=record["confirmed"],status=label)
         if record["confirmed"]:
             result[device]["network"]=network_status(home,record,now)
+            if not record.get("rollbackDetected"):
+                result[device]["installedApps"]=dict(record.get("installedApps") or {})
             current=(not record.get("rollbackDetected") and 0 <= now-record.get("last",0) < 900 and
                      type(report.get("revision")) is int and report["revision"]==home["revision"])
             # A download request reports the previous revision. Only a subsequent

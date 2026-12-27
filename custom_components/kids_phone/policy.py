@@ -295,6 +295,26 @@ def phone_observation(raw, rights, policy, health):
     return view
 
 
+def clean_installed_apps(raw):
+    """Sanitize optional launchable-app inventory sent by a paired phone."""
+    if not isinstance(raw, dict):
+        return {}
+    result = {}
+    for pkg in sorted(raw):
+        if len(result) >= 200:
+            break
+        if (not valid_app_package(pkg) or pkg in APP_STORES
+                or pkg.startswith("org.kidsphone.")):
+            continue
+        label = raw[pkg]
+        if type(label) is not str:
+            continue
+        cleaned = " ".join(label.split())
+        if 1 <= len(cleaned) <= 80 and cleaned.isprintable():
+            result[pkg] = cleaned
+    return result
+
+
 def app_report(status, policy):
     """Accept only current, configured package observations within the agent limit."""
     if type(status.get("revision")) is not int or status["revision"] != policy["revision"]:
@@ -1005,6 +1025,27 @@ class Household:
                     d.pop(field,None)
             return {"restoreHold":True}
         d["status"]=reported
+        if "installedApps" in body and isinstance(body["installedApps"], dict):
+            d["installedApps"]=clean_installed_apps(body["installedApps"])
+        if "parentAppRule" in body:
+            require(reported.get("parent") is True and reported.get("revision")==s["revision"])
+            rule=body["parentAppRule"]
+            require(isinstance(rule, dict) and set(rule)=={"package", "mode"})
+            pkg, mode = rule["package"], rule["mode"]
+            require(valid_app_package(pkg) and pkg not in APP_STORES
+                    and not pkg.startswith("org.kidsphone.")
+                    and mode in ("allow", "remove", "block", "ask", "hide"))
+            child = s["children"][d["child"]]
+            apps = dict(effective(s, d["child"])["apps"])
+            if mode == "remove":
+                apps.pop(pkg, None)
+            else:
+                apps[pkg] = mode
+            overrides = {**child["overrides"], "apps": apps}
+            actor = next((u for u, r in s["permissions"].items()
+                          if "manage" in r and "profiles" in r), None)
+            require(actor is not None)
+            self.admin(actor, "child", dict(name=d["child"], profile=child["profile"], overrides=overrides))
         if (reported.get("revision")==s["revision"] and reported.get("sms") is True
                 and type(status.get("smsLine")) is bool):
             reported["smsLine"]=status["smsLine"]

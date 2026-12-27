@@ -108,7 +108,7 @@ private fun Context.saveSession(minutes:Int,offline:Boolean) {
     }
     if(minutes==0 && installPrefs().contains("platformSession")) runCatching { reconcilePlatform() }
 }
-private fun Context.rawPolicy()=JSONObject(prefs().getString("policy","{}")!!)
+internal fun Context.rawPolicy()=JSONObject(prefs().getString("policy","{}")!!)
 private fun Context.cachedStudio()=prefs().getString("studio",null)?.let { JSONObject(it) }
 fun Context.policy()=rawPolicy().projectStudio(cachedStudio())
 
@@ -255,8 +255,8 @@ fun Context.restartPairing():String = synchronized(transportLock) {
     check(prefs().edit().remove("hosts").remove("proof").remove("id").commit())
     "Scan a fresh pairing QR code from your family console."
 }
-fun Context.sync(qr:String?=null, request:String?=null, timeRequest:String?=null,schedule:String?=null,app:String?=null,install:String?=null):String =
-    synchronized(transportLock) { exchange(qr,request,timeRequest,schedule=schedule,app=app,install=install) }
+fun Context.sync(qr:String?=null, request:String?=null, timeRequest:String?=null,schedule:String?=null,app:String?=null,install:String?=null,parentAppRule:Pair<String,String>?=null):String =
+    synchronized(transportLock) { exchange(qr,request,timeRequest,schedule=schedule,app=app,install=install,parentAppRule=parentAppRule) }
 
 // Network workers may fetch a decision but cannot switch modes. The approval
 // screen finishes this check only while the same interaction is still visible.
@@ -324,8 +324,9 @@ internal fun Context.accountExchange(start:Long, command:JSONObject?):JSONObject
 private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:String?=null, renew:Boolean=false, platform:String?=null,schedule:String?=null,app:String?=null,install:String?=null,
                              restoreStart:Long?=null,accountCommand:JSONObject?=null,
                              accountReply:((JSONObject)->Unit)?=null,
-                             parentReply:((String,Int,Long)->Unit)?=null):String {
-    require(listOfNotNull(qr,request,extra,claim,platform,schedule,app,install,restoreStart).size<=1)
+                             parentReply:((String,Int,Long)->Unit)?=null,
+                             parentAppRule:Pair<String,String>?=null):String {
+    require(listOfNotNull(qr,request,extra,claim,platform,schedule,app,install,restoreStart,parentAppRule).size<=1)
     if(extra!=null && (extra!=timeRequest() || active())) return "Time request expired"
     val pref=prefs()
     val sessionStart=pref.getLong("start",0)
@@ -411,10 +412,25 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             message.put("shareAccounts",accountCommand.getJSONArray("shareAccounts"))
         else message.put("accountCommand",accountCommand)
     }
+    if(parentAppRule!=null) {
+        check(active())
+        message.put("parentAppRule", JSONObject()
+            .put("package", parentAppRule.first)
+            .put("mode", parentAppRule.second))
+    }
     message.put("status",report)
     // Optional observations must never crowd a sync out of the transport budget.
     message.optJSONObject("studioStatus")?.let {
         if(it.has("checks") && message.toString().toByteArray().size>16384)it.remove("checks")
+    }
+    if((regular || parentAppRule!=null) && pref.contains("policy")) {
+        val budget=15200-message.toString().toByteArray(Charsets.UTF_8).size
+        if(budget>256) {
+            runCatching { buildInstalledAppsPayload(installedLaunchableApps(), budget) }
+                .getOrNull()
+                ?.takeIf { it.length()>0 }
+                ?.let { message.put("installedApps", it) }
+        }
     }
     if(hosts.length()==0)return "Unavailable · keeping saved policy"
     if((pref.contains("repairProof") || pref.contains("repairFallback")) && !resumeRepair(id,hosts))
@@ -567,6 +583,10 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
                     }
                     else -> "Approval request expired"
                 }
+            }
+            if(parentAppRule!=null) {
+                val verb = if(parentAppRule.second=="allow") "Approved " else "Removed "
+                return verb + parentAppRule.first
             }
             return d?.optString("state") ?: "Received policy "+policy().getLong("revision")
         } catch(e:java.io.IOException) {
