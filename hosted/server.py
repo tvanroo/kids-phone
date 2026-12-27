@@ -105,13 +105,13 @@ def application(db_path: Path, origin: str, *, clock=None) -> web.Application:
         if counts[source] > 180 or len(counts) > 2048:
             raise web.HTTPTooManyRequests()
 
-        if req.method == "GET":
+        if req.method in ("GET", "HEAD"):
             item = STATIC_FILES.get(path)
             if not item:
                 raise web.HTTPNotFound()
             name, mime = item
             return web.Response(
-                body=(ROOT / name).read_bytes(),
+                body=b"" if req.method == "HEAD" else (ROOT / name).read_bytes(),
                 content_type=mime,
                 charset="utf-8",
                 headers=HEADERS,

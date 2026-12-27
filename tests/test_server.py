@@ -24,6 +24,10 @@ def test_server_health_static_origin_auth_and_sync(tmp_path):
             assert html.headers["X-Content-Type-Options"] == "nosniff"
             assert html.headers["Referrer-Policy"] == "no-referrer"
 
+            head = await client.head("/")
+            assert head.status == 200
+            assert "text/html" in head.headers["Content-Type"]
+
             js = await client.get("/app.js")
             assert js.status == 200
 
