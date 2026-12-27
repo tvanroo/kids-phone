@@ -1,0 +1,232 @@
+"""Persistent aiohttp server for self-hosted Kids Phone deployments behind HTTPS."""
+import asyncio
+from collections import Counter
+from contextlib import closing
+import hashlib
+import ipaddress
+import json
+import logging
+import os
+from pathlib import Path
+import sqlite3
+import time
+
+from aiohttp import web
+
+from .identity import dispatch, initialize
+from .phones import sync
+from .service import request as tenant_request
+
+ROOT = Path(__file__).parent
+SYNC = "/api/kids_phone/sync"
+HEADERS = {
+    "Cache-Control": "private, no-store",
+    "Content-Security-Policy": (
+        "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; "
+        "base-uri 'none'; form-action 'none'; object-src 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+STATIC_FILES = {
+    "/": ("index.html", "text/html"),
+    "/app.js": ("app.js", "text/javascript"),
+    "/studio.js": ("studio.js", "text/javascript"),
+    "/phone.js": ("phone.js", "text/javascript"),
+    "/style.css": ("style.css", "text/css"),
+}
+
+
+def init_db(db_path: Path) -> None:
+    db_path = Path(db_path)
+    db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(db_path.parent, 0o700)
+    initialize(db_path)
+    with closing(sqlite3.connect(db_path)) as con:
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("PRAGMA synchronous=NORMAL")
+        con.commit()
+    os.chmod(db_path, 0o600)
+
+
+def schedule_once(db_path: Path, now: int) -> None:
+    """Run one reminder and renewal pass over local households."""
+    with closing(sqlite3.connect(db_path)) as con:
+        tenants = con.execute("SELECT DISTINCT tenant FROM parents").fetchall()
+    for (tenant,) in tenants:
+        plan = tenant_request(db_path, tenant, {"op": "read"}, now)["plan"]
+        if plan and plan["renew"] and plan["end"] - now <= 14 * 86400:
+            try:
+                tenant_request(db_path, tenant, {"op": "tick", "period": plan["id"]}, now)
+            except ValueError:
+                continue
+
+
+def client_ip(req: web.Request) -> str:
+    raw = req.headers.get("CF-Connecting-IP", "").strip()
+    if raw:
+        try:
+            return str(ipaddress.ip_address(raw))
+        except ValueError:
+            pass
+    return req.remote or "unknown"
+
+
+def application(db_path: Path, origin: str, *, clock=None) -> web.Application:
+    origin = origin.rstrip("/")
+    if not origin.startswith(("https://", "http://")):
+        raise ValueError("KIDS_PHONE_ORIGIN must start with https:// or http://")
+    secure_cookie = origin.startswith("https://")
+    db_path = Path(db_path)
+    init_db(db_path)
+    now_fn = clock or (lambda: int(time.time()))
+    lock = asyncio.Lock()
+    counts: Counter = Counter()
+    minute = 0
+
+    def process(path: str, cookie: str, data: dict, device, proof):
+        now = now_fn()
+        if path == SYNC:
+            return sync(db_path, device, proof, data, now), None
+        return dispatch(db_path, cookie, data, now, [origin])
+
+    async def handle(req: web.Request) -> web.Response:
+        nonlocal minute
+        path = req.path
+        if path == "/health/ready":
+            return web.Response(text="ready", headers=HEADERS)
+
+        source = hashlib.sha256(client_ip(req).encode()).hexdigest()
+        stamp = int(time.monotonic() // 60)
+        if stamp != minute:
+            minute = stamp
+            counts.clear()
+        counts[source] += 1
+        if counts[source] > 180 or len(counts) > 2048:
+            raise web.HTTPTooManyRequests()
+
+        if req.method == "GET":
+            item = STATIC_FILES.get(path)
+            if not item:
+                raise web.HTTPNotFound()
+            name, mime = item
+            return web.Response(
+                body=(ROOT / name).read_bytes(),
+                content_type=mime,
+                charset="utf-8",
+                headers=HEADERS,
+            )
+
+        if req.method != "POST" or path not in ("/api", SYNC):
+            raise web.HTTPNotFound()
+
+        if path != SYNC and (
+            req.headers.get("Origin") != origin or req.content_type != "application/json"
+        ):
+            raise web.HTTPForbidden()
+
+        if path == SYNC and (not req.content_length or req.content_length > 16384):
+            raise web.HTTPRequestEntityTooLarge(max_size=16384, actual_size=req.content_length or 0)
+
+        try:
+            data = json.loads(await req.read())
+            if type(data) is not dict or (path != SYNC and data.get("op") == "tick"):
+                raise ValueError
+            if path != SYNC and data.get("op") in (
+                "register",
+                "recover",
+                "login",
+                "join",
+                "parentAccess",
+            ):
+                counts[(source, "account")] += 1
+                if counts[(source, "account")] > 15:
+                    raise web.HTTPTooManyRequests()
+            if path != SYNC and data.get("op") == "listing":
+                counts[(source, "listing")] += 1
+                if counts[(source, "listing")] > 6:
+                    raise web.HTTPTooManyRequests()
+
+            async def execute():
+                async with lock:
+                    return await asyncio.to_thread(
+                        process,
+                        path,
+                        req.cookies.get("kp_parent", ""),
+                        data,
+                        req.headers.get("X-Device"),
+                        req.headers.get("X-Device-Proof"),
+                    )
+
+            result, key = await execute()
+            if path == SYNC and result == {"changed": False}:
+                await asyncio.sleep(4)
+                result, key = await execute()
+        except (
+            TypeError,
+            AttributeError,
+            KeyError,
+            ValueError,
+            RecursionError,
+            PermissionError,
+            AssertionError,
+            sqlite3.IntegrityError,
+        ):
+            raise web.HTTPForbidden() if path == SYNC else web.HTTPBadRequest()
+        except web.HTTPException:
+            raise
+        except Exception as exc:
+            logging.error("Hosted transaction unavailable (%s)", type(exc).__name__)
+            raise web.HTTPServiceUnavailable()
+
+        reply = web.json_response(result, headers=HEADERS)
+        if key is not None:
+            reply.set_cookie(
+                "kp_parent",
+                key,
+                path="/",
+                secure=secure_cookie,
+                httponly=True,
+                samesite="Strict",
+            )
+        return reply
+
+    async def scheduler(app: web.Application):
+        stop = asyncio.Event()
+
+        async def loop():
+            while not stop.is_set():
+                try:
+                    await asyncio.wait_for(stop.wait(), timeout=60)
+                    break
+                except asyncio.TimeoutError:
+                    try:
+                        async with lock:
+                            await asyncio.to_thread(schedule_once, db_path, now_fn())
+                    except Exception as exc:
+                        logging.error("Scheduler pass failed (%s)", type(exc).__name__)
+
+        task = asyncio.create_task(loop())
+        yield
+        stop.set()
+        await task
+
+    app = web.Application(client_max_size=1500000)
+    app.cleanup_ctx.append(scheduler)
+    app.router.add_route("*", "/{path:.*}", handle)
+    return app
+
+
+def main() -> None:
+    env = os.environ
+    origin = env.get("KIDS_PHONE_ORIGIN", "").strip()
+    if not origin:
+        raise SystemExit("KIDS_PHONE_ORIGIN is required")
+    db_path = Path(env.get("KIDS_PHONE_DB", "/var/lib/kids-phone/kids-phone.sqlite"))
+    host = env.get("KIDS_PHONE_HOST", "0.0.0.0")
+    port = int(env.get("KIDS_PHONE_PORT", "8080"))
+    web.run_app(application(db_path, origin), host=host, port=port, access_log=None)
+
+
+if __name__ == "__main__":
+    main()
