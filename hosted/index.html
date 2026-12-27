@@ -42,10 +42,7 @@
     </div>
     <nav class="sideNav" aria-label="Family console">
       <button data-tab="family"><span class="navIcon" aria-hidden="true">⌂</span><span>Family</span></button>
-      <button data-tab="contacts"><span class="navIcon" aria-hidden="true">◎</span><span>Contacts</span></button>
       <button data-tab="apps"><span class="navIcon" aria-hidden="true">⊞</span><span>Apps</span></button>
-      <button data-tab="calendars"><span class="navIcon" aria-hidden="true">▤</span><span>Calendars</span></button>
-      <button data-tab="messages"><span class="navIcon" aria-hidden="true">✉</span><span>Messages</span></button>
       <button data-tab="settings"><span class="navIcon" aria-hidden="true">⚙</span><span>Settings</span></button>
       <button data-tab="schedules"><span class="navIcon" aria-hidden="true">◷</span><span>Schedules</span></button>
       <button data-tab="parents"><span class="navIcon" aria-hidden="true">◈</span><span>Parents</span></button>
@@ -193,7 +190,7 @@
               <form id="setupInvite" class="stepForm">
                 <div class="fieldGrid2">
                   <label>Parent or guardian username<input name="name" required maxlength="40" minlength="3" placeholder="co-parent"></label>
-                  <label>Access level<select name="role"><option value="parent">Manage children, contacts and parent mode</option><option value="viewer">View family and contacts</option></select></label>
+                  <label>Access level<select name="role"><option value="parent">Manage children, apps and parent mode</option><option value="viewer">View family and apps</option></select></label>
                 </div>
                 <div class="fieldGrid2" id="setupInviteContactFields">
                   <label>Full name (optional)<input name="fullName" maxlength="64" placeholder="Jordan Rivera"></label>
@@ -210,7 +207,6 @@
       <form id="rules" class="panelCard" hidden>
         <h2 id="ruleTitle"></h2>
         <div class="fieldGrid2">
-          <label>Texting<select name="texting"><option value="approved">Approved contacts</option><option value="receive">Receive only</option><option value="off">Off</option></select></label>
           <label>Weekday opening<input type="time" required name="weekdayStart"></label>
           <label>Weekend opening<input type="time" required name="weekendStart"></label>
           <label>Bedtime<input type="time" required name="end"></label>
@@ -220,11 +216,14 @@
         <div class="fieldGroup">
           <label for="ruleCatalogInput">Catalog quick-pick</label>
           <div class="combo" id="ruleCatalogCombo"></div>
+          <div id="ruleQuickPicks" class="quickPickRow" aria-label="Common native apps"></div>
         </div>
         <div class="fieldGrid2">
           <label>Android package<input id="package" placeholder="org.example.reader"></label>
           <label>New app rule<select id="mode"><option value="allow">Allow</option><option value="hide">Hide</option><option value="block">Block</option><option value="ask">Ask a parent</option></select></label>
         </div>
+        <p class="mutedSmall" id="appStoreNote">App Stores (such as Google Play Store and Galaxy Store) stay blocked in Kids Mode as a second layer to prevent installing unapproved apps.</p>
+        <p id="ruleError" class="inlineError" role="alert"></p>
         <div class="btnRow"><button>Save rules</button><button type="button" class="quiet" id="closeRules">Close</button></div>
       </form>
 
@@ -245,7 +244,7 @@
             <label>Email (optional)<input name="email" type="email" maxlength="254" placeholder="maya@example.org"></label>
           </div>
           <label>Address (optional)<input name="address" maxlength="160" autocomplete="off" placeholder="123 Maple St, Seattle, WA 98101"></label>
-          <p class="muted">Adding a number approves it for family texting when rules allow. The name and address go to paired phones with the number. Email stays in the console.</p>
+          <p class="muted">Phone number and address are saved to your child’s profile. Email stays in the console.</p>
         </details>
         <div class="formFooter"><button>Add child</button></div>
       </form>
@@ -258,9 +257,9 @@
       </details>
     </section>
 
-    <section id="contacts" hidden>
-      <div class="sectionHeader"><div><h1>Contacts</h1><p class="muted">Approved people your children can call or text.</p></div></div>
-      <div id="contactSync" role="status" aria-live="polite"></div>
+    <section id="apps" hidden><div class="sectionHeader"><div><h1>Apps</h1></div></div><div id="lib-apps"></div></section>
+    <section id="settings" hidden>
+      <div class="sectionHeader"><div><h1>Settings</h1></div></div>
       <details id="countrySettings" class="panelDisclosure">
         <summary id="countrySummary">Family home country</summary>
         <p class="muted">Use local numbers at home or abroad. A number starting with + or 00 includes its own country code. Changing this setting leaves saved numbers unchanged.</p>
@@ -292,31 +291,8 @@
           <div class="formFooter"><button>Save time preferences</button></div>
         </form>
       </details>
-      <details class="panelDisclosure"><summary>Contact policies and groups</summary><div id="lib-contacts"></div></details>
-      <h2 class="subhead">Family</h2>
-      <p class="muted">Children and parents appear here automatically when they join the family. Editing a child here also updates their profile.</p>
-      <div id="familyBook" class="cardGrid"></div>
-      <h2 class="subhead">Other contacts</h2>
-      <div id="book" class="cardGrid"></div>
-      <p id="empty" class="muted">Add a child to start adding other contacts.</p>
-      <form id="contact" class="panelCard">
-        <h2>Add an approved contact</h2>
-        <div class="fieldGrid2">
-          <label>Name<input required name="name" maxlength="64"></label>
-          <label>Phone number<input name="number" type="tel" maxlength="32" placeholder="206-555-0142" required></label>
-        </div>
-        <div class="fieldGrid2">
-          <label>Postal address (optional)<input name="address" maxlength="160" autocomplete="off" placeholder="123 Maple St, Seattle, WA 98101"></label>
-          <label>Share with<select id="scope"></select></label>
-        </div>
-        <div class="formFooter"><button>Save contact</button></div>
-      </form>
+      <div id="lib-settings"></div>
     </section>
-
-    <section id="apps" hidden><div class="sectionHeader"><div><h1>Apps</h1></div></div><div id="lib-apps"></div></section>
-    <section id="calendars" hidden><div class="sectionHeader"><div><h1>Calendars</h1></div></div><div id="lib-calendars"></div></section>
-    <section id="messages" hidden><div class="sectionHeader"><div><h1>Messages</h1></div></div><div id="lib-messages"></div></section>
-    <section id="settings" hidden><div class="sectionHeader"><div><h1>Settings</h1></div></div><div id="lib-settings"></div></section>
     <section id="schedules" hidden><div class="sectionHeader"><div><h1>Schedules</h1></div></div><div id="lib-schedules"></div></section>
     <dialog id="builder"><form id="build"></form></dialog>
 
@@ -327,7 +303,7 @@
         <h2>Invite another parent or guardian</h2>
         <div class="fieldGrid2">
           <label>Invited username<input name="name" required maxlength="40" minlength="3"></label>
-          <label>Access<select name="role"><option value="viewer">View family and contacts</option><option value="parent">Manage children, contacts and parent mode</option></select></label>
+          <label>Access<select name="role"><option value="viewer">View family and apps</option><option value="parent">Manage children, apps and parent mode</option></select></label>
         </div>
         <div class="fieldGrid2" id="inviteContactFields" hidden>
           <label>Full name (optional)<input name="fullName" maxlength="64" placeholder="Jordan Rivera" disabled></label>
@@ -352,10 +328,10 @@
       </article>
       <article class="panelCard">
         <h2>Move your family settings</h2>
-        <p class="muted">Export children, schedules, policies, network settings, contacts and group memberships. Keep the backup passphrase separately. Devices and parent accounts must be set up again.</p>
+        <p class="muted">Export children, schedules, policies, network settings and saved household preferences. Keep the backup passphrase separately. Devices and parent accounts must be set up again.</p>
         <label>Backup passphrase (15 characters minimum)<input id="archivePhrase" type="password" autocomplete="new-password" minlength="15" maxlength="256"></label>
         <div class="btnRow"><button id="export" class="quiet">Download encrypted backup</button></div>
-        <p id="restoreHelp" class="muted">Restore requires a family with no saved children, contacts, groups, policies, schedules or phone enrollments.</p>
+        <p id="restoreHelp" class="muted">Restore requires a family with no saved children, policies, schedules or phone enrollments.</p>
         <div id="restore"><label>Restore into this empty family<input id="archive" type="file"></label><button id="import">Restore settings</button></div>
       </article>
       <h2 class="subhead">Simulated activity</h2>
@@ -392,26 +368,15 @@
   <div class="btnRow"><button>Save network settings</button><button type="button" class="quiet" id="cancelNetwork">Cancel</button></div>
 </form></dialog>
 
-<dialog id="contactEditor" aria-labelledby="contactTitle"><form id="editContact">
-  <h2 id="contactTitle">Edit contact</h2>
-  <label>Name<input name="name" required maxlength="64"></label>
-  <label>Phone<input required name="number" type="tel" maxlength="32"></label>
-  <label>Address (optional)<input name="address" maxlength="160" autocomplete="off"></label>
-  <label>Share with<select name="scope"></select></label>
-  <p class="muted">Children in this list can see the name, number and address. Their policies decide when they can text.</p>
-  <p role="alert" id="contactError" class="inlineError"></p>
-  <div class="btnRow"><button>Save changes</button><button type="button" class="quiet" id="cancelContact">Cancel</button></div>
-</form></dialog>
-
 <dialog id="editor" aria-labelledby="editorTitle"><form id="person">
-  <h2 id="editorTitle">Edit contact</h2>
+  <h2 id="editorTitle">Edit profile</h2>
   <label>Name<input name="name" required maxlength="64"></label>
   <label id="profileLabel">Profile<select name="profile"></select></label>
   <p id="keepOverrides" class="muted">Custom rules stay in place when you change profiles.</p>
   <label>Phone (optional)<input name="number" type="tel" maxlength="32" placeholder="206-555-0142"></label>
   <label>Email (optional)<input name="email" type="email" maxlength="254"></label>
   <label>Address (optional)<input name="address" maxlength="160" autocomplete="off"></label>
-  <p class="muted">Adding a number approves it for family texting when rules allow. The name and address go to paired phones with the number. Email stays in the console.</p>
+  <p class="muted">Phone number and address are saved to the family profile. Email stays in the console.</p>
   <p role="alert" id="editError" class="inlineError"></p>
   <div class="btnRow"><button>Save changes</button><button type="button" class="quiet" id="cancelEdit">Cancel</button></div>
 </form></dialog>

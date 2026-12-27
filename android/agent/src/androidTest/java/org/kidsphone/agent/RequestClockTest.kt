@@ -34,9 +34,9 @@ class RequestClockTest {
         val app="org.example.reader"
         val rule=JSONObject().put("enabled",true)
         val p=JSONObject().put("revision",1).put("apps",JSONObject().put(app,"ask"))
-            .put("requests",JSONObject().put("schedule",rule).put("app",rule).put("contact",rule))
+            .put("requests",JSONObject().put("schedule",rule).put("app",rule))
             .put("weekdayStart","12:00").put("weekendStart","12:00").put("end","13:00")
-        val keys=listOf("appState","contactState","scheduleState")
+        val keys=listOf("appState","scheduleState")
         try {
             dpm.setAutoTimeEnabled(admin,false)
             dpm.setAutoTimeZoneEnabled(admin,false)
@@ -55,8 +55,7 @@ class RequestClockTest {
                 }
                 fun seed() {
                     values.forEach { (key,value) -> c.writeRequest(key,value) }
-                    check(c.appState()?.granted==granted && c.contactState()?.granted==granted &&
-                        c.scheduleState()?.granted==granted)
+                    check(c.appState()?.granted==granted && c.scheduleState()?.granted==granted)
                 }
                 fun awaitRemoval(removed:List<String>) {
                     val until=SystemClock.elapsedRealtime()+10000
@@ -69,7 +68,7 @@ class RequestClockTest {
                 check(dpm.setTime(admin,time+7200000))
                 awaitRemoval(listOf("scheduleState"))
                 check(dpm.setTime(admin,time))
-                check(c.scheduleState()==null && c.appState()!=null && c.contactState()!=null)
+                check(c.scheduleState()==null && c.appState()!=null)
                 seed()
                 check(dpm.setTime(admin,time+86400000))
                 awaitRemoval(keys)

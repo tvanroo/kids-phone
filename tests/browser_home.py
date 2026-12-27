@@ -160,10 +160,10 @@ async def exercise(root):
                         await button("Assign policies").click()
                         dialog=studio.locator("dialog")
                         await dialog.get_by_label("Required",exact=True).select_option(label="Music kit")
-                        await dialog.get_by_label("Messages",exact=True).select_option(label="Receive only")
+                        await dialog.get_by_label("Settings",exact=True).select_option(label="Basic")
                         await button("School").click()
                         await dialog.get_by_label("Use School").check()
-                        await dialog.get_by_label("Messages",exact=True).select_option(label="Off")
+                        await dialog.get_by_label("Settings",exact=True).select_option(label="Locked")
                         assert await dialog.evaluate("(e)=>e.scrollWidth<=e.clientWidth+1")
                         await button("Save assignments").click()
                         await studio.get_by_text("Overrides · School",exact=True).wait_for()
@@ -171,7 +171,7 @@ async def exercise(root):
                         plan=(await call("read"))["studio"]
                         rows=plan["assignments"]["Demo"]
                         school,=plan["periods"]
-                        assert rows[school]=={"messages":"2"} and rows["everyday"]["messages"]=="1"
+                        assert rows[school]=={"settings":"2"} and rows["everyday"]["settings"]=="0"
                         assert plan["policies"]["required"][rows["everyday"]["required"]]["value"]==["com.apple.android.music"]
                         print("PASS mobile HA shared period, app selection and child overrides",flush=True)
                         return
@@ -213,8 +213,6 @@ async def exercise(root):
                     await profile.get_by_label("Maximum handoff minutes").fill("12")
                     await profile.get_by_label("Allow app requests").select_option("yes")
                     await profile.get_by_label("Maximum app minutes").fill("13")
-                    await profile.get_by_label("Allow contact requests").select_option("yes")
-                    await profile.get_by_label("Maximum contact minutes").fill("11")
                     await profile.get_by_label("Allow schedule requests").select_option("yes")
                     await profile.get_by_label("Maximum exception minutes").fill("14")
                     await profile.get_by_label("Schedule request expires after minutes").fill("20")
@@ -243,8 +241,6 @@ async def exercise(root):
                     assert install_rule["enabled"] and install_rule["minutes"]==12 and not install_rule["permanent"]
                     app_rule=saved["requests"]["app"]
                     assert app_rule["enabled"] and app_rule["minutes"]==13 and not app_rule["permanent"]
-                    contact_rule=saved["requests"]["contact"]
-                    assert contact_rule["enabled"] and contact_rule["minutes"]==11 and not contact_rule["permanent"]
                     assert saved["requests"]["schedule"]==dict(enabled=True,minutes=14,expires=20,cooldown=22,permanent=False)
                     child=page.locator("section").filter(has_text="Demo · Young Kids")
                     await child.get_by_text("Weekly breaks · Follow profile · 1",exact=True).click()
@@ -258,7 +254,6 @@ async def exercise(root):
                     await child.get_by_label("Break ends").fill("17:00")
                     await child.get_by_label("Installation requests").select_option("no")
                     await child.get_by_label("App requests").select_option("no")
-                    await child.get_by_label("Contact requests").select_option("no")
                     await child.get_by_label("Schedule requests").select_option("no")
                     await child.get_by_role("button",name="Save child").click()
                     await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
@@ -275,10 +270,8 @@ async def exercise(root):
                     assert edited["children"]["Demo"]["overrides"]["requests"]["schedule"]["enabled"] is False
                     assert edited["children"]["Demo"]["overrides"]["requests"]["install"]["enabled"] is False
                     assert edited["children"]["Demo"]["overrides"]["requests"]["app"]["enabled"] is False
-                    assert edited["children"]["Demo"]["overrides"]["requests"]["contact"]["enabled"] is False
                     await child.get_by_label("Installation requests").select_option("")
                     await child.get_by_label("App requests").select_option("")
-                    await child.get_by_label("Contact requests").select_option("")
                     await child.get_by_label("Schedule requests").select_option("")
                     await child.get_by_text("Weekly breaks · 1",exact=True).click()
                     await child.get_by_label("Break schedule").select_option("inherit")
@@ -287,7 +280,6 @@ async def exercise(root):
                     overrides=(await call("read"))["children"]["Demo"]["overrides"]
                     assert "install" not in overrides.get("requests",{})
                     assert "app" not in overrides.get("requests",{})
-                    assert "contact" not in overrides.get("requests",{})
                     assert "breaks" not in overrides and "schedule" not in overrides.get("requests",{})
                     assert not overrides.get("appMinutes")
                     assert music not in overrides.get("apps",{})
@@ -374,65 +366,19 @@ async def exercise(root):
                     await page.get_by_role("heading",name="Your family").wait_for()
                     await page.get_by_role("button",name="Phone details",exact=True).click()
                     print("PASS guided child setup, HTTPS validation, pairing, confirmation and phone details",flush=True)
-                    stage="mobile texting controls"
-                    approved_number="+1"+"2025550111"
-                    async def refresh_family(numbers):
-                        old=await page.get_by_role("button",name="Refresh status",exact=True).element_handle()
-                        await call("family",numbers=numbers)
-                        await old.click()
-                        await old.wait_for_element_state("hidden")
-                    await refresh_family([approved_number])
-                    await page.get_by_text("Requested texting · Send and receive",exact=True).wait_for()
-                    async def set_profile_texting(mode):
-                        nonlocal stage
-                        stage="open texting profile"
-                        await profile.locator("summary").filter(has_text="Young Kids ·").first.click()
-                        stage="choose texting mode"
-                        await profile.get_by_role("combobox",name="Profile texting",exact=True).select_option(mode)
-                        page.once("dialog",lambda dialog: dialog.accept())
-                        stage="review texting mode"
-                        await profile.get_by_role("button",name="Review changes",exact=True).click()
-                    async def set_child_texting(mode):
-                        await child.get_by_role("combobox",name="Child texting",exact=True).select_option(mode)
-                        await child.get_by_role("button",name="Save child",exact=True).click()
-                    await set_profile_texting("receive")
-                    receive=page.get_by_text("Requested texting · Receive only",exact=True)
-                    await receive.wait_for()
-                    assert await child.get_by_role("combobox",name="Child texting",exact=True).input_value()==""
-                    assert not (await phone({}))["policy"]["numbers"]
-                    capable={"status":{"textingModes":True,"sms":True}}
-                    readonly=(await phone(capable))["policy"]
-                    assert readonly["texting"]=="receive" and readonly["numbers"]==[approved_number]
-                    assert not readonly["requests"]["contact"]["enabled"]
-                    await set_child_texting("off")
-                    await page.get_by_text("Requested texting · Off",exact=True).wait_for()
-                    closed=(await phone(capable))["policy"]
-                    assert closed["texting"]=="off" and not closed["numbers"] and not closed["approvalPeriods"]
-                    stage="mobile SMS permissions"
-                    report=dict(revision=closed["revision"],home=False,sms=False,textingModes=True,
-                                smsRead=True,smsReceive=False,smsSend=False)
+                    stage="mobile default launcher check"
+                    current_rev=(await call("read"))["revision"]
+                    report=dict(revision=current_rev,home=False)
                     await phone({"status":report})
                     await page.get_by_role("button",name="Refresh status",exact=True).click()
-                    await page.get_by_text("Missing SMS permissions · receive.",exact=False).wait_for()
-                    await page.get_by_text("Select Kids Phone as the default SMS app",exact=False).wait_for()
                     await page.get_by_text("Kids Phone is not the default launcher.",exact=False).wait_for()
-                    report.update(home=True,sms=True,smsReceive=True)
+                    assert not await page.get_by_text("Default SMS role",exact=False).count()
+                    report.update(home=True)
                     await phone({"status":report})
                     await page.get_by_role("button",name="Refresh status",exact=True).click()
-                    await page.get_by_text("Phone reports SMS permissions for read, receive.",exact=False).wait_for()
-                    assert not await page.get_by_text("Missing SMS permissions",exact=False).count()
-                    print("PASS mobile Home and SMS role loss, permission warning and recovery",flush=True)
+                    assert not await page.get_by_text("Kids Phone is not the default launcher.",exact=False).count()
+                    print("PASS mobile Home launcher loss and recovery without SMS blocks",flush=True)
                     assert await page.locator("kids-phone-panel main").evaluate("e=>e.scrollWidth<=e.clientWidth")
-                    await set_child_texting("")
-                    await receive.wait_for()
-                    resumed=(await phone(capable))["policy"]
-                    assert resumed["texting"]=="receive" and resumed["numbers"]==[approved_number]
-                    assert resumed["approvalPeriods"]!=readonly["approvalPeriods"]
-                    await set_profile_texting("approved")
-                    await page.get_by_text("Requested texting · Send and receive",exact=True).wait_for()
-                    assert (await phone(capable))["policy"]["requests"]["contact"]["enabled"]
-                    await refresh_family([])
-                    print("PASS mobile texting controls, compatibility, fresh approvals and inheritance",flush=True)
                     stage="mobile credential repair"
                     revision=(await call("read"))["revision"]
                     inherited=(await phone({}))["policy"]
@@ -599,7 +545,6 @@ async def exercise(root):
                     grant=(await phone(exception))["scheduleGrant"]
                     assert grant["id"]==exception["request"] and grant["scope"]=="break:0" and grant["minutes"]==6
                     print("PASS mobile schedule request settings, child override and scoped approval",flush=True)
-                    stage="mobile temporary texting approval"
                     number="+1"+"2025550117"
                     async def contact_request():
                         status=dict(report["status"],revision=(await call("read"))["revision"],contactRequests=True)
@@ -607,21 +552,6 @@ async def exercise(root):
                         result=await phone(body)
                         assert "contactGrant" not in result and result["decision"]["state"]=="pending"
                         return body
-                    contact=await contact_request()
-                    await refresh.click()
-                    await page.get_by_text("Demo requests temporary texting · "+device[-8:],exact=True).wait_for()
-                    await page.get_by_text(number,exact=True).wait_for()
-                    duration=page.get_by_label("Contact minutes",exact=True)
-                    assert await duration.input_value()=="11" and await duration.get_attribute("max")=="11"
-                    await duration.fill("5")
-                    assert await page.locator("kids-phone-panel main").evaluate("(e)=>e.scrollWidth<=e.clientWidth")
-                    await page.get_by_role("button",name="Approve temporary texting").click()
-                    await page.get_by_text("Saved in Home Assistant.",exact=False).wait_for()
-                    response=await phone(contact)
-                    grant=response["contactGrant"]
-                    assert grant["id"]==contact["request"] and grant["number"]==number and grant["minutes"]==5
-                    assert number not in response["policy"]["numbers"]
-                    print("PASS mobile temporary texting approval without changing permanent numbers",flush=True)
                     stage="mobile temporary app approval"
                     async def app_request():
                         status=dict(report["status"],revision=(await call("read"))["revision"],appRequests=True)
@@ -952,21 +882,6 @@ async def exercise(root):
                     await phone({"status":dict(fresh,revision=delivered["revision"])})
                     assert (await call("read"))["devices"][device]["switchStatus"]=="reported"
                     print("PASS mobile protected profile switch, retained overrides and contacts, delivery and receipt",flush=True)
-                    stage="mobile contact reports during editing"
-                    await page.get_by_role("button",name="Refresh status",exact=True).first.click()
-                    await page.locator('.primaryNav [data-page="contacts"]').click()
-                    reports=page.locator(".contactReports")
-                    await reports.filter(has_text="reported the latest settings").wait_for()
-                    await page.get_by_role("button",name="Add contact",exact=True).first.click()
-                    draft=page.locator(".stage input").first
-                    await draft.fill("Draft")
-                    await phone({"status":dict(fresh,revision=before["revision"])})
-                    await reports.filter(has_text="Still reporting earlier settings").wait_for()
-                    assert await reports.evaluate("(e)=>e.scrollWidth<=e.clientWidth")
-                    await phone({"status":dict(fresh,revision=delivered["revision"])})
-                    await reports.filter(has_text="reported the latest settings").wait_for()
-                    assert await draft.input_value()=="Draft"
-                    print("PASS mobile phone reports refresh without replacing a contact draft",flush=True)
                 except Exception as err:
                     print("Browser check failed",stage,type(err).__name__,err.__traceback__.tb_lineno,flush=True)
                     raise RuntimeError("Browser behavior failed") from None

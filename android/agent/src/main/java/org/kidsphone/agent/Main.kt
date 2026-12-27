@@ -29,75 +29,16 @@ internal fun pairingCode(status:String):String? =
     Regex("Confirm ([0-9a-f]{8})")
         .matchEntire(status)?.groupValues?.get(1)
 
-internal fun Context.launcherSupportsSms(): Boolean =
-    runCatching {
-        packageManager.queryBroadcastReceivers(
-            Intent("android.provider.Telephony.SMS_DELIVER").setPackage("org.kidsphone.launcher"), 0
-        ).isNotEmpty()
-    }.getOrDefault(false)
-
-internal fun Context.launcherHoldsSmsRole(): Boolean {
-    val report = org.json.JSONObject()
-    reportSmsAccess(report)
-    return report.optBoolean("sms", false)
-}
-
-internal fun Context.grantLauncherSmsPermissions() {
-    if (!owner() || !launcherSupportsSms()) return
-    val dpm = getSystemService(android.app.admin.DevicePolicyManager::class.java)
-    val admin = ComponentName(this, Admin::class.java)
-    val perms = listOf(
-        android.Manifest.permission.READ_SMS,
-        android.Manifest.permission.RECEIVE_SMS,
-        android.Manifest.permission.SEND_SMS
-    )
-    for (perm in perms) {
-        runCatching {
-            dpm.setPermissionGrantState(
-                admin, "org.kidsphone.launcher", perm,
-                android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
-            )
-        }
-    }
-}
-
-internal fun Context.requiredPermissionsReady(): Boolean {
-    if (!phoneStateAccess()) return false
-    val pm = packageManager
-    val launcher = "org.kidsphone.launcher"
-    val base = listOf(
-        android.Manifest.permission.READ_CONTACTS,
-        android.Manifest.permission.READ_CALENDAR,
-        android.Manifest.permission.WRITE_CALENDAR
-    )
-    val all = if (launcherSupportsSms()) {
-        base + listOf(
-            android.Manifest.permission.READ_SMS,
-            android.Manifest.permission.RECEIVE_SMS,
-            android.Manifest.permission.SEND_SMS
-        )
-    } else base
-    return all.all {
-        pm.checkPermission(it, launcher) == android.content.pm.PackageManager.PERMISSION_GRANTED
-    }
-}
+internal fun Context.requiredPermissionsReady(): Boolean = phoneStateAccess()
 
 internal fun Context.enableFullProtection():String = synchronized(transportLock) {
     check(owner() && active() && prefs().contains("policy"))
     val dpm=getSystemService(android.app.admin.DevicePolicyManager::class.java)
     val admin=ComponentName(this,Admin::class.java)
     val steps=mutableListOf<String>()
-    val perms=mutableListOf(
-        packageName to android.Manifest.permission.READ_PHONE_STATE,
-        "org.kidsphone.launcher" to android.Manifest.permission.READ_CONTACTS,
-        "org.kidsphone.launcher" to android.Manifest.permission.READ_CALENDAR,
-        "org.kidsphone.launcher" to android.Manifest.permission.WRITE_CALENDAR
+    val perms=listOf(
+        packageName to android.Manifest.permission.READ_PHONE_STATE
     )
-    if(launcherSupportsSms()){
-        perms.add("org.kidsphone.launcher" to android.Manifest.permission.READ_SMS)
-        perms.add("org.kidsphone.launcher" to android.Manifest.permission.RECEIVE_SMS)
-        perms.add("org.kidsphone.launcher" to android.Manifest.permission.SEND_SMS)
-    }
     var granted=0
     for((pkg,perm) in perms){
         val ok=runCatching {
@@ -308,10 +249,6 @@ class Main:ComponentActivity(){
     override fun onResume() {
         super.onResume()
         foreground=true
-        if(intent.getBooleanExtra("showContacts",false) && prefs().contains("policy") && !active()){
-            ContactUpdates.screen(this,true)
-            io.execute { runCatching { if(!active())sync() } }
-        }
         io.execute { runCatching { reconcilePlatform() } }
         KioskSupervisor(this).reconcile()
     }
@@ -330,7 +267,6 @@ class Main:ComponentActivity(){
     }
     override fun onPause() {
         foreground=false
-        if(intent.getBooleanExtra("showContacts",false)) ContactUpdates.screen(this,false)
         invalidatePin()
         visibilityEpoch++
         if(status.startsWith("Confirm "))status="Previous code hidden."
@@ -500,9 +436,6 @@ class Main:ComponentActivity(){
             val phonePermission=rememberLauncherForActivityResult(
                 androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
             ){ version++ }
-            val smsRoleLauncher=rememberLauncherForActivityResult(
-                androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
-            ){ task { sync() } }
             var pairingSession by rememberSaveable { mutableLongStateOf(-1L) }
             val scanner=rememberLauncherForActivityResult(ScanContract()){ result ->
                 val start=pairingSession
@@ -589,46 +522,22 @@ class Main:ComponentActivity(){
                 Surface(modifier=Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
                 Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                     verticalArrangement=Arrangement.spacedBy(14.dp)){
-                    if(intent.getBooleanExtra("showContacts",false) && pref.contains("policy") && !active()){
-                        val current=policy()
-                        val access=if(current.has("textPlan"))runCatching { textAccess(current) }.getOrDefault(org.json.JSONObject()) else null
-                        AddressBook(access,pref.getString("contactCountry",null),visibleDirectory(current),pref.getString("outgoingContact",null),busy,
-                            onBack={ finish() }, onSync={ task { sync() } }, onSave={ contact ->
-                                task {
-                                    synchronized(transportLock) {
-                                        check(!active() && !pref.contains("outgoingContact"))
-                                        check(pref.edit().putString("outgoingContact",contact.toString()).commit())
-                                        sync()
-                                    }
-                                }
-                            },onCancel={task {
-                                synchronized(transportLock) { check(pref.edit().remove("outgoingContact").commit()) }
-                                "Local draft removed"
-                            }})
-                        return@Column
-                    }
                     val paired=pref.contains("policy")
                     val connected=pref.contains("hosts")
                     val parent=active()
                     val savedPassword=pref.getBoolean("recoveryPassword",false)
                     val kind=if(savedPassword)"password" else "PIN"
                     val kioskActive=pref.getBoolean("managedKiosk",false)
-                    var smsSupported by remember { mutableStateOf(false) }
-                    var smsReady by remember { mutableStateOf(false) }
                     var permsReady by remember { mutableStateOf(false) }
                     var dnsReady by remember { mutableStateOf(false) }
                     LaunchedEffect(version,foreground,paired,parent){
                         if(owner() && parent && paired){
-                            val (sSupp,sReady,pReady,dReady)=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
-                                val supported=launcherSupportsSms()
-                                val holds=if(supported) launcherHoldsSmsRole() else true
+                            val (pReady,dReady)=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
                                 val perms=requiredPermissionsReady()
                                 val dns=policy().optString("dns").isEmpty() ||
                                     (pref.contains("networkChange") && runCatching { NetworkPolicy(this@Main).setupIntact() }.getOrDefault(false))
-                                arrayOf(supported,holds,perms,dns)
+                                perms to dns
                             }
-                            smsSupported=sSupp
-                            smsReady=sReady
                             permsReady=pReady
                             dnsReady=dReady
                         }
@@ -720,91 +629,45 @@ class Main:ComponentActivity(){
                         AgentCard(accent=true){
                             val kioskReady=kioskActive && !pref.getBoolean("lockTaskLost",false)
                             val needsCore=!kioskReady || !permsReady || !dnsReady
-                            val needsSmsRole=!needsCore && smsSupported && !smsReady
-                            val heading=when {
-                                needsCore -> "Set up phone protection"
-                                needsSmsRole -> "One step left: Set default SMS app"
-                                else -> "Phone protection ready"
-                            }
+                            val heading=if(needsCore) "Set up phone protection" else "Phone protection ready"
                             Text(heading,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
                             if(needsCore){
                                 Text("One tap turns on permissions, network filtering, and the locked Kids Phone home screen.",
                                     style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else if(needsSmsRole){
-                                Text("Android requires your confirmation to switch text messaging to Kids Phone so unapproved texts are filtered.",
-                                    style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Column(verticalArrangement=Arrangement.spacedBy(7.dp)) {
-                                ChecklistRow(
-                                    if(smsSupported) "Call, Contact, Calendar & SMS permissions" else "Call, Contact & Calendar permissions",
-                                    done=permsReady, active=!permsReady
-                                )
+                                ChecklistRow("Incoming call protection (Phone permission)", done=permsReady, active=!permsReady)
                                 ChecklistRow("Network filtering (Private DNS)", done=dnsReady, active=!dnsReady)
                                 ChecklistRow("Locked Kids Phone home screen", done=kioskReady, active=!kioskReady)
-                                if(smsSupported) ChecklistRow("Default SMS app for text filtering", done=smsReady, active=!smsReady)
                             }
-                            when {
-                                needsCore -> {
-                                    Button(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
-                                        if(busy)return@Button
-                                        invalidatePin()
-                                        busy=true
-                                        val epoch=visibilityEpoch
-                                        val sStart=prefs().getLong("start",0)
-                                        if(status.startsWith("Confirm "))status="Checking…"
-                                        io.execute {
-                                            val result=runCatching { enableFullProtection() }.getOrDefault("Check setup or input and retry")
-                                            val supported=runCatching { launcherSupportsSms() }.getOrDefault(false)
-                                            val holds=if(supported) runCatching { launcherHoldsSmsRole() }.getOrDefault(false) else true
-                                            val perms=runCatching { requiredPermissionsReady() }.getOrDefault(false)
-                                            val dns=runCatching {
-                                                policy().optString("dns").isEmpty() ||
-                                                    (pref.contains("networkChange") && NetworkPolicy(this@Main).setupIntact())
-                                            }.getOrDefault(false)
-                                            runOnUiThread {
-                                                confirmationStart=sStart
-                                                status=if(result.startsWith("Confirm ") && (epoch!=visibilityEpoch || !confirmationVisible()))
-                                                    "Previous code hidden." else result
-                                                smsSupported=supported
-                                                smsReady=holds
-                                                permsReady=perms
-                                                dnsReady=dns
-                                                busy=false
-                                                version++
-                                                if(supported && !holds && active()){
-                                                    runCatching {
-                                                        smsRoleLauncher.launch(
-                                                            Intent().setComponent(ComponentName("org.kidsphone.launcher","org.kidsphone.launcher.SmsRolePrompt"))
-                                                        )
-                                                    }
-                                                }
-                                            }
+                            if(needsCore) {
+                                Button(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
+                                    if(busy)return@Button
+                                    invalidatePin()
+                                    busy=true
+                                    val epoch=visibilityEpoch
+                                    val sStart=prefs().getLong("start",0)
+                                    if(status.startsWith("Confirm "))status="Checking…"
+                                    io.execute {
+                                        val result=runCatching { enableFullProtection() }.getOrDefault("Check setup or input and retry")
+                                        val perms=runCatching { requiredPermissionsReady() }.getOrDefault(false)
+                                        val dns=runCatching {
+                                            policy().optString("dns").isEmpty() ||
+                                                (pref.contains("networkChange") && NetworkPolicy(this@Main).setupIntact())
+                                        }.getOrDefault(false)
+                                        runOnUiThread {
+                                            confirmationStart=sStart
+                                            status=if(result.startsWith("Confirm ") && (epoch!=visibilityEpoch || !confirmationVisible()))
+                                                "Previous code hidden." else result
+                                            permsReady=perms
+                                            dnsReady=dns
+                                            busy=false
+                                            version++
                                         }
-                                    }){Text("Enable full phone protection",fontWeight=FontWeight.SemiBold)}
-                                }
-                                needsSmsRole -> {
-                                    Button(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
-                                        if(busy)return@Button
-                                        busy=true
-                                        io.execute {
-                                            runCatching { grantLauncherSmsPermissions() }
-                                            runOnUiThread {
-                                                busy=false
-                                                version++
-                                                if(active()){
-                                                    runCatching {
-                                                        smsRoleLauncher.launch(
-                                                            Intent().setComponent(ComponentName("org.kidsphone.launcher","org.kidsphone.launcher.SmsRolePrompt"))
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }){Text("Set Kids Phone as default SMS app",fontWeight=FontWeight.SemiBold)}
-                                }
-                                else -> {
-                                    NoticeBanner("All protections are active and synced. Tap Return to kids mode below to lock the phone for your child.")
-                                }
+                                    }
+                                }){Text("Enable full phone protection",fontWeight=FontWeight.SemiBold)}
+                            } else {
+                                NoticeBanner("All protections are active and synced. Tap Return to kids mode below to lock the phone for your child.")
                             }
                         }
                     }
@@ -910,27 +773,6 @@ class Main:ComponentActivity(){
                             Text("Requests & help",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
                             if(policy().installRule()!=null) InstallationRequests()
                             if(policy().appRule()!=null) AppRequests()
-                            policy().contactRule()?.let { rule ->
-                                val state=contactState()
-                                var number by remember(state?.id) { mutableStateOf("") }
-                                if(state?.granted==true) {
-                                    val seconds=(state.deadline-SystemClock.elapsedRealtime()).coerceAtLeast(0)/1000
-                                    Text("Texting "+state.number+" · $seconds seconds left")
-                                } else if(state!=null) {
-                                    Text("Requested texting with "+state.number)
-                                    Button(enabled=!busy,shape=ActionShape,onClick={task{askForContact(state.number)}}) {
-                                        Text("Check contact request")
-                                    }
-                                } else {
-                                    Text("Ask a parent to text a number for up to "+rule.optInt("minutes")+" minutes today.")
-                                    val country=pref.getString("contactCountry",null)
-                                    val normalized=ContactNumberField(number,country) { number=it }
-                                    Button(enabled=!busy && normalized!=null,shape=ActionShape,onClick={
-                                        val requested=normalized ?: return@Button
-                                        task{askForContact(requested)}
-                                    }){Text("Ask to text this number")}
-                                }
-                            }
                             scheduleTarget()?.let { pause ->
                                 val state=scheduleState()
                                 if(!canTimeGrants()) {
@@ -1005,7 +847,7 @@ class Main:ComponentActivity(){
                                 onClick={ advancedExpanded=!advancedExpanded }
                             ){ Text("Advanced parent tools") }
                             Text(
-                                "Preview launcher, workspace apps, accounts, diagnostics, and household repair",
+                                "Preview launcher, accounts, diagnostics, and household repair",
                                 style=MaterialTheme.typography.bodySmall,
                                 color=MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1019,12 +861,6 @@ class Main:ComponentActivity(){
                                     modifier=Modifier.fillMaxWidth().height(44.dp),
                                     onClick={ packageManager.getLaunchIntentForPackage("org.kidsphone.launcher")?.let{startActivity(it)} }
                                 ){ Text("Preview Kids Phone unlocked") }
-
-                                HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.5f))
-                                Text("Preinstalled phone apps",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
-                                Text("Temporarily open Contacts, Calendar, or Mail during Parent Mode",
-                                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                ParentWorkspace(this@Main,busy)
 
                                 HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.5f))
                                 Text("Google accounts & installed apps",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
@@ -1088,9 +924,7 @@ class Main:ComponentActivity(){
                                         }
                                     }) { Text("Open Alarms & reminders") }
                                     val usesSchool=policy().optJSONObject("school")?.optString("zone").orEmpty().isNotEmpty()
-                                    val zones=policy().optJSONObject("textPlan")?.optJSONArray("rules")
-                                    val usesTextZone=zones!=null && (0 until zones.length()).any { zones.getJSONObject(it).optString("zone").orEmpty().isNotEmpty() }
-                                    if(usesSchool || usesTextZone) {
+                                    if(usesSchool) {
                                         Text("Location rules · Checks the last available location when needed. No location history is saved by Kids Phone. Missing or uncertain location uses the normal schedule.")
                                         if(usesSchool && !pref.contains("boundary"))Text("No school boundary received. Check the zone in your family console and sync.")
                                         if(!schoolAccess(background=true)){

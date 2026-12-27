@@ -5,41 +5,31 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 
+/** Known app stores remain blocked as a second layer alongside kiosk and system protections. */
+internal fun isAppStore(pkg: String): Boolean = pkg in setOf(
+    "com.android.vending", "com.sec.android.app.samsungapps", "com.amazon.venezia",
+    "com.huawei.appmarket", "com.xiaomi.mipicks", "org.fdroid.fdroid"
+)
+
 /** Known safety exclusions also apply if a package has no exported handler or is disabled. */
-internal fun knownParentOnly(pkg:String):Boolean = when (pkg) {
+internal fun knownParentOnly(pkg:String):Boolean = isAppStore(pkg) || when (pkg) {
     "android", "com.android.settings", "com.android.systemui",
     "com.android.permissioncontroller", "com.google.android.permissioncontroller",
     "com.android.packageinstaller", "com.google.android.packageinstaller",
-    "com.android.vending", "com.sec.android.app.samsungapps", "com.amazon.venezia",
-    "com.huawei.appmarket", "com.xiaomi.mipicks", "org.fdroid.fdroid",
-    "com.android.browser", "com.android.chrome", "com.chrome.beta", "com.chrome.dev",
-    "com.chrome.canary", "org.mozilla.firefox", "org.mozilla.firefox_beta",
-    "com.sec.android.app.sbrowser", "com.microsoft.emmx", "com.brave.browser",
-    "com.android.contacts", "com.google.android.contacts", "com.samsung.android.app.contacts",
-    "com.android.calendar", "com.google.android.calendar", "com.samsung.android.calendar",
-    "com.google.android.gm", "com.google.android.gm.lite", "com.android.email",
-    "com.samsung.android.email.provider", "com.microsoft.office.outlook",
     "org.kidsphone.agent", "org.kidsphone.launcher",
     "io.homeassistant.companion.android" -> true
     else -> pkg.startsWith("io.homeassistant.companion.android.")
 }
 
 /**
- * Probe generic web handlers only. A verified link to a particular music service or other
- * app-specific website must not classify that app as a browser. No URL is opened.
+ * Probe app stores and system settings only so parents can allow, ask, or block user apps
+ * (including Messages, Contacts, Calendar, browsers, and email) while preserving kiosk integrity.
  */
-internal fun parentProbes(): List<Intent> = buildList {
-    for(scheme in listOf("https","http")) {
-        add(Intent(Intent.ACTION_VIEW,Uri.parse("$scheme://example.invalid/"))
-            .addCategory(Intent.CATEGORY_BROWSABLE))
-    }
-    add(Intent(Intent.ACTION_VIEW,Uri.parse("market://details?id=org.example.reader")))
-    add(Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:")))
-    for(category in listOf("APP_BROWSER","APP_EMAIL","APP_MARKET")) {
-        add(Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.$category"))
-    }
-    add(Intent(Settings.ACTION_SETTINGS))
-}
+internal fun parentProbes(): List<Intent> = listOf(
+    Intent(Intent.ACTION_VIEW,Uri.parse("market://details?id=org.example.reader")),
+    Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.APP_MARKET"),
+    Intent(Settings.ACTION_SETTINGS)
+)
 
 fun Context.parentOnly(pkg:String):Boolean {
     if(pkg.isBlank() || knownParentOnly(pkg))return true

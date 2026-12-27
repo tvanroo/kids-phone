@@ -22,16 +22,17 @@ class HandlerTest {
         assertNull(intent.extras)
     }
 
-    @Test fun siteLinksAreNotGenericBrowsers() {
+    @Test fun onlyAppStoresAndSettingsAreProbed() {
         val c=InstrumentationRegistry.getInstrumentation().targetContext
-        val filter=IntentFilter(Intent.ACTION_VIEW).apply {
+        val browser=IntentFilter(Intent.ACTION_VIEW).apply {
             addCategory(Intent.CATEGORY_BROWSABLE)
             addDataScheme("https")
         }
-        fun matches()=parentProbes().any { filter.match(c.contentResolver,it,false,"test")>=0 }
-        assertTrue(matches())
-        filter.addDataAuthority("music.example.org",null)
-        assertFalse(matches())
+        assertFalse(parentProbes().any { browser.match(c.contentResolver,it,false,"test")>=0 })
+        val market=IntentFilter(Intent.ACTION_VIEW).apply {
+            addDataScheme("market")
+        }
+        assertTrue(parentProbes().any { market.match(c.contentResolver,it,false,"test")>=0 })
         val settings=c.packageManager.queryIntentActivities(Intent(Settings.ACTION_SETTINGS),0)
         assertTrue(settings.isNotEmpty())
         for(result in settings)assertTrue(c.parentOnly(result.activityInfo.packageName))

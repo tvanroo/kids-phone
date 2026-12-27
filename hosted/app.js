@@ -529,7 +529,7 @@ const ruleCatalogCombo=createCombobox({
   }
 });
 
-for(const formId of ["child","contact","editContact","person"]){
+for(const formId of ["child","person"]){
   enhanceAddressInput(el(formId)?.elements?.address);
 }
 
@@ -869,9 +869,9 @@ let editingParent=null;
 let showSetupWhenReady=false;
 
 const PROFILE_META={
-  "Young Kids":{age:"Ages 6–9",desc:"Bedtime 7:30 PM · Opens 3:00 PM wkdy / 8:00 AM wknd · Approved contacts · Malware & adult DNS filter · Extra-time requests"},
-  "Older Kids":{age:"Ages 10–12",desc:"Bedtime 8:30 PM · Opens 3:00 PM wkdy / 8:00 AM wknd · Approved contacts · Malware & adult DNS filter · Time, app & contact requests"},
-  "Teens":{age:"Ages 13–17",desc:"Bedtime 10:00 PM · Opens 3:00 PM wkdy / 8:00 AM wknd · Approved contacts · Malware & adult DNS filter · Time, app, contact & install requests"}
+  "Young Kids":{age:"Ages 6–9",desc:"Bedtime 7:30 PM · Opens 3:00 PM wkdy / 8:00 AM wknd · Approved apps only · App Stores blocked · Malware & adult DNS filter · Extra-time requests"},
+  "Older Kids":{age:"Ages 10–12",desc:"Bedtime 8:30 PM · Opens 3:00 PM wkdy / 8:00 AM wknd · Approved apps & daily schedule · App Stores blocked · Malware & adult DNS filter · Time & app requests"},
+  "Teens":{age:"Ages 13–17",desc:"Bedtime 10:00 PM · Opens 3:00 PM wkdy / 8:00 AM wknd · Flexible app rules & routines · App Stores blocked · Malware & adult DNS filter · Time, app & install requests"}
 };
 function syncProfileCards(){
   const current=el("profiles").value;
@@ -979,7 +979,7 @@ function contactFields(form){
   if("address" in data && typeof data.address==="string") data.address=normalizeAddress(data.address);
   return data;
 }
-for(const form of ["child","person","contact","editContact","setupParent","setupInvite","invite"].map(el)){
+for(const form of ["child","person","setupParent","setupInvite","invite"].map(el)){
   const input=form.elements.number;
   const hint=document.createElement("span");
   hint.id=form.id+"NumberHint";
@@ -1018,7 +1018,7 @@ el("localeForm").onsubmit=async e=>{
 function renderCountry(s){
   const next=s.contactCountry || countrySuggestion(s.contacts);
   if(homeCountry && homeCountry!==next){
-    for(const id of ["child","contact","person","editContact","setupParent","setupInvite","invite"]){
+    for(const id of ["child","person","setupParent","setupInvite","invite"]){
       const input=el(id).elements.number;
       if(input.value && !input.value.trim().startsWith("+"))input.value=numberPreview(input).number;
     }
@@ -1033,7 +1033,7 @@ function renderCountry(s){
   timeSeg.setValue(s.timeFormat || "12h");
   const tzDisplay=formatTimezoneLabel(tz) || "Phone local";
   el("localeSummary").textContent="Time zone & clock · "+tzDisplay+" · "+(s.timeFormat==="24h"?"24-hour":"12-hour");
-  for(const id of ["child","contact","setupParent","setupInvite","invite"])numberPreview(el(id).elements.number);
+  for(const id of ["child","setupParent","setupInvite","invite"])numberPreview(el(id).elements.number);
 }
 function renderAddressSuggestions(s){
   const addresses=new Set();
@@ -1079,7 +1079,7 @@ async function refreshIfChanged(){
       return;
     }
     const awaitingScan=!!activePair && Date.now()<activePair.expiresAt*1000;
-    if(dirty || el("unlock").open || el("network").open || el("builder").open || el("editor").open || el("contactEditor").open || el("confirm").open || !el("notice").hidden || !el("rules").hidden ||
+    if(dirty || el("unlock").open || el("network").open || el("builder").open || el("editor").open || el("confirm").open || !el("notice").hidden || !el("rules").hidden ||
        el("linkCode").textContent || awaitingScan){
       el("activity").textContent="Family activity changed. Refresh status after saving your work.";
       return;
@@ -1288,15 +1288,10 @@ function render(s) {
   el("restore").hidden = !owner || !s.available || !s.canRestore;
   el("restoreHelp").hidden = !owner || !s.available || s.canRestore;
   el("child").hidden = !s.available || s.role==="viewer";
-  el("contact").hidden = !s.available || s.role==="viewer" || !kids.length;
-  el("empty").hidden = !!kids.length || !s.available;
-  const previousScope=el("scope").value;
   const previousProfile=el("profiles").value;
   el("profiles").replaceChildren(...s.profiles.map(name => new Option(name,name)));
   if(s.profiles.includes(previousProfile))el("profiles").value=previousProfile;
   renderProfileCards(s.profiles);
-  el("scope").replaceChildren(new Option("Whole family",""), ...kids.map(k=>new Option(k+" only",k)));
-  if(kids.includes(previousScope))el("scope").value=previousScope;
   function cards(id, rows) {
     el(id).replaceChildren(...rows.map(text => {
       const card = document.createElement("article");
@@ -1304,42 +1299,8 @@ function render(s) {
       return card;
     }));
   }
-  renderContactSync(s);
   familyControls(s,kids);
   renderStudio(s);
-  const linked=new Set();
-  el("familyBook").replaceChildren();
-  for(const [key,c] of Object.entries(s.familyCards)){
-    if(c.id)linked.add(c.id);
-    const child=key.startsWith("child:");
-    const row=append(el("familyBook"),"article","");
-    append(row,"small",child?"CHILD":key.startsWith("saved:")?"RESTORED CONTACT":"PARENT");
-    append(row,"h2",c.name);
-    append(row,"p",[displayNumber(c.number),c.email,c.address].filter(Boolean).join(" · ") || "No contact details yet").className="muted";
-    const btns=append(row,"div","");
-    btns.className="btnRow";
-    if(s.available && (owner || s.role==="parent" && (child || key==="parent:"+s.user)))
-      control(btns,"Edit contact",()=>editPerson(key),"quiet smallBtn");
-    if(owner && s.available && key.startsWith("saved:"))
-      control(btns,"Remove contact",()=>confirmAction("Remove "+c.name+"?",
-        "This also removes family texting approval for this number.","Remove",()=>send("removeSaved",{saved:key.slice(6)})),"danger smallBtn");
-  }
-  el("book").replaceChildren();
-  for(const c of s.contacts){
-    if(linked.has(c.id))continue;
-    const row=append(el("book"),"article","");
-    const scope=c.child?c.child+" only":"Whole family";
-    append(row,"small",scope);
-    append(row,"h2",c.name);
-    append(row,"p",[displayNumber(c.number),c.address].filter(Boolean).join(" · ")).className="muted";
-    if(!s.available || s.role==="viewer")continue;
-    const btns=append(row,"div","");
-    btns.className="btnRow";
-    control(btns,"Edit contact",()=>editContact(c,s.revision),"quiet smallBtn");
-    control(btns,"Remove contact",()=>confirmAction("Remove "+c.name+"?",
-      scope+" · "+displayNumber(c.number)+". This removes the contact and texting approval from this list after phones sync.",
-      "Remove",()=>send("removeContact",{id:c.id,revision:s.revision})),"danger smallBtn");
-  }
   cards("history",(s.events||[]).slice().reverse().map(([event,cents,when])=>
     date(when)+" · "+event+(cents ? " · "+money(cents) : "")));
 }
@@ -1442,13 +1403,6 @@ el("child").onsubmit=async e=>{
   e.preventDefault();
   const fields=contactFields(e.target);
   if(fields && await send("child",fields))el("child").reset();
-};
-el("contact").onsubmit=async e=>{
-  e.preventDefault();
-  const child=el("scope").value;
-  const fields=contactFields(e.target);
-  if(fields && await send("contact",{...fields,
-    family:!child,child:child || Object.keys(state.children)[0]})) el("contact").reset();
 };
 el("subscribe").onclick=()=>confirmAction("Start annual billing?",
   "The trial ends now. Simulate $19.99 today and every year until you turn off renewal. Cancel anytime for a refund of unused time.",
@@ -1570,24 +1524,46 @@ function editRules(child,rules){
   const form=el("rules");
   form.hidden=false;
   el("ruleTitle").textContent=child+" · Daily routine";
+  el("ruleError").textContent="";
   const apps={...rules.apps};
-  for(const name of ["texting","weekdayStart","weekendStart","end"]) form.elements[name].value=rules[name];
-  const catalogEntries=Object.entries(state.catalog || {})
+  for(const name of ["weekdayStart","weekendStart","end"]) form.elements[name].value=rules[name];
+  const catalogEntries=Object.entries(fullCatalog(state))
     .sort((a,b)=>a[1].localeCompare(b[1]))
     .map(([pkg,title])=>({value:pkg,label:title,meta:pkg,keywords:(title+" "+pkg).toLowerCase()}));
   ruleCatalogCombo.setOptions(catalogEntries);
   ruleCatalogCombo.setValue("");
+  const picks=el("ruleQuickPicks");
+  if(picks){
+    picks.replaceChildren();
+    for(const [pkg,title] of Object.entries(COMMON_APPS_CATALOG)){
+      const chip=control(picks,title,()=>{
+        el("package").value=pkg;
+        el("ruleError").textContent="";
+        dirty=true;
+        el("mode").focus();
+      },"quickPickChip");
+      chip.title=pkg;
+    }
+  }
   el("package").value="";
   el("appList").replaceChildren();
+  const catalog=fullCatalog(state);
   for(const [pkg,mode] of Object.entries(apps)){
-    const row=append(el("appList"),"div",pkg+" · "+mode+" ");
+    const row=append(el("appList"),"div",(catalog[pkg]?catalog[pkg]+" ("+pkg+")":pkg)+" · "+mode+" ");
     control(row,"Remove",()=>{delete apps[pkg];row.remove();},"quiet smallBtn");
   }
   form.onsubmit=e=>{
     e.preventDefault();
-    const changes=Object.fromEntries(new FormData(form));
     const pkg=el("package").value.trim();
-    changes.apps=pkg?{...apps,[pkg]:el("mode").value}:apps;
+    const mode=el("mode").value;
+    if(pkg && (mode==="allow" || mode==="ask") && BLOCKED_APP_STORES.has(pkg)){
+      el("ruleError").textContent=APP_STORE_MESSAGE;
+      el("package").focus();
+      return;
+    }
+    el("ruleError").textContent="";
+    const changes=Object.fromEntries(new FormData(form));
+    changes.apps=pkg?{...apps,[pkg]:mode}:apps;
     send("rules",{child,changes});
   };
   form.scrollIntoView({block:"start"});
@@ -1651,9 +1627,6 @@ function phoneReport(card,s,device,d){
     const callsOk=d.settingsReceipt==="current" && d.dialerReady===true && d.phoneStateAccess!==false;
     const callsBad=d.settingsReceipt==="current" && (d.dialerReady===false || d.phoneStateAccess===false);
     addHealthBadge(healthGrid,"Calls",callsOk?"ok":callsBad?"warn":"muted");
-    const smsOk=d.smsAccess?.sms===true && d.smsAccess?.smsRead===true && d.smsAccess?.smsReceive===true;
-    const smsBad=d.smsAccess?.sms===false;
-    addHealthBadge(healthGrid,"SMS filtering",smsOk?"ok":smsBad?"warn":"muted");
     addHealthBadge(healthGrid,"Network protection",d.network==="matched"?"ok":(d.network==="setup"||d.network==="review")?"warn":"muted");
 
     if(d.settingsReceipt==="current"){
@@ -1662,10 +1635,6 @@ function phoneReport(card,s,device,d){
         steps.push("On the phone, tap Parent access to unlock Parent mode, tap Enable full phone protection if shown, then tap Return to kids mode.");
       else if(d.phoneStateAccess===false || d.network==="setup")
         steps.push("In Kids Phone Agent on the phone, tap Enable full phone protection.");
-      if(d.smsAccess?.sms===false)
-        steps.push("In Kids Phone Agent on the phone, tap Set Kids Phone as default SMS app and confirm Android’s prompt.");
-      else if(d.smsAccess?.sms===true && d.agentTexting==="approved" && d.smsAccess?.smsLine===false)
-        steps.push("Choose a default SIM for texts in Android Settings while in Parent mode, then tap Sync now.");
       if(inParentMode)
         steps.push("When finished on the phone, tap Return to kids mode to lock the home screen for your child.");
       if(steps.length){
@@ -1674,7 +1643,7 @@ function phoneReport(card,s,device,d){
         append(box,"strong","Next steps on the phone");
         const list=append(box,"ol","");
         for(const step of steps)append(list,"li",step);
-      }else if(kioskGood && callsOk && (smsOk || s.rules[d.child]?.texting==="off") && d.network==="matched"){
+      }else if(kioskGood && callsOk && d.network==="matched"){
         append(card,"div","✓ Phone is locked and fully protected.").className="nextStepsReady";
       }
     }
@@ -1706,47 +1675,12 @@ function phoneReport(card,s,device,d){
     const notice=append(diag,"p",networkReport[d.network]);
     notice.className=(d.network==="review" || d.network==="setup")?"warning":"mutedSmall";
   }
-  if(d.smsAccess){
-    const access=d.smsAccess;
-    const modes={approved:"Send and receive",receive:"Receive only",off:"Off"};
-    const mode=Object.hasOwn(modes,d.agentTexting)?d.agentTexting:null;
-    if(mode)append(diag,"p","Agent reported · "+modes[mode]).className="mutedSmall";
-    else if(d.settingsReceipt==="current" && d.status!=="Parent mode")
-      append(diag,"p","Texting mode unconfirmed. Update both apps and sync.").className="mutedSmall";
-    if(diag.children.length>1){
-      if(diag.querySelector(".warning"))diag.open=true;
-      card.append(diag);
-    }
-    const detail=append(card,"details","");
-    detail.dataset.report="sms";
-    const smsState=access.sms===false?"Kids Phone isn’t the default":
-      access.sms!==true?"Awaiting phone report":
-      access.smsRead!==true || access.smsReceive!==true?"Inbox access incomplete":
-      mode==="receive" || mode==="off"?"Inbox permissions reported":
-      access.smsSend===true && access.smsLine===false?"Read only · Choose a default SIM for texts":
-      access.smsSend===true && access.smsLine!==true?"Default SMS line unconfirmed":
-      access.smsSend===true?"Default app, permissions and line reported":
-      access.smsSend===false?"Sending permission missing":"Sending permission unconfirmed";
-    append(detail,"summary","SMS · "+smsState);
-    const labels={sms:"Kids Phone is the default SMS app",smsRead:"Read",smsReceive:"Receive",smsSend:"Send",smsLine:"Default SIM for texts selected"};
-    for(const [key,label] of Object.entries(labels)){
-      append(detail,"p",label+" — "+(access[key]===true?"Yes":access[key]===false?"No":"Unknown"));
-    }
-    if(access.sms===true && mode!=="off" && mode!=="receive" && access.smsSend===true){
-      if(access.smsLine===false)append(detail,"p","Choose the default SIM for texts in Android settings in parent mode. Reopen Messages and sync.");
-      else if(access.smsLine!==true)append(detail,"p","Update both Kids Phone apps and sync to check the default SMS line.");
-    }
-    if(mode==="off" || mode==="receive")
-      append(detail,"p","This mode does not require sending permission. Read and receive access are still needed to retain private messages for parent review.");
-    if(mode)append(detail,"p","The Agent selected this mode at the last sync. A schedule can change it. Check the phone before handoff.");
-    append(detail,"p",access.sms===false?
-      "Kids Phone cannot filter alerts from another messaging app.":
-      "These are Android permissions. Contacts and Messages policies control who can text and how. Carrier delivery is unverified.");
-  }else if(diag.children.length>1){
+  if(diag.children.length>1){
     if(diag.querySelector(".warning"))diag.open=true;
     card.append(diag);
   }
   if(d.studioStatus){
+    const catalog=fullCatalog(s);
     const report=append(card,"details","");
     report.dataset.report="apps";
     append(report,"summary","Last phone report · "+d.studioStatus.period);
@@ -1768,7 +1702,7 @@ function phoneReport(card,s,device,d){
         locationLimited:"Installed · Location only while open. Review background location in parent mode.",
         locationGranted:"Installed · Location permission granted"}[status];
       const code=d.studioStatus.checks?.[pkg];
-      const line=append(report,"p",[(s.catalog[pkg]||pkg),text,checks[code]].filter(Boolean).join(" · "));
+      const line=append(report,"p",[(catalog[pkg]||pkg),text,checks[code]].filter(Boolean).join(" · "));
       if(["controlOnly","controlMissing","removalOpen","notSuspended","unknown"].includes(code)){
         line.className="warning";
         report.open=true;
@@ -1796,8 +1730,6 @@ function refreshReports(snapshot){
     }
     region.replaceChildren(box);
   }
-  if(snapshot)renderContactSync(snapshot);
-  else if(phoneReports.size)el("contactSync").textContent="Phone reports unavailable. Check the connection.";
 }
 
 function familyControls(s,kids){
@@ -1981,7 +1913,7 @@ function familyControls(s,kids){
     if(edit){
       const advanced=append(policyPanel,"details","");
       append(advanced,"summary","Advanced");
-      append(advanced,"p","Original app and texting rules apply where no policy replaces them.");
+      append(advanced,"p","Original app rules apply where no policy replaces them.");
       control(advanced,"Edit rules",()=>editRules(child,s.rules[child]),"quiet smallBtn");
       parentTimers(advanced,child,s);
     }
@@ -2020,62 +1952,6 @@ function editPerson(key){
     }else el("editError").textContent=el("error").textContent;
   };
   el("cancelEdit").onclick=()=>dialog.close();
-  dialog.showModal();
-}
-
-function renderContactSync(s){
-  const region=el("contactSync");
-  const box=document.createDocumentFragment();
-  contactSyncDetails(box,s);
-  if(region.textContent!==box.textContent)region.replaceChildren(box);
-}
-function contactSyncDetails(box,s){
-  const phones=Object.entries(s.phones).filter(([,d])=>d.confirmed);
-  if(!phones.length)return;
-  const pending=phones.filter(([,d])=>d.settingsReceipt!=="current");
-  if(!pending.length){
-    append(box,"p",phones.length===1?"Phone reported the latest settings.":"All "+phones.length+" phones reported the latest settings.").className="mutedSmall";
-    return;
-  }
-  const card=append(box,"article","");
-  append(card,"strong","Waiting for "+pending.length+(pending.length===1?" phone":" phones"));
-  const labels={pending:"Still reporting earlier settings",missing:"No settings report yet",
-    stale:"No recent settings report",hold:"Recovery required"};
-  for(const [id,d] of pending)
-    append(card,"p",d.child+" · "+id.slice(-6)+" · "+(labels[d.settingsReceipt]||"Receipt unconfirmed"));
-  append(card,"p","A phone may still use earlier texting rules. Open Kids Phone with an internet connection to check for updates.").className="muted";
-}
-
-function editContact(contact,revision){
-  const dialog=el("contactEditor"), form=el("editContact"), error=el("contactError");
-  error.textContent="";
-  const scope=form.elements.scope;
-  const children=contact.child?[contact.child]:Object.keys(state.children);
-  scope.replaceChildren(new Option("Whole family",""),...children.map(name=>new Option(name+" only",name)));
-  scope.value=contact.child || "";
-  form.elements.name.value=contact.name;
-  form.elements.number.value=displayNumber(contact.number);
-  form.elements.address.value=contact.address;
-  numberPreview(form.elements.number);
-  form.onsubmit=async e=>{
-    e.preventDefault();
-    const fields=contactFields(form);
-    if(!fields)return;
-    fields.scope=fields.scope || null;
-    const save=async()=>{
-      if(await send("editContact",{...fields,id:contact.id,revision}))dialog.close();
-      else error.textContent="Check for a duplicate number. If someone else made changes, refresh and try again.";
-    };
-    const changes=[];
-    if(fields.number!==contact.number)
-      changes.push("Replace "+displayNumber(contact.number)+" with "+displayNumber(fields.number)+". The new number is approved without any groups.");
-    if(fields.scope!==contact.child)
-      changes.push(fields.scope?"Only "+fields.scope+" will keep this contact. Other children lose access after sync.":
-        "All children will see the name, number and address. Policies allowing family contacts may now allow texting.");
-    if(changes.length)confirmAction("Update access for "+fields.name+"?",changes.join(" "),"Update access",save);
-    else await save();
-  };
-  el("cancelContact").onclick=()=>dialog.close();
   dialog.showModal();
 }
 

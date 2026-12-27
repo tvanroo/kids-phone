@@ -17,6 +17,14 @@ STUDIO_RIGHTS = frozenset(("manage","profiles","contacts","devices"))
 REQUESTS = ("time", "app", "contact", "install", "schedule")
 PACKAGE = re.compile(r"[A-Za-z]\w*(?:\.[A-Za-z]\w*)+")
 NUMBER = re.compile(r"\+[1-9][0-9]{7,14}")
+APP_STORES = frozenset((
+    "com.android.vending",
+    "com.sec.android.app.samsungapps",
+    "com.amazon.venezia",
+    "com.huawei.appmarket",
+    "com.xiaomi.mipicks",
+    "org.fdroid.fdroid",
+))
 
 def preset(i):
     minutes = {"time": [15,30,30][i], "app": [15,15,30][i]}
@@ -118,6 +126,8 @@ def validate(p):
     for pkg,mode in p["apps"].items():
         require(valid_app_package(pkg))
         require(mode in ("allow","hide","block","ask","install"))
+        if pkg in APP_STORES and mode in ("allow", "ask"):
+            raise ValueError("App stores stay blocked in Kids Mode")
     for rule in p["requests"].values():
         require(all(1<=rule[k]<=1440 for k in ("cooldown","expires","minutes")))
     require(len(p["zones"])<=100)
@@ -321,8 +331,8 @@ def schedule_scope(policy, scope):
 def eligible_package(policy, package):
     return (valid_app_package(package)
             and not package.startswith("io.homeassistant.companion.android")
-            and package not in {"com.android.vending", "com.android.settings", "com.google.android.gm",
-                                "com.google.android.gm.lite", policy["vpn"]})
+            and package not in (*APP_STORES, "com.android.settings", "com.google.android.gm",
+                                "com.google.android.gm.lite", policy["vpn"]))
 
 
 def install_target(policy, package):

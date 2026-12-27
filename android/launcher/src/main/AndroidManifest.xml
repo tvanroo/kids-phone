@@ -3,35 +3,19 @@
     <uses-permission android:name="org.kidsphone.POLICY"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
-    <uses-permission android:name="android.permission.RECEIVE_SMS"/>
-    <uses-permission android:name="android.permission.READ_SMS"/>
-    <uses-permission android:name="android.permission.SEND_SMS"/>
-    <uses-permission android:name="android.permission.READ_CONTACTS"/>
-    <uses-permission android:name="android.permission.READ_CALENDAR"/>
-    <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
     <queries>
         <intent><action android:name="android.intent.action.DIAL"/></intent>
         <intent><action android:name="android.intent.action.DIAL"/><data android:scheme="tel"/></intent>
-        <intent><action android:name="android.provider.Telephony.SMS_DELIVER"/></intent>
         <package android:name="org.kidsphone.agent"/>
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
-        <intent><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https"/></intent>
-        <intent><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="http"/></intent>
         <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="market"/></intent>
-        <intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="mailto"/></intent>
-        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.APP_BROWSER"/></intent>
-        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.APP_EMAIL"/></intent>
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.APP_MARKET"/></intent>
         <intent><action android:name="android.settings.SETTINGS"/></intent>
     </queries>
     <application android:allowBackup="false" android:label="Kids Phone" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        <provider android:name=".SmsStatusProvider" android:authorities="org.kidsphone.smsstatus"
-            android:process=":roles" android:permission="org.kidsphone.POLICY" android:exported="true"/>
-        <meta-data android:name="org.kidsphone.textPlans" android:value="true"/>
-        <meta-data android:name="org.kidsphone.textingModes" android:value="true"/>
         <meta-data android:name="org.kidsphone.appRequests" android:value="true"/>
         <meta-data android:name="org.kidsphone.scheduleExceptions" android:value="true"/>
         <meta-data android:name="org.kidsphone.scheduleBreaks" android:value="true"/>
@@ -39,16 +23,9 @@
         <activity android:name=".KioskBase" android:directBootAware="true" android:process=":kiosk" android:taskAffinity="org.kidsphone.launcher.kiosk"
             android:permission="org.kidsphone.POLICY" android:exported="true" android:excludeFromRecents="true"
             android:lockTaskMode="if_whitelisted" android:launchMode="singleTask"/>
-        <activity android:name=".SmsRolePrompt" android:permission="org.kidsphone.POLICY"
-            android:exported="true" android:excludeFromRecents="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
         <activity android:name=".Home" android:directBootAware="true" android:exported="true" android:excludeFromRecents="true" android:launchMode="singleTask">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SENDTO"/><category android:name="android.intent.category.DEFAULT"/>
-                <data android:scheme="sms"/><data android:scheme="smsto"/><data android:scheme="mms"/><data android:scheme="mmsto"/>
-            </intent-filter>
         </activity>
         <receiver android:name=".ChildAlarm" android:exported="false">
             <intent-filter>
@@ -56,17 +33,5 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
             </intent-filter>
         </receiver>
-        <receiver android:name=".SmsResult" android:exported="false"/>
-        <receiver android:name=".Inbox" android:permission="android.permission.BROADCAST_SMS" android:exported="true">
-            <intent-filter><action android:name="android.provider.Telephony.SMS_DELIVER"/></intent-filter>
-        </receiver>
-        <receiver android:name=".Media" android:permission="android.permission.BROADCAST_WAP_PUSH" android:exported="true">
-            <intent-filter><action android:name="android.provider.Telephony.WAP_PUSH_DELIVER"/><data android:mimeType="application/vnd.wap.mms-message"/></intent-filter>
-        </receiver>
-        <service android:name=".Reply" android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE" android:exported="true">
-            <intent-filter><action android:name="android.intent.action.RESPOND_VIA_MESSAGE"/><category android:name="android.intent.category.DEFAULT"/>
-                <data android:scheme="sms"/><data android:scheme="smsto"/><data android:scheme="mms"/><data android:scheme="mmsto"/>
-            </intent-filter>
-        </service>
     </application>
 </manifest>

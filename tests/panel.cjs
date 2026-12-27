@@ -664,32 +664,6 @@ function contactData(){
   return data;
 }
 
-test("only designated parents can see and decide temporary texting for the requesting phone",async()=>{
-  const data=contactData();
-  for(const missing of data.rights){
-    const limited=await render({...data,rights:data.rights.filter(right=>right!==missing)});
-    assert.ok(!limited.root.textContent.includes(data.requests.one.number));
-    assert.doesNotMatch(limited.root.textContent,/Approve temporary texting|Decline contact request/);
-  }
-  const {root,input,click,calls}=await render(data);
-  assert.match(root.textContent,/Demo requests temporary texting · 12345678/);
-  assert.ok(root.textContent.includes(data.requests.one.number));
-  assert.match(root.textContent,/Earlier messages stay hidden/);
-  assert.equal(input("Contact minutes").value,"15");
-  assert.equal(calls.length,0);
-  for(const invalid of ["","0","1.5","16"]){
-    input("Contact minutes").value=invalid;
-    await click("Approve temporary texting");
-    assert.equal(calls.length,0);
-  }
-  input("Contact minutes").value=7;
-  await click("Approve temporary texting");
-  assert.deepEqual(calls,[["decision",{id:"one",minutes:7,approve:true}]]);
-  const decline=await render(data);
-  await decline.click("Decline contact request");
-  assert.deepEqual(decline.calls,[["decision",{id:"one",approve:false}]]);
-});
-
 test("stale or malformed contact requests cannot be approved or expose numbers",async()=>{
   const data=contactData();
   for(const invalid of [{number:"*123#"}, {number:"+"}, {revision:7}, {minutes:61}, {minutes:0}, {state:"approved"}]){
@@ -700,30 +674,6 @@ test("stale or malformed contact requests cannot be approved or expose numbers",
   }
   data.devices.phone12345678.confirmed=false;
   assert.ok(!(await render(data)).root.textContent.includes(data.requests.one.number));
-});
-
-test("contact settings support bounded profile defaults, inheritance and support warnings",async()=>{
-  const data=contactData();
-  const phone=data.devices.phone12345678;
-  phone.contactRequestsConfigured=true;
-  const {root,input,click,calls}=await render(data);
-  assert.match(root.textContent,/Contact requests are enabled/);
-  phone.status={contactRequests:true};
-  assert.doesNotMatch((await render(data)).root.textContent,/Contact requests are enabled/);
-  root.ownerDocument.defaultView.confirm=()=>true;
-  input("Allow contact requests").value="no";
-  input("Maximum contact minutes").value=61;
-  await click("Review changes");
-  assert.equal(calls.length,0);
-  input("Maximum contact minutes").value=20;
-  await click("Review changes");
-  assert.deepEqual(calls[0][1].settings.requests.contact,{enabled:false,minutes:20,expires:30,cooldown:30});
-  data.children.Demo.overrides.requests.contact={enabled:false,minutes:10};
-  const child=await render(data);
-  assert.equal(child.input("Contact requests").value,"no");
-  child.input("Contact requests").value="";
-  await child.click("Save child");
-  assert.deepEqual(child.calls[0][1].overrides.requests,{contact:{minutes:10},schedule:{enabled:true}});
 });
 
 function appRequestData(){
@@ -1861,140 +1811,6 @@ test("shared profile review identifies retained app rules and limits before a pa
   assert.equal(calls[0][0],"preview");
 });
 
-test("texting defaults and child override preview follow the selected profile and preserve other requests",async()=>{
-  const data=contactData();
-  data.profiles.Quiet={...data.profiles.Family,texting:"receive"};
-  const {input,root,click,calls}=await render(data);
-  assert.equal(input("Profile texting").value,"approved");
-  const profile=input("Profile"),child=input("Child texting"),requests=input("Contact requests");
-  assert.equal(child.value,"");
-  assert.match(root.textContent,/From profile · Send and receive/);
-  profile.value="Quiet";
-  profile.onchange();
-  assert.match(root.textContent,/From profile · Receive only/);
-  assert.equal(requests.disabled,true);
-  child.value="approved";
-  child.onchange();
-  assert.equal(requests.disabled,false);
-  requests.value="yes";
-  child.value="off";
-  child.onchange();
-  assert.match(root.textContent,/Child override · Off/);
-  assert.match(root.textContent,/earlier messages stay hidden/);
-  assert.equal(requests.disabled,true);
-  await click("Save child");
-  assert.equal(calls[0][1].profile,"Quiet");
-  assert.deepEqual(calls[0][1].overrides,{texting:"off",requests:{schedule:{enabled:true},contact:{enabled:true}}});
-  data.children.Demo.overrides.texting="off";
-  const reset=await render(data);
-  reset.input("Child texting").value="";
-  await reset.click("Save child");
-  assert.deepEqual(reset.calls[0][1].overrides,{requests:{schedule:{enabled:true}}});
-});
-
-test("profile texting review calls out preserved overrides and hidden history",async()=>{
-  const data=contactData();
-  data.children.Demo.overrides.texting="receive";
-  const {input,root,click,calls}=await render(data);
-  let message;
-  root.ownerDocument.defaultView.confirm=text=>{message=text;return true;};
-  input("Profile texting").value="off";
-  await click("Review changes");
-  assert.match(message,/Texting · Off/);
-  assert.match(message,/Earlier texts stay hidden/);
-  assert.match(message,/Kept texting overrides · Demo/);
-  assert.deepEqual(calls.map(([op,args])=>[op,args.settings.texting]),[["preview","off"],["profile","off"]]);
-});
-
-test("texting controls require contacts and profiles while other edits preserve the saved mode",async()=>{
-  const data=contactData();
-  data.children.Demo.overrides.texting="off";
-  data.devices.phone12345678.textingMode="off";
-  data.rights=data.rights.filter(r=>r!=="contacts");
-  const {input,root,click,calls}=await render(data);
-  assert.equal(input("Child texting").disabled,true);
-  assert.equal(input("Profile texting").disabled,true);
-  assert.doesNotMatch(root.textContent,/Reset all overrides|Requested texting/);
-  input("Child texting").value="approved";
-  await click("Save child");
-  assert.equal(calls[0][1].overrides.texting,"off");
-  const contact=await render({...data,rights:["manage","contacts"]});
-  assert.doesNotMatch(contact.root.textContent,/Child texting|Profile texting/);
-  assert.match(contact.root.textContent,/Requested texting · Off/);
-});
-
-test("texting reports separate requested mode, capability, freshness and SMS role",async()=>{
-  const data=contactData();
-  const phone=data.devices.phone12345678;
-  for(const mode of ["off","receive"]){
-    phone.textingMode=mode;
-    const {root}=await render(data);
-    assert.doesNotMatch(root.textContent,/Approve temporary texting/);
-    assert.ok(!root.textContent.includes(data.requests.one.number));
-    assert.match(root.textContent,/Texting mode support unconfirmed/);
-  }
-  assert.match((await render(data)).root.textContent,/Receive only falls back to no approved numbers/);
-  phone.status={revision:data.revision,textingModes:true,sms:false};
-  phone.freshness="stale";
-  assert.doesNotMatch((await render(data)).root.textContent,/Phone reports texting mode support/);
-  phone.freshness="recent";
-  phone.status.revision--;
-  assert.match((await render(data)).root.textContent,/Waiting for a recent report for this policy/);
-  phone.status.revision++;
-  const {root}=await render(data);
-  assert.match(root.textContent,/Requested texting · Receive only/);
-  assert.match(root.textContent,/Phone reports texting mode support/);
-  assert.match(root.textContent,/Default SMS role unconfirmed/);
-});
-
-test("default app and SMS handoff warnings distinguish loss, unknown, stale and recovery",async()=>{
-  const data=contactData(),phone=data.devices.phone12345678;
-  phone.freshness="recent";
-  phone.textingMode="approved";
-  const status=phone.status={revision:data.revision,textingModes:true};
-  const message=async()=>(await render(data)).root.textContent;
-  const legacy=await message();
-  assert.match(legacy,/Default launcher unconfirmed/);
-  assert.match(legacy,/Default SMS role unconfirmed/);
-  assert.match(legacy,/Unknown SMS permissions · read, receive, send/);
-  Object.assign(status,{home:false,sms:false,smsRead:false,smsReceive:1,smsSend:false});
-  const lost=await message();
-  assert.match(lost,/Kids Phone is not the default launcher/);
-  assert.match(lost,/Select Kids Phone as the default SMS app/);
-  assert.match(lost,/Missing SMS permissions · read, send/);
-  assert.match(lost,/Unknown SMS permissions · receive/);
-  for(const freshness of ["stale","pending","recent"]){
-    phone.freshness=freshness;
-    status.revision=freshness==="recent"?data.revision-1:data.revision;
-    const waiting=await message();
-    assert.match(waiting,/Sync the current policy before checking default apps/);
-    assert.doesNotMatch(waiting,/Missing SMS permissions|Unknown SMS permissions|Select Kids Phone as the default SMS app|is not the default launcher/);
-  }
-  Object.assign(status,{revision:data.revision,home:true,sms:true,smsRead:true,smsReceive:true,smsSend:true});
-  const recovered=await message();
-  assert.match(recovered,/Phone reports SMS permissions for read, receive, send/);
-  assert.doesNotMatch(recovered,/Unknown SMS permissions|Missing SMS permissions|Default SMS role unconfirmed|Default launcher unconfirmed/);
-  data.rights=data.rights.filter(right=>right!=="contacts");
-  assert.doesNotMatch(await message(),/Phone reports SMS permissions/);
-});
-
-test("silent retention needs incoming SMS access even with texting disabled",async()=>{
-  const data=contactData(),phone=data.devices.phone12345678;
-  phone.freshness="recent";
-  const status=phone.status={revision:data.revision,home:true,sms:true,textingModes:true,smsRead:true,smsSend:false};
-  for(const mode of ["off","receive"]){
-    phone.textingMode=mode;
-    status.smsReceive=false;
-    const lost=(await render(data)).root.textContent;
-    assert.match(lost,/Missing SMS permissions · receive\./);
-    assert.match(lost,/even when texting is off/);
-    status.smsReceive=true;
-    const recovered=(await render(data)).root.textContent;
-    assert.match(recovered,/Phone reports SMS permissions for read, receive\./);
-    assert.doesNotMatch(recovered,/Missing SMS permissions|Unknown SMS permissions/);
-  }
-});
-
 test("kiosk app observations distinguish configured lists from current lock evidence",async()=>{
   const status={revision:8,owner:true,managed:true,parent:false,home:true,usage:true,kiosk:true,lockInterrupted:false,
     activityGuard:true,systemGuard:true,apps:{"org.example.reader":"allowed","org.example.game":"hidden"}};
@@ -2144,270 +1960,6 @@ test("one HTTPS origin fills both address fields even on the external dashboard"
   }
 });
 
-test("a pending contact defaults to the requesting child and explicit groups",async()=>{
-  const {calls,click,input,root}=await render({
-    revision:9,rights:["contacts"],devices:{},family:[],children:{Demo:{profile:"Primary",numbers:[]}},
-    directory:{groups:["Friends"],entries:[]},
-    suggestions:{abc:{child:"Demo",name:"Sample",number:"+1"+"2025550188",address:"Example Street"}}
-  });
-  assert.equal(root.querySelector("#error").textContent,"");
-  await click("Review contact");
-  assert.equal(input("Postal address").value,"Example Street");
-  input("Friends").checked=true;
-  await click("Approve contact");
-  assert.deepEqual(calls[0],["directory",{action:"save",child:"Demo",request:"abc",family:false,
-    name:"Sample",number:"+1"+"2025550188",address:"Example Street",groups:["Friends"],expectedRevision:9}]);
-});
-
-test("texting rule editor saves explicit directions, scope and fallback in order",async()=>{
-  const {calls,click,input,root}=await render({
-    revision:11,rights:["contacts","profiles","location"],devices:{},family:[],profiles:{},availableZones:["zone.campus"],
-    children:{Demo:{profile:"Primary",numbers:[],textZones:["zone.campus"],textPlan:null}},
-    directory:{groups:["Parents","Friends"],entries:[]},suggestions:{}
-  });
-  await root.querySelector(".switcher button:nth-child(2)").onclick();
-  await click("Texting policies");
-  await click("New texting policy");
-  input("Policy name").value="School";
-  input("Location").value="zone.campus";
-  await click("Use in preview");
-  await click("Save texting policies");
-  const [op,args]=calls[0];
-  assert.equal(op,"text_plan");
-  assert.equal(args.child,"Demo");
-  assert.equal(args.expectedRevision,11);
-  assert.equal(args.rules[0].zone,"zone.campus");
-  assert.deepEqual(args.rules[0].send.groups,["Parents"]);
-  assert.deepEqual(args.rules[0].receive.groups,["Parents","Friends"]);
-  assert.equal(args.rules[1].send,"all");
-});
-
-test("family contacts open inside the guided view and return to the overview",async t=>{
-  const {root,click}=await render({...enrollmentData,children:{One:enrollmentData.children.Demo,Two:enrollmentData.children.Demo},
-    directory:{groups:["Friends"],entries:[]},suggestions:{}});
-  t.after(()=>root.ownerDocument.defaultView.close());
-  await click("Contacts");
-  const book=root.querySelector(".guided .directory");
-  assert.ok(book);
-  assert.equal(book.ownerDocument.defaultView.getComputedStyle(book).display,"block");
-  await click("← Family overview");
-  assert.equal(root.querySelectorAll("article.member").length,2);
-});
-
-test("primary navigation retains the child and preview when changing priorities",async t=>{
-  const base={name:"Everyday",days:"daily",start:"",end:"",zone:"",send:"all",receive:"all"};
-  const child={profile:"Primary",numbers:[],overrides:{},textZones:[],textPlan:{rules:[
-    {...base,name:"Dinner",start:"17:00",end:"19:00"},
-    {...base,name:"Homework",start:"16:00",end:"18:00"},base]}};
-  const {root,click,calls,input}=await render({...enrollmentData,children:{One:child,Two:child},
-    directory:{groups:["Friends"],entries:[]},suggestions:{}});
-  t.after(()=>root.ownerDocument.defaultView.close());
-  assert.deepEqual([...root.querySelectorAll(".primaryNav button")].map(b=>b.textContent),["Family","Contacts","Policies"]);
-  await click("Contacts");
-  await root.querySelectorAll(".switcher button")[2].onclick();
-  await click("Policies");
-  assert.match(root.querySelector(".directory h3").textContent,/for Two/);
-  const time=input("Preview time");
-  time.value="17:30";
-  time.dispatchEvent(new root.ownerDocument.defaultView.Event("change",{bubbles:true}));
-  assert.match(root.querySelector(".winning").textContent,/Dinner/);
-  await click("Move down");
-  assert.match(root.querySelector(".winning").textContent,/Homework/);
-  assert.equal(root.querySelectorAll(".directoryTitle button").length,1);
-  assert.equal(calls.length,0);
-  await click("Save texting policies");
-  assert.equal(calls[0][1].child,"Two");
-  assert.equal(calls[0][1].rules[0].name,"Homework");
-});
-
-test("contacts-only access hides policy controls and keeps the personal address book scoped",async t=>{
-  const {root,click}=await render({revision:3,rights:["contacts"],family:[],devices:{},
-    children:{One:{profile:"Primary",numbers:[]},Two:{profile:"Primary",numbers:[]}},
-    directory:{groups:["Friends"],entries:[{id:"sample",child:"Two",name:"Person Two",
-      number:"+1"+"2025550191",address:"Demo Road",memberships:{Two:["Friends"]}}]}});
-  t.after(()=>root.ownerDocument.defaultView.close());
-  assert.doesNotMatch(root.querySelector(".directory").textContent,/Texting policies|Demo Road/);
-  await root.querySelectorAll(".switcher button")[2].onclick();
-  assert.match(root.querySelector(".directory .person").textContent,/Demo Road/);
-  await click("Groups");
-  assert.match(root.querySelector(".groupRow").textContent,/Person Two/);
-});
-
-test("Family list is shared and each child adds only their own contacts",async t=>{
-  const entries=[null,"One","Two"].map((child,i)=>({child,id:String(i),name:child||"Shared",
-    number:"+1"+"202555019"+i,address:"",memberships:{One:["Friends"]}}));
-  const record=i=>({...enrollmentData.children.Demo,numbers:[entries[i].number]});
-  const {root,click,input,calls}=await render({...enrollmentData,family:[entries[0].number],
-    children:{One:record(1),Two:record(2)},directory:{groups:["Friends"],entries}});
-  t.after(()=>root.ownerDocument.defaultView.close());
-  await click("Contacts");
-  const names=()=>[...root.querySelectorAll(".person strong")].map(n=>n.textContent);
-  assert.deepEqual(names(),["Shared"]);
-  await click("Add contact");
-  assert.equal(input("Share name").value,"family");
-  await click("Cancel");
-  await root.querySelectorAll(".switcher button")[1].onclick();
-  assert.deepEqual(names(),["One","Shared"]);
-  await click("Add contact");
-  assert.equal(input("Share name").value,"child");
-  await click("Cancel");
-  await root.querySelectorAll(".switcher button")[2].onclick();
-  assert.deepEqual(names(),["Two","Shared"]);
-  await click("Family list");
-  await click("Edit contact");
-  await click("Save contact");
-  assert.equal(calls[0][1].family,true);
-  assert.deepEqual(calls[0][1].groups,[]);
-});
-
-test("address lookup is explicit, fills only on selection and supports offline edits",async t=>{
-  const {root,click,input,calls}=await render({...enrollmentData,directory:{entries:[],groups:[]}});
-  const win=root.ownerDocument.defaultView;
-  t.after(()=>win.close());
-  let sent;
-  win.fetch=async(url,opts)=>{
-    sent=[url,opts];
-    return {ok:true,json:async()=>({features:[{properties:{housenumber:"12",street:"Demo  Road",
-      city:"Example",state:"CA",postcode:"12345",country:"USA"}}]})};
-  };
-  await click("Contacts");
-  await click("Add contact");
-  const address=input("Postal address");
-  input("Contact name").value="Private";
-  address.value="12 demo example";
-  address.dispatchEvent(new win.Event("input",{bubbles:true}));
-  assert.equal(sent,undefined);
-  await click("Find address");
-  assert.equal(sent[0].searchParams.get("q"),address.value);
-  assert.equal(sent[1].credentials,"omit");
-  assert.equal(sent[1].referrerPolicy,"no-referrer");
-  assert.equal(address.value,"12 demo example");
-  await click("12 Demo Road");
-  assert.equal(address.value,"12 Demo Road, Example, CA 12345, USA");
-  win.fetch=async()=>{throw Error()};
-  await click("Find address");
-  assert.match(root.textContent,/lookup unavailable/);
-  assert.equal(calls.length,0);
-  input("Phone number").value="+1"+"2025550190";
-  await click("Save contact");
-  assert.equal(calls[0][1].address,address.value);
-  assert.equal(calls[0][1].family,true);
-});
-
-test("home country persists independently of travel and international numbers override it",async t=>{
-  for(const [country,raw,expected] of [
-    [undefined,"(202) 555-0191","1"+"2025550191"],
-    ["GB","020 7946 0123","44"+"2079460123"],
-    ["GB","+1 (202) 555-0191","1"+"2025550191"],
-    ["US","00 44 20 7946 0123","44"+"2079460123"]
-  ]){
-    const {root,click,input,calls}=await render({...enrollmentData,
-      directory:{entries:[],groups:[],country}},null,{country:"US"});
-    t.after(()=>root.ownerDocument.defaultView.close());
-    await click("Contacts");
-    assert.equal(input("Family home country").value,country||"US");
-    await click("Add contact");
-    input("Contact name").value="Example";
-    const field=input("Phone number");
-    field.value=raw;
-    field.onblur();
-    assert.match(field.value,/^\+\d+ /);
-    await click("Save contact");
-    assert.equal(calls[0][1].number,"+"+expected);
-    assert.equal(calls[0][1].country,country?undefined:"US");
-  }
-});
-
-test("phone reports follow the Family and child tabs and reject outdated snapshots",async t=>{
-  const {panel,data}=await sessionPanel(t);
-  const first={child:"Demo",suffix:"111111",receipt:"current"};
-  const second={child:"Second",suffix:"222222",receipt:"pending"};
-  Object.assign(data,enrollmentData,{directory:{entries:[],groups:[]},suggestions:{},contactStamp:"a",
-    children:{...enrollmentData.children,Second:enrollmentData.children.Demo},
-    contactReports:[first,second],reportStamp:"phone"});
-  const root=panel.shadowRoot;
-  const report=()=>root.querySelector(".contactReports").textContent;
-  await panel.refresh();
-  await root.querySelector('.primaryNav [data-page="contacts"]').onclick();
-  assert.match(report(),/Second · 222222 · Still reporting earlier settings/);
-  assert.doesNotMatch(report(),/111111/);
-  await root.querySelectorAll(".switcher button")[1].onclick();
-  assert.match(report(),/Phone reported the latest settings/);
-  const update=async(receipt,revision=1)=>{
-    panel.h.callWS=async({args})=>{
-      assert.deepEqual({...args},{reports:true,contactStamp:"a"});
-      return {accessStamp:"first",revision,reportStamp:"next",contactReports:[{...first,receipt},second]};
-    };
-    await panel.checkAccess();
-    assert.doesNotMatch(report(),/Second/);
-  };
-  await update("stale");
-  assert.match(report(),/No recent settings report/);
-  await update("hold");
-  assert.match(report(),/Recovery required/);
-  await update("current",2);
-  assert.match(report(),/Settings changed elsewhere/);
-  assert.doesNotMatch(report(),/reported the latest/);
-});
-
-test("requests arrive in the open list and preserve contact drafts",async t=>{
-  const {panel,data}=await sessionPanel(t);
-  Object.assign(data,enrollmentData,{directory:{entries:[],groups:[]},suggestions:{},contactStamp:"a"});
-  const root=panel.shadowRoot;
-  const click=text=>[...root.querySelectorAll("button")].find(b=>b.textContent.startsWith(text)).onclick();
-  await panel.refresh();
-  await click("Contacts");
-  await root.querySelectorAll(".switcher button")[1].onclick();
-  await click("Requests (0)");
-  const item={name:"Sample",child:"Demo",number:"+1"+"2025550199",address:""};
-  panel.h.callWS=async({args})=>{
-    assert.equal(args.contactStamp,"a");
-    return {accessStamp:"first",contactStamp:"b",revision:1,suggestions:{abc:item}};
-  };
-  await panel.checkAccess();
-  assert.match(root.querySelector(".sheet").textContent,/Review contact/);
-  assert.match(root.querySelector(".primaryNav").textContent,/1 pending/);
-  await click("Review contact");
-  const name=root.querySelector(".stage input");
-  name.value="Draft";
-  panel.h.callWS=async()=>({accessStamp:"first",contactStamp:"c",revision:1,
-    suggestions:{abc:item,def:{...item,name:"Second"}}});
-  await panel.checkAccess();
-  assert.equal(root.querySelector(".stage input").value,"Draft");
-  assert.match(root.querySelector(".primaryNav").textContent,/2 pending/);
-  await click("Cancel");
-  assert.match(root.querySelector(".sheet").textContent,/Second/);
-});
-
-test("typed suggestions retain house and unit, filter unrelated streets and can be disabled",async t=>{
-  const {root,click,input}=await render({...enrollmentData,directory:{entries:[],groups:[]}});
-  const win=root.ownerDocument.defaultView;
-  t.after(()=>win.close());
-  let calls=0;
-  win.fetch=async()=>{
-    calls++;
-    return {ok:true,json:async()=>({features:[
-      {properties:{type:"street",name:"Sample Drive Southwest",city:"Demo"}},
-      {properties:{street:"Other Road",housenumber:"42"}},
-      {properties:{street:"Sample Drive",housenumber:"43"}}]})};
-  };
-  await click("Contacts");
-  await click("Add contact");
-  const address=input("Postal address");
-  address.value="42 Sample Dr SW Apt 7";
-  address.dispatchEvent(new win.Event("input",{bubbles:true}));
-  assert.equal(calls,0);
-  await new Promise(resolve=>setTimeout(resolve,950));
-  assert.equal(calls,1);
-  assert.equal(root.querySelectorAll(".addressMatches button").length,1);
-  await click("42 Sample Drive Southwest Apt 7");
-  assert.equal(address.value,"42 Sample Drive Southwest Apt 7, Demo");
-  input("Suggest addresses").click();
-  address.dispatchEvent(new win.Event("input",{bubbles:true}));
-  await new Promise(resolve=>setTimeout(resolve,950));
-  assert.equal(calls,1);
-});
-
 test("Accounts is parent only and requests explicit policy review",async t=>{
   const data=approvalData();
   data.devices.phone.accountChecks={google:true,emmInstalled:true,relay:true,sms:true,at:Date.now()/1000};
@@ -2472,26 +2024,38 @@ test("family protection reports expire in place and never mix settings revisions
   assert.match(card.textContent,/pairing changed/);
 });
 
-test("family card distinguishes pairing, kiosk safeguards and SMS setup",async t=>{
+test("family card distinguishes pairing and kiosk safeguards without SMS setup",async t=>{
   const status={revision:1,owner:true,managed:true,home:true,kiosk:true,parent:false,
-    lockInterrupted:false,activityGuard:true,systemGuard:true,sms:true,textingModes:true,
-    smsRead:true,smsReceive:true,smsSend:true,smsLine:true};
+    lockInterrupted:false,activityGuard:true,systemGuard:true};
   for(const [patch,label] of [
     [{},/Phone reported a locked kiosk/],[{owner:false},/kids can leave/],
     [{parent:true},/Parent mode/],[{lockInterrupted:true},/lock interrupted/],
     [{home:false},/unconfirmed/],[{activityGuard:false},/unconfirmed/],
-    [{systemGuard:undefined},/unconfirmed/],[{revision:0},/Waiting for updated/],
-    [{smsLine:false},/Check SMS setup/],[{smsLine:undefined},/Check SMS setup/],
-    [{smsSend:false},/Check SMS setup/]
+    [{systemGuard:undefined},/unconfirmed/],[{revision:0},/Waiting for updated/]
   ]){
-    const device={child:"Demo",confirmed:true,freshness:"recent",textingMode:"approved",status:{...status,...patch}};
+    const device={child:"Demo",confirmed:true,freshness:"recent",status:{...status,...patch}};
     const {root}=await render({...enrollmentData,devices:{demo:device}});
     t.after(()=>root.ownerDocument.defaultView.close());
     const card=root.querySelector("article.member").textContent;
     assert.match(card,label);
     assert.match(card,/Check before handoff/);
-    if(patch.revision===0)assert.doesNotMatch(card,/reported a locked kiosk|permissions reported/);
+    assert.doesNotMatch(card,/SMS|texting/i);
+    if(patch.revision===0)assert.doesNotMatch(card,/reported a locked kiosk/);
   }
+});
+
+test("studio hides Contacts, Messages and Calendars tabs and omits SMS blocks",async t=>{
+  const policies=Object.fromEntries(["required","background","optional","settings","messages","contacts","calendars"].map(k=>[k,{}]));
+  const data={...enrollmentData,children:{Demo:{profile:"Primary",numbers:[],overrides:{}}},
+    directory:{entries:[],groups:[]},suggestions:{},catalog:{},
+    studio:{assignments:{Demo:{everyday:{}}},periods:{},policies},groups:[]};
+  const {root,click}=await render(data);
+  t.after(()=>root.ownerDocument.defaultView.close());
+  assert.deepEqual([...root.querySelectorAll(".primaryNav button")].map(b=>b.textContent),["Family","Phone policies"]);
+  assert.doesNotMatch(root.textContent,/Default SMS role|Missing SMS permissions|Requested texting|Approve temporary texting/);
+  await click("Phone policies");
+  const sections=[...root.querySelectorAll(".studio [data-section]")].map(b=>b.textContent);
+  assert.deepEqual(sections,["Everyday & overrides","Schedules","Apps","Settings"]);
 });
 
 test("show Android app observations only on current phone reports",async()=>{
@@ -2533,39 +2097,3 @@ test("parent request refresh keeps an edited duration and clears withdrawn appro
   assert.doesNotMatch(root.textContent,/Withdraw approval|requests parent access/);
 });
 
-test("phone-reported texting mode changes the SMS permission review",async()=>{
-  const data=contactData(),phone=data.devices.phone12345678;
-  phone.textingMode="approved";
-  phone.freshness="recent";
-  phone.status={revision:data.revision,textingModes:true,parent:false,sms:true,
-    smsRead:true,smsReceive:true,smsSend:false,agentTexting:"receive"};
-  const text=async()=>(await render(data)).root.textContent;
-  const receive=await text();
-  assert.match(receive,/Requested texting · Send and receive/);
-  assert.match(receive,/Agent reported · Receive only/);
-  assert.match(receive,/differs from the base rule/);
-  assert.doesNotMatch(receive,/Missing SMS permissions · send/);
-  phone.status.agentTexting="approved";
-  assert.match(await text(),/Missing SMS permissions · send/);
-  phone.freshness="stale";
-  assert.doesNotMatch(await text(),/Agent reported ·/);
-});
-
-test("default SMS line guidance applies to outgoing texts only",async()=>{
-  const data=contactData(),phone=data.devices.phone12345678;
-  phone.textingMode="approved";
-  phone.freshness="recent";
-  phone.status={revision:data.revision,textingModes:true,parent:false,sms:true,
-    smsRead:true,smsReceive:true,smsSend:true,agentTexting:"approved"};
-  const text=async()=>(await render(data)).root.textContent;
-  assert.match(await text(),/Default SMS line unconfirmed/);
-  phone.status.smsLine=false;
-  assert.match(await text(),/Choose a default SIM for texts/);
-  phone.status.agentTexting="receive";
-  assert.doesNotMatch(await text(),/Choose a default SIM/);
-  phone.status.agentTexting="approved";
-  phone.status.smsLine=true;
-  assert.match(await text(),/Default SIM for texts selected/);
-  phone.freshness="stale";
-  assert.doesNotMatch(await text(),/Default SIM for texts selected/);
-});

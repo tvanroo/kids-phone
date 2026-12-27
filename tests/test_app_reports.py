@@ -109,7 +109,7 @@ def test_guard_booleans_are_strict_on_sync_and_read(phone):
 
 def test_reserved_observation_preserves_requested_allow(phone):
     home, _, sync, read = phone
-    package = "com.android.vending"
+    package = "com.android.settings"
     home.admin("parent","profile",dict(name="Young Kids",settings={"apps":{package:"allow"}}))
     sync({package:"reserved", "org.example.unlisted":"reserved"})
     assert read()["requestedApps"][package] == "allow"

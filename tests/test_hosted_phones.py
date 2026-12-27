@@ -216,7 +216,7 @@ def test_restore_hold_withdraws_every_protection_claim_even_when_revisions_match
     phone=summary(home,1000)["demo"]
     assert phone["status"]=="Recovery required" and phone["settingsReceipt"]=="hold"
     assert phone["network"]=="pending" and phone["timerAccess"] is None
-    assert set(phone["smsAccess"].values())=={None} and "studioStatus" not in phone
+    assert "smsAccess" not in phone and "agentTexting" not in phone and "studioStatus" not in phone
     record["rollbackDetected"]=False
     status["revision"]=5.0
     phone=summary(home,1000)["demo"]
@@ -224,35 +224,21 @@ def test_restore_hold_withdraws_every_protection_claim_even_when_revisions_match
     assert phone["network"]=="pending" and phone["settingsReceipt"]=="missing"
 
 
-def test_sms_report_requires_fresh_confirmed_phone_and_explicit_booleans():
+def test_legacy_sms_report_is_ignored_cleanly():
     from hosted.phones import summary
-    keys=dict(sms=True,smsRead=True,smsReceive=True,smsSend=False,smsLine=True)
-    report=dict(keys,revision=5)
+    keys=dict(sms=True,smsRead=True,smsReceive=True,smsSend=False,smsLine=True,
+              textingModes=True,agentTexting="receive")
+    report=dict(keys,revision=5,owner=True,managed=True,home=True,kiosk=True,
+                activityGuard=True,systemGuard=True,parent=False,lockInterrupted=False)
     phone=dict(confirmed=True,child="Demo",status=report,last=1000)
     home=dict(devices={"one":phone},revision=5)
-    def read(now=1000):
-        return summary(home,now)["one"]["smsAccess"]
-    unknown=dict.fromkeys(keys)
-    assert read()==keys and read(1899)==keys
-    report["sms"]=False
-    assert read()["smsLine"] is None
-    report.update(sms=True,smsLine=False)
-    assert read()["smsLine"] is False
-    report.update(keys)
-    assert read(999)==read(1900)==unknown
-    for key in keys:
-        report[key]=1
-        assert read()[key] is None
-        del report[key]
-        assert read()[key] is None
-        report[key]=keys[key]
+    entry=summary(home,1000)["one"]
+    assert entry["status"]=="Phone reported a locked kiosk"
+    assert "smsAccess" not in entry and "agentTexting" not in entry
     phone["rollbackDetected"]=True
-    assert read()==unknown
-    phone["rollbackDetected"]=False
-    report["revision"]=4
-    assert read()==unknown
-    phone.update(confirmed=False,expires=1200)
-    assert "smsAccess" not in summary(home,1000)["one"]
+    entry=summary(home,1000)["one"]
+    assert entry["status"]=="Recovery required"
+    assert "smsAccess" not in entry and "agentTexting" not in entry
 
 
 def test_alarm_warning_requires_recent_owner_report():
@@ -401,20 +387,14 @@ def test_settings_receipts_distinguish_download_from_confirmation():
     assert receipt(1, 8, True) == "hold"
 
 
-def test_agent_texting_is_independent_of_sms_grants_and_expires():
+def test_legacy_agent_texting_omitted_from_summary():
     from hosted.phones import summary
     status = dict(revision=3, parent=False, textingModes=True, agentTexting="receive", sms=False)
     phone = dict(confirmed=True, child="Demo", last=1000, status=status)
     home = dict(devices={"one":phone}, revision=3)
-    assert summary(home,1899)["one"]["agentTexting"]=="receive"
-    assert summary(home,1899)["one"]["smsAccess"]["sms"] is False
-    for now in (999,1900):
-        assert "agentTexting" not in summary(home,now)["one"]
-    for change in (dict(parent=True),dict(revision=2),dict(textingModes=False),dict(agentTexting=1)):
-        phone["status"]=status | change
-        assert "agentTexting" not in summary(home,1000)["one"]
-    phone.update(status=status,rollbackDetected=True)
-    assert "agentTexting" not in summary(home,1000)["one"]
+    for now in (999,1000,1899,1900):
+        entry = summary(home,now)["one"]
+        assert "agentTexting" not in entry and "smsAccess" not in entry
 
 
 def test_dialer_check_requires_recent_matching_boolean():

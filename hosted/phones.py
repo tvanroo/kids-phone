@@ -6,7 +6,7 @@ import re
 import sqlite3
 import time
 
-from custom_components.kids_phone.policy import Household, agent_texting, digest, require
+from custom_components.kids_phone.policy import Household, digest, require
 from custom_components.kids_phone.studio import recent_report
 
 
@@ -184,7 +184,7 @@ def summary(home, now):
             current=(not record.get("rollbackDetected") and 0 <= now-record.get("last",0) < 900 and
                      type(report.get("revision")) is int and report["revision"]==home["revision"])
             # A download request reports the previous revision. Only a subsequent
-            # report can confirm receipt, independently of kiosk and SMS readiness.
+            # report can confirm receipt, independently of kiosk readiness.
             result[device]["settingsReceipt"] = (
                 "hold" if record.get("rollbackDetected") else
                 "missing" if type(report.get("revision")) is not int else
@@ -194,15 +194,6 @@ def summary(home, now):
                 type(report.get("dialerReady")) is bool else None)
             result[device]["scheduleExceptions"]=current and report.get("scheduleExceptions") is True
             result[device]["scheduleBreaks"]=current and report.get("scheduleBreaks") is True
-            if current and (mode:=agent_texting(report)):
-                result[device]["agentTexting"]=mode
-            result[device]["smsAccess"]={
-                key:report[key] if current and type(report.get(key)) is bool else None
-                for key in ("sms","smsRead","smsReceive","smsSend")
-            }
-            access=result[device]["smsAccess"]
-            access["smsLine"]=(report["smsLine"] if access["sms"] is True
-                               and type(report.get("smsLine")) is bool else None)
             if report.get("owner") is True:
                 incoming=report.get("phoneStateAccess")
                 result[device]["phoneStateAccess"]=incoming if current and type(incoming) is bool else None

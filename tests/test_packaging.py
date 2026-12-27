@@ -129,34 +129,23 @@ def test_variant_identity_and_roles(monkeypatch, variant, module):
         pkg.inspect_apk(path,module,"1.0.0",variant)
 
 
-def test_sms_requires_opt_in_and_complete_handlers(monkeypatch):
-    app_id="org.kidsphone.stage.launcher"
+def test_preview_rejects_sms_handlers_and_permissions(monkeypatch):
     tokens=["android.intent.action.SENDTO","android.provider.Telephony.SMS_DELIVER",
             "android.provider.Telephony.WAP_PUSH_DELIVER","android.intent.action.RESPOND_VIA_MESSAGE"]
     tokens.extend("android.permission."+p for p in ("BROADCAST_SMS","BROADCAST_WAP_PUSH",
-                  "SEND_RESPOND_VIA_MESSAGE","READ_SMS","SEND_SMS","RECEIVE_SMS"))
-
-    def sdk(command,*args):
-        if command=="apksigner":
-            return "Signer #1 certificate SHA-256 digest: "+"a"*64
-        if "xmltree" in args:
-            return "E: application (line=1) "+" ".join(f'"{t}"' for t in manifest)
-        return debug_badging(app_id,manifest)
-
-    monkeypatch.setattr(pkg,"sdk_tool",sdk)
-    args=(Path("test.apk"),"launcher","1.0.0")
-    manifest=tokens
-    assert pkg.inspect_apk(*args,"stage-sms")== (1,"a"*64)
-    with pytest.raises(pkg.PackageError):
-        pkg.inspect_apk(*args,"stage")
-    for missing in tokens:
-        manifest=[token for token in tokens if token!=missing]
-        with pytest.raises(pkg.PackageError):
-            pkg.inspect_apk(*args,"stage-sms")
-    for extra in ("ACCESS_BACKGROUND_LOCATION","REQUEST_INSTALL_PACKAGES","RECEIVE_MMS"):
-        manifest=tokens+["android.permission."+extra]
-        with pytest.raises(pkg.PackageError):
-            pkg.inspect_apk(*args,"stage-sms")
+                  "SEND_RESPOND_VIA_MESSAGE","READ_SMS","SEND_SMS","RECEIVE_SMS","RECEIVE_MMS","RECEIVE_WAP_PUSH"))
+    for variant,app_id in (("standard","org.kidsphone.launcher"),("stage","org.kidsphone.stage.launcher"),("pilot","org.kidsphone.pilot.launcher")):
+        for token in tokens:
+            def sdk(command,*args,tok=token,pkg=app_id):
+                if command=="apksigner":
+                    return "Signer #1 certificate SHA-256 digest: "+"a"*64
+                if "xmltree" in args:
+                    extra='"android.intent.category.HOME"' if variant in ("standard","pilot") else ""
+                    return f'E: application (line=1) {extra} "{tok}"'
+                return debug_badging(pkg,[tok] if tok.startswith("android.permission.") else [])
+            monkeypatch.setattr(pkg,"sdk_tool",sdk)
+            with pytest.raises(pkg.PackageError):
+                pkg.inspect_apk(Path("test.apk"),"launcher","1.0.0",variant)
 
 
 @pytest.mark.parametrize("module", ["agent","launcher"])
@@ -182,7 +171,7 @@ def test_standard_roles_and_permissions_are_module_specific(monkeypatch, module)
     sms = {"android.permission."+p for p in ("READ_SMS","SEND_SMS","RECEIVE_SMS")}
     agent_only = {"android.permission.READ_PHONE_STATE","android.permission.REQUEST_INSTALL_PACKAGES","android.permission.ACCESS_BACKGROUND_LOCATION"}
     location = {"android.permission.ACCESS_COARSE_LOCATION","android.permission.ACCESS_FINE_LOCATION"}
-    required = location | (admin | agent_only if module=="agent" else home | handlers | sms)
+    required = location | (admin | agent_only if module=="agent" else home)
     forbidden = (admin | home | handlers | sms | agent_only) - required
     forbidden.update({"android.permission."+p for p in ("CALL_PHONE","ANSWER_PHONE_CALLS","READ_CALL_LOG","WRITE_CALL_LOG","READ_PHONE_NUMBERS")})
     forbidden.update({"android.permission.RECEIVE_MMS","android.permission.RECEIVE_WAP_PUSH"})

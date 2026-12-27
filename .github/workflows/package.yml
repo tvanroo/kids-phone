@@ -15,7 +15,7 @@ jobs:
           python3 scripts/public_check.py
           python3 -m venv .venv
           .venv/bin/python -m pip install pytest==8.4.2
-          .venv/bin/python -m pytest -q tests/test_packaging.py tests/test_platform_descriptor_cli.py tests/test_staging_android.py tests/test_locked_home.py tests/test_sms_probe.py
+          .venv/bin/python -m pytest -q tests/test_packaging.py tests/test_platform_descriptor_cli.py tests/test_staging_android.py tests/test_locked_home.py
       - name: Provision pinned Gradle and Android tool versions
         run: |
           set -eu
@@ -49,11 +49,10 @@ jobs:
       - name: Check ordinary staging and managed pilot bundles
         run: |
           set -euo pipefail
-          for variant in stage stage-sms pilot; do
+          for variant in stage pilot; do
             project="$RUNNER_TEMP/$variant/android"
             flags=()
             if [[ "$variant" == pilot ]]; then flags+=(--managed); fi
-            if [[ "$variant" == stage-sms ]]; then flags+=(--sms); fi
             python3 scripts/staging_android.py "${flags[@]}" "$project"
             "$RUNNER_TEMP/gradle-9.5.1/bin/gradle" --no-daemon -p "$project" assembleDebug
             bundle="$(python3 scripts/package_preview.py --android "$project" --variant "$variant")"

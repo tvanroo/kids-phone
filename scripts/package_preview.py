@@ -81,7 +81,7 @@ def sdk_tool(command, *args):
     return proc.stdout.decode("utf-8")
 
 
-VARIANTS = {"standard":"org.kidsphone", "stage":"org.kidsphone.stage", "stage-sms":"org.kidsphone.stage", "pilot":"org.kidsphone.pilot"}
+VARIANTS = {"standard":"org.kidsphone", "stage":"org.kidsphone.stage", "pilot":"org.kidsphone.pilot"}
 
 
 def inspect_apk(path, module, version, variant="standard"):
@@ -99,7 +99,6 @@ def inspect_apk(path, module, version, variant="standard"):
     require(app, "Missing Android application")
     managed = variant in ("standard","pilot")
     launcher = module=="launcher"
-    sms = launcher and variant in ("standard","stage-sms")
     for marker in (VARIANTS[variant]+".agent.Admin", "android.permission.BIND_DEVICE_ADMIN"):
         require((f'"{marker}"' in app)==(managed and not launcher), "Unexpected admin declaration")
     require(('"android.intent.category.HOME"' in app)==(managed and launcher), "Unexpected Home eligibility")
@@ -107,11 +106,10 @@ def inspect_apk(path, module, version, variant="standard"):
                    "android.provider.Telephony.WAP_PUSH_DELIVER","android.intent.action.RESPOND_VIA_MESSAGE",
                    "android.permission.BROADCAST_SMS","android.permission.BROADCAST_WAP_PUSH",
                    "android.permission.SEND_RESPOND_VIA_MESSAGE"):
-        require((f'"{marker}"' in app)==sms, "Unexpected messaging handler")
+        require(f'"{marker}"' not in app, "Unexpected messaging handler")
     # A mention in a component attribute is not a requested permission.
     for permission in ("READ_SMS","SEND_SMS","RECEIVE_SMS","RECEIVE_MMS","RECEIVE_WAP_PUSH"):
-        expected=sms and permission in ("READ_SMS","SEND_SMS","RECEIVE_SMS")
-        require(("android.permission."+permission in permissions)==expected, "Unexpected messaging permission")
+        require("android.permission."+permission not in permissions, "Unexpected messaging permission")
     for permission in ("CALL_PHONE","ANSWER_PHONE_CALLS","READ_CALL_LOG","WRITE_CALL_LOG","READ_PHONE_NUMBERS"):
         require("android.permission."+permission not in permissions, "Unexpected call control or history permission")
     for permission in ("READ_PHONE_STATE","REQUEST_INSTALL_PACKAGES","ACCESS_FINE_LOCATION","ACCESS_COARSE_LOCATION",

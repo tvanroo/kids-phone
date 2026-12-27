@@ -53,6 +53,5 @@ internal fun Context.currentRequest(key:String,now:ZonedDateTime=ZonedDateTime.n
 // Ordinary installs also need to observe transitions while the launcher is closed.
 internal fun Context.expireRequests() {
     runCatching { currentRequest("appState") }
-    runCatching { currentRequest("contactState") }
     runCatching { scheduleState() }
 }

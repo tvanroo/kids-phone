@@ -9,6 +9,25 @@ import org.json.JSONObject
 
 private fun JSONArray.values() = (0 until length()).map { getString(it) }.toSet()
 
+internal fun matchesDay(now:ZonedDateTime, days:String, start:String, end:String):Boolean {
+    var day=now.dayOfWeek
+    if(start.isNotEmpty()){
+        val from=LocalTime.parse(start)
+        val until=LocalTime.parse(end)
+        val t=now.toLocalTime()
+        if(from<until){
+            if(t<from || t>=until)return false
+        }else if(t<until)day=day.minus(1)
+        else if(t<from)return false
+    }
+    return when(days){
+        "daily" -> true
+        "weekdays" -> day.value<=5
+        "weekends" -> day.value>5
+        else -> days==day.value.toString()
+    }
+}
+
 // Re-evaluate at midnight and clock changes too. The end of a period that
 // spans midnight belongs to the day after its selected start day.
 internal fun JSONObject.nextStudioCheck(now:ZonedDateTime):Long? {
@@ -89,18 +108,6 @@ internal fun JSONObject.projectStudio(studio:JSONObject?, now:ZonedDateTime? = Z
     put("requiredApps",JSONArray((selection("required") as? JSONArray)?.values().orEmpty().toList()))
     put("backgroundApps",JSONArray((selection("background") as? JSONArray)?.values().orEmpty().toList()))
     return this
-}
-
-internal fun Context.visibleDirectory(current:JSONObject):String? {
-    val raw=prefs().getString("addressBook",null) ?: return null
-    val allowed=current.optJSONObject("contactAudience") ?: return raw
-    val rows=JSONArray(raw)
-    val result=JSONArray()
-    for(i in 0 until rows.length()){
-        val row=rows.getJSONObject(i)
-        if(row.optBoolean("pending") || allowed.has(row.getString("number")))result.put(row)
-    }
-    return result.toString()
 }
 
 internal fun locationStatus(requested:Set<String>,granted:Set<String>):String {

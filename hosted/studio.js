@@ -1,8 +1,31 @@
 "use strict";
-const kinds={contacts:"Contacts",messages:"Messages",required:"Required",background:"Required Background",optional:"Optional",calendars:"Calendars",settings:"Settings"};
+const kinds={required:"Required",background:"Required Background",optional:"Optional",settings:"Settings"};
 const controlNames={brightness:"Brightness",volume:"Media volume",theme:"Light or dark mode",timeout:"Screen timeout",wallpaper:"Wallpaper",bluetooth:"Bluetooth headphones",wifi:"Connect to Wi-Fi",ringtone:"Ringtone",alarm:"Alarm clock",flashlight:"Flashlight"};
 const appTypes=["background","required","optional"];
 const weekdays=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const BLOCKED_APP_STORES=new Set([
+  "com.android.vending",
+  "com.sec.android.app.samsungapps",
+  "com.amazon.venezia",
+  "com.huawei.appmarket",
+  "com.xiaomi.mipicks",
+  "org.fdroid.fdroid"
+]);
+const APP_STORE_MESSAGE="App Stores stay blocked in Kids Mode as a second layer to prevent installing unapproved apps.";
+const COMMON_APPS_CATALOG={
+  "com.google.android.apps.messaging":"Google Messages",
+  "com.samsung.android.messaging":"Samsung Messages",
+  "com.google.android.contacts":"Google Contacts",
+  "com.samsung.android.app.contacts":"Samsung Contacts",
+  "com.google.android.calendar":"Google Calendar",
+  "com.samsung.android.calendar":"Samsung Calendar",
+  "com.android.chrome":"Chrome",
+  "com.sec.android.app.sbrowser":"Samsung Internet",
+  "com.google.android.gm":"Gmail"
+};
+function fullCatalog(s){
+  return {...COMMON_APPS_CATALOG,...(s?.catalog||{})};
+}
 function field(root,title,value="",type="text"){
   const label=append(root,"label",title);
   const input=append(label,"input","");
@@ -51,10 +74,10 @@ function resolved(s,rows,id){
   return out;
 }
 function warnings(root,s,rows,id){
-  const chosen=resolved(s,rows,id),first=new Map();
+  const chosen=resolved(s,rows,id),first=new Map(),catalog=fullCatalog(s);
   for(const kind of appTypes)for(const pkg of chosen[kind]?.value||[]){
     if(!first.has(pkg))first.set(pkg,kind);
-    else append(root,"p",(s.catalog[pkg]||pkg)+" · "+kinds[first.get(pkg)]+" wins over "+kinds[kind]+". "+(first.get(pkg)==="background"?"Hidden from the launcher.":"Children cannot remove it.")).className="warning";
+    else append(root,"p",(catalog[pkg]||pkg)+" · "+kinds[first.get(pkg)]+" wins over "+kinds[kind]+". "+(first.get(pkg)==="background"?"Hidden from the launcher.":"Children cannot remove it.")).className="warning";
   }
 }
 function assignmentCard(card,s,child,edit){
@@ -71,12 +94,9 @@ function assignmentCard(card,s,child,edit){
   if(edit)control(card,"Assign policies",()=>assign(s,child,rows));
 }
 function fallback(s,child,k){
-  if(k==="messages")return {approved:"Send and receive",receive:"Receive only",off:"Off"}[s.rules[child].texting];
-  if(k==="contacts")return "All approved";
   if(k==="required")return "Core phone tools";
   if(k==="background")return "System essentials";
   if(k==="optional")return "None added yet";
-  if(k==="calendars")return "View phone calendar";
   if(k==="settings")return "Standard locked settings";
   return "Default profile rules";
 }
@@ -106,16 +126,14 @@ function assign(s,child,source){
       const policy=resolved(s,rows,selected);
       phone.replaceChildren();
       append(phone,"small","Phone preview · "+(s.studio.periods[selected]?.name||"Everyday"));
+      const catalog=fullCatalog(s);
       const background=new Set(policy.background?.value||[]);
       const required=new Set(policy.required?.value||[]);
       function apps(kind,items){
-        if(items.length)append(phone,"div",kind+" · "+items.map(pkg=>s.catalog[pkg]||pkg).join(", "));
+        if(items.length)append(phone,"div",kind+" · "+items.map(pkg=>catalog[pkg]||pkg).join(", "));
       }
-      append(phone,"div","Contacts · "+(policy.contacts?.name||"All approved"));
-      append(phone,"div","Messages · "+(policy.messages?.name||fallback(s,child,"messages")));
       apps("Required",[...required].filter(pkg=>!background.has(pkg)));
       apps("Add apps",(policy.optional?.value||[]).filter(pkg=>!background.has(pkg)&&!required.has(pkg)));
-      if(policy.calendars)append(phone,"div","Calendar · "+(Object.keys(policy.calendars.value).join(", ")||"Hidden"));
       if(policy.settings)append(phone,"div","Settings · "+(policy.settings.value.map(k=>controlNames[k]).join(", ")||"Locked"));
       apps("Hidden background apps",[...background]);
     }
@@ -153,8 +171,10 @@ function schedule(s,id,p={name:"",priority:Math.max(0,...periodsOf(s).map(([,v])
 }
 function appPicker(root,s,value){
   const set=new Set(value),search=field(root,"Search apps or paste a Play link","","search");
+  const guard=append(root,"p","");guard.setAttribute("role","alert");
   const chosen=append(root,"div",""),list=append(root,"div","");
-  const catalog={...s.catalog};
+  const known=fullCatalog(s);
+  const catalog={...known};
   for(const kind of appTypes)for(const policy of Object.values(s.studio.policies[kind]))
     for(const pkg of policy.value)catalog[pkg]??=pkg;
   function draw(){
@@ -173,14 +193,28 @@ function appPicker(root,s,value){
       if(!set.has(pkg)&&q&&(!id||!(label+" "+pkg).toLowerCase().includes(id.toLowerCase())))continue;
       const row=append(set.has(pkg)?chosen:list,"div","");row.className="listing";
       const info=append(row,"div","");
-      append(info,"b",label);append(info,"div",s.catalog[pkg]?pkg:"Private package · Verify before installing");
-      control(row,set.has(pkg)?"Remove":"Add",()=>{if(set.has(pkg))set.delete(pkg);else set.add(pkg);draw();});
+      const title=append(info,"b",label);
+      const blocked=BLOCKED_APP_STORES.has(pkg);
+      if(blocked)append(title,"span","Blocked in Kids Mode").className="blockedTag";
+      append(info,"div",known[pkg]?pkg:"Private package · Verify before installing");
+      control(row,set.has(pkg)?"Remove":"Add",()=>{
+        if(set.has(pkg)){set.delete(pkg);guard.textContent="";draw();return;}
+        if(blocked){guard.textContent=APP_STORE_MESSAGE;return;}
+        guard.textContent="";
+        set.add(pkg);
+        draw();
+      });
     }
     if(!list.childElementCount&&q)append(list,"p","No other matches. Paste the full Google Play listing link.");
   }
-  search.oninput=draw;draw();
+  search.oninput=()=>{guard.textContent="";draw();};draw();
+  append(root,"p",APP_STORE_MESSAGE).className="mutedSmall";
   append(root,"p","Links entered here stay private. Use Add public listing on the Apps page to share a verified listing.");
-  return ()=>[...set];
+  return ()=>{
+    const list=[...set];
+    if(list.some(pkg=>BLOCKED_APP_STORES.has(pkg)))throw Error(APP_STORE_MESSAGE);
+    return list;
+  };
 }
 function policyEditor(s,kind,id,policy){
   const root=openBuilder(kinds[kind]+" policy","Save policy",()=>send("policy",{kind,id,item:{name:name.value.trim(),value:read()}}));
@@ -188,38 +222,24 @@ function policyEditor(s,kind,id,policy){
   const value=policy?.value;let read;
   if(id)append(root,"p","Used by "+(impacted(s,id,kind).join(", ")||"no children"));
   if(appTypes.includes(kind))read=appPicker(root,s,value||[]);
-  else if(kind==="messages"){
-    const mode=selectField(root,"Texting",Object.entries({approved:"Send and receive",receive:"Receive only",off:"Off"}),value||"approved");
-    append(root,"p","Contacts determines who can exchange messages.");read=()=>mode.value;
-  }else if(kind==="calendars"){
-    const entries=[];
-    function add(key="",[mode,notify]=["read",false]){
-      const row=append(root,"article","");
-      const title=field(row,"Synced calendar name",key);
-      const pick=selectField(row,"Access",[["read","Read only"],["write","Read/write"],["hidden","Hidden"]],mode);
-      const reminders=checkBox(row,"Show a reminder on the launcher 15 minutes before timed events",notify);
-      pick.onchange=()=>{reminders.disabled=pick.value==="hidden";};
-      entries.push({title,pick,reminders});
-    }
-    append(root,"p","Use distinct synced calendar names. Read/write allows adding events and editing single timed events without guests in the next 30 days after parent setup. Reminders show the time on the Kids Phone home screen. They do not trigger system notifications.");
-    for(const [k,v] of Object.entries(value||{}))add(k,v);
-    control(root,"Add calendar",()=>add());
-    read=()=>{
-      const out=Object.create(null);
-      for(const {title,pick,reminders} of entries){
-        if(pick.value==="hidden")continue;
-        const key=title.value.trim();if(!key||out[key])throw Error("Enter distinct calendar names.");
-        out[key]=[pick.value,reminders.checked];
-      }
-      return out;
-    };
-  }else{
-    if(kind==="settings")append(root,"p","The preview supports launcher brightness, media volume, theme, wallpaper and flashlight. Screen timeout requires a managed phone. One-time alarms and built-in ringtones require parent setup. Managed phones can select saved personal Wi-Fi networks. Enabling Bluetooth turns on the radio for all paired devices, including headphones. Parents pair new devices.");
-    const items=kind==="settings"?controlNames:{all:"All approved",family:"Family contacts",parents:"Parent accounts",...Object.fromEntries(s.groups.filter(g=>!["all","family","parents"].includes(g)).map(g=>[g,"Group · "+g]))};
-    const boxes=Object.entries(items).map(([key,label])=>[key,checkBox(root,label,value?.includes(key))]);
-    if(kind==="contacts")append(root,"p","Any selected group grants access. No selections means nobody.");
+  else{
+    append(root,"p","The preview supports launcher brightness, media volume, theme, wallpaper and flashlight. Screen timeout requires a managed phone. One-time alarms and built-in ringtones require parent setup. Managed phones can select saved personal Wi-Fi networks. Enabling Bluetooth turns on the radio for all paired devices, including headphones. Parents pair new devices.");
+    const boxes=Object.entries(controlNames).map(([key,label])=>[key,checkBox(root,label,value?.includes(key))]);
     read=()=>boxes.filter(([,input])=>input.checked).map(([k])=>k);
   }
+}
+function openAddToPolicy(s,pkg,title){
+  const root=openBuilder("Add "+title,"Save to policy",()=>{
+    if(BLOCKED_APP_STORES.has(pkg))throw Error(APP_STORE_MESSAGE);
+    const [kind,id]=choice.value.split("/");
+    const p=s.studio.policies[kind][id];
+    return send("policy",{kind,id,item:{name:p.name,value:[...new Set([...p.value,pkg])]}});
+  });
+  const choice=selectField(root,"App policy",appTypes.flatMap(kind=>
+    Object.entries(s.studio.policies[kind]).map(([id,p])=>[kind+"/"+id,kinds[kind]+" · "+p.name])),"required/0");
+  const note=append(root,"p","");
+  choice.onchange=()=>{const [kind,id]=choice.value.split("/");note.textContent="Used by "+(impacted(s,id,kind).join(", ")||"no children");};
+  choice.onchange();
 }
 function renderStudio(s){
   const edit=s.available&&s.role!=="viewer";
@@ -248,10 +268,12 @@ function renderStudio(s){
       control(btns,"Remove period",()=>confirmAction("Remove "+p.name+"?","This removes its overrides for every child.","Remove",()=>send("period",{id,remove:true})),"danger smallBtn");
     }
   }
+  const catalog=fullCatalog(s);
   const apps=el("lib-apps");apps.replaceChildren();
   const appsIntro=append(apps,"article","");
   appsIntro.className="panelCard studioToolbar";
   append(appsIntro,"p","One list of each type can apply. Background apps take priority over required apps, then optional apps. Background service health and location permissions still need parent verification.").className="muted";
+  append(appsIntro,"p","App Store Protection: "+APP_STORE_MESSAGE).className="appStoreNote";
   if(edit){
     const appBtns=append(appsIntro,"div","");
     appBtns.className="btnRow";
@@ -261,7 +283,9 @@ function renderStudio(s){
         try{url=new URL(link.value.trim());}catch{throw Error("Paste the app’s Google Play link.");}
         if(url.origin!=="https://play.google.com"||url.pathname!=="/store/apps/details"||!url.searchParams.get("id"))
           throw Error("Use a Google Play app listing.");
-        const ok=await send("listing",{package:url.searchParams.get("id")});
+        const pkg=url.searchParams.get("id");
+        if(BLOCKED_APP_STORES.has(pkg))throw Error(APP_STORE_MESSAGE);
+        const ok=await send("listing",{package:pkg});
         if(!ok)throw Error("Could not verify this public listing. Try again later or add it privately in a policy.");
         return true;
       });
@@ -277,26 +301,29 @@ function renderStudio(s){
     results.replaceChildren();
     const q=search.value.trim().toLowerCase();
     if(!q)return;
-    for(const [pkg,title] of Object.entries(s.catalog).filter(pair=>pair.join(" ").toLowerCase().includes(q)).slice(0,20)){
-      const card=append(results,"article","");append(card,"h2",title);append(card,"p",pkg).className="mutedSmall";
-      if(edit)control(card,"Add to policy",()=>{
-        const root=openBuilder("Add "+title,"Save to policy",()=>{
-          const [kind,id]=choice.value.split("/");
-          const p=s.studio.policies[kind][id];
-          return send("policy",{kind,id,item:{name:p.name,value:[...new Set([...p.value,pkg])]}});
-        });
-        const choice=selectField(root,"App policy",["required","background","optional"].flatMap(kind=>
-          Object.entries(s.studio.policies[kind]).map(([id,p])=>[kind+"/"+id,kinds[kind]+" · "+p.name])),"required/0");
-        const note=append(root,"p","");
-        choice.onchange=()=>{const [kind,id]=choice.value.split("/");note.textContent="Used by "+(impacted(s,id,kind).join(", ")||"no children");};
-        choice.onchange();
-      },"smallBtn");
+    for(const [pkg,title] of Object.entries(catalog).filter(pair=>pair.join(" ").toLowerCase().includes(q)).slice(0,20)){
+      const card=append(results,"article","");
+      const heading=append(card,"h2",title);
+      if(BLOCKED_APP_STORES.has(pkg))append(heading,"span","Blocked in Kids Mode").className="blockedTag";
+      append(card,"p",pkg).className="mutedSmall";
+      if(edit && !BLOCKED_APP_STORES.has(pkg))control(card,"Add to policy",()=>openAddToPolicy(s,pkg,title),"smallBtn");
+      else if(BLOCKED_APP_STORES.has(pkg))append(card,"p",APP_STORE_MESSAGE).className="mutedSmall";
     }
     if(!results.childElementCount)append(results,"p","No matching apps. Add a public listing or paste a private link in a policy.").className="muted";
   };
+  append(appsIntro,"div","Common native apps").className="commonAppsHeading";
+  const commonGrid=append(appsIntro,"div","");
+  commonGrid.className="commonAppsGrid";
+  for(const [pkg,title] of Object.entries(COMMON_APPS_CATALOG)){
+    const tile=append(commonGrid,"div","");
+    tile.className="commonAppCard";
+    const info=append(tile,"div","");
+    info.className="commonAppInfo";
+    append(info,"strong",title);
+    append(info,"span",pkg);
+    if(edit)control(tile,"Add",()=>openAddToPolicy(s,pkg,title),"quiet smallBtn");
+  }
   const sectionDescriptions={
-    calendars:"Control which synced calendars appear on your child’s phone and whether event reminders are shown.",
-    messages:"Choose whether your child can send and receive texts, receive only, or turn texting off.",
     settings:"Select which device controls your child can adjust on the phone."
   };
   for(const [kind,label] of Object.entries(kinds)){
@@ -312,9 +339,6 @@ function renderStudio(s){
         btns.className="btnRow";
         control(btns,"New "+label+" policy",()=>policyEditor(s,kind),"quiet smallBtn");
       }
-    }else if(kind==="contacts"){
-      root=el("lib-"+kind);
-      root.replaceChildren();
     }else{
       const host=el("lib-"+kind);
       host.replaceChildren();
@@ -330,54 +354,13 @@ function renderStudio(s){
       }
       if(sectionDescriptions[kind])append(root,"p",sectionDescriptions[kind]).className="muted";
     }
-    if(kind==="contacts" && edit){
-      const btns=append(root,"div","");
-      btns.className="btnRow";
-      control(btns,"New "+label+" policy",()=>policyEditor(s,kind),"smallBtn");
-    }
     for(const [id,p] of Object.entries(s.studio.policies[kind])){
       const row=append(root,"div","");row.className="listing";
       const info=append(row,"div","");append(info,"b",p.name);
       const users=impacted(s,id,kind);
-      const description=appTypes.includes(kind)?p.value.map(pkg=>s.catalog[pkg]||pkg).join(", ")||"Empty list":"";
+      const description=appTypes.includes(kind)?p.value.map(pkg=>catalog[pkg]||pkg).join(", ")||"Empty list":"";
       append(info,"div",[description,users.length?"Used by "+users.join(", "):"Unassigned"].filter(Boolean).join(" · "));
       if(edit)control(row,"Edit",()=>policyEditor(s,kind,id,p));
-    }
-  }
-  const contacts=el("lib-contacts");
-  append(contacts,"h2","Contact groups");
-  append(contacts,"p","Group names are shared. Choose members separately for each child. A contact can belong to more than one group.").className="muted";
-  const names=append(contacts,"div","");names.className="groupNames";
-  for(const name of s.groups)append(names,"span",name);
-  if(edit && s.groups.length<32){
-    const groupBtns=append(contacts,"div","");
-    groupBtns.className="btnRow";
-    control(groupBtns,"New group",()=>{
-      const root=openBuilder("New contact group","Create group",()=>{
-        const value=name.value.trim();
-        if(!value || [...s.groups,"All","Family"].some(g=>g.toLowerCase()===value.toLowerCase()))
-          throw Error("Choose a unique group name. All and Family are reserved.");
-        return send("addGroup",{name:value});
-      });
-      const name=field(root,"Group name");name.required=true;name.maxLength=32;
-      append(root,"p","Start with an empty group. Add members below, then select the group in a Contacts policy.");
-      name.focus();
-    },"quiet smallBtn");
-  }
-  if(edit)for(const child of Object.keys(s.children)){
-    const group=append(contacts,"details","");append(group,"summary","Groups for "+child);
-    for(const c of s.contacts.filter(c=>!c.child||c.child===child)){
-      const member=append(group,"div","");member.className="listing";
-      const info=append(member,"div","");
-      append(info,"b",c.name);
-      append(info,"div",c.number);
-      const selected=Object.hasOwn(c.memberships,child)?c.memberships[child]:[];
-      append(info,"div",selected.join(", ")||"No groups");
-      control(member,"Edit groups",()=>{
-        const root=openBuilder(c.name+" · "+child,"Save groups",()=>send("groups",{child,id:c.id,groups:boxes.filter(([,b])=>b.checked).map(([g])=>g)}));
-        append(root,"p",c.number+" · Changes apply only to "+child+".");
-        const boxes=s.groups.map(g=>[g,checkBox(root,g,selected.includes(g))]);
-      });
     }
   }
 }

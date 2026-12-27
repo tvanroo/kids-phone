@@ -404,3 +404,28 @@ def test_sms_permission_reports_are_strict_replaced_and_contact_scoped(home):
     home.phone(device, key, {"status": permissions})
     home.phone(device, key, {"status": roles})
     assert status("parent") == roles
+
+
+def test_app_stores_stay_blocked_in_kids_mode(home):
+    from custom_components.kids_phone.policy import APP_STORES, eligible_package
+
+    expected = {
+        "com.android.vending",
+        "com.sec.android.app.samsungapps",
+        "com.amazon.venezia",
+        "com.huawei.appmarket",
+        "com.xiaomi.mipicks",
+        "org.fdroid.fdroid",
+    }
+    assert APP_STORES == expected
+    policy = effective(home.state, "Demo")
+    for pkg in APP_STORES:
+        assert not eligible_package(policy, pkg)
+        for bad_mode in ("allow", "ask"):
+            candidate = dict(policy, apps={pkg: bad_mode})
+            with pytest.raises(ValueError, match="App stores stay blocked in Kids Mode"):
+                validate(candidate)
+            with pytest.raises(ValueError, match="App stores stay blocked in Kids Mode"):
+                home.admin("parent", "profile", dict(name="Young Kids", settings={"apps": {pkg: bad_mode}}))
+        for ok_mode in ("block", "hide", "install"):
+            validate(dict(policy, apps={pkg: ok_mode}))

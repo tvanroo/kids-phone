@@ -412,10 +412,9 @@ class PairingTest {
                     val id=requireNotNull(prefs.getString("id",null))
                     val hosts=requireNotNull(prefs.getString("hosts",null))
                     val prior=c.policy()
-                    val periods=c.smsPeriods().toString()
                     val proof=requireNotNull(prefs.getString("proof",null))
                     check(prior.getLong("revision")>0)
-                    checkpoint("repair",op=="repairStage",id,hosts,prior.toString(),periods)
+                    checkpoint("repair",op=="repairStage",id,hosts,prior.toString(),"{}")
                     if(op=="repairLost") {
                         check(prefs.contains("repairProof") && prefs.contains("repairFallback"))
                         check(prefs.edit().remove("repairProof").remove("repairFallback").commit())
@@ -537,7 +536,7 @@ class PairingTest {
                         }
                     }
                     if(op!="repairResumed" && op!="fallbackResumed")check(c.policy().toString()==prior.toString())
-                    check(!c.active() && periods==c.smsPeriods().toString())
+                    check(!c.active())
                     check(id==prefs.getString("id",null) && hosts==prefs.getString("hosts",null))
                 }
                 "pair", "replay", "interrupted" -> {
@@ -607,17 +606,12 @@ class PairingTest {
                 }
                 "restoreResumed" -> {
                     val prior=c.policy()
-                    val periods=c.smsPeriods()
                     val proof=prefs.getString("proof",null)
                     check(!c.active() && c.sync().startsWith("Received policy"))
                     val current=c.policy()
                     check(current.getLong("revision")>prior.getLong("revision"))
                     check(current.getInt("weekday")==fixture.getInt("weekday"))
                     check(current.getInt("weekend")==fixture.getInt("weekend"))
-                    check(current.getJSONArray("numbers").toString()==prior.getJSONArray("numbers").toString())
-                    val updated=c.smsPeriods()
-                    check(periods.length()>0 && updated.length()==periods.length())
-                    for(number in periods.keys())check(periods.getLong(number)!=updated.getLong(number))
                     check(proof==prefs.getString("proof",null) && !c.active())
                 }
                 "accountSetup" -> {
@@ -637,64 +631,6 @@ class PairingTest {
                         c.accountExchange(start,command.put("step","cancelled"))
                     } finally { c.session(0) }
                 }
-                "directoryCheck","directorySubmit","directoryLost","directoryRetry" -> {
-                    // Preserve this instrumentation run's private preferences in the
-                    // background contact waiter, just as the application does on device.
-                    val app=object:ContextWrapper(c) {
-                        override fun getApplicationContext():android.content.Context=this
-                    }
-                    val original="+1"+"2025550100"
-                    val number="+1"+"2025550191"
-                    val previous=c.smsPeriods().getLong(original)
-                    fun entry():JSONObject? {
-                        val rows=org.json.JSONArray(requireNotNull(app.visibleDirectory(app.policy())))
-                        return (0 until rows.length()).map { rows.getJSONObject(it) }
-                            .singleOrNull { it.getString("number")==number }
-                    }
-                    if(op=="directoryLost"){
-                        val contact=JSONObject().put("name","Example").put("number",number)
-                        check(prefs.edit().putString("outgoingContact",contact.toString()).commit())
-                        check(!app.sync().startsWith("Received policy"))
-                        check(JSONObject(prefs.getString("outgoingContact",null)!!).has("submission"))
-                        check(entry()==null && !app.smsPeriods().has(number))
-                    }else if(op=="directoryRetry"){
-                        check(prefs.contains("outgoingContact"))
-                        check(app.sync().startsWith("Received policy"))
-                        check(!prefs.contains("outgoingContact") && entry()==null && !app.smsPeriods().has(number))
-                    }else if(op=="directorySubmit"){
-                        val country=prefs.getString("contactCountry",null)
-                        check(country=="US" && entry()==null)
-                        val normalized=org.kidsphone.ContactNumber.normalize("(202) 555-0191",country)
-                        check(normalized==number)
-                        val contact=JSONObject().put("name","Example").put("number",normalized).put("address","Sample Street")
-                        check(prefs.edit().putString("outgoingContact",contact.toString()).commit())
-                        check(app.sync().startsWith("Received policy"))
-                        check(!prefs.contains("outgoingContact") && entry()?.optBoolean("pending")==true)
-                        check(!app.smsPeriods().has(number))
-                        val marker=app.cacheDir.resolve("pending-$run")
-                        try {
-                            check(marker.createNewFile())
-                            val end=android.os.SystemClock.elapsedRealtime()+45000
-                            // No manual sync after submission. The pending-contact
-                            // waiter must observe the parent's decision over TLS.
-                            while(entry()?.optBoolean("pending")!=false || !app.smsPeriods().has(number)){
-                                check(android.os.SystemClock.elapsedRealtime()<end)
-                                Thread.sleep(200)
-                            }
-                            // Let the listener finish its receipt before instrumentation exits.
-                            synchronized(transportLock) {
-                                check(entry()?.getString("address")=="Sample Street")
-                            }
-                        } finally { marker.delete() }
-                    }else{
-                        check(app.sync().startsWith("Received policy"))
-                        check(prefs.getString("contactCountry",null)==fixture.getString("country"))
-                        val approved=fixture.getBoolean("approved")
-                        check((entry()!=null)==approved && app.smsPeriods().has(number)==approved)
-                        if(approved)check(entry()?.getString("name")=="Example" && !entry()!!.optBoolean("pending"))
-                    }
-                    check(app.smsPeriods().getLong(original)==previous)
-                }
                 "sync" -> {
                     check(c.sync().startsWith("Received policy"))
                     check(c.policy().getInt("weekday")==fixture.getInt("expected"))
@@ -709,30 +645,6 @@ class PairingTest {
                         check(boundary.getString("id")=="zone.test" && boundary.getInt("radius")==125)
                     } else check(!prefs.contains("boundary"))
                 }
-                "texting" -> {
-                    val mode=fixture.getString("mode")
-                    val before=c.smsPeriods()
-                    check(!c.active() && c.sync().startsWith("Received policy"))
-                    val policy=c.policy()
-                    val periods=c.smsPeriods()
-                    check(policy.optString("texting","approved")==mode)
-                    check(c.contactState()==null && !c.active())
-                    if(mode!="approved")check(policy.contactRule()==null)
-                    if(mode=="off") {
-                        check(periods.length()==0 && policy.getJSONArray("numbers").length()==0)
-                    } else {
-                        check(periods.length()==1 && policy.getJSONArray("numbers").length()==1)
-                        val number=policy.getJSONArray("numbers").getString(0)
-                        val epoch=periods.getLong(number)
-                        check(epoch==policy.getJSONObject("approvalPeriods").getLong(number))
-                        when(fixture.getString("history")) {
-                            "same" -> check(before.getLong(number)==epoch)
-                            "new" -> check(before.getLong(number)!=epoch)
-                            "resume" -> check(before.length()==0)
-                            else -> error("Unknown history expectation")
-                        }
-                    }
-                }
                 "music" -> {
                     check(c.sync().startsWith("Received policy"))
                     val current=c.policy()
@@ -744,12 +656,11 @@ class PairingTest {
                     check(current.appMinutes()[pkg]==fixture.getInt("limit"))
                 }
                 "profileSwitch" -> {
-                    val periods=c.smsPeriods().toString()
                     check(c.sync().startsWith("Received policy"))
                     val policy=c.policy()
                     check(policy.getInt("weekday")==20 && policy.getInt("weekend")==fixture.getInt("weekend"))
                     check(policy.getJSONObject("appMinutes").getInt("org.example.reader")==7)
-                    check(periods==c.smsPeriods().toString() && !c.active())
+                    check(!c.active())
                 }
                 "reward" -> {
                     check(c.sync().startsWith("Received policy"))
@@ -1126,32 +1037,8 @@ class PairingTest {
                             .isLockTaskPermitted(grant.pkg))
                     } finally { c.session(0) }
                 }
-                "askContact" -> {
-                    val number=fixture.getString("number")
-                    check(c.sync().startsWith("Received policy"))
-                    check(c.askForContact(number)=="Contact request pending")
-                    check(c.contactState()?.granted==false && !c.smsPeriods().has(number))
-                    check(!c.active())
-                }
-                "grantContact" -> {
-                    val number=fixture.getString("number")
-                    check(c.askForContact(number)=="Contact approved")
-                    check(c.contactState()?.granted==true && !c.active())
-                    val period=c.smsPeriods().getLong(number)
-                    check(!c.policy().getJSONObject("approvalPeriods").has(number))
-                    check(c.sync().startsWith("Received policy"))
-                    check(c.smsPeriods().getLong(number)==period)
-                }
-                "noContact" -> {
-                    check(c.sync().startsWith("Received policy"))
-                    check(c.contactState()==null && !c.smsPeriods().has(fixture.getString("number")))
-                }
                 "askSchedule" -> {
-                    val revoked=fixture.getString("revoked")
-                    check(c.smsPeriods().has(revoked))
                     check(c.sync().startsWith("Received policy"))
-                    check(c.contactState()==null && !c.smsPeriods().has(revoked))
-                    check(c.smsPeriods().length()==1)
                     check(c.scheduleTarget()?.scope in setOf("break:0","late"))
                     if(live) {
                         c.session(2)
@@ -1451,7 +1338,7 @@ class PairingTest {
                     val revision=fixture.getLong("revision")
                     if(op=="coldOffline"){
                         check(target.getSystemService(android.net.ConnectivityManager::class.java).activeNetwork==null)
-                        check(c.policy().getLong("revision")<revision && c.smsPeriods().length()==1)
+                        check(c.policy().getLong("revision")<revision)
                         val deadline=android.os.SystemClock.elapsedRealtime()+5000
                         while(jobs.getPendingJob(73)==null && android.os.SystemClock.elapsedRealtime()<deadline)
                             Thread.sleep(100)
@@ -1460,7 +1347,6 @@ class PairingTest {
                         check(waiting.service.className==SyncJob::class.java.name)
                     }else{
                         check(c.policy().getLong("revision")==revision)
-                        check(c.smsPeriods().length()==0 && c.policy().getString("texting")=="off")
                         check(target.getSystemService(android.net.ConnectivityManager::class.java).activeNetwork!=null)
                     }
                 }
@@ -1469,15 +1355,13 @@ class PairingTest {
                     val networks=target.getSystemService(android.net.ConnectivityManager::class.java)
                     check(networks.activeNetwork==null && !c.active())
                     val revision=fixture.getLong("revision")
-                    check(c.policy().getLong("revision")<revision && c.smsPeriods().length()==1)
+                    check(c.policy().getLong("revision")<revision)
                     target.openFileOutput("offline-ready",0).use { it.write(1) }
                     val deadline=android.os.SystemClock.elapsedRealtime()+65000
                     while(c.policy().getLong("revision")<revision && android.os.SystemClock.elapsedRealtime()<deadline)
                         Thread.sleep(200)
                     check(c.policy().getLong("revision")==revision)
-                    check(!c.active() && c.smsPeriods().length()==0 && !c.policy().textingMode().send)
-                    // Keep the test TLS provider alive through the automatic receipt.
-                    synchronized(transportLock) { check(c.policy().getString("texting")=="off") }
+                    check(!c.active())
                     c.ensurePeriodicSync()
                     val jobs=c.getSystemService(android.app.job.JobScheduler::class.java)
                     val job=requireNotNull(jobs.getPendingJob(72))
@@ -1485,117 +1369,6 @@ class PairingTest {
                     check(job.service.className==SyncJob::class.java.name)
                     c.ensurePeriodicSync()
                     check(jobs.getPendingJob(72)==job)
-                }
-                "historySave","historyOffline","historyResume" -> {
-                    fun grant():Long {
-                        val current=c.policy()
-                        check(current.getString("texting")=="receive" && !c.active())
-                        val number=current.getJSONArray("numbers").getString(0)
-                        return c.smsPeriods(current).getLong(number)
-                    }
-                    val before=grant()
-                    fun verify(saved:Boolean)=checkpoint("offline-policy",saved,
-                        prefs.getString("policy",null)!!,prefs.getString("studio",null)!!,
-                        prefs.getString("addressBook",null)!!,grant().toString())
-                    verify(op=="historySave")
-                    if(op=="historyOffline"){
-                        check(c.sync().startsWith("Unavailable"))
-                        verify(false)
-                    }
-                    if(op=="historyResume"){
-                        check(c.sync().startsWith("Received policy"))
-                        check(c.policy().getLong("revision")==fixture.getLong("revision"))
-                        val resumed=grant()
-                        check((resumed!=before)==fixture.getBoolean("interrupted"))
-                        check(c.sync().startsWith("Received policy") && grant()==resumed)
-                    }
-                }
-                "observeLauncher" -> {
-                    check(reconnect && !target.owner() && !c.active())
-                    val number=fixture.getString("number")
-                    check(c.smsPeriods().has(number))
-                    check(target.getFileStreamPath("watch-$run").createNewFile())
-                    val end=android.os.SystemClock.elapsedRealtime()+80000
-                    while(c.smsPeriods().has(number)){
-                        check(android.os.SystemClock.elapsedRealtime()<end)
-                        Thread.sleep(200)
-                    }
-                    check(c.policy().getJSONArray("numbers").length()==0)
-                    check(org.json.JSONArray(requireNotNull(c.visibleDirectory(c.policy()))).length()==0)
-                    check(target.getFileStreamPath("withdrawn-$run").createNewFile())
-                    if(fixture.optBoolean("reapprove")){
-                        while(!c.smsPeriods().has(number)){
-                            check(android.os.SystemClock.elapsedRealtime()<end)
-                            Thread.sleep(200)
-                        }
-                        check(target.getFileStreamPath("readmitted-$run").createNewFile())
-                    }
-                    while(!target.getFileStreamPath("done-$run").exists()){
-                        check(android.os.SystemClock.elapsedRealtime()<end)
-                        Thread.sleep(200)
-                    }
-                }
-                "hostedRemoved" -> {
-                    check(c.sync().startsWith("Received policy"))
-                    val policy=c.policy()
-                    val number=fixture.getString("number")
-                    check(policy.getJSONArray("numbers").length()==0)
-                    check(!policy.getJSONObject("contactAudience").has(number))
-                    check(!c.smsPeriods(policy).has(number))
-                    check(org.json.JSONArray(requireNotNull(c.visibleDirectory(policy))).length()==0)
-                }
-                "hostedGroup" -> {
-                    check(c.sync().startsWith("Received policy"))
-                    if(fixture.has("homeCountry")) {
-                        check(c.prefs().getString("contactCountry",null)==fixture.getString("homeCountry"))
-                    }
-                    val policy=c.policy()
-                    val number=policy.getJSONArray("numbers").getString(0)
-                    val audience=policy.getJSONObject("contactAudience")
-                    val included=fixture.getBoolean("included")
-                    check(audience.has(number)==included)
-                    check(c.smsPeriods(policy).has(number)==included)
-                    val directory=org.json.JSONArray(requireNotNull(c.visibleDirectory(policy)))
-                    check(directory.length()==if(included) 1 else 0)
-                    if(included)check(directory.getJSONObject(0).getString("number")==number)
-                    if(fixture.has("expectedName")){
-                        val entry=directory.getJSONObject(0)
-                        check(entry.getString("name")==fixture.getString("expectedName"))
-                        check(entry.getString("address")==fixture.getString("expectedAddress"))
-                    }
-                    check(!policy.textingMode().send)
-                    check(policy.getString("texting")=="receive")
-                    val period=policy.getString("currentPeriod")
-                    if(fixture.optBoolean("scheduled"))
-                        check(period=="Morning" || period=="Afternoon")
-                    else check(period=="Everyday")
-                }
-                "manualText","offlineText" -> {
-                    val online=op=="manualText"
-                    check(c.sync().startsWith(if(online)"Received policy" else "Unavailable"))
-                    val p=c.policy()
-                    val plan=p.getJSONObject("textPlan")
-                    val original=plan.toString()
-                    val sending=fixture.getBoolean("sending")
-                    fun verify(temporary:Boolean){
-                        val access=c.textAccess(p)
-                        check(access.getString("name")==if(temporary)"Temporary" else "Everyday")
-                        val send=if(sending==temporary)1 else 0
-                        check(access.getJSONObject("send").length()==send)
-                        check(access.getJSONObject("receive").length()==1-send)
-                        check(!c.active() && plan.toString()==original)
-                    }
-                    verify(true)
-                    if(!online){
-                        val until=android.os.SystemClock.elapsedRealtime()+65000
-                        while(c.overrideState(plan)!=OverrideState.SCHEDULED){
-                            check(android.os.SystemClock.elapsedRealtime()<until)
-                            val access=c.textAccess(p)
-                            check(access.getJSONObject("send").length()+access.getJSONObject("receive").length()<=1)
-                            Thread.sleep(150)
-                        }
-                        verify(false)
-                    }
                 }
                 "studioSibling" -> {
                     check(c.sync().startsWith("Received policy"))

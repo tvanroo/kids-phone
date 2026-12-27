@@ -1,10 +1,5 @@
 package org.kidsphone.agent
 
-import org.kidsphone.ContactNumber
-import org.kidsphone.scheduleBreaks
-import org.kidsphone.appMinutes
-import org.kidsphone.schoolAccess
-
 import android.app.admin.DeviceAdminReceiver
 import android.app.admin.DevicePolicyManager
 import android.content.*
@@ -195,7 +190,6 @@ class PolicyProvider:ContentProvider(){
         return Bundle().apply {
             val start=c.prefs().getLong("start",0)
             putBoolean("parent",c.active())
-            if(arg=="foreground" && !getBoolean("parent")) ContactUpdates.launcherVisible(c)
             if(getBoolean("parent")) {
                 putLong("parentStart",start)
                 putLong("parentDeadline",start+c.prefs().getInt("minutes",0)*60000L)
@@ -206,36 +200,18 @@ class PolicyProvider:ContentProvider(){
                 putBoolean("incomingCallsHidden",!granted)
                 if(arg=="foreground")c.checkPhoneReport(granted)
             }
-            val country=c.prefs().getString("contactCountry",null)
             val saved=c.prefs().getString("policy","{}")
             val studio=c.prefs().getString("studio",null)
             val current=c.policy()
             if(current.has("optionalApps"))current.put("queuedApps",
                 JSONArray(c.prefs().getStringSet("requestedPackages",emptySet()).orEmpty().toList()))
             c.prefs().getString("boundary",null)?.let { current.put("boundary",JSONObject(it)) }
-            if(c.prefs().contains("addressBook"))current.put("localDirectory",true)
             c.attachSchedule(current)
             c.attachApp(current)
             if(!getBoolean("parent")) c.attachPause(current)
-            if(current.has("textPlan")) {
-                val access=c.textAccess(current)
-                current.remove("textPlan")
-                current.put("localTextAccess",access)
-            }
-            if(!getBoolean("parent") && current.optBoolean("localDirectory")){
-                val names=JSONObject()
-                val rows=JSONArray(c.visibleDirectory(current) ?: "[]")
-                for(i in 0 until rows.length()){
-                    val row=rows.getJSONObject(i)
-                    if(!row.optBoolean("pending"))names.put(row.getString("number"),row.getString("name"))
-                }
-                current.put("localNames",names)
-            }
-            current.put("contactCountry",country)
             putString("policy",current.toString())
-            check(country==c.prefs().getString("contactCountry",null))
-            putString("periods",c.smsPeriods(current).toString())
-            // A concurrent policy change must not pair old send permissions with new grants.
+            putString("periods","{}")
+            // A concurrent policy change must not pair old session state with new grants.
             check(start==c.prefs().getLong("start",0))
             check(studio==c.prefs().getString("studio",null))
             check(saved==c.prefs().getString("policy","{}") && getBoolean("parent")==c.active())
@@ -248,20 +224,6 @@ class PolicyProvider:ContentProvider(){
     override fun update(u:Uri,v:ContentValues?,s:String?,a:Array<out String>?)=0
 }
 
-// A launcher upgrade may make an unchanged receive-only rule readable. A
-// downgrade must withdraw the grants. No other same-revision edits are allowed.
-private fun Context.receiveCapabilityChange(old:JSONObject, next:JSONObject):Boolean {
-    if(old.textingMode()!=TextingMode.RECEIVE || next.textingMode()!=TextingMode.RECEIVE ||
-        !old.has("approvalPeriods") || !next.has("approvalPeriods"))return false
-    val available=next.getJSONArray("numbers").length()>0
-    if(available==(old.getJSONArray("numbers").length()>0) || available!=supportsTextingModes())return false
-    fun withoutNumbers(policy:JSONObject)=JSONObject(policy.toString()).apply {
-        remove("numbers")
-        remove("approvalPeriods")
-    }.toString()
-    return withoutNumbers(old)==withoutNumbers(next)
-}
-
 @Synchronized fun Context.applyPolicy(p:JSONObject,boundary:JSONObject?=null,
     response:JSONObject?=null,started:Long=SystemClock.elapsedRealtime()){
     require(!p.has("localPause") && !p.has("localPauseDeadline"))
@@ -271,48 +233,17 @@ private fun Context.receiveCapabilityChange(old:JSONObject, next:JSONObject):Boo
     val rev=p.getLong("revision")
     require(rev>0 && p.optInt("offlineMinutes",15) in 1..1440)
     require(p.getInt("schema")==1 && rev>=policy().optLong("revision",0))
-    val numbers=p.getJSONArray("numbers")
-    val next=(0 until numbers.length()).map { numbers.getString(it) }.toSet()
-    require(next.all { it.matches(Regex("""\+[1-9][0-9]{7,14}""")) })
     val cached=rawPolicy()
     val previousRev=cached.optLong("revision",0)
-    if(rev==previousRev) require(cached.toString()==p.toString() || receiveCapabilityChange(cached,p))
-    val periods=if(p.has("approvalPeriods")) {
-        val supplied=p.getJSONObject("approvalPeriods")
-        require(supplied.keys().asSequence().toSet()==next)
-        for(number in next) {
-            val epoch=supplied.get(number)
-            require(epoch is Long && epoch >= (1L shl 51) && epoch < (1L shl 52))
-        }
-        supplied
-    } else {
-        // Once the server tracks grants, do not silently downgrade to local guesses.
-        require(!cached.has("approvalPeriods"))
-        val old=JSONObject(prefs().getString("periods","{}")!!)
-        val previous=if(rev-previousRev<=1) old.keys().asSequence().associateWith { old.getLong(it) }
-            else emptyMap()
-        JSONObject(approvalPeriods(previous,if(p.textingMode().read)next else emptySet(),rev))
-    }
-    val visiblePeriods=if(p.textingMode().read) periods else JSONObject()
-    val edit=prefs().edit().putString("policy",p.toString()).putString("periods",visiblePeriods.toString())
+    if(rev==previousRev) require(cached.toString()==p.toString())
+    val edit=prefs().edit().putString("policy",p.toString()).putString("periods","{}")
         .putString("boundary",boundary?.toString())
     if(response!=null){
         val studio=response.optJSONObject("studio")
         if(studio!=null)JSONObject(p.toString()).projectStudio(studio)
         if(studio!=null || rev!=previousRev)edit.putString("studio",studio?.toString())
     }
-    if(response!=null)edit.putString("textBoundaries",response.optJSONObject("textBoundaries")?.toString())
-    if(response?.has("addressBook")==true) {
-        val contacts=response.optJSONArray("addressBook")
-        edit.putString("addressBook",contacts?.toString())
-        val approved=if(contacts==null) emptyList() else (0 until contacts.length()).mapNotNull {
-            contacts.getJSONObject(it).takeUnless { row -> row.optBoolean("pending") }?.getString("number")
-        }
-        edit.putString("contactCountry",ContactNumber.region(response.opt("contactCountry") as? String,approved))
-    }
-    if(!p.textingMode().send)edit.remove("contactState")
     if(response!=null) stageTime(edit,p,response,started)
-    stageTextTimer(edit,p,response,started)
     commitWithPause(edit,p,response,started)
     KioskSupervisor(this).reconcile()
 }
@@ -324,8 +255,8 @@ fun Context.restartPairing():String = synchronized(transportLock) {
     check(prefs().edit().remove("hosts").remove("proof").remove("id").commit())
     "Scan a fresh pairing QR code from your family console."
 }
-fun Context.sync(qr:String?=null, request:String?=null, timeRequest:String?=null,schedule:String?=null,contact:String?=null,app:String?=null,install:String?=null):String =
-    synchronized(transportLock) { exchange(qr,request,timeRequest,schedule=schedule,contact=contact,app=app,install=install) }
+fun Context.sync(qr:String?=null, request:String?=null, timeRequest:String?=null,schedule:String?=null,app:String?=null,install:String?=null):String =
+    synchronized(transportLock) { exchange(qr,request,timeRequest,schedule=schedule,app=app,install=install) }
 
 // Network workers may fetch a decision but cannot switch modes. The approval
 // screen finishes this check only while the same interaction is still visible.
@@ -390,11 +321,11 @@ internal fun Context.accountExchange(start:Long, command:JSONObject?):JSONObject
     requireNotNull(result)
 }
 
-private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:String?=null, renew:Boolean=false, platform:String?=null,schedule:String?=null,contact:String?=null,app:String?=null,install:String?=null,
+private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:String?=null, renew:Boolean=false, platform:String?=null,schedule:String?=null,app:String?=null,install:String?=null,
                              restoreStart:Long?=null,accountCommand:JSONObject?=null,
                              accountReply:((JSONObject)->Unit)?=null,
                              parentReply:((String,Int,Long)->Unit)?=null):String {
-    require(listOfNotNull(qr,request,extra,claim,platform,schedule,contact,app,install,restoreStart).size<=1)
+    require(listOfNotNull(qr,request,extra,claim,platform,schedule,app,install,restoreStart).size<=1)
     if(extra!=null && (extra!=timeRequest() || active())) return "Time request expired"
     val pref=prefs()
     val sessionStart=pref.getLong("start",0)
@@ -402,19 +333,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     // Confirmation and installation claims accept only their own field and status.
     val regular=!renew && platform==null && claim==null && restoreStart==null
     val message=JSONObject()
-    if(regular)message.put("addressBook",true)
     if(regular && qr==null)studioReport()?.let { message.put("studioStatus",it) }
-    val suggestion=pref.getString("outgoingContact",null)
-    if(regular && suggestion!=null && pref.contains("policy") && !active()) {
-        // Persist before trying either endpoint, including for drafts from older builds.
-        val draft=JSONObject(suggestion)
-        if(!draft.has("submission")) {
-            draft.put("submission",randomHex(16))
-            check(pref.edit().putString("outgoingContact",draft.toString()).commit())
-        }
-        message.put("contactSubmission",draft.remove("submission"))
-        message.put("suggestContact",draft)
-    }
     if(restoreStart!=null)message.put("restoreCode",true)
     if(renew)message.put("renewConfirmation",true)
     if(platform!=null)message.put("platformClaim",platform)
@@ -440,11 +359,6 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
         if(active() || pending?.id!=schedule || pending.granted) return "Schedule request expired"
         message.put("request",schedule).put("kind","schedule").put("scope",pending.scope)
     }
-    if(contact!=null) {
-        val pending=contactState()
-        if(active() || pending?.id!=contact || pending.granted) return "Contact request expired"
-        message.put("request",contact).put("kind","contact").put("number",pending.number)
-    }
     if(app!=null) {
         val pending=appState()
         if(active() || pending?.id!=app || pending.granted || pending.pkg !in requestableApps())
@@ -453,21 +367,18 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     }
     // Report the mode and revision from one local projection, before downloading changes.
     val observedPolicy=policy()
-    val report=JSONObject().put("installRequests",true).put("appRequests",supportsAppRequests()).put("contactRequests",true).put("scheduleExceptions",supportsExceptions()).put("owner",owner()).put("revision",observedPolicy.optLong("revision",0)).put("agent",packageManager.getPackageInfo(packageName,0).longVersionCode)
-    report.put("textingModes",supportsTextingModes())
+    val report=JSONObject().put("installRequests",true).put("appRequests",supportsAppRequests()).put("scheduleExceptions",supportsExceptions()).put("owner",owner()).put("revision",observedPolicy.optLong("revision",0)).put("agent",packageManager.getPackageInfo(packageName,0).longVersionCode)
     val launcher="org.kidsphone.launcher"
     val home=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
     packageManager.resolveActivity(home,android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.let {
         report.put("home",it.packageName==launcher)
     }
-    reportSmsAccess(report)
     runCatching { report.put("launcher",packageManager.getPackageInfo(launcher,0).longVersionCode) }
     report.put("pairedUpdates",supportsPlatformInstall())
     // A mixed pair must not claim launcher support just because the agent is current.
     val features=runCatching {
         packageManager.getApplicationInfo(launcher,android.content.pm.PackageManager.GET_META_DATA).metaData
     }.getOrNull()
-    report.put("textPlans",features?.getBoolean("org.kidsphone.textPlans")==true)
     report.put("scheduleBreaks",features?.getBoolean("org.kidsphone.scheduleBreaks")==true)
     report.put("timeReward",features?.getBoolean("org.kidsphone.timeReward")==true)
     activeReward()?.let { report.put("activeReward",it) }
@@ -479,9 +390,6 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     }
     NetworkPolicy(this).report(report)
     KioskSupervisor(this).report(report)
-    if(report.opt("parent")==false && report.opt("textingModes")==true) {
-        report.put("agentTexting",observedPolicy.textingMode().name.lowercase())
-    }
     if(install!=null) {
         val pending=installState()
         if(active() || pending?.id!=install || pending.granted) return "Installation request expired"
@@ -573,14 +481,6 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
                 (report.opt("phoneStateAccess") as? Boolean)?.let { receipt.putBoolean("reportedPhoneAccess",it) }
                 receipt.apply()
             }
-            if(message.has("suggestContact") && data.has("addressBook")) {
-                val contacts=data.getJSONArray("addressBook")
-                val number=message.getJSONObject("suggestContact").getString("number")
-                if(data.optString("contactReceipt")==message.getString("contactSubmission") ||
-                    (0 until contacts.length()).any { contacts.getJSONObject(it).getString("number")==number })
-                    check(pref.edit().remove("outgoingContact").commit())
-            }
-            ContactUpdates.received(this,data,i)
             if(pref.getBoolean("accountSupport",false)!=data.optBoolean("accountSupport"))
                 pref.edit().putBoolean("accountSupport",data.optBoolean("accountSupport")).apply()
             if(accountReply!=null && active() && pref.getLong("start",0)==sessionStart)accountReply(data)
@@ -588,26 +488,11 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             updateInstall(data,started)
             updateApkApproval(data,started)
             updateSchedule(data,started)
-            updateContact(data,started)
             updateApp(data,started)
             KioskSupervisor(this).reconcile()
             if(platform!=null)return if(data.optString("platformClaimed")==platform) "Platform claimed" else "Approval unavailable"
             if(claim!=null)return if(data.optString("apkClaimed")==claim) "Approval claimed" else "Approval unavailable"
             val d=data.optJSONObject("decision")
-            if(contact!=null) {
-                require(d!=null && d.getString("id")==contact && d.getString("kind")=="contact" &&
-                    d.getString("device")==id)
-                val state=d.getString("state")
-                if(state!="pending" && state!="approved") check(pref.edit().remove("contactState").commit())
-                return when(state) {
-                    "approved" -> if(contactState()?.granted==true) "Contact approved" else "Contact request expired"
-                    "pending" -> "Contact request pending"
-                    "denied" -> "Contact request declined"
-                    "cooldown" -> "Please wait before asking again"
-                    "busy" -> "An earlier request is still pending"
-                    else -> "Contact request expired"
-                }
-            }
             if(install!=null) {
                 require(d!=null && d.getString("id")==install && d.getString("kind")=="install" &&
                     d.getString("device")==id)

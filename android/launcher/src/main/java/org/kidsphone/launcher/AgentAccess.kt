@@ -4,9 +4,39 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import org.json.JSONObject
 
 private const val AGENT = "org.kidsphone.agent"
 private const val POLICY = "org.kidsphone.policy"
+
+data class Snapshot(
+    val parent: Boolean = false,
+    val settings: JSONObject = JSONObject(),
+    val periods: JSONObject = JSONObject(),
+    val owner: Boolean = false,
+    val parentStart: Long = 0,
+    val parentDeadline: Long = 0,
+    val parentUsage: LongArray = longArrayOf(),
+    val usageCheckpoint: String? = null,
+    val incomingCallsHidden: Boolean = false
+)
+
+fun Context.snapshot(foreground: Boolean = false): Snapshot = runCatching {
+    // Keep Home alive if the agent process exits mid-read. A failed read yields
+    // the restricted empty snapshot below. Acquire a fresh client on each read.
+    val b = requireNotNull(callAgent("read", if (foreground) "foreground" else null, null))
+    Snapshot(
+        b.getBoolean("parent"),
+        JSONObject(b.getString("policy")!!),
+        JSONObject(b.getString("periods") ?: "{}"),
+        b.getBoolean("owner"),
+        b.getLong("parentStart"),
+        b.getLong("parentDeadline"),
+        b.getLongArray("parentUsage") ?: longArrayOf(),
+        b.getString("usageCheckpoint"),
+        b.getBoolean("incomingCallsHidden")
+    )
+}.getOrDefault(Snapshot())
 
 // The signature permission protects the Agent from callers. Verify the other
 // direction as well, including when the two packages are installed separately.

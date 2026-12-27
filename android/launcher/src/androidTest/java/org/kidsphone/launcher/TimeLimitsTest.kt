@@ -122,6 +122,5 @@ class TimeLimitsTest {
         settings.put("end","00:00")
         check(c.remainingTime(snapshot)[app]==0L)
         check(c.remainingTime(snapshot.copy(parent=true)).isEmpty())
-        check(!snapshot.allows("unapproved"))
     }
 }
