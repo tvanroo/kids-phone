@@ -1,0 +1,225 @@
+package app.familyphone
+
+import android.content.Context
+import org.json.JSONObject
+import java.net.URL
+import java.text.DateFormat
+import java.util.Date
+import javax.net.ssl.HttpsURLConnection
+
+internal data class PendingRequestItem(
+    val id: String,
+    val child: String,
+    val device: String,
+    val kind: String,
+    val state: String,
+    val until: Long,
+    val revision: Long? = null,
+    val minutes: Int? = null,
+    val pkg: String? = null,
+    val scope: String? = null,
+)
+
+internal fun diffNewRequestIds(
+    currentPendingIds: Set<String>,
+    previouslyNotifiedIds: Set<String>,
+): Set<String> = currentPendingIds - previouslyNotifiedIds
+
+internal fun formatRequestTitle(item: PendingRequestItem, catalog: Map<String, String> = emptyMap()): String {
+    val label = item.pkg?.let { catalog[it] ?: it }
+    return when (item.kind) {
+        "unlock" -> "${item.child} wants parent mode"
+        "time" -> "${item.child} asks for extra time"
+        "schedule" -> "${item.child} asks for a schedule exception"
+        "app" -> "${item.child} asks to open ${label ?: "an app"}"
+        "install" -> "${item.child} asks to install ${label ?: "an app"}"
+        else -> "Request from ${item.child}"
+    }
+}
+
+internal fun formatRequestSubtitle(item: PendingRequestItem, nowEpochSec: Long): String {
+    val parts = mutableListOf<String>()
+    val suffix = item.device.takeLast(6)
+    parts += "Phone $suffix"
+    if (item.minutes != null && item.minutes > 0) parts += "Up to ${item.minutes} min"
+    if (!item.scope.isNullOrBlank()) parts += item.scope
+    val leftSec = (item.until - nowEpochSec).coerceAtLeast(0)
+    parts += if (leftSec >= 60) "${leftSec / 60}m left" else "${leftSec}s left"
+    return parts.joinToString(" · ")
+}
+
+internal fun formatPlanHeadline(
+    kind: String,
+    interval: String,
+    endEpochSec: Long,
+    renew: Boolean,
+    available: Boolean,
+): String {
+    if (!available) return "Plan ended · cloud management paused"
+    val endText = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(endEpochSec * 1000L))
+    return when {
+        kind == "trial" -> "14-day free trial · ends $endText"
+        interval == "monthly" && renew -> "Monthly · \$2.99/mo · renews $endText"
+        interval == "monthly" -> "Monthly · renewal off · ends $endText"
+        renew -> "Annual · \$19.99/yr · renews $endText"
+        else -> "Annual · renewal off · ends $endText"
+    }
+}
+
+internal object ParentPrefs {
+    private const val PREF_NAME = "parent_console"
+    private const val KEY_ROLE = "device_role"
+    private const val KEY_SESSION = "session_token"
+    private const val KEY_USER = "username"
+    private const val KEY_NOTIFIED = "notified_request_ids"
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+
+    fun role(ctx: Context): String? = prefs(ctx).getString(KEY_ROLE, null)
+    fun setRole(ctx: Context, role: String) {
+        prefs(ctx).edit().putString(KEY_ROLE, role).apply()
+    }
+
+    fun session(ctx: Context): String? = prefs(ctx).getString(KEY_SESSION, null)?.takeIf { it.isNotBlank() }
+    fun user(ctx: Context): String? = prefs(ctx).getString(KEY_USER, null)
+    fun saveSession(ctx: Context, token: String, username: String?) {
+        prefs(ctx).edit()
+            .putString(KEY_SESSION, token)
+            .apply { if (!username.isNullOrBlank()) putString(KEY_USER, username) }
+            .apply()
+    }
+
+    fun clearSession(ctx: Context) {
+        prefs(ctx).edit().remove(KEY_SESSION).remove(KEY_USER).remove(KEY_NOTIFIED).apply()
+    }
+
+    fun notifiedIds(ctx: Context): Set<String> = prefs(ctx).getStringSet(KEY_NOTIFIED, emptySet()).orEmpty().toSet()
+    fun saveNotifiedIds(ctx: Context, ids: Set<String>) {
+        prefs(ctx).edit().putStringSet(KEY_NOTIFIED, ids).apply()
+    }
+}
+
+internal class ParentApi(private val ctx: Context) {
+    private val origin = BuildConfig.CONSOLE_ORIGIN.trimEnd('/')
+
+    private fun post(body: JSONObject): JSONObject {
+        val con = URL("$origin/api").openConnection() as HttpsURLConnection
+        try {
+            con.instanceFollowRedirects = false
+            con.connectTimeout = 8000
+            con.readTimeout = 12000
+            con.requestMethod = "POST"
+            con.setRequestProperty("Content-Type", "application/json")
+            con.setRequestProperty("X-FamilyPhone-Client", "android")
+            ParentPrefs.session(ctx)?.let { con.setRequestProperty("X-Parent-Session", it) }
+            val bytes = body.toString().toByteArray(Charsets.UTF_8)
+            con.doOutput = true
+            con.setFixedLengthStreamingMode(bytes.size)
+            con.outputStream.use { it.write(bytes) }
+            val code = con.responseCode
+            val stream = if (code in 200..299) con.inputStream else con.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                throw IllegalStateException("Request failed (HTTP $code)")
+            }
+            val parsed = JSONObject(text)
+            if (parsed.optBoolean("signedOut", false)) {
+                ParentPrefs.clearSession(ctx)
+            } else {
+                val tok = parsed.optString("sessionToken", "")
+                if (tok.isNotBlank()) {
+                    ParentPrefs.saveSession(ctx, tok, parsed.optString("user", ""))
+                }
+            }
+            return parsed
+        } finally {
+            con.disconnect()
+        }
+    }
+
+    fun register(name: String, phrase: String, email: String): JSONObject {
+        val payload = JSONObject()
+            .put("op", "register")
+            .put("name", name.trim())
+            .put("phrase", phrase)
+        if (email.isNotBlank()) payload.put("email", email.trim())
+        return post(payload)
+    }
+
+    fun login(name: String, phrase: String): JSONObject =
+        post(JSONObject().put("op", "login").put("name", name.trim()).put("phrase", phrase))
+
+    fun requestRecovery(identifier: String): JSONObject =
+        post(JSONObject().put("op", "requestRecovery").put("identifier", identifier.trim()))
+
+    fun read(): JSONObject = post(JSONObject().put("op", "read"))
+
+    fun logout() {
+        runCatching { post(JSONObject().put("op", "logout")) }
+        ParentPrefs.clearSession(ctx)
+    }
+
+    fun call(op: String, state: JSONObject?, extra: JSONObject = JSONObject()): JSONObject {
+        extra.put("op", op)
+        state?.optJSONObject("plan")?.optString("id")?.takeIf { it.isNotBlank() }?.let {
+            extra.put("period", it)
+        }
+        state?.optLong("revision", -1L)?.takeIf { it >= 0 }?.let {
+            extra.put("revision", it)
+        }
+        return post(extra)
+    }
+
+    companion object {
+        fun parseCatalog(state: JSONObject): Map<String, String> {
+            val out = mutableMapOf<String, String>()
+            state.optJSONObject("catalog")?.let { cat ->
+                for (k in cat.keys()) out[k] = cat.optString(k, k)
+            }
+            state.optJSONObject("installedApps")?.let { byChild ->
+                for (child in byChild.keys()) {
+                    val apps = byChild.optJSONObject(child) ?: continue
+                    for (pkg in apps.keys()) out[pkg] = apps.optString(pkg, pkg)
+                }
+            }
+            return out
+        }
+
+        fun parsePendingRequests(state: JSONObject): List<PendingRequestItem> {
+            val items = mutableListOf<PendingRequestItem>()
+            state.optJSONObject("unlocks")?.let { map ->
+                for (id in map.keys()) {
+                    val row = map.optJSONObject(id) ?: continue
+                    items += PendingRequestItem(
+                        id = id,
+                        child = row.optString("child"),
+                        device = row.optString("device"),
+                        kind = "unlock",
+                        state = "pending",
+                        until = row.optLong("until"),
+                        minutes = row.optInt("minutes").takeIf { it > 0 },
+                    )
+                }
+            }
+            state.optJSONObject("pendingRequests")?.let { map ->
+                for (id in map.keys()) {
+                    val row = map.optJSONObject(id) ?: continue
+                    if (row.optString("state") != "pending") continue
+                    items += PendingRequestItem(
+                        id = id,
+                        child = row.optString("child"),
+                        device = row.optString("device"),
+                        kind = row.optString("kind"),
+                        state = "pending",
+                        until = row.optLong("until"),
+                        revision = if (row.has("revision")) row.optLong("revision") else null,
+                        minutes = row.optInt("minutes").takeIf { it > 0 },
+                        pkg = row.optString("package").takeIf { it.isNotBlank() },
+                        scope = row.optString("scope").takeIf { it.isNotBlank() },
+                    )
+                }
+            }
+            return items.sortedBy { it.until }
+        }
+    }
+}

@@ -304,7 +304,7 @@ def clean_installed_apps(raw):
         if len(result) >= 200:
             break
         if (not valid_app_package(pkg) or pkg in APP_STORES
-                or pkg.startswith("org.kidsphone.")):
+                or pkg == "app.familyphone" or pkg.startswith("org.kidsphone.")):
             continue
         label = raw[pkg]
         if type(label) is not str:
@@ -1033,7 +1033,7 @@ class Household:
             require(isinstance(rule, dict) and set(rule)=={"package", "mode"})
             pkg, mode = rule["package"], rule["mode"]
             require(valid_app_package(pkg) and pkg not in APP_STORES
-                    and not pkg.startswith("org.kidsphone.")
+                    and pkg != "app.familyphone" and not pkg.startswith("org.kidsphone.")
                     and mode in ("allow", "remove", "block", "ask", "hide"))
             child = s["children"][d["child"]]
             apps = dict(effective(s, d["child"])["apps"])

@@ -1,5 +1,7 @@
 package org.kidsphone.agent
 
+import org.kidsphone.launcherPackage
+
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -17,7 +19,7 @@ internal fun Context.protectedRole(pkg:String):Boolean = runCatching {
     val dpm=getSystemService(DevicePolicyManager::class.java)
     val keyboard=Settings.Secure.getString(contentResolver,Settings.Secure.DEFAULT_INPUT_METHOD)
         ?.substringBefore('/')
-    pkg in setOf(packageName,"org.kidsphone.launcher","io.homeassistant.companion.android",
+    pkg in setOf(packageName,launcherPackage(),"io.homeassistant.companion.android",
         "io.homeassistant.companion.android.minimal",policy().optString("vpn"),keyboard,
         getSystemService(TelecomManager::class.java).defaultDialerPackage,
         Telephony.Sms.getDefaultSmsPackage(this)) ||

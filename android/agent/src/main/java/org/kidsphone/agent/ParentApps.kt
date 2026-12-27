@@ -1,5 +1,7 @@
 package org.kidsphone.agent
 
+import org.kidsphone.launcherPackage
+
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -71,7 +73,7 @@ internal fun Context.parentAppIntent(pkg:String, action:ParentAction):Intent? {
             if(mode=="install" && (installed!=null || installState()?.let { it.granted && it.pkg==pkg }!=true))
                 return null
             if (mode == "block" || pkg == PLAY || pkg == packageName ||
-                pkg == "org.kidsphone.launcher" || pkg == policy().optString("vpn") ||
+                pkg == launcherPackage() || pkg == policy().optString("vpn") ||
                 pkg.startsWith("io.homeassistant.companion.android")) return null
             val uri = Uri.Builder().scheme("market").authority("details")
                 .appendQueryParameter("id",pkg).build()

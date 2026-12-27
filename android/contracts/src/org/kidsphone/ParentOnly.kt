@@ -16,7 +16,7 @@ internal fun knownParentOnly(pkg:String):Boolean = isAppStore(pkg) || when (pkg)
     "android", "com.android.settings", "com.android.systemui",
     "com.android.permissioncontroller", "com.google.android.permissioncontroller",
     "com.android.packageinstaller", "com.google.android.packageinstaller",
-    "org.kidsphone.agent", "org.kidsphone.launcher",
+    "org.kidsphone.agent", "org.kidsphone.launcher", "app.familyphone",
     "io.homeassistant.companion.android" -> true
     else -> pkg.startsWith("io.homeassistant.companion.android.")
 }

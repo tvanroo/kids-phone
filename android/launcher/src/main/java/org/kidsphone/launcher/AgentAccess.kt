@@ -5,9 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import org.json.JSONObject
-
-private const val AGENT = "org.kidsphone.agent"
-private const val POLICY = "org.kidsphone.policy"
+import org.kidsphone.agentPackage
+import org.kidsphone.policyAuthority
 
 data class Snapshot(
     val parent: Boolean = false,
@@ -41,21 +40,23 @@ fun Context.snapshot(foreground: Boolean = false): Snapshot = runCatching {
 // The signature permission protects the Agent from callers. Verify the other
 // direction as well, including when the two packages are installed separately.
 internal fun Context.requireAgent() {
-    check(packageManager.checkSignatures(packageName, AGENT) == PackageManager.SIGNATURE_MATCH)
+    check(packageManager.checkSignatures(packageName, agentPackage()) == PackageManager.SIGNATURE_MATCH)
 }
 
 internal fun Context.agentIntent(): Intent {
     requireAgent()
-    return Intent().setClassName(AGENT, "org.kidsphone.agent.Main")
+    return Intent().setClassName(agentPackage(), "org.kidsphone.agent.Main")
 }
 
 internal fun Context.callAgent(method: String, arg: String?, extras: Bundle?): Bundle? {
     requireAgent()
-    check(packageManager.resolveContentProvider(POLICY, 0)?.packageName == AGENT)
-    return requireNotNull(contentResolver.acquireUnstableContentProviderClient(POLICY)).use {
+    val authority = policyAuthority()
+    val agent = agentPackage()
+    check(packageManager.resolveContentProvider(authority, 0)?.packageName == agent)
+    return requireNotNull(contentResolver.acquireUnstableContentProviderClient(authority)).use {
         // Recheck after acquisition and use only the bound client for this operation.
         requireAgent()
-        check(packageManager.resolveContentProvider(POLICY, 0)?.packageName == AGENT)
+        check(packageManager.resolveContentProvider(authority, 0)?.packageName == agent)
         it.call(method, arg, extras)
     }
 }

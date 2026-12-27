@@ -1,5 +1,7 @@
 package org.kidsphone.agent
 
+import org.kidsphone.launcherPackage
+
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -80,7 +82,7 @@ class NetworkPolicy(private val context: Context) {
         require(host == p.getString("dns") && vpn == p.optString("vpn"))
         require(host.length <= 253 && host.matches(Regex("""([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,63}""")))
         if (vpn.isNotEmpty()) {
-            require(vpn != context.packageName && vpn != "org.kidsphone.launcher")
+            require(vpn != context.packageName && vpn != context.launcherPackage())
             if(!providerAvailable(vpn))
                 return "VPN unavailable. Install or enable the selected always-on VPN app before applying network settings."
         }

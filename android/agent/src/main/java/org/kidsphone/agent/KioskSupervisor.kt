@@ -1,5 +1,7 @@
 package org.kidsphone.agent
 
+import org.kidsphone.launcherPackage
+
 import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.AlarmManager
@@ -67,8 +69,9 @@ class KioskSupervisor internal constructor(
     private val prefs = c.prefs()
     private val dpm = c.getSystemService(DevicePolicyManager::class.java)
     private val admin = ComponentName(c, Admin::class.java)
-    private val home = ComponentName(LAUNCHER, "$LAUNCHER.Home")
-    private val baseTask = ComponentName(LAUNCHER, "$LAUNCHER.KioskBase")
+    private val launcherPkg = c.launcherPackage()
+    private val home = ComponentName(launcherPkg, "$LAUNCHER.Home")
+    private val baseTask = ComponentName(launcherPkg, "$LAUNCHER.KioskBase")
     private val alarms = c.getSystemService(AlarmManager::class.java)
 
     private companion object {
@@ -135,10 +138,10 @@ class KioskSupervisor internal constructor(
     }
 
     private fun base(): Set<String> {
-        check(c.packageManager.checkSignatures(c.packageName, LAUNCHER) == PackageManager.SIGNATURE_MATCH)
+        check(c.packageManager.checkSignatures(c.packageName, launcherPkg) == PackageManager.SIGNATURE_MATCH)
         check(c.packageManager.getActivityInfo(home,0).enabled)
         val dialer = requireNotNull(c.getSystemService(TelecomManager::class.java).defaultDialerPackage)
-        return setOf(c.packageName, LAUNCHER, dialer)
+        return setOf(c.packageName, launcherPkg, dialer)
     }
 
     // Android can stop the process and remove all exact alarms on revocation.
@@ -350,7 +353,7 @@ class KioskSupervisor internal constructor(
 
     private fun findSystemHome():ComponentName? {
         prefs.getString(SYSTEM_HOME,null)?.let(ComponentName::unflattenFromString)?.let { saved ->
-            if(saved.packageName != LAUNCHER &&
+            if(saved.packageName != launcherPkg &&
                 runCatching { c.packageManager.getActivityInfo(saved,0).enabled }.getOrDefault(false)) {
                 return saved
             }
@@ -367,7 +370,7 @@ class KioskSupervisor internal constructor(
                 priority=info.priority
             )
         }
-        val chosen=selectSystemHome(candidates,LAUNCHER) ?: return null
+        val chosen=selectSystemHome(candidates,launcherPkg) ?: return null
         val component=ComponentName(chosen.packageName,chosen.className)
         prefs.edit().putString(SYSTEM_HOME,component.flattenToString()).apply()
         return component
@@ -383,7 +386,7 @@ class KioskSupervisor internal constructor(
         if(parent) {
             val system=findSystemHome()
             if(system != null && current == system) return
-            runCatching { dpm.clearPackagePersistentPreferredActivities(admin,LAUNCHER) }
+            runCatching { dpm.clearPackagePersistentPreferredActivities(admin,launcherPkg) }
             if(system != null) {
                 runCatching { dpm.addPersistentPreferredActivity(admin,homeFilter(),system) }
             }
@@ -401,7 +404,7 @@ class KioskSupervisor internal constructor(
             check(AppBlocks(c).apply(emptySet()))
             c.protectRequired(null)
             clearSystemHomePreferred()
-            dpm.clearPackagePersistentPreferredActivities(admin,LAUNCHER)
+            dpm.clearPackagePersistentPreferredActivities(admin,launcherPkg)
             dpm.setLockTaskPackages(admin,emptyArray())
             check(dpm.getLockTaskPackages(admin).isEmpty())
             check(prefs.edit().remove(ENABLED).remove(SYSTEM_HOME).remove(REMOVED).remove(APPROVED).remove(PREPARED_ASK).remove(EXACT).remove(LOST).remove(BLOCK_FAILED).remove(GUARD_FAILED).remove(FAILED).commit())
@@ -426,7 +429,7 @@ class KioskSupervisor internal constructor(
         } catch (failure: Exception) {
             if (!existing) {
                 clearSystemHomePreferred()
-                runCatching { dpm.clearPackagePersistentPreferredActivities(admin,LAUNCHER) }
+                runCatching { dpm.clearPackagePersistentPreferredActivities(admin,launcherPkg) }
             }
             dpm.setLockTaskPackages(admin,original)
             throw failure

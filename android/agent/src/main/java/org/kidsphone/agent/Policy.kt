@@ -1,5 +1,9 @@
 package org.kidsphone.agent
 
+import org.kidsphone.isUnifiedApp
+import org.kidsphone.launcherPackage
+import org.kidsphone.policyPermission
+
 import android.app.admin.DeviceAdminReceiver
 import android.app.admin.DevicePolicyManager
 import android.content.*
@@ -157,8 +161,8 @@ class PolicyProvider:ContentProvider(){
     }
     override fun call(method:String,arg:String?,extras:Bundle?):Bundle {
         val c=requireNotNull(context)
-        c.enforceCallingPermission("org.kidsphone.POLICY","Restricted")
-        check(callingPackage=="org.kidsphone.launcher")
+        c.enforceCallingPermission(c.policyPermission(),"Restricted")
+        check(callingPackage==c.launcherPackage() || (c.isUnifiedApp() && callingPackage==c.packageName))
         if(method=="wifi" || method=="bluetooth"){
             val token=Binder.clearCallingIdentity()
             try { return c.connectionControl(method,extras) }
@@ -369,7 +373,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     // Report the mode and revision from one local projection, before downloading changes.
     val observedPolicy=policy()
     val report=JSONObject().put("installRequests",true).put("appRequests",supportsAppRequests()).put("scheduleExceptions",supportsExceptions()).put("owner",owner()).put("revision",observedPolicy.optLong("revision",0)).put("agent",packageManager.getPackageInfo(packageName,0).longVersionCode)
-    val launcher="org.kidsphone.launcher"
+    val launcher=launcherPackage()
     val home=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
     packageManager.resolveActivity(home,android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.let {
         report.put("home",it.packageName==launcher)

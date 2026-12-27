@@ -1,0 +1,138 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
+    <uses-permission android:name="${applicationId}.POLICY"/>
+    <permission android:name="${applicationId}.POLICY" android:protectionLevel="signature"/>
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+
+    <queries>
+        <intent><action android:name="android.intent.action.DIAL"/></intent>
+        <intent><action android:name="android.intent.action.DIAL"/><data android:scheme="tel"/></intent>
+        <intent><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https"/></intent>
+        <intent><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="http"/></intent>
+        <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="market"/></intent>
+        <intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="mailto"/></intent>
+        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.APP_BROWSER"/></intent>
+        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.APP_EMAIL"/></intent>
+        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.APP_MARKET"/></intent>
+        <intent><action android:name="android.settings.SETTINGS"/></intent>
+        <package android:name="com.android.vending"/>
+        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
+        <intent><action android:name="android.settings.APPLICATION_DETAILS_SETTINGS"/><data android:scheme="package"/></intent>
+        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent>
+        <intent><action android:name="android.net.VpnService"/></intent>
+    </queries>
+
+    <application
+        android:name="org.kidsphone.agent.AgentApplication"
+        android:label="Family Phone"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <meta-data android:name="org.kidsphone.appRequests" android:value="true"/>
+        <meta-data android:name="org.kidsphone.scheduleExceptions" android:value="true"/>
+        <meta-data android:name="org.kidsphone.scheduleBreaks" android:value="true"/>
+        <meta-data android:name="org.kidsphone.appPause" android:value="true"/>
+
+        <!-- Single launcher entry point: routes to Parent Console, Child Setup/Agent, or Role Chooser -->
+        <activity
+            android:name="app.familyphone.EntryActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name="app.familyphone.ParentConsoleActivity"
+            android:exported="false"
+            android:launchMode="singleTop"/>
+
+        <!-- Child Agent UI (no LAUNCHER filter so only one Family Phone icon appears) -->
+        <activity
+            android:name="org.kidsphone.agent.Main"
+            android:exported="true"
+            android:excludeFromRecents="true"/>
+
+        <!-- Child Home Screen (disabled by default on Parent phones, enabled dynamically in Child Mode) -->
+        <activity
+            android:name="org.kidsphone.launcher.Home"
+            android:enabled="false"
+            android:directBootAware="true"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.HOME"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name="org.kidsphone.launcher.KioskBase"
+            android:directBootAware="true"
+            android:process=":kiosk"
+            android:taskAffinity="app.familyphone.kiosk"
+            android:permission="${applicationId}.POLICY"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:lockTaskMode="if_whitelisted"
+            android:launchMode="singleTask"/>
+
+        <provider
+            android:name="org.kidsphone.agent.PolicyProvider"
+            android:authorities="${applicationId}.policy"
+            android:permission="${applicationId}.POLICY"
+            android:exported="true"/>
+
+        <receiver android:name="org.kidsphone.agent.PlatformResult" android:exported="false"/>
+        <receiver android:name="org.kidsphone.agent.InstallResult" android:exported="false"/>
+        <receiver
+            android:name="org.kidsphone.agent.Admin"
+            android:permission="android.permission.BIND_DEVICE_ADMIN"
+            android:exported="true">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/admin"/>
+            <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED"/></intent-filter>
+        </receiver>
+        <receiver android:name="org.kidsphone.agent.RingingReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.PHONE_STATE"/></intent-filter>
+        </receiver>
+        <receiver android:name="org.kidsphone.agent.KioskReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
+            </intent-filter>
+        </receiver>
+        <receiver android:name="org.kidsphone.launcher.ChildAlarm" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
+            </intent-filter>
+        </receiver>
+        <service
+            android:name="org.kidsphone.agent.SyncJob"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
+    </application>
+</manifest>

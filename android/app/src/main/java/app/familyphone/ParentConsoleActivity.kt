@@ -1,0 +1,814 @@
+package app.familyphone
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Bundle
+import android.util.Base64
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import android.graphics.BitmapFactory
+import java.util.concurrent.Executors
+
+class ParentConsoleActivity : ComponentActivity() {
+    private val io = Executors.newSingleThreadExecutor()
+    private lateinit var api: ParentApi
+    private lateinit var billing: PlayBillingManager
+
+    private var signedIn by mutableStateOf(false)
+    private var stateJson by mutableStateOf<JSONObject?>(null)
+    private var busy by mutableStateOf(false)
+    private var banner by mutableStateOf("")
+    private var selectedTab by mutableIntStateOf(0)
+    private var billingStatus by mutableStateOf("Checking Google Play billing…")
+    private var billingReady by mutableStateOf(false)
+    private var nowSec by mutableLongStateOf(System.currentTimeMillis() / 1000L)
+
+    private val notificationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* optional grant */ }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        api = ParentApi(this)
+        signedIn = ParentPrefs.session(this) != null
+        selectedTab = intent.getIntExtra(ParentNotifications.EXTRA_TAB, 0).coerceIn(0, 3)
+        ParentNotifications.ensureChannel(this)
+
+        billing = PlayBillingManager(
+            ctx = this,
+            onStatus = { msg -> runOnUiThread { banner = msg; billingStatus = msg } },
+            onVerifiedPurchase = { token, basePlanId ->
+                runAsync {
+                    val res = api.call(
+                        "verifyPlaySubscription",
+                        stateJson,
+                        JSONObject()
+                            .put("purchaseToken", token)
+                            .put("productId", PLAY_SUBSCRIPTION_PRODUCT_ID)
+                            .put("basePlanId", basePlanId),
+                    )
+                    applyState(res, "Subscription active for your whole family.")
+                }
+            },
+        )
+        billing.connect { ready, msg ->
+            runOnUiThread {
+                billingReady = ready
+                billingStatus = msg
+            }
+        }
+
+        if (signedIn) {
+            requestNotifPermission()
+            ParentNotifications.schedulePolling(this)
+            refreshState()
+        }
+
+        setContent {
+            MaterialTheme(colorScheme = FamilyPhoneColors) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    if (!signedIn) {
+                        AuthScreen(
+                            busy = busy,
+                            banner = banner,
+                            onLogin = { user, pass ->
+                                runAsync {
+                                    val res = api.login(user, pass)
+                                    applyState(res, "")
+                                    onSignedIn()
+                                }
+                            },
+                            onRegister = { user, pass, email ->
+                                runAsync {
+                                    val res = api.register(user, pass, email)
+                                    applyState(res, "14-day free trial started.")
+                                    onSignedIn()
+                                }
+                            },
+                            onForgot = { id ->
+                                runAsync {
+                                    api.requestRecovery(id)
+                                    runOnUiThread {
+                                        banner = "If an account email is on file, a reset link has been sent."
+                                    }
+                                }
+                            },
+                            onSwitchToChild = {
+                                ParentPrefs.setRole(this@ParentConsoleActivity, "child")
+                                setChildHomeEnabled(this@ParentConsoleActivity, true)
+                                startActivity(Intent().setClassName(packageName, "org.kidsphone.agent.Main"))
+                                finish()
+                            },
+                        )
+                    } else {
+                        LaunchedEffect(signedIn) {
+                            while (signedIn) {
+                                delay(15_000L)
+                                nowSec = System.currentTimeMillis() / 1000L
+                                if (!busy) refreshState(silent = true)
+                            }
+                        }
+                        LaunchedEffect(stateJson) {
+                            while (true) {
+                                delay(1000L)
+                                nowSec = System.currentTimeMillis() / 1000L
+                            }
+                        }
+                        ConsoleScaffold()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val tab = intent.getIntExtra(ParentNotifications.EXTRA_TAB, -1)
+        if (tab in 0..3) selectedTab = tab
+    }
+
+    override fun onDestroy() {
+        billing.destroy()
+        io.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun requestNotifPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun onSignedIn() {
+        runOnUiThread {
+            signedIn = ParentPrefs.session(this) != null
+            if (signedIn) {
+                requestNotifPermission()
+                ParentNotifications.schedulePolling(this)
+            }
+        }
+    }
+
+    private fun applyState(res: JSONObject, okMessage: String) {
+        if (res.optBoolean("signedOut", false)) {
+            ParentNotifications.cancelPolling(this)
+            runOnUiThread {
+                signedIn = false
+                stateJson = null
+                banner = "Please sign in again."
+            }
+            return
+        }
+        ParentNotifications.notifyNewRequests(this, res)
+        runOnUiThread {
+            stateJson = res
+            if (okMessage.isNotBlank()) banner = okMessage
+        }
+    }
+
+    private fun refreshState(silent: Boolean = false) {
+        io.execute {
+            runCatching { api.read() }
+                .onSuccess { applyState(it, "") }
+                .onFailure {
+                    if (!silent) {
+                        runOnUiThread { banner = it.message ?: "Could not reach familyphone.app." }
+                    }
+                }
+        }
+    }
+
+    private fun runAsync(work: () -> Unit) {
+        if (busy) return
+        busy = true
+        io.execute {
+            try {
+                work()
+            } catch (ex: Exception) {
+                runOnUiThread { banner = ex.message ?: "Action failed. Check your connection and try again." }
+            } finally {
+                runOnUiThread { busy = false }
+            }
+        }
+    }
+
+    @Composable
+    private fun ConsoleScaffold() {
+        val state = stateJson
+        val pendingCount = remember(state) {
+            if (state == null) 0 else ParentApi.parsePendingRequests(state).size
+        }
+        Scaffold(
+            bottomBar = {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        icon = { Text(if (pendingCount > 0) "●" else "○") },
+                        label = { Text(if (pendingCount > 0) "Requests ($pendingCount)" else "Requests") },
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        icon = { Text("⌂") },
+                        label = { Text("Family") },
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        icon = { Text("⊞") },
+                        label = { Text("Console") },
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 3,
+                        onClick = { selectedTab = 3 },
+                        icon = { Text("◇") },
+                        label = { Text("Plan") },
+                    )
+                }
+            },
+        ) { padding ->
+            Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+                if (banner.isNotBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(banner, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { banner = "" }) { Text("Dismiss") }
+                        }
+                    }
+                }
+                when (selectedTab) {
+                    0 -> RequestsTab(state)
+                    1 -> FamilyTab(state)
+                    2 -> EmbeddedWebConsole(ParentPrefs.session(this@ParentConsoleActivity).orEmpty())
+                    else -> PlanTab(state)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun RequestsTab(state: JSONObject?) {
+        val items = remember(state) { if (state == null) emptyList() else ParentApi.parsePendingRequests(state) }
+        val catalog = remember(state) { if (state == null) emptyMap() else ParentApi.parseCatalog(state) }
+        var unlockTarget by remember { mutableStateOf<PendingRequestItem?>(null) }
+        var unlockPhrase by remember { mutableStateOf("") }
+
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Requests", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(enabled = !busy, onClick = { refreshState() }) { Text("Refresh") }
+            }
+            if (items.isEmpty()) {
+                InfoCard(
+                    title = "No pending requests",
+                    body = "You’ll get an in-app notification here whenever a child asks for extra time, an app, a schedule exception, or parent mode. No emails or texts required.",
+                )
+            } else {
+                items.forEach { item ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(formatRequestTitle(item, catalog), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(formatRequestSubtitle(item, nowSec), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    enabled = !busy,
+                                    onClick = {
+                                        if (item.kind == "unlock") {
+                                            unlockTarget = item
+                                            unlockPhrase = ""
+                                        } else {
+                                            decideRequest(state, item, approve = true)
+                                        }
+                                    },
+                                ) { Text("Approve") }
+                                OutlinedButton(
+                                    enabled = !busy,
+                                    onClick = { decideRequest(state, item, approve = false) },
+                                ) { Text("Decline") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        unlockTarget?.let { target ->
+            AlertDialog(
+                onDismissRequest = { unlockTarget = null },
+                title = { Text("Confirm parent mode") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Enter your passphrase to approve parent mode for ${target.child}.")
+                        OutlinedTextField(
+                            value = unlockPhrase,
+                            onValueChange = { unlockPhrase = it },
+                            label = { Text("Passphrase") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !busy && unlockPhrase.length >= 8,
+                        onClick = {
+                            val phrase = unlockPhrase
+                            unlockTarget = null
+                            unlockPhrase = ""
+                            runAsync {
+                                val extra = JSONObject()
+                                    .put("request", target.id)
+                                    .put("child", target.child)
+                                    .put("device", target.device)
+                                    .put("until", target.until)
+                                    .put("minutes", (target.minutes ?: 15).coerceAtLeast(1))
+                                    .put("approve", true)
+                                    .put("phrase", phrase)
+                                applyState(api.call("parentAccess", state, extra), "Parent mode approved.")
+                            }
+                        },
+                    ) { Text("Approve") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { unlockTarget = null }) { Text("Cancel") }
+                },
+            )
+        }
+    }
+
+    private fun decideRequest(state: JSONObject?, item: PendingRequestItem, approve: Boolean) {
+        runAsync {
+            val extra = JSONObject()
+                .put("request", item.id)
+                .put("child", item.child)
+                .put("device", item.device)
+                .put("until", item.until)
+                .put("approve", approve)
+            item.revision?.let { extra.put("revision", it) }
+            val op = when (item.kind) {
+                "unlock" -> "parentAccess"
+                "schedule" -> {
+                    item.scope?.let { extra.put("scope", it) }
+                    if (approve) extra.put("minutes", (item.minutes ?: 15).coerceAtLeast(1))
+                    "scheduleDecision"
+                }
+                else -> {
+                    extra.put("kind", item.kind)
+                    if (approve && item.minutes != null) extra.put("minutes", item.minutes)
+                    "requestDecision"
+                }
+            }
+            applyState(api.call(op, state, extra), if (approve) "Approved." else "Declined.")
+        }
+    }
+
+    @Composable
+    private fun FamilyTab(state: JSONObject?) {
+        var showAddChild by remember { mutableStateOf(false) }
+        var newChildName by remember { mutableStateOf("") }
+        var confirmCode by remember { mutableStateOf("") }
+
+        val actionQr = state?.optJSONObject("action")?.optString("qr", "").orEmpty()
+        val qrExpiresAt = state?.optJSONObject("action")?.optLong("expiresAt", 0L) ?: 0L
+        val qrBitmap = remember(actionQr) { decodeDataUriBitmap(actionQr) }
+        val childrenObj = state?.optJSONObject("children")
+        val childNames = remember(state) { childrenObj?.keys()?.asSequence()?.toList().orEmpty().sorted() }
+        val phonesObj = state?.optJSONObject("phones")
+        val rulesObj = state?.optJSONObject("rules")
+        val installedByChild = state?.optJSONObject("installedApps")
+
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Family", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Button(enabled = !busy && state != null, onClick = { newChildName = ""; showAddChild = true }) {
+                    Text("Add child")
+                }
+            }
+            if (qrBitmap != null) {
+                val left = (qrExpiresAt - nowSec).coerceAtLeast(0L)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("Pair child phone", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(if (left > 0) "QR expires in ${left / 60}:${(left % 60).toString().padStart(2, '0')}" else "QR expired — generate a new QR", style = MaterialTheme.typography.bodySmall)
+                        Image(bitmap = qrBitmap.asImageBitmap(), contentDescription = "Pairing QR", modifier = Modifier.size(210.dp))
+                    }
+                }
+            }
+            if (childNames.isEmpty()) {
+                InfoCard(
+                    title = "No children yet",
+                    body = "Tap Add child to create your first profile, then tap Pair phone to link any number of kids phones.",
+                )
+            } else {
+                childNames.forEach { child ->
+                    val profile = childrenObj?.optJSONObject(child)?.optString("profile").orEmpty()
+                    val childPhones = buildList {
+                        phonesObj?.keys()?.forEach { id ->
+                            val row = phonesObj.optJSONObject(id) ?: return@forEach
+                            if (row.optString("child") == child) add(id to row)
+                        }
+                    }
+                    val currentApps = rulesObj?.optJSONObject(child)?.optJSONObject("apps") ?: JSONObject()
+                    val installed = installedByChild?.optJSONObject(child)
+                    val appEntries = buildList {
+                        installed?.keys()?.forEach { pkg -> add(pkg to installed.optString(pkg, pkg)) }
+                    }.sortedWith(compareByDescending<Pair<String, String>> { currentApps.optString(it.first) == "allow" }.thenBy { it.second.lowercase() })
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(child, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(profile, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                OutlinedButton(
+                                    enabled = !busy,
+                                    onClick = {
+                                        runAsync {
+                                            applyState(api.call("pair", state, JSONObject().put("child", child)), "Pairing QR ready.")
+                                        }
+                                    },
+                                ) { Text("Pair phone") }
+                            }
+                            childPhones.forEach { (id, info) ->
+                                val confirmed = info.optBoolean("confirmed")
+                                val statusText = info.optString("status")
+                                Text("Phone ${id.takeLast(6)} · $statusText", style = MaterialTheme.typography.bodySmall)
+                                if (!confirmed) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        OutlinedTextField(
+                                            value = confirmCode,
+                                            onValueChange = { confirmCode = it },
+                                            label = { Text("8-digit code") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Button(
+                                            enabled = !busy && confirmCode.filter(Char::isDigit).length == 8,
+                                            onClick = {
+                                                val code = confirmCode.filter(Char::isDigit)
+                                                confirmCode = ""
+                                                runAsync {
+                                                    applyState(
+                                                        api.call("confirm", state, JSONObject().put("device", id).put("confirmation", code)),
+                                                        "Phone paired.",
+                                                    )
+                                                }
+                                            },
+                                        ) { Text("Confirm") }
+                                    }
+                                }
+                            }
+                            if (appEntries.isNotEmpty()) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                                val allowedCount = appEntries.count { currentApps.optString(it.first) == "allow" }
+                                Text("Installed apps · $allowedCount approved / ${appEntries.size}", style = MaterialTheme.typography.labelLarge)
+                                appEntries.take(15).forEach { (pkg, label) ->
+                                    val allowed = currentApps.optString(pkg) == "allow"
+                                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(pkg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        Switch(
+                                            checked = allowed,
+                                            enabled = !busy,
+                                            onCheckedChange = { checked ->
+                                                runAsync {
+                                                    val next = JSONObject(currentApps.toString())
+                                                    if (checked) next.put(pkg, "allow") else next.remove(pkg)
+                                                    val changes = JSONObject().put("apps", next)
+                                                    applyState(
+                                                        api.call("rules", state, JSONObject().put("child", child).put("changes", changes)),
+                                                        if (checked) "Approved $label." else "Removed $label.",
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showAddChild) {
+            AlertDialog(
+                onDismissRequest = { showAddChild = false },
+                title = { Text("Add child") },
+                text = {
+                    OutlinedTextField(
+                        value = newChildName,
+                        onValueChange = { newChildName = it },
+                        label = { Text("Child's first name") },
+                        singleLine = true,
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !busy && newChildName.isNotBlank(),
+                        onClick = {
+                            val name = newChildName.trim()
+                            showAddChild = false
+                            runAsync {
+                                applyState(
+                                    api.call("child", state, JSONObject().put("name", name).put("profile", "Older Kids")),
+                                    "Added $name.",
+                                )
+                            }
+                        },
+                    ) { Text("Add") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAddChild = false }) { Text("Cancel") }
+                },
+            )
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Composable
+    private fun EmbeddedWebConsole(sessionToken: String) {
+        val origin = BuildConfig.CONSOLE_ORIGIN.trimEnd('/')
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                val cookieMgr = CookieManager.getInstance()
+                cookieMgr.setAcceptCookie(true)
+                if (sessionToken.isNotBlank()) {
+                    cookieMgr.setCookie(origin, "kp_parent=$sessionToken; Path=/; Secure; SameSite=Strict")
+                    cookieMgr.flush()
+                }
+                WebView(ctx).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.allowFileAccess = false
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                            val target = request?.url?.toString().orEmpty()
+                            return !target.startsWith(origin)
+                        }
+                    }
+                    loadUrl("$origin/")
+                }
+            },
+        )
+    }
+
+    @Composable
+    private fun PlanTab(state: JSONObject?) {
+        val plan = state?.optJSONObject("plan")
+        val available = state?.optBoolean("available", false) == true
+        val kind = plan?.optString("kind", "trial") ?: "trial"
+        val interval = plan?.optString("interval", "trial") ?: "trial"
+        val end = plan?.optLong("end", 0L) ?: 0L
+        val renew = plan?.optBoolean("renew", false) == true
+
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Plan", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Unlimited kids phones (fair use)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (plan == null) "Loading plan status…"
+                        else formatPlanHeadline(kind, interval, end, renew, available),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text("One parent subscription covers every paired child phone in your household.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(billingStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    Button(
+                        enabled = !busy && billingReady,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { billing.launchSubscription(this@ParentConsoleActivity, PLAY_BASE_PLAN_MONTHLY) },
+                    ) { Text("Subscribe Monthly · \$2.99/mo") }
+                    OutlinedButton(
+                        enabled = !busy && billingReady,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { billing.launchSubscription(this@ParentConsoleActivity, PLAY_BASE_PLAN_ANNUAL) },
+                    ) { Text("Subscribe Annual · \$19.99/yr") }
+                }
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Account", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    ParentPrefs.user(this@ParentConsoleActivity)?.let {
+                        Text("Signed in as $it", style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            ParentNotifications.cancelPolling(this@ParentConsoleActivity)
+                            io.execute { api.logout() }
+                            runOnUiThread {
+                                signedIn = false
+                                stateJson = null
+                                banner = "Signed out."
+                            }
+                        },
+                    ) { Text("Sign out") }
+                    TextButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            ParentPrefs.setRole(this@ParentConsoleActivity, "child")
+                            setChildHomeEnabled(this@ParentConsoleActivity, true)
+                            startActivity(Intent().setClassName(packageName, "org.kidsphone.agent.Main"))
+                            finish()
+                        },
+                    ) { Text("Switch this phone to Child Mode") }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun InfoCard(title: String, body: String) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+
+    private fun decodeDataUriBitmap(uri: String): Bitmap? {
+        if (!uri.startsWith("data:image/png;base64,")) return null
+        return runCatching {
+            val raw = Base64.decode(uri.substringAfter(","), Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(raw, 0, raw.size)
+        }.getOrNull()
+    }
+}
+
+@Composable
+private fun AuthScreen(
+    busy: Boolean,
+    banner: String,
+    onLogin: (String, String) -> Unit,
+    onRegister: (String, String, String) -> Unit,
+    onForgot: (String) -> Unit,
+    onSwitchToChild: () -> Unit,
+) {
+    var username by remember { mutableStateOf("") }
+    var phrase by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("FAMILYPHONE.APP", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        Text("Parent Console", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text("14-day free trial · Unlimited kids phones · \$2.99/mo after trial.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (banner.isNotBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Surface(color = Color(0xFFFEF3C7), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(banner, modifier = Modifier.padding(12.dp), color = Color(0xFF78350F), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = phrase,
+            onValueChange = { phrase = it },
+            label = { Text("Passphrase (8+ characters)") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Recovery email (optional on sign-in)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(16.dp))
+        Button(
+            enabled = !busy && username.trim().length >= 3 && phrase.length >= 8,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { onRegister(username, phrase, email) },
+        ) { Text("Start 14-day free trial") }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            enabled = !busy && username.trim().length >= 3 && phrase.length >= 8,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { onLogin(username, phrase) },
+        ) { Text("Sign in") }
+        TextButton(
+            enabled = !busy && (email.isNotBlank() || username.isNotBlank()),
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { onForgot(email.ifBlank { username }) },
+        ) { Text("Forgot passphrase? Email a reset link") }
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            TextButton(onClick = onSwitchToChild) { Text("Set up this phone as a Child’s phone instead") }
+        }
+    }
+}

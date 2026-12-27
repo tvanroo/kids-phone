@@ -1,5 +1,8 @@
 package org.kidsphone.agent
 
+import org.kidsphone.isUnifiedApp
+import org.kidsphone.launcherPackage
+
 import org.kidsphone.schoolAccess
 import android.content.*
 import android.os.*
@@ -864,7 +867,11 @@ class Main:ComponentActivity(){
                                 OutlinedButton(
                                     shape=ActionShape,
                                     modifier=Modifier.fillMaxWidth().height(44.dp),
-                                    onClick={ packageManager.getLaunchIntentForPackage("org.kidsphone.launcher")?.let{startActivity(it)} }
+                                    onClick={
+                                        val target=if(isUnifiedApp()) Intent().setClassName(packageName,"org.kidsphone.launcher.Home")
+                                        else packageManager.getLaunchIntentForPackage(launcherPackage())
+                                        target?.let{startActivity(it)}
+                                    }
                                 ){ Text("Preview Family Phone unlocked") }
 
                                 HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.5f))

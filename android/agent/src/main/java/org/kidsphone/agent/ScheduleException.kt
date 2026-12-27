@@ -1,5 +1,7 @@
 package org.kidsphone.agent
 
+import org.kidsphone.launcherPackage
+
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.SystemClock
@@ -10,7 +12,7 @@ import org.kidsphone.nextLocalCheckMillis
 import org.kidsphone.pauses
 
 internal fun Context.supportsExceptions()=runCatching {
-    packageManager.getApplicationInfo("org.kidsphone.launcher",PackageManager.GET_META_DATA)
+    packageManager.getApplicationInfo(launcherPackage(),PackageManager.GET_META_DATA)
         .metaData?.getBoolean("org.kidsphone.scheduleExceptions")==true
 }.getOrDefault(false)
 
