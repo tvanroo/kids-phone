@@ -663,6 +663,7 @@ async def exercise(root):
                     restricted=await schedule_request()
                     assert not {"appGrant","contactGrant","installGrant"}.intersection(await phone(report))
                     private_app=await app_request()
+                    await call("profile",name="Young Kids",settings={"requests":{"contact":{"enabled":True,"minutes":11}}})
                     private_contact=await contact_request()
                     first=await ask()
                     private_install=await install_request()
