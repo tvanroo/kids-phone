@@ -38,6 +38,25 @@ internal fun Context.requestableApps():Set<String> {
         else candidates
 }
 
+internal data class HomeCandidate(
+    val packageName:String,
+    val className:String,
+    val enabled:Boolean,
+    val isSystem:Boolean,
+    val priority:Int
+)
+
+internal fun selectSystemHome(candidates:List<HomeCandidate>,excludedPackage:String):HomeCandidate? =
+    candidates
+        .filter {
+            it.enabled &&
+                it.packageName != excludedPackage &&
+                it.priority >= 0 &&
+                it.className != "com.android.settings.FallbackHome"
+        }
+        .sortedWith(compareByDescending<HomeCandidate> { it.isSystem }.thenByDescending { it.priority })
+        .firstOrNull()
+
 /** Manage only a kiosk explicitly enabled on this phone. Never silently enable new apps. */
 class KioskSupervisor internal constructor(
     private val c: Context,
@@ -54,6 +73,7 @@ class KioskSupervisor internal constructor(
 
     private companion object {
         const val LAUNCHER = "org.kidsphone.launcher"
+        const val SYSTEM_HOME = "systemHome"
         const val ENABLED = "managedKiosk"
         const val APPROVED = "preparedApps"
         const val REMOVED = "removedPreparedApps"
@@ -317,25 +337,79 @@ class KioskSupervisor internal constructor(
         }
     }
 
+    private fun homeFilter() = IntentFilter(Intent.ACTION_MAIN).apply {
+        addCategory(Intent.CATEGORY_HOME)
+        addCategory(Intent.CATEGORY_DEFAULT)
+    }
+
+    private fun clearSystemHomePreferred() {
+        prefs.getString(SYSTEM_HOME,null)?.let(ComponentName::unflattenFromString)?.let { saved ->
+            runCatching { dpm.clearPackagePersistentPreferredActivities(admin,saved.packageName) }
+        }
+    }
+
+    private fun findSystemHome():ComponentName? {
+        prefs.getString(SYSTEM_HOME,null)?.let(ComponentName::unflattenFromString)?.let { saved ->
+            if(saved.packageName != LAUNCHER &&
+                runCatching { c.packageManager.getActivityInfo(saved,0).enabled }.getOrDefault(false)) {
+                return saved
+            }
+        }
+        val query=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val candidates=c.packageManager.queryIntentActivities(query,PackageManager.MATCH_DEFAULT_ONLY).mapNotNull { info ->
+            val activity=info.activityInfo ?: return@mapNotNull null
+            val isSystem=(activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+            HomeCandidate(
+                packageName=activity.packageName,
+                className=activity.name,
+                enabled=activity.enabled,
+                isSystem=isSystem,
+                priority=info.priority
+            )
+        }
+        val chosen=selectSystemHome(candidates,LAUNCHER) ?: return null
+        val component=ComponentName(chosen.packageName,chosen.className)
+        prefs.edit().putString(SYSTEM_HOME,component.flattenToString()).apply()
+        return component
+    }
+
+    private fun applyHomeTarget(parent:Boolean) {
+        val current=runCatching {
+            c.packageManager.resolveActivity(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                PackageManager.MATCH_DEFAULT_ONLY
+            )?.activityInfo?.let { ComponentName(it.packageName,it.name) }
+        }.getOrNull()
+        if(parent) {
+            val system=findSystemHome()
+            if(system != null && current == system) return
+            runCatching { dpm.clearPackagePersistentPreferredActivities(admin,LAUNCHER) }
+            if(system != null) {
+                runCatching { dpm.addPersistentPreferredActivity(admin,homeFilter(),system) }
+            }
+        } else {
+            if(current == home) return
+            clearSystemHomePreferred()
+            dpm.addPersistentPreferredActivity(admin,homeFilter(),home)
+        }
+    }
+
     fun configure(enable: Boolean): String = synchronized(monitor) {
         check(c.owner() && c.active())
         if (!enable) {
             check(KioskGuards(c).restore())
             check(AppBlocks(c).apply(emptySet()))
             c.protectRequired(null)
+            clearSystemHomePreferred()
             dpm.clearPackagePersistentPreferredActivities(admin,LAUNCHER)
             dpm.setLockTaskPackages(admin,emptyArray())
             check(dpm.getLockTaskPackages(admin).isEmpty())
-            check(prefs.edit().remove(ENABLED).remove(REMOVED).remove(APPROVED).remove(PREPARED_ASK).remove(EXACT).remove(LOST).remove(BLOCK_FAILED).remove(GUARD_FAILED).remove(FAILED).commit())
+            check(prefs.edit().remove(ENABLED).remove(SYSTEM_HOME).remove(REMOVED).remove(APPROVED).remove(PREPARED_ASK).remove(EXACT).remove(LOST).remove(BLOCK_FAILED).remove(GUARD_FAILED).remove(FAILED).commit())
             cancel()
             cancelBudget()
             cancelPeriod()
             watchVpn(null)
             return@synchronized "Test restrictions released. Check the default home app."
-        }
-        val filter=IntentFilter(Intent.ACTION_MAIN).apply {
-            addCategory(Intent.CATEGORY_HOME)
-            addCategory(Intent.CATEGORY_DEFAULT)
         }
         if(!dialerReady(false))return@synchronized "Check the default Phone app and outgoing call restrictions before preparing the kiosk."
         val selected = packages()
@@ -343,13 +417,17 @@ class KioskSupervisor internal constructor(
         val desired = base() + selected.filter { c.policy().optJSONObject("apps")?.optString(it)=="allow" }
         val original = dpm.getLockTaskPackages(admin)
         val existing = prefs.getBoolean(ENABLED,false)
+        findSystemHome()
         try {
             dpm.setLockTaskPackages(admin,desired.toTypedArray())
             check(dpm.getLockTaskPackages(admin).toSet()==desired)
-            dpm.addPersistentPreferredActivity(admin,filter,home)
+            dpm.addPersistentPreferredActivity(admin,homeFilter(),home)
             check(prefs.edit().putBoolean(ENABLED,true).remove(LOST).putStringSet(APPROVED,selected).putStringSet(PREPARED_ASK,ask).commit())
         } catch (failure: Exception) {
-            if (!existing) runCatching { dpm.clearPackagePersistentPreferredActivities(admin,LAUNCHER) }
+            if (!existing) {
+                clearSystemHomePreferred()
+                runCatching { dpm.clearPackagePersistentPreferredActivities(admin,LAUNCHER) }
+            }
             dpm.setLockTaskPackages(admin,original)
             throw failure
         }
@@ -404,6 +482,7 @@ class KioskSupervisor internal constructor(
             val guards=KioskGuards(c)
             val guarded=runCatching { if(parent)guards.restore() else guards.enforce() }.getOrDefault(false) && cleared && periodScheduled
             prefs.edit().putBoolean(GUARD_FAILED,!guarded).apply()
+            runCatching { applyHomeTarget(parent) }
             val old = prefs.getStringSet(APPROVED,emptySet()).orEmpty()
             val retained = old.intersect(packages())
             val essential=base()
