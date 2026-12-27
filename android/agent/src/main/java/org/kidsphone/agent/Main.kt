@@ -978,6 +978,31 @@ class Main:ComponentActivity(){
                                     OutlinedButton(onClick={
                                         status=runCatching { KioskSupervisor(this@Main).configure(false) }.getOrDefault("Check test kiosk configuration")
                                     }){Text("Release test kiosk")}
+                                    var confirmClearOwner by remember { mutableStateOf(false) }
+                                    if(!confirmClearOwner){
+                                        OutlinedButton(enabled=!busy,onClick={
+                                            if(active() && owner()) confirmClearOwner=true
+                                        }){Text("Remove device owner")}
+                                    } else {
+                                        Text("This releases all kiosk and network restrictions and lets this app be uninstalled.",
+                                            style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Button(enabled=!busy,onClick={
+                                            if(!active() || !owner()) return@Button
+                                            confirmClearOwner=false
+                                            runCatching { NetworkPolicy(this@Main).release() }
+                                            runCatching { KioskSupervisor(this@Main).configure(false) }
+                                            runCatching {
+                                                @Suppress("DEPRECATION")
+                                                getSystemService(android.app.admin.DevicePolicyManager::class.java).clearDeviceOwnerApp(packageName)
+                                            }.onSuccess {
+                                                status="Device management removed. You can now uninstall this app."
+                                            }.onFailure {
+                                                status="Could not remove device owner automatically."
+                                            }
+                                            version++
+                                        }){Text("Confirm remove device owner")}
+                                        TextButton(onClick={ confirmClearOwner=false }){Text("Cancel")}
+                                    }
                                 }
 
                                 HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.5f))
