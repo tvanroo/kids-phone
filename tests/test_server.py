@@ -1,17 +1,104 @@
-"""Unit tests for the persistent self-hosted aiohttp server."""
+"""Unit tests for the persistent self-hosted aiohttp server and CFES email recovery."""
 import asyncio
+import hashlib
+import hmac
+import io
 import json
+import urllib.parse
 
 from aiohttp.test_utils import TestClient, TestServer
+import pytest
 
+from hosted import cfes
 from hosted.server import application
 
 
+class _FakeResp:
+    def __init__(self, status: int, body: dict):
+        self.status = status
+        self._raw = json.dumps(body).encode("utf-8")
+
+    def read(self):
+        return self._raw
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def test_cfes_hmac_signature_headers_and_validation():
+    captured = {}
+
+    def fake_open(req, timeout=10):
+        captured["url"] = req.full_url
+        captured["headers"] = {k.lower(): v for k, v in req.header_items()}
+        captured["body"] = req.data
+        return _FakeResp(200, {"ok": True, "accepted": ["parent@example.org"]})
+
+    secret = "s" * 32
+    cfes.send_email(
+        "parent@example.org",
+        "Reset link",
+        "Body",
+        endpoint="https://cfes.example.org/v1/send",
+        client_id="mac-relay-prod",
+        from_address="noreply@example.org",
+        hmac_secret=secret,
+        now=1700000000,
+        nonce="fixed_nonce_1234",
+        opener=fake_open,
+    )
+    assert captured["url"] == "https://cfes.example.org/v1/send"
+    body = json.loads(captured["body"].decode("utf-8"))
+    assert body == {
+        "from": "noreply@example.org",
+        "to": "parent@example.org",
+        "subject": "Reset link",
+        "text": "Body",
+    }
+    expected_sig = hmac.new(
+        secret.encode("utf-8"),
+        b"1700000000.fixed_nonce_1234." + captured["body"],
+        hashlib.sha256,
+    ).hexdigest()
+    assert captured["headers"]["x-cfes-client"] == "mac-relay-prod"
+    assert captured["headers"]["x-cfes-timestamp"] == "1700000000"
+    assert captured["headers"]["x-cfes-nonce"] == "fixed_nonce_1234"
+    assert captured["headers"]["x-cfes-signature"] == f"sha256={expected_sig}"
+
+    with pytest.raises(cfes.CfesDeliveryError):
+        cfes.send_email(
+            "parent@example.org",
+            "Reset",
+            "Body",
+            from_address="noreply@example.org",
+            hmac_secret=secret,
+            opener=lambda req, timeout=10: _FakeResp(200, {"ok": False}),
+        )
+
+    with pytest.raises(cfes.CfesDeliveryError):
+        cfes.send_email(
+            "parent@example.org",
+            "Reset",
+            "Body",
+            from_address="noreply@example.org",
+            hmac_secret=secret,
+            opener=lambda req, timeout=10: _FakeResp(200, {"ok": True, "accepted": 0}),
+        )
+
+
 def test_server_health_static_origin_auth_and_sync(tmp_path):
+    sent = []
+
+    def fake_mailer(to, subject, text):
+        sent.append((to, subject, text))
+
     async def run():
         db = tmp_path / "data" / "kids-phone.sqlite"
         origin = "https://kids.example.org"
-        app = application(db, origin)
+        app = application(db, origin, mailer=fake_mailer)
         async with TestClient(TestServer(app)) as client:
             res = await client.get("/health/ready")
             assert res.status == 200
@@ -44,13 +131,22 @@ def test_server_health_static_origin_auth_and_sync(tmp_path):
             )
             assert wrong_origin.status == 403
 
-            # Register, login, and read with persistent SQLite backing.
+            # Register with email (no static recovery code returned).
             reg = await client.post(
                 "/api",
-                json={"op": "register", "name": "parent.one", "phrase": "correct horse battery"},
+                json={
+                    "op": "register",
+                    "name": "parent.one",
+                    "phrase": "correct horse battery",
+                    "email": "Parent.One@example.org",
+                },
                 headers={"Origin": origin},
             )
             assert reg.status == 200
+            reg_body = await reg.json()
+            assert "recovery" not in reg_body
+            assert reg_body["accountEmail"] == "parent.one@example.org"
+            assert reg_body["emailRecovery"] is True
             set_cookie = reg.headers.get("Set-Cookie", "")
             assert "kp_parent=" in set_cookie
             assert "HttpOnly" in set_cookie
@@ -68,6 +164,89 @@ def test_server_health_static_origin_auth_and_sync(tmp_path):
             body = await read.json()
             assert body["user"] == "parent.one"
             assert body["role"] == "owner"
+
+            # Unknown email returns generic success and sends no mail.
+            unknown = await client.post(
+                "/api",
+                json={"op": "requestRecovery", "identifier": "nobody@example.org"},
+                headers={"Origin": origin},
+            )
+            assert unknown.status == 200
+            assert await unknown.json() == {"recoverySent": True}
+            assert sent == []
+
+            # Request recovery by email sends a 15-min reset link.
+            req_reset = await client.post(
+                "/api",
+                json={"op": "requestRecovery", "identifier": "parent.one@example.org"},
+                headers={"Origin": origin},
+            )
+            assert req_reset.status == 200
+            assert await req_reset.json() == {"recoverySent": True}
+            assert len(sent) == 1
+            to, subj, text = sent[0]
+            assert to == "parent.one@example.org"
+            assert "Reset" in subj
+            assert f"{origin}/?reset=" in text
+            reset_token = urllib.parse.parse_qs(
+                text.split(f"{origin}/?", 1)[1].splitlines()[0]
+            )["reset"][0]
+
+            # Complete recovery updates passphrase, invalidates old session, and signs in.
+            done = await client.post(
+                "/api",
+                json={
+                    "op": "completeRecovery",
+                    "token": reset_token,
+                    "phrase": "new stronger passphrase",
+                },
+                headers={"Origin": origin},
+            )
+            assert done.status == 200
+            done_body = await done.json()
+            assert done_body["user"] == "parent.one"
+            assert "recovery" not in done_body
+
+            # Replay rejected.
+            replay = await client.post(
+                "/api",
+                json={
+                    "op": "completeRecovery",
+                    "token": reset_token,
+                    "phrase": "another passphrase",
+                },
+                headers={"Origin": origin},
+            )
+            assert replay.status == 400
+
+            # Old session is invalidated.
+            old_read = await client.post(
+                "/api",
+                json={"op": "read"},
+                headers={"Origin": origin},
+                cookies={"kp_parent": token},
+            )
+            assert (await old_read.json())["signedOut"] is True
+
+            # Update recovery email while authenticated.
+            new_cookie = done.headers["Set-Cookie"].split("kp_parent=", 1)[1].split(";", 1)[0]
+            upd = await client.post(
+                "/api",
+                json={"op": "setEmail", "email": "updated@example.org"},
+                headers={"Origin": origin},
+                cookies={"kp_parent": new_cookie},
+            )
+            assert upd.status == 200
+            assert (await upd.json())["accountEmail"] == "updated@example.org"
+
+            # Login with new passphrase works.
+            login = await client.post(
+                "/api",
+                json={"op": "login", "name": "parent.one", "phrase": "new stronger passphrase"},
+                headers={"Origin": origin},
+            )
+            assert login.status == 200
+            assert (await login.json())["accountEmail"] == "updated@example.org"
 
             # Unauthenticated phone sync fails closed with 403.
             bad_sync = await client.post(

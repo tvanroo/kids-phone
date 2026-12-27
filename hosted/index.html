@@ -8,7 +8,7 @@
 </header>
 
 <section id="welcome" class="welcomeWrap" hidden>
-  <div class="welcomeCard">
+  <div id="welcomeCard" class="welcomeCard">
     <span class="eyebrow">ONE PLAN FOR THE WHOLE FAMILY</span>
     <h1>Set up your family</h1>
     <p class="lead">Start with 30 days free. No card required. Your trial ends automatically.</p>
@@ -16,22 +16,44 @@
     <form id="access" class="cleanForm">
       <label>Parent username<input name="name" required autocomplete="username" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,39}" placeholder="alex.rivera"></label>
       <label>Passphrase (8 or more characters)<input name="phrase" type="password" required minlength="8" maxlength="256" autocomplete="current-password"></label>
+      <label>Recovery email (optional on sign-in)<input name="email" type="email" maxlength="254" autocomplete="email" placeholder="parent@example.com"></label>
       <div class="btnRow">
         <button value="register">Start free trial</button>
         <button value="login" class="quiet">Sign in</button>
       </div>
-      <details class="subDisclosure"><summary>Join a family or recover access</summary>
-        <p class="muted">Enter the invited username or your existing username above. Choose a new passphrase.</p>
-        <label>Invitation or recovery code<input name="code" autocomplete="off"></label>
+      <details id="forgotBox" class="subDisclosure"><summary>Forgot passphrase? Email a reset link</summary>
+        <p class="muted">Enter your username or recovery email. We’ll send a 15-minute reset link if an email is on file.</p>
+        <label>Username or recovery email<input id="forgotInput" type="text" maxlength="254" autocomplete="email" placeholder="parent@example.com"></label>
+        <div class="btnRow">
+          <button type="button" id="forgotSend" class="quiet">Send reset link</button>
+        </div>
+        <p id="forgotStatus" class="mutedSmall" role="status"></p>
+      </details>
+      <details id="joinBox" class="subDisclosure"><summary>Join an invited family</summary>
+        <p class="muted">Enter your invited username, passphrase, and optional recovery email above, then paste the invitation code.</p>
+        <label>Invitation code<input name="code" autocomplete="off"></label>
         <div class="btnRow">
           <button value="join">Join family</button>
-          <button value="recover" class="quiet">Recover account</button>
         </div>
       </details>
     </form>
     <p class="priceNote">$19.99 a year if you subscribe. Cancel anytime for an automatic refund of unused time.</p>
   </div>
-  <footer class="siteFooter">Use fictional data only. Staging uses synthetic data only. No real payments or messages.</footer>
+  <div id="resetCard" class="welcomeCard" hidden>
+    <span class="eyebrow">ACCOUNT RECOVERY</span>
+    <h1>Set a new passphrase</h1>
+    <p class="lead">Choose a new passphrase for your Kids Phone account.</p>
+    <p id="resetError" class="inlineError" role="alert"></p>
+    <form id="resetForm" class="cleanForm">
+      <label>New passphrase<input id="resetPhrase" type="password" required minlength="8" maxlength="256" autocomplete="new-password" placeholder="At least 8 characters"></label>
+      <label>Confirm new passphrase<input id="resetConfirm" type="password" required minlength="8" maxlength="256" autocomplete="new-password"></label>
+      <div class="btnRow">
+        <button type="submit">Update passphrase &amp; sign in</button>
+        <button type="button" id="resetCancel" class="quiet">Back to sign in</button>
+      </div>
+    </form>
+  </div>
+  <footer class="siteFooter">Use fictional data only. No real payments or messages.</footer>
 </section>
 
 <section id="dashboard" class="workspaceShell" hidden>
@@ -260,6 +282,15 @@
     <section id="apps" hidden><div class="sectionHeader"><div><h1>Apps</h1></div></div><div id="lib-apps"></div></section>
     <section id="settings" hidden>
       <div class="sectionHeader"><div><h1>Settings</h1></div></div>
+      <article id="recoveryEmailCard" class="panelCard">
+        <h2>Account recovery email</h2>
+        <p id="recoveryEmailSummary" class="muted">Add an email address so you can reset your passphrase anytime.</p>
+        <form id="recoveryEmailForm" class="cleanForm">
+          <label>Recovery email<input id="recoveryEmailInput" name="email" type="email" required maxlength="254" autocomplete="email" placeholder="parent@example.com"></label>
+          <div class="formFooter"><button type="submit">Save recovery email</button></div>
+          <p id="recoveryEmailStatus" class="mutedSmall" role="status"></p>
+        </form>
+      </article>
       <details id="countrySettings" class="panelDisclosure">
         <summary id="countrySummary">Family home country</summary>
         <p class="muted">Use local numbers at home or abroad. A number starting with + or 00 includes its own country code. Changing this setting leaves saved numbers unchanged.</p>

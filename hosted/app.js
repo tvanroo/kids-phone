@@ -1211,6 +1211,15 @@ function render(s) {
   el("account").textContent=s.user+" · "+s.role;
   const av=el("accountAvatar");
   if(av)av.textContent=(s.user||"P").slice(0,2).toUpperCase();
+  const savedEmail=s.accountEmail||"";
+  if(el("recoveryEmailSummary")){
+    el("recoveryEmailSummary").textContent=savedEmail?
+      "Passphrase reset links are sent to "+savedEmail+".":
+      "Add an email address so you can reset your passphrase anytime.";
+  }
+  if(el("recoveryEmailInput") && document.activeElement!==el("recoveryEmailInput") && savedEmail){
+    el("recoveryEmailInput").value=savedEmail;
+  }
   for(const id of ["parents","billing"]) document.querySelector('[data-tab="'+id+'"]').hidden=!owner;
   el("notice").hidden=!(s.recovery || s.invitation);
   el("once").textContent=s.recovery || s.invitation || "";
@@ -1327,8 +1336,8 @@ async function send(op, fields={}) {
       "Decision unconfirmed. Refresh to check for an expired request, policy change or another parent’s reply." :
       op==="parentAccess" ?
       "Approval wasn’t confirmed. Refresh to check the request, then verify your passphrase. Requests expire after two minutes." :
-      ["register","join","login","recover"].includes(op) ?
-      "Check your username, passphrase and any code. After five failed attempts, wait five minutes." : ["child","editChild","parentContact","contact"].includes(op) ? "Check for a duplicate name or number. Use a valid email and include the country code with the phone number." :
+      ["register","join","login","recover","completeRecovery"].includes(op) ?
+      (op==="completeRecovery"?"This reset link is invalid or expired. Request a new reset link.":"Check your username, passphrase and any code. After five failed attempts, wait five minutes.") : ["child","editChild","parentContact","contact"].includes(op) ? "Check for a duplicate name or number. Use a valid email and include the country code with the phone number." :
       "Couldn’t confirm this change. Refresh to check the latest status before trying again.";
     el("error").textContent = msg;
     if(!state?.plan && el("welcomeError")) el("welcomeError").textContent = msg;
@@ -1347,11 +1356,70 @@ function confirmAction(title,detail,label,action) {
   el("confirm").showModal();
 }
 el("no").onclick=()=>el("confirm").close();
+let resetToken=new URLSearchParams(location.search).get("reset")||"";
+if(resetToken){
+  history.replaceState(null,"",location.pathname);
+  if(el("welcomeCard"))el("welcomeCard").hidden=true;
+  if(el("resetCard"))el("resetCard").hidden=false;
+}
+if(el("resetCancel"))el("resetCancel").onclick=()=>{
+  resetToken="";
+  el("resetCard").hidden=true;
+  el("welcomeCard").hidden=false;
+};
+if(el("resetForm"))el("resetForm").onsubmit=async e=>{
+  e.preventDefault();
+  const phrase=el("resetPhrase").value;
+  const confirmVal=el("resetConfirm").value;
+  el("resetError").textContent="";
+  if(phrase.length<8){el("resetError").textContent="Use at least 8 characters.";return;}
+  if(phrase!==confirmVal){el("resetError").textContent="Passphrases do not match.";return;}
+  if(await send("completeRecovery",{token:resetToken,phrase})){
+    resetToken="";
+    el("resetForm").reset();
+    el("resetCard").hidden=true;
+    el("welcomeCard").hidden=false;
+  }else{
+    el("resetError").textContent=el("welcomeError")?.textContent||"Reset link invalid or expired.";
+  }
+};
+if(el("forgotSend"))el("forgotSend").onclick=async ()=>{
+  const identifier=el("forgotInput").value.trim();
+  const status=el("forgotStatus");
+  if(!identifier){status.textContent="Enter your username or recovery email.";return;}
+  el("forgotSend").disabled=true;
+  status.textContent="Sending…";
+  try{
+    const res=await fetch("api",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({op:"requestRecovery",identifier})});
+    if(res.ok){
+      status.textContent="If an account matches, a 15-minute reset link has been emailed.";
+    }else if(res.status===429){
+      status.textContent="Too many requests. Please wait five minutes.";
+    }else{
+      status.textContent="Could not send reset email right now. Please try again.";
+    }
+  }catch{
+    status.textContent="Could not send reset email right now. Please try again.";
+  }finally{
+    el("forgotSend").disabled=false;
+  }
+};
+if(el("recoveryEmailForm"))el("recoveryEmailForm").onsubmit=async e=>{
+  e.preventDefault();
+  const email=el("recoveryEmailInput").value.trim();
+  const status=el("recoveryEmailStatus");
+  status.textContent="";
+  if(await send("setEmail",{email})){
+    status.textContent="Saved recovery email.";
+  }
+};
 el("access").onsubmit=async e=>{
   e.preventDefault();
   const nameInput=el("access").elements.name;
   nameInput.value=nameInput.value.trim().toLowerCase();
-  if(await send(e.submitter.value,Object.fromEntries(new FormData(el("access"))))) el("access").reset();
+  const fields=Object.fromEntries(new FormData(el("access")));
+  if(await send(e.submitter.value,fields)) el("access").reset();
 };
 el("invite").onsubmit=async e=>{
   e.preventDefault();

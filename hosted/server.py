@@ -13,6 +13,7 @@ import time
 
 from aiohttp import web
 
+from . import cfes
 from .identity import dispatch, initialize
 from .phones import sync
 from .service import request as tenant_request
@@ -72,7 +73,7 @@ def client_ip(req: web.Request) -> str:
     return req.remote or "unknown"
 
 
-def application(db_path: Path, origin: str, *, clock=None) -> web.Application:
+def application(db_path: Path, origin: str, *, clock=None, mailer=None) -> web.Application:
     origin = origin.rstrip("/")
     if not origin.startswith(("https://", "http://")):
         raise ValueError("KIDS_PHONE_ORIGIN must start with https:// or http://")
@@ -80,6 +81,7 @@ def application(db_path: Path, origin: str, *, clock=None) -> web.Application:
     db_path = Path(db_path)
     init_db(db_path)
     now_fn = clock or (lambda: int(time.time()))
+    active_mailer = mailer if mailer is not None else (cfes.send_email if cfes.configured() else None)
     lock = asyncio.Lock()
     counts: Counter = Counter()
     minute = 0
@@ -88,7 +90,7 @@ def application(db_path: Path, origin: str, *, clock=None) -> web.Application:
         now = now_fn()
         if path == SYNC:
             return sync(db_path, device, proof, data, now), None
-        return dispatch(db_path, cookie, data, now, [origin])
+        return dispatch(db_path, cookie, data, now, [origin], mailer=active_mailer)
 
     async def handle(req: web.Request) -> web.Response:
         nonlocal minute
@@ -135,6 +137,8 @@ def application(db_path: Path, origin: str, *, clock=None) -> web.Application:
             if path != SYNC and data.get("op") in (
                 "register",
                 "recover",
+                "requestRecovery",
+                "completeRecovery",
                 "login",
                 "join",
                 "parentAccess",

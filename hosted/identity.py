@@ -6,20 +6,40 @@ import secrets
 import sqlite3
 
 from custom_components.kids_phone.policy import require
-from . import catalog
+from . import catalog, cfes
 from .service import transact, DAY
+
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def clean_email(raw):
+    if raw is None:
+        return ""
+    require(isinstance(raw, str))
+    value = raw.strip().lower()
+    if not value:
+        return ""
+    require(len(value) <= 254 and EMAIL_RE.fullmatch(value) is not None)
+    return value
 
 
 def initialize(db):
     with closing(sqlite3.connect(db)) as con:
         con.executescript("""
         CREATE TABLE IF NOT EXISTS parents (
-            name TEXT PRIMARY KEY, tenant TEXT, role TEXT, salt BLOB, verifier BLOB, recovery BLOB);
+            name TEXT PRIMARY KEY, tenant TEXT, role TEXT, salt BLOB, verifier BLOB, recovery BLOB,
+            email TEXT NOT NULL DEFAULT '');
         CREATE TABLE IF NOT EXISTS sessions (id BLOB PRIMARY KEY, name TEXT, expires INTEGER);
         CREATE TABLE IF NOT EXISTS invites (
             id BLOB PRIMARY KEY, tenant TEXT, name TEXT, role TEXT, expires INTEGER, UNIQUE(tenant,name));
         CREATE TABLE IF NOT EXISTS failures (name TEXT, at INTEGER);
+        CREATE TABLE IF NOT EXISTS recovery_tokens (
+            id BLOB PRIMARY KEY, name TEXT, expires INTEGER);
         """)
+        cols = {row[1] for row in con.execute("PRAGMA table_info(parents)")}
+        if "email" not in cols:
+            con.execute("ALTER TABLE parents ADD COLUMN email TEXT NOT NULL DEFAULT ''")
+        con.commit()
 
 
 def digest(value):
@@ -41,10 +61,14 @@ def identify(con, data, now):
     op, name = data["op"], username(data)
     con.execute("DELETE FROM failures WHERE at<=?", (now-300,))
     require(con.execute("SELECT count(*) FROM failures WHERE name=?", (name,)).fetchone()[0] < 5)
-    row = con.execute("SELECT * FROM parents WHERE name=?", (name,)).fetchone()
+    row = con.execute(
+        "SELECT name,tenant,role,salt,verifier,recovery,email FROM parents WHERE name=?", (name,)
+    ).fetchone()
     recovery = None
+    email = ""
     if op in ("register", "join"):
         require(not row)
+        email = clean_email(data.get("email", ""))
         if op == "join":
             invite = con.execute("DELETE FROM invites WHERE id=? AND name=? AND expires>? RETURNING tenant,role",
                                  (digest(data["code"]), name, now)).fetchone()
@@ -53,9 +77,11 @@ def identify(con, data, now):
         else:
             tenant, role = secrets.token_hex(24), "owner"
         salt = secrets.token_bytes(16)
-        recovery = secrets.token_urlsafe(32)
-        con.execute("INSERT INTO parents VALUES(?,?,?,?,?,?)",
-                    (name, tenant, role, salt, derive(data["phrase"],salt), digest(recovery)))
+        recovery_secret = secrets.token_urlsafe(32)
+        if not email:
+            recovery = recovery_secret
+        con.execute("INSERT INTO parents (name,tenant,role,salt,verifier,recovery,email) VALUES(?,?,?,?,?,?,?)",
+                    (name, tenant, role, salt, derive(data["phrase"],salt), digest(recovery_secret), email))
     else:
         valid = False
         if op == "login":
@@ -67,153 +93,229 @@ def identify(con, data, now):
             con.execute("INSERT INTO failures VALUES(?,?)",(name,now))
             con.commit()
             raise ValueError("Invalid account")
-        tenant, role = row[1:3]
+        tenant, role, email = row[1], row[2], row[6]
         if op == "recover":
-            recovery = secrets.token_urlsafe(32)
+            recovery_secret = secrets.token_urlsafe(32)
+            if not email:
+                recovery = recovery_secret
             salt = secrets.token_bytes(16)
             con.execute("UPDATE parents SET salt=?,verifier=?,recovery=? WHERE name=?",
-                        (salt,derive(data["phrase"],salt),digest(recovery),name))
+                        (salt,derive(data["phrase"],salt),digest(recovery_secret),name))
             con.execute("DELETE FROM sessions WHERE name=?",(name,))
+            con.execute("DELETE FROM recovery_tokens WHERE name=?",(name,))
             if role == "owner":
                 con.execute("DELETE FROM invites WHERE tenant=?",(tenant,))
     con.execute("DELETE FROM failures WHERE name=?",(name,))
     key = secrets.token_urlsafe(32)
     con.execute("INSERT INTO sessions VALUES(?,?,?)",(digest(key),name,now+12*3600))
-    return name,tenant,role,key,recovery
+    return name,tenant,role,key,recovery,email
 
 
-def dispatch(db, cookie, data, now, hosts=()):
+def dispatch(db, cookie, data, now, hosts=(), *, mailer=None):
     op = data["op"]
+    pending_mail = None
     with closing(sqlite3.connect(db,isolation_level=None)) as con:
         con.execute("BEGIN IMMEDIATE")
         con.execute("DELETE FROM sessions WHERE expires<=?",(now,))
         con.execute("DELETE FROM invites WHERE expires<=?",(now,))
+        con.execute("DELETE FROM recovery_tokens WHERE expires<=?",(now,))
         key = recovery = invitation = None
-        if op in ("register","join","login","recover"):
-            name,tenant,role,key,recovery = identify(con,data,now)
+        account_email = ""
+        reset_done = False
+        if op == "requestRecovery":
+            identifier = str(data.get("identifier") or data.get("email") or data.get("name") or "").strip().lower()
+            require(0 < len(identifier) <= 254)
+            con.execute("DELETE FROM failures WHERE at<=?", (now-300,))
+            rl_key = "reset:" + identifier
+            require(con.execute("SELECT count(*) FROM failures WHERE name=?", (rl_key,)).fetchone()[0] < 5)
+            con.execute("INSERT INTO failures VALUES(?,?)", (rl_key, now))
+            if "@" in identifier:
+                row = con.execute("SELECT name,email FROM parents WHERE email=?", (identifier,)).fetchone()
+            else:
+                row = con.execute("SELECT name,email FROM parents WHERE name=?", (identifier,)).fetchone()
+            if row and row[1] and hosts:
+                target_name, target_email = row
+                token = secrets.token_urlsafe(32)
+                con.execute("DELETE FROM recovery_tokens WHERE name=?", (target_name,))
+                con.execute("INSERT INTO recovery_tokens (id,name,expires) VALUES(?,?,?)",
+                            (digest(token), target_name, now + 900))
+                reset_url = f"{hosts[0].rstrip('/')}/?reset={token}"
+                subject = "Reset your Kids Phone passphrase"
+                text = (
+                    f"Someone requested a passphrase reset for your Kids Phone account ({target_name}).\n\n"
+                    f"Open this link within 15 minutes to choose a new passphrase:\n{reset_url}\n\n"
+                    "If you did not request this, you can safely ignore this email."
+                )
+                pending_mail = (target_email, subject, text)
+            con.commit()
+        elif op in ("register","join","login","recover"):
+            name,tenant,role,key,recovery,account_email = identify(con,data,now)
             op = "trial" if op == "register" else "read"
             data = {"op":op}
+        elif op == "completeRecovery":
+            token = str(data.get("token", "")).strip()
+            require(len(token) >= 16)
+            found = con.execute(
+                "DELETE FROM recovery_tokens WHERE id=? AND expires>? RETURNING name",
+                (digest(token), now),
+            ).fetchone()
+            require(found)
+            name = found[0]
+            row = con.execute("SELECT tenant,role,email FROM parents WHERE name=?", (name,)).fetchone()
+            require(row)
+            tenant, role, account_email = row
+            salt = secrets.token_bytes(16)
+            new_recovery = secrets.token_urlsafe(32)
+            con.execute("UPDATE parents SET salt=?,verifier=?,recovery=? WHERE name=?",
+                        (salt, derive(data["phrase"], salt), digest(new_recovery), name))
+            con.execute("DELETE FROM sessions WHERE name=?", (name,))
+            con.execute("DELETE FROM recovery_tokens WHERE name=?", (name,))
+            con.execute("DELETE FROM failures WHERE name=?", (name,))
+            if role == "owner":
+                con.execute("DELETE FROM invites WHERE tenant=?", (tenant,))
+            key = secrets.token_urlsafe(32)
+            con.execute("INSERT INTO sessions VALUES(?,?,?)", (digest(key), name, now + 12 * 3600))
+            reset_done = True
+            op = "read"
+            data = {"op": "read"}
         else:
-            who = con.execute("SELECT name,tenant,role FROM sessions JOIN parents USING(name) WHERE id=?",
+            who = con.execute("SELECT name,tenant,role,email FROM sessions JOIN parents USING(name) WHERE id=?",
                               (digest(cookie),)).fetchone()
             if op == "logout" or not who:
                 con.execute("DELETE FROM sessions WHERE id=?", (digest(cookie),))
                 con.commit()
                 return {"signedOut": True}, ""
-            name,tenant,role = who
-        if op in ("invite","remove","link","unlink","export") and "period" in data:
-            current = transact(con,tenant,{"op":"read"},now)
-            require(data["period"] == current["plan"]["id"])
-        require(op != "tick")
-        require(role == "owner" or op == "read" or role == "parent" and op in ("child","editChild","contact","editContact","removeContact","review","rules","network","parentContact","country","preferences","assign","policy","period","groups","addGroup","listing","parentAccess","withdrawAccess","scheduleDecision"))
-        if op == "parentAccess" and data.get("approve") is True:
-            con.execute("DELETE FROM failures WHERE at<=?", (now-300,))
-            require(con.execute("SELECT count(*) FROM failures WHERE name=?", (name,)).fetchone()[0] < 5)
-            salt, verifier = con.execute("SELECT salt,verifier FROM parents WHERE name=?", (name,)).fetchone()
-            if not secrets.compare_digest(derive(data["phrase"],salt),verifier):
-                con.execute("INSERT INTO failures VALUES(?,?)",(name,now))
-                con.commit()
-                raise ValueError("Invalid account")
-            data = {k:v for k,v in data.items() if k != "phrase"}
-        if op == "parentContact":
-            require(role == "owner" or data["parent"] == name)
-        removed = None
-        if op == "erase":
-            # A paid household must finish cancellation before closing the account.
-            current = transact(con,tenant,{"op":"read"},now)
-            require(not current["available"] or current["plan"]["kind"]=="trial")
-            require(data["period"] == current["plan"]["id"])
-            salt,verifier = con.execute("SELECT salt,verifier FROM parents WHERE name=?", (name,)).fetchone()
-            require(secrets.compare_digest(derive(data["phrase"],salt),verifier))
-            from .phones import routes
-            routes(con)
-            con.execute("DELETE FROM sessions WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
-            con.execute("DELETE FROM failures WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
-            for table in ("invites","links","routes","parents","homes"):
-                con.execute(f"DELETE FROM {table} WHERE tenant=?",(tenant,))
-            con.commit()
-            return {"signedOut":True}, ""
-        if op in ("link","unlink"):
-            data = {"op":"read"}
-        invite_parent = None
-        if op in ("invite","remove"):
-            target = username(data)
-            require(name != target)
-            if op == "invite":
-                invite_role = data["role"]
-                require(invite_role in ("parent","viewer"))
-                require(not con.execute("SELECT 1 FROM parents WHERE name=?", (target,)).fetchone())
-                full_name = str(data.get("fullName", "")).strip()
-                phone_number = str(data.get("number", "")).strip()
-                if invite_role == "parent" and (full_name or phone_number):
-                    current = transact(con, tenant, {"op": "read"}, now)
-                    require(current["available"])
-                    contact_data = dict(
-                        op="parentContact",
-                        period=current["plan"]["id"],
-                        revision=current["revision"],
-                        parent=target,
-                        name=full_name or target,
-                        number=phone_number,
-                        email=data.get("email", ""),
-                        address=data.get("address", ""),
-                    )
-                    if data.get("suggestedCountry"):
-                        contact_data["suggestedCountry"] = data["suggestedCountry"]
-                    data = contact_data
-                    invite_parent = target
-                else:
-                    data = {"op":"read"}
-                invitation = secrets.token_urlsafe(32)
-                con.execute("INSERT OR REPLACE INTO invites VALUES(?,?,?,?,?)",
-                            (digest(invitation),tenant,target,invite_role,now+DAY))
-            else:
-                removed_invite = con.execute("DELETE FROM invites WHERE tenant=? AND name=?",(tenant,target)).rowcount
-                removed_parent = con.execute("DELETE FROM parents WHERE name=? AND tenant=? AND role!='owner'",
-                                             (target,tenant)).rowcount
-                if removed_parent:
-                    con.execute("DELETE FROM sessions WHERE name=?",(target,))
-                if removed_invite or removed_parent:
-                    removed = target
-                data = {"op":"read"}
-        parents = [row[0] for row in con.execute(
-            "SELECT name FROM parents WHERE tenant=? AND role IN ('owner','parent') ORDER BY name", (tenant,))]
-        tx_parents = sorted(set(parents) | {invite_parent}) if invite_parent else parents
-        con.execute("CREATE TABLE IF NOT EXISTS public_apps (package TEXT PRIMARY KEY, title TEXT)")
-        if op=="listing":
-            current=transact(con,tenant,{"op":"read"},now)
-            require(current["available"] and data["period"]==current["plan"]["id"])
-            pkg=data["package"]
-            if pkg not in current["catalog"] and not con.execute("SELECT 1 FROM public_apps WHERE package=?",(pkg,)).fetchone():
-                require(con.execute("SELECT count(*) FROM public_apps").fetchone()[0]<1000)
-                con.execute("INSERT INTO public_apps VALUES(?,?)",(pkg,catalog.verify(pkg)))
-            data={"op":"read"}
-        result = transact(con,tenant,data,now,hosts,parents=tx_parents,removed=removed,actor=name)
-        result["catalog"]={**result["catalog"],**dict(con.execute("SELECT package,title FROM public_apps"))}
-        result.update(user=name,role=role)
-        if role=="viewer":
-            result.pop("suggestions",None)
-            for child,rule in result["rules"].items():
-                for field in ("dns","vpn","parentDefaults","onlineMinutes","offlineMinutes"):
-                    rule.pop(field,None)
-                    result["children"][child]["overrides"].pop(field,None)
-        if recovery:
-            result["recovery"] = recovery
-        if invitation:
-            result["invitation"] = invitation
-        if role == "owner":
-            from .link import link
-            if op=="link":
-                require(result["available"])
-            if recovery or op == "cancel":
-                op = "unlink"
-            result.update(link(con,tenant,op,now))
-            result["members"] = con.execute(
-                "SELECT name,role,0 FROM parents WHERE tenant=? UNION ALL "
-                "SELECT name,role,expires FROM invites WHERE tenant=?", (tenant,tenant)).fetchall()
+            name,tenant,role,account_email = who
+        if op == "requestRecovery":
+            pass
         else:
-            for field in ("events","quote","price"):
-                result.pop(field)
-            result["plan"] = {"id":result["plan"]["id"]}
-        con.commit()
-        return result,key
+            if op == "setEmail":
+                account_email = clean_email(data.get("email", ""))
+                require(account_email != "")
+                con.execute("UPDATE parents SET email=? WHERE name=?", (account_email, name))
+                op = "read"
+                data = {"op": "read"}
+            if op in ("invite","remove","link","unlink","export") and "period" in data:
+                current = transact(con,tenant,{"op":"read"},now)
+                require(data["period"] == current["plan"]["id"])
+            require(op != "tick")
+            require(role == "owner" or op == "read" or role == "parent" and op in ("child","editChild","contact","editContact","removeContact","review","rules","network","parentContact","country","preferences","assign","policy","period","groups","addGroup","listing","parentAccess","withdrawAccess","scheduleDecision"))
+            if op == "parentAccess" and data.get("approve") is True:
+                con.execute("DELETE FROM failures WHERE at<=?", (now-300,))
+                require(con.execute("SELECT count(*) FROM failures WHERE name=?", (name,)).fetchone()[0] < 5)
+                salt, verifier = con.execute("SELECT salt,verifier FROM parents WHERE name=?", (name,)).fetchone()
+                if not secrets.compare_digest(derive(data["phrase"],salt),verifier):
+                    con.execute("INSERT INTO failures VALUES(?,?)",(name,now))
+                    con.commit()
+                    raise ValueError("Invalid account")
+                data = {k:v for k,v in data.items() if k != "phrase"}
+            if op == "parentContact":
+                require(role == "owner" or data["parent"] == name)
+            removed = None
+            if op == "erase":
+                # A paid household must finish cancellation before closing the account.
+                current = transact(con,tenant,{"op":"read"},now)
+                require(not current["available"] or current["plan"]["kind"]=="trial")
+                require(data["period"] == current["plan"]["id"])
+                salt,verifier = con.execute("SELECT salt,verifier FROM parents WHERE name=?", (name,)).fetchone()
+                require(secrets.compare_digest(derive(data["phrase"],salt),verifier))
+                from .phones import routes
+                routes(con)
+                con.execute("DELETE FROM sessions WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
+                con.execute("DELETE FROM failures WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
+                con.execute("DELETE FROM recovery_tokens WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
+                for table in ("invites","links","routes","parents","homes"):
+                    con.execute(f"DELETE FROM {table} WHERE tenant=?",(tenant,))
+                con.commit()
+                return {"signedOut":True}, ""
+            if op in ("link","unlink"):
+                data = {"op":"read"}
+            invite_parent = None
+            if op in ("invite","remove"):
+                target = username(data)
+                require(name != target)
+                if op == "invite":
+                    invite_role = data["role"]
+                    require(invite_role in ("parent","viewer"))
+                    require(not con.execute("SELECT 1 FROM parents WHERE name=?", (target,)).fetchone())
+                    full_name = str(data.get("fullName", "")).strip()
+                    phone_number = str(data.get("number", "")).strip()
+                    if invite_role == "parent" and (full_name or phone_number):
+                        current = transact(con, tenant, {"op": "read"}, now)
+                        require(current["available"])
+                        contact_data = dict(
+                            op="parentContact",
+                            period=current["plan"]["id"],
+                            revision=current["revision"],
+                            parent=target,
+                            name=full_name or target,
+                            number=phone_number,
+                            email=data.get("email", ""),
+                            address=data.get("address", ""),
+                        )
+                        if data.get("suggestedCountry"):
+                            contact_data["suggestedCountry"] = data["suggestedCountry"]
+                        data = contact_data
+                        invite_parent = target
+                    else:
+                        data = {"op":"read"}
+                    invitation = secrets.token_urlsafe(32)
+                    con.execute("INSERT OR REPLACE INTO invites VALUES(?,?,?,?,?)",
+                                (digest(invitation),tenant,target,invite_role,now+DAY))
+                else:
+                    removed_invite = con.execute("DELETE FROM invites WHERE tenant=? AND name=?",(tenant,target)).rowcount
+                    removed_parent = con.execute("DELETE FROM parents WHERE name=? AND tenant=? AND role!='owner'",
+                                                 (target,tenant)).rowcount
+                    if removed_parent:
+                        con.execute("DELETE FROM sessions WHERE name=?",(target,))
+                        con.execute("DELETE FROM recovery_tokens WHERE name=?",(target,))
+                    if removed_invite or removed_parent:
+                        removed = target
+                    data = {"op":"read"}
+            parents = [row[0] for row in con.execute(
+                "SELECT name FROM parents WHERE tenant=? AND role IN ('owner','parent') ORDER BY name", (tenant,))]
+            tx_parents = sorted(set(parents) | {invite_parent}) if invite_parent else parents
+            con.execute("CREATE TABLE IF NOT EXISTS public_apps (package TEXT PRIMARY KEY, title TEXT)")
+            if op=="listing":
+                current=transact(con,tenant,{"op":"read"},now)
+                require(current["available"] and data["period"]==current["plan"]["id"])
+                pkg=data["package"]
+                if pkg not in current["catalog"] and not con.execute("SELECT 1 FROM public_apps WHERE package=?",(pkg,)).fetchone():
+                    require(con.execute("SELECT count(*) FROM public_apps").fetchone()[0]<1000)
+                    con.execute("INSERT INTO public_apps VALUES(?,?)",(pkg,catalog.verify(pkg)))
+                data={"op":"read"}
+            result = transact(con,tenant,data,now,hosts,parents=tx_parents,removed=removed,actor=name)
+            result["catalog"]={**result["catalog"],**dict(con.execute("SELECT package,title FROM public_apps"))}
+            result.update(user=name,role=role,accountEmail=account_email,
+                          emailRecovery=bool(mailer is not None or cfes.configured()))
+            if role=="viewer":
+                result.pop("suggestions",None)
+                for child,rule in result["rules"].items():
+                    for field in ("dns","vpn","parentDefaults","onlineMinutes","offlineMinutes"):
+                        rule.pop(field,None)
+                        result["children"][child]["overrides"].pop(field,None)
+            if recovery:
+                result["recovery"] = recovery
+            if invitation:
+                result["invitation"] = invitation
+            if role == "owner":
+                from .link import link
+                if op=="link":
+                    require(result["available"])
+                if recovery or reset_done or op == "cancel":
+                    op = "unlink"
+                result.update(link(con,tenant,op,now))
+                result["members"] = con.execute(
+                    "SELECT name,role,0 FROM parents WHERE tenant=? UNION ALL "
+                    "SELECT name,role,expires FROM invites WHERE tenant=?", (tenant,tenant)).fetchall()
+            else:
+                for field in ("events","quote","price"):
+                    result.pop(field)
+                result["plan"] = {"id":result["plan"]["id"]}
+            con.commit()
+            return result,key
+    if pending_mail is not None:
+        sender = mailer if mailer is not None else (cfes.send_email if cfes.configured() else None)
+        if sender is not None:
+            sender(*pending_mail)
+    return {"recoverySent": True}, None
