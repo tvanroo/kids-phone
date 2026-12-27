@@ -1249,17 +1249,19 @@ function render(s) {
   }
   const trial = p.kind === "trial";
   const end = date(p.end);
+  const renewPrice = p.amount || (p.interval === "monthly" ? (s.monthlyPrice || 299) : (s.annualPrice || s.price));
   const summary = !owner ? (s.available?"Family access active":"Cloud access ended") : !s.available ? "Cloud access ended. You can still export your data." :
     trial ? "Free trial ends " + end + ". No automatic charge." :
-    (p.renew ? "Renews for " + money(s.price) + " on " : "Renewal off. Access ends ") + end + ".";
+    (p.renew ? "Renews for " + money(renewPrice) + (p.interval === "monthly" ? "/mo" : "/yr") + " on " : "Renewal off. Access ends ") + end + ".";
   el("status").textContent = el("term").textContent = summary;
   if(owner){
     el("deleteFamily").hidden=s.available && !trial;
+    if(el("subscribeMonthly")) el("subscribeMonthly").hidden = !trial;
     el("subscribe").hidden = !trial;
     el("stop").hidden = !s.available || !p.renew;
     el("cancel").hidden = !s.available || trial;
-    el("value").textContent = p.cancelled !== null ? "Simulated refund issued · " + money(p.returned) :
-      trial ? "No card on file." : s.available ? "Refund if you cancel now · " + money(s.quote) : "";
+    el("value").textContent = p.cancelled !== null ? "Refund issued · " + money(p.returned) :
+      trial ? "No card on file. Unlimited kids phones (fair use)." : s.available ? "Refund if you cancel now · " + money(s.quote) : "";
   }
   renderCountry(s);
   renderAddressSuggestions(s);
@@ -1332,7 +1334,7 @@ async function send(op, fields={}) {
     render(state);
     return true;
   } catch {
-    const msg = op==="scheduleDecision" ?
+    const msg = op==="scheduleDecision" || op==="requestDecision" ?
       "Decision unconfirmed. Refresh to check for an expired request, policy change or another parent’s reply." :
       op==="parentAccess" ?
       "Approval wasn’t confirmed. Refresh to check the request, then verify your passphrase. Requests expire after two minutes." :
@@ -1472,9 +1474,12 @@ el("child").onsubmit=async e=>{
   const fields=contactFields(e.target);
   if(fields && await send("child",fields))el("child").reset();
 };
-el("subscribe").onclick=()=>confirmAction("Start annual billing?",
-  "The trial ends now. Simulate $19.99 today and every year until you turn off renewal. Cancel anytime for a refund of unused time.",
-  "Simulate $19.99 payment",()=>send("subscribe",{acceptAnnual:true}));
+if(el("subscribeMonthly")) el("subscribeMonthly").onclick=()=>confirmAction("Start monthly subscription?",
+  "Unlimited kids phones (fair use). $2.99/month, cancel anytime for a refund of unused time.",
+  "Start $2.99/month",()=>send("subscribe",{interval:"monthly",accept:true}));
+el("subscribe").onclick=()=>confirmAction("Start annual subscription?",
+  "Unlimited kids phones (fair use). $19.99/year, cancel anytime for a refund of unused time.",
+  "Start $19.99/year",()=>send("subscribe",{interval:"annual",accept:true}));
 el("stop").onclick=()=>send("stop_renewal");
 el("cancel").onclick=async()=>{
   if(!await send("read") || !state.available) return;
@@ -1813,6 +1818,26 @@ function familyControls(s,kids){
   const owner=edit && s.role==="owner";
   el("pending").replaceChildren();
   if(edit) for(const [request,item] of Object.entries(s.scheduleRequests||{}))scheduleReview(s,request,item);
+  if(edit) for(const [request,item] of Object.entries(s.pendingRequests||{})){
+    if(item.kind==="schedule" || item.state!=="pending")continue;
+    const row=append(el("pending"),"article","");
+    const phone=item.child+" · Phone "+item.device.slice(-6);
+    const catalog=fullCatalog(s);
+    const heading=item.kind==="time"?phone+" asks for extra time":
+      item.kind==="app"?phone+" asks to open "+(catalog[item.package]||item.package):
+      item.kind==="install"?phone+" asks to install "+(catalog[item.package]||item.package):
+      phone+" request";
+    append(row,"h2",heading);
+    const detailParts=[];
+    if(item.minutes)detailParts.push("Up to "+item.minutes+" min");
+    detailParts.push("Expires "+new Date(item.until*1000).toLocaleTimeString());
+    append(row,"p",detailParts.join(" · ")).className="muted";
+    const btns=append(row,"div","");
+    btns.className="btnRow";
+    const payload={request,child:item.child,device:item.device,kind:item.kind,until:item.until,revision:item.revision};
+    control(btns,"Approve",()=>send("requestDecision",{...payload,approve:true,...(item.minutes?{minutes:item.minutes}:{})}));
+    control(btns,"Decline",()=>send("requestDecision",{...payload,approve:false}),"quiet");
+  }
   if(edit) for(const [request,item] of Object.entries(s.unlocks||{}))accessRequest(request,item);
   if(edit) for(const [request,item] of Object.entries(s.unlockApprovals||{})){
     const row=append(el("pending"),"article","");

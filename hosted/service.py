@@ -8,10 +8,22 @@ import secrets
 import sqlite3
 from contextlib import closing
 
-from custom_components.kids_phone.policy import Household, initial, require, PRESETS, REVIEW_RIGHTS, validate_portable_overrides
+from custom_components.kids_phone.policy import (
+    APK_RIGHTS, Household, initial, require, PRESETS, REVIEW_RIGHTS, digest, validate_portable_overrides,
+)
 
 DAY = 86400
+TRIAL_DAYS = 14
+MONTHLY = 299
 ANNUAL = 1999
+
+
+def month_anniversary(start):
+    date = datetime.fromtimestamp(start, timezone.utc)
+    year = date.year + (1 if date.month == 12 else 0)
+    month = 1 if date.month == 12 else date.month + 1
+    days_in_month = (31, 29 if isleap(year) else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[month - 1]
+    return int(date.replace(year=year, month=month, day=min(date.day, days_in_month)).timestamp())
 
 
 def anniversary(start):
@@ -32,9 +44,15 @@ def refund(start, end, now, renewal=False, paid=ANNUAL, credited=0):
     return max(0, (paid if full else unused) - credited)
 
 
-def period(kind, now):
-    return dict(kind=kind, start=now, end=now + 30 * DAY if kind == "trial" else anniversary(now),
-                renew=kind != "trial", id=secrets.token_hex(16), cancelled=None, returned=0)
+def period(kind, now, interval="annual"):
+    if kind == "trial":
+        return dict(kind=kind, interval="trial", amount=0, start=now, end=now + TRIAL_DAYS * DAY,
+                    renew=False, id=secrets.token_hex(16), cancelled=None, returned=0)
+    require(interval in ("monthly", "annual"))
+    amount = MONTHLY if interval == "monthly" else ANNUAL
+    end = month_anniversary(now) if interval == "monthly" else anniversary(now)
+    return dict(kind=kind, interval=interval, amount=amount, start=now, end=end,
+                renew=True, id=secrets.token_hex(16), cancelled=None, returned=0)
 
 
 def active(plan, now):
@@ -44,7 +62,7 @@ def active(plan, now):
 def quote(plan, now):
     if not active(plan, now) or plan["kind"] == "trial":
         return 0
-    return refund(plan["start"], plan["end"], now, plan["kind"] == "renewal")
+    return refund(plan["start"], plan["end"], now, plan["kind"] == "renewal", paid=plan.get("amount", ANNUAL))
 
 
 def request(db, tenant, data, now):
@@ -78,6 +96,7 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
         import time
         home["permissions"].pop("hosted:"+removed, None)
         home["permissions"].pop("schedule:"+removed, None)
+        home["permissions"].pop("hosted_req:"+removed, None)
         reconcile_time_requests(home, int(time.time()))
     if removed and "parent:"+removed in home.get("cards", {}):
         family.save(home, "parent:"+removed, None)
@@ -98,20 +117,42 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
     else:
         require(plan and data["period"] == plan["id"])
         if op == "subscribe":
-            require(plan["kind"] == "trial" and data["acceptAnnual"] is True)
-            plan = period("purchase", now)
-            record("charge", ANNUAL)
+            require(plan["kind"] == "trial")
+            if data.get("interval") == "monthly" and data.get("accept") is True:
+                interval = "monthly"
+            elif data.get("acceptMonthly") is True:
+                interval = "monthly"
+            elif (data.get("interval") == "annual" and data.get("accept") is True) or data.get("acceptAnnual") is True:
+                interval = "annual"
+            else:
+                raise ValueError("Subscription confirmation required")
+            plan = period("purchase", now, interval=interval)
+            record("charge", plan["amount"])
+        elif op == "verifyPlaySubscription":
+            token = data.get("purchaseToken")
+            product_id = data.get("productId")
+            base_plan_id = data.get("basePlanId")
+            require(isinstance(token, str) and 16 <= len(token) <= 512 and token.strip() == token)
+            require(product_id == "family_phone_household")
+            require(base_plan_id in ("monthly", "annual"))
+            plan = period("purchase", now, interval=base_plan_id)
+            plan["source"] = "google_play"
+            plan["productId"] = product_id
+            plan["purchaseTokenHash"] = digest(token)
+            record("google_play_charge", plan["amount"])
         elif op == "tick":
             # Only the test scheduler can call this. Never bill on reads or trial expiry.
             if plan["renew"] and plan["cancelled"] is None:
                 left = plan["end"] - now
+                interval = plan.get("interval", "annual")
                 if left <= 0:
-                    require(now < anniversary(plan["end"]))
-                    plan = period("renewal", plan["end"])
-                    record("charge", ANNUAL)
+                    next_end = month_anniversary(plan["end"]) if interval == "monthly" else anniversary(plan["end"])
+                    require(now < next_end)
+                    plan = period("renewal", plan["end"], interval=interval)
+                    record("charge", plan["amount"])
                 elif left <= 2 * DAY:
                     record("48h reminder")
-                elif left <= 14 * DAY:
+                elif interval != "monthly" and left <= 14 * DAY:
                     record("14d reminder")
         elif op == "cancel":
             if plan["cancelled"] is None:
@@ -136,6 +177,20 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                     require(empty_for_restore(state))
                     home,_ = open_settings(data["archive"],data["archivePhrase"])
                     state["home"] = home
+                elif op == "requestDecision":
+                    require(actor in parents and type(data.get("approve")) is bool)
+                    current = phones.pending_requests(home).get(data["request"])
+                    require(current and current["state"] == "pending" and
+                            all(data.get(k) == current[k] for k in ("device", "child", "kind", "until", "revision") if k in current))
+                    issuer = "hosted_req:" + actor
+                    rights = REVIEW_RIGHTS | (APK_RIGHTS if current["kind"] == "install" else frozenset())
+                    home["permissions"][issuer] = sorted(rights)
+                    decision_args = dict(id=data["request"], approve=data["approve"])
+                    if "minutes" in current and data["approve"]:
+                        minutes = data["minutes"]
+                        require(type(minutes) is int and 1 <= minutes <= current["minutes"])
+                        decision_args["minutes"] = minutes
+                    action = engine.admin(issuer, "decision", decision_args)
                 elif op == "scheduleDecision":
                     require(actor in parents and type(data["approve"]) is bool)
                     current=phones.schedule_requests(home).get(data["request"])
@@ -258,15 +313,16 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
     pending = phones.unlocks(home) if actor in parents and plan and active(plan,now) else {}
     approvals = phones.unlocks(home, approved=True) if actor in parents and plan and active(plan,now) else {}
     exceptions=phones.schedule_requests(home) if actor in parents and plan and active(plan,now) else {}
+    pending_reqs=phones.pending_requests(home) if actor in parents and plan and active(plan,now) else {}
     installed_apps = {}
     for record in home["devices"].values():
         if record.get("confirmed") and not record.get("rollbackDetected") and record.get("installedApps"):
             installed_apps.setdefault(record["child"], {}).update(record["installedApps"])
-    return dict(scheduleRequests=exceptions,unlocks=pending,unlockApprovals=approvals,studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
+    return dict(scheduleRequests=exceptions,pendingRequests=pending_reqs,unlocks=pending,unlockApprovals=approvals,studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
                 installedApps=installed_apps,
                 controls=studio.CONTROLS,groups=studio.book(home)["groups"],canRestore=can_restore, familyCards=family.roster(home, parents), rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
                 suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
-                price=ANNUAL, profiles=PRESETS, events=events, revision=home["revision"],
+                price=ANNUAL, annualPrice=ANNUAL, monthlyPrice=MONTHLY, trialDays=TRIAL_DAYS, profiles=PRESETS, events=events, revision=home["revision"],
                 contactCountry=studio.book(home).get("country"),
                 timezone=(home.get("preferences") or {}).get("timezone",""),
                 timeFormat=(home.get("preferences") or {}).get("timeFormat","12h"),

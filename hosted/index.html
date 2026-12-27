@@ -11,7 +11,7 @@
   <div id="welcomeCard" class="welcomeCard">
     <span class="eyebrow">ONE PLAN FOR THE WHOLE FAMILY</span>
     <h1>Set up your family</h1>
-    <p class="lead">Start with 30 days free. No card required. Your trial ends automatically.</p>
+    <p class="lead">Start with 14 days free. No card required. Unlimited kids phones (fair use).</p>
     <p id="welcomeError" class="inlineError" role="alert"></p>
     <form id="access" class="cleanForm">
       <label>Parent username<input name="name" required autocomplete="username" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,39}" placeholder="alex.rivera"></label>
@@ -37,7 +37,7 @@
         </div>
       </details>
     </form>
-    <p class="priceNote">$19.99 a year if you subscribe. Cancel anytime for an automatic refund of unused time.</p>
+    <p class="priceNote">$2.99/month or $19.99/year after your 14-day free trial. Cancel anytime for an automatic refund of unused time.</p>
   </div>
   <div id="resetCard" class="welcomeCard" hidden>
     <span class="eyebrow">ACCOUNT RECOVERY</span>
@@ -348,11 +348,12 @@
     <section id="billing" hidden>
       <div class="sectionHeader"><div><h1>Subscription</h1></div></div>
       <article class="panelCard">
-        <h2>Family · $19.99 per year</h2>
+        <h2>Family · Unlimited phones (fair use)</h2>
         <p id="term" class="muted"></p>
         <p id="value"></p>
         <div class="btnRow">
-          <button id="subscribe">Simulate annual subscription</button>
+          <button id="subscribeMonthly">Subscribe Monthly · $2.99/mo</button>
+          <button id="subscribe" class="quiet">Subscribe Annual · $19.99/yr</button>
           <button class="quiet" id="stop">Turn off renewal</button>
           <button class="quiet" id="cancel">Cancel subscription</button>
         </div>

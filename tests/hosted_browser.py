@@ -411,8 +411,8 @@ def run(browser, server, width):
     expect(page.locator("#countrySummary")).to_contain_text("United Kingdom")
     fits()
     click("Subscription")
-    click("Simulate annual subscription")
-    click("Simulate $19.99 payment")
+    click("Subscribe Annual · $19.99/yr")
+    click("Start $19.99/year")
     expect(page.locator("#value")).to_contain_text("$19.99")
     if width == 768:
         server.clock = lambda: start + 351 * 86400
@@ -437,7 +437,7 @@ def run(browser, server, width):
     click("Cancel subscription")
     fits()
     click("Cancel and refund $0.77" if width == 768 else "Cancel and refund $19.99")
-    expect(page.locator("#value")).to_contain_text("Simulated refund issued")
+    expect(page.locator("#value")).to_contain_text("Refund issued")
     page.reload()
     click("Subscription")
     expect(page.locator("#history")).to_contain_text("refund")

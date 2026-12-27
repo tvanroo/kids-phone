@@ -127,10 +127,13 @@ def application(db_path: Path, origin: str, *, clock=None, mailer=None) -> web.A
         if req.method != "POST" or path not in ("/api", SYNC):
             raise web.HTTPNotFound()
 
-        if path != SYNC and (
-            req.headers.get("Origin") != origin or req.content_type != "application/json"
-        ):
-            raise web.HTTPForbidden()
+        native_client = req.headers.get("X-FamilyPhone-Client") == "android"
+        if path != SYNC:
+            origin_ok = req.headers.get("Origin") == origin or (
+                native_client and "Origin" not in req.headers
+            )
+            if not origin_ok or req.content_type != "application/json":
+                raise web.HTTPForbidden()
 
         if path == SYNC and (not req.content_length or req.content_length > 16384):
             raise web.HTTPRequestEntityTooLarge(max_size=16384, actual_size=req.content_length or 0)
@@ -156,12 +159,21 @@ def application(db_path: Path, origin: str, *, clock=None, mailer=None) -> web.A
                 if counts[(source, "listing")] > 6:
                     raise web.HTTPTooManyRequests()
 
+            session_token = req.cookies.get("kp_parent", "")
+            if native_client and not session_token:
+                header_token = req.headers.get("X-Parent-Session", "").strip()
+                if not header_token:
+                    auth_header = req.headers.get("Authorization", "")
+                    if auth_header.startswith("Bearer "):
+                        header_token = auth_header[7:].strip()
+                session_token = header_token
+
             async def execute():
                 async with lock:
                     return await asyncio.to_thread(
                         process,
                         path,
-                        req.cookies.get("kp_parent", ""),
+                        session_token,
                         data,
                         req.headers.get("X-Device"),
                         req.headers.get("X-Device-Proof"),
@@ -188,6 +200,8 @@ def application(db_path: Path, origin: str, *, clock=None, mailer=None) -> web.A
             logging.error("Hosted transaction unavailable (%s)", type(exc).__name__)
             raise web.HTTPServiceUnavailable()
 
+        if native_client and key:
+            result = {**result, "sessionToken": key}
         reply = web.json_response(result, headers=HEADERS)
         if key is not None:
             reply.set_cookie(

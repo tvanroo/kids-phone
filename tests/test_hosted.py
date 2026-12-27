@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from hosted.service import ANNUAL, DAY, anniversary, refund, request
+from hosted.service import ANNUAL, DAY, MONTHLY, TRIAL_DAYS, anniversary, month_anniversary, refund, request
 
 START = int(datetime(2024, 2, 29, tzinfo=timezone.utc).timestamp())
 
@@ -45,16 +45,51 @@ def test_trial_never_charges_or_accepts_client_pricing(api):
     key = trial["plan"]["id"]
     with pytest.raises(ValueError):
         api("subscribe",period=key,acceptAnnual=False)
-    end = START + 30 * DAY
+    end = START + TRIAL_DAYS * DAY
     expired = api("tick",end,period=key)
     assert not expired["available"] and len(expired["events"]) == 1
+    assert expired["trialDays"] == 14 and expired["monthlyPrice"] == MONTHLY and expired["annualPrice"] == ANNUAL
     with pytest.raises(ValueError):
         api("child", end, period=key, revision=1,name="Demo",profile="Young Kids")
     p = api("subscribe",end,period=key,acceptAnnual=True,price=1,monthly=True)
-    assert p["price"] == 1999 and p["plan"]["end"] == anniversary(end)
+    assert p["price"] == 1999 and p["plan"]["end"] == anniversary(end) and p["plan"]["interval"] == "annual"
     assert p["events"][-1] == ("charge",1999,end)
     with pytest.raises(ValueError):
         api("subscribe",end,period=key,acceptAnnual=True)
+
+
+def test_monthly_subscription_and_play_billing(api):
+    trial = api("trial", key="monthly-fam")
+    key = trial["plan"]["id"]
+    sub = api("subscribe", START, key="monthly-fam", period=key, interval="monthly", accept=True, price=1)
+    assert sub["plan"]["interval"] == "monthly"
+    assert sub["plan"]["amount"] == 299
+    assert sub["plan"]["end"] == month_anniversary(START)
+    assert sub["events"][-1] == ("charge", 299, START)
+    end = sub["plan"]["end"]
+    key = sub["plan"]["id"]
+    # Monthly reminders fire at 48h, not 14d.
+    rem14 = api("tick", end - 14 * DAY, key="monthly-fam", period=key)
+    assert all(e[0] != "14d reminder" for e in rem14["events"])
+    api("tick", end - 2 * DAY, key="monthly-fam", period=key)
+    renewed = api("tick", end, key="monthly-fam", period=key)
+    assert [v[0] for v in renewed["events"]] == ["trial", "charge", "48h reminder", "charge"]
+    assert renewed["plan"]["amount"] == 299
+
+    play_trial = api("trial", key="play-fam")
+    play_key = play_trial["plan"]["id"]
+    import secrets
+    token = "demo-" + secrets.token_urlsafe(18)
+    play = api("verifyPlaySubscription", START, key="play-fam", period=play_key,
+               purchaseToken=token, productId="family_phone_household", basePlanId="monthly")
+    assert play["plan"]["source"] == "google_play"
+    assert play["plan"]["interval"] == "monthly"
+    assert play["plan"]["amount"] == 299
+    assert token not in str(play)
+    assert play["events"][-1] == ("google_play_charge", 299, START)
+    with pytest.raises(ValueError):
+        api("verifyPlaySubscription", START, key="play-fam", period=play["plan"]["id"],
+            purchaseToken="short", productId="family_phone_household", basePlanId="monthly")
 
 
 def test_reminders_and_renewal(api):

@@ -690,3 +690,58 @@ def test_installed_apps_sync_and_parent_app_rule(tmp_path):
     state = admin("read")
     assert "org.example.cardbox" not in state["rules"]["Olive"]["apps"]
 
+
+def test_unified_pending_requests_and_decision(tmp_path):
+    db = tmp_path / "requests.sqlite"
+    initialize(db)
+    now = int(time.time())
+    state, key = dispatch(db, "", dict(op="register", name="ownerreq",
+                                       phrase=secrets.token_urlsafe(24)), now)
+
+    def admin(op, **fields):
+        nonlocal state
+        state, _ = dispatch(db, key, dict(op=op, period=state["plan"]["id"], revision=state["revision"],
+                                          **fields), now, ["https://example.org"])
+        return state
+
+    admin("child", name="Sam", profile="Older Kids")
+    admin("rules", child="Sam", changes=dict(apps={"org.example.reader": "ask"}))
+    with patch("segno.make") as encode:
+        admin("pair", child="Sam")
+        ticket = json.loads(encode.call_args.args[0])["ticket"]
+    device, proof = secrets.token_hex(16), secrets.token_hex(32)
+    pending = sync(db, device, proof, dict(ticket=ticket), now)
+    admin("confirm", device=device, confirmation=pending["confirmation"])
+
+    # Child submits a time request and phone reports current revision.
+    time_rid = secrets.token_hex(16)
+    sync(db, device, proof, dict(
+        status={"revision": state["revision"], "parent": False, "timeReward": False},
+        request=time_rid, kind="time",
+    ), now)
+    state = admin("read")
+    assert time_rid in state["pendingRequests"]
+    req = state["pendingRequests"][time_rid]
+    assert req["kind"] == "time" and req["state"] == "pending" and req["child"] == "Sam"
+
+    # Approve time request via unified requestDecision op.
+    state = admin("requestDecision", request=time_rid, child="Sam", device=device,
+                  kind="time", until=req["until"],
+                  approve=True, minutes=min(10, req["minutes"]))
+    assert state["pendingRequests"][time_rid]["state"] == "approved"
+
+    # Child submits an app request and parent declines via requestDecision.
+    app_rid = secrets.token_hex(16)
+    sync(db, device, proof, dict(
+        status={"revision": state["revision"], "parent": False, "appRequests": True},
+        request=app_rid, kind="app", package="org.example.reader",
+    ), now)
+    state = admin("read")
+    assert app_rid in state["pendingRequests"]
+    app_req = state["pendingRequests"][app_rid]
+    assert app_req["kind"] == "app" and app_req["package"] == "org.example.reader"
+    state = admin("requestDecision", request=app_rid, child="Sam", device=device,
+                  kind="app", until=app_req["until"],
+                  approve=False)
+    assert app_rid not in state["pendingRequests"]
+

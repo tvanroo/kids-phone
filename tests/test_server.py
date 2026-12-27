@@ -277,3 +277,47 @@ def test_www_redirects_to_apex(tmp_path):
             assert res_q.headers["Location"] == "https://example.org/?reset=abc"
 
     asyncio.run(run())
+
+
+def test_native_android_session_auth(tmp_path):
+    async def run():
+        db = tmp_path / "data" / "mobile.sqlite"
+        app = application(db, "https://example.org")
+        async with TestClient(TestServer(app)) as client:
+            # Browser request without Origin is rejected.
+            bad = await client.post("/api", json={"op": "register", "name": "parent1", "phrase": "correct horse battery"})
+            assert bad.status == 403
+
+            # Browser request with Origin succeeds and never exposes sessionToken.
+            web_reg = await client.post(
+                "/api",
+                headers={"Origin": "https://example.org"},
+                json={"op": "register", "name": "webparent", "phrase": "correct horse battery"},
+            )
+            assert web_reg.status == 200
+            web_body = await web_reg.json()
+            assert "sessionToken" not in web_body
+
+            # Native Android client without Origin gets sessionToken and can authenticate via header.
+            mob_reg = await client.post(
+                "/api",
+                headers={"X-FamilyPhone-Client": "android"},
+                json={"op": "register", "name": "mobparent", "phrase": "correct horse battery"},
+            )
+            assert mob_reg.status == 200
+            mob_body = await mob_reg.json()
+            token = mob_body["sessionToken"]
+            assert isinstance(token, str) and len(token) >= 20
+
+            client.session.cookie_jar.clear()
+            read_res = await client.post(
+                "/api",
+                headers={"X-FamilyPhone-Client": "android", "X-Parent-Session": token},
+                json={"op": "read"},
+            )
+            assert read_res.status == 200
+            read_body = await read_res.json()
+            assert read_body["user"] == "mobparent"
+            assert "pendingRequests" in read_body
+
+    asyncio.run(run())

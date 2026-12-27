@@ -148,6 +148,25 @@ def schedule_requests(home):
     return result
 
 
+def pending_requests(home):
+    from custom_components.kids_phone.policy import reconcile_time_requests
+    snapshot = dict(home, requests={k: dict(r) for k, r in home["requests"].items()
+                                    if r["kind"] in ("time", "app", "schedule", "install")})
+    reconcile_time_requests(snapshot, int(time.time()))
+    result = {}
+    for key, row in snapshot["requests"].items():
+        device = home["devices"].get(row["device"])
+        if not device or not device.get("confirmed") or device.get("rollbackDetected") or row["state"] == "denied":
+            continue
+        entry = dict(child=device["child"], kind=row["kind"], device=row["device"],
+                     state=row["state"], until=row["until"])
+        for opt in ("scope", "package", "minutes", "revision"):
+            if opt in row:
+                entry[opt] = row[opt]
+        result[key] = entry
+    return result
+
+
 def unlocks(home, approved=False):
     from custom_components.kids_phone.policy import parent_requests
     wanted = "approved" if approved else "pending"
