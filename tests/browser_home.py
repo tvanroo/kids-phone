@@ -660,10 +660,10 @@ async def exercise(root):
                         body={"request":secrets.token_hex(16),"kind":"unlock","status":report["status"]}
                         assert (await phone(body))["decision"]["state"]=="pending"
                         return body
+                    await call("profile",name="Young Kids",settings={"requests":{"contact":{"enabled":True,"minutes":11}}})
                     restricted=await schedule_request()
                     assert not {"appGrant","contactGrant","installGrant"}.intersection(await phone(report))
                     private_app=await app_request()
-                    await call("profile",name="Young Kids",settings={"requests":{"contact":{"enabled":True,"minutes":11}}})
                     private_contact=await contact_request()
                     first=await ask()
                     private_install=await install_request()
