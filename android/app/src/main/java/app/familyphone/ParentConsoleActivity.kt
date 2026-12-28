@@ -34,6 +34,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -178,7 +179,8 @@ class ParentConsoleActivity : ComponentActivity() {
                                 AuthScreen(
                                     busy = busy,
                                     banner = banner,
-                                    showSwitchToChild = !childParentMode,
+                                    isChildPhone = childParentMode,
+                                    defaultToSignIn = ParentPrefs.user(this@ParentConsoleActivity) != null,
                                     onLogin = { user, pass ->
                                         runAsync {
                                             val res = api.login(user, pass)
@@ -896,7 +898,8 @@ class ParentConsoleActivity : ComponentActivity() {
 private fun AuthScreen(
     busy: Boolean,
     banner: String,
-    showSwitchToChild: Boolean = true,
+    isChildPhone: Boolean = false,
+    defaultToSignIn: Boolean = false,
     onLogin: (String, String) -> Unit,
     onRegister: (String, String, String) -> Unit,
     onForgot: (String) -> Unit,
@@ -905,16 +908,51 @@ private fun AuthScreen(
     var username by remember { mutableStateOf("") }
     var phrase by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
+    var createAccount by remember(isChildPhone, defaultToSignIn) {
+        mutableStateOf(!isChildPhone && !defaultToSignIn)
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("FAMILYPHONE.APP", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
+        Text(
+            if (isChildPhone) "FAMILYPHONE.APP · PARENT MODE" else "FAMILYPHONE.APP",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.secondary,
+            fontWeight = FontWeight.SemiBold,
+        )
         Spacer(Modifier.height(6.dp))
-        Text("Parent Console", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        Text(
+            if (isChildPhone) "Sign in as a parent" else "Parent Console",
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.Bold,
+        )
         Spacer(Modifier.height(6.dp))
-        Text("14-day free trial · Unlimited kids phones · \$2.99/mo after trial.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            if (isChildPhone) {
+                "This child phone is paired to your household. Sign in with your parent account to manage apps, schedules, and requests — or tap This phone above for offline device controls."
+            } else {
+                "14-day free trial · Unlimited kids phones · \$2.99/mo after trial."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (!isChildPhone) {
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = !createAccount,
+                    onClick = { createAccount = false },
+                    label = { Text("Sign in") },
+                )
+                FilterChip(
+                    selected = createAccount,
+                    onClick = { createAccount = true },
+                    label = { Text("Create account") },
+                )
+            }
+        }
         if (banner.isNotBlank()) {
             Spacer(Modifier.height(12.dp))
             Surface(color = Color(0xFFFEF3C7), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -932,26 +970,29 @@ private fun AuthScreen(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(10.dp))
-        OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Recovery email (optional on sign-in)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(16.dp))
-        Button(
-            enabled = !busy && username.trim().length >= 3 && phrase.length >= 8,
-            modifier = Modifier.fillMaxWidth(),
-            onClick = { onRegister(username, phrase, email) },
-        ) { Text("Start 14-day free trial") }
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(
-            enabled = !busy && username.trim().length >= 3 && phrase.length >= 8,
-            modifier = Modifier.fillMaxWidth(),
-            onClick = { onLogin(username, phrase) },
-        ) { Text("Sign in") }
-        TextButton(
-            enabled = !busy && (email.isNotBlank() || username.isNotBlank()),
-            modifier = Modifier.fillMaxWidth(),
-            onClick = { onForgot(email.ifBlank { username }) },
-        ) { Text("Forgot passphrase? Email a reset link") }
-        if (showSwitchToChild) {
+        if (!isChildPhone && createAccount) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Recovery email (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(16.dp))
+            Button(
+                enabled = !busy && username.trim().length >= 3 && phrase.length >= 8,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onRegister(username, phrase, email) },
+            ) { Text("Start 14-day free trial") }
+        } else {
+            Spacer(Modifier.height(16.dp))
+            Button(
+                enabled = !busy && username.trim().length >= 3 && phrase.length >= 8,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onLogin(username, phrase) },
+            ) { Text("Sign in") }
+            TextButton(
+                enabled = !busy && username.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onForgot(username) },
+            ) { Text("Forgot passphrase? Email a reset link") }
+        }
+        if (!isChildPhone) {
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 TextButton(onClick = onSwitchToChild) { Text("Set up this phone as a Child’s phone instead") }
             }

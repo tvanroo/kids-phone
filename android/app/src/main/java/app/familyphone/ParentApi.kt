@@ -48,6 +48,15 @@ internal fun formatRequestSubtitle(item: PendingRequestItem, nowEpochSec: Long):
     return parts.joinToString(" · ")
 }
 
+internal fun formatApiError(op: String, code: Int): String = when {
+    code == 429 -> "Too many attempts. Please wait 5 minutes and try again."
+    code == 403 -> "Access denied or session expired. Please sign in again."
+    code == 400 && op == "login" -> "Incorrect username or passphrase. Try again or tap Forgot passphrase."
+    code == 400 && op == "register" -> "That username is already registered or invalid. Tap Sign in if you already have an account."
+    code == 400 && op == "requestRecovery" -> "Enter a valid username or recovery email to request a reset link."
+    else -> "Could not complete request (HTTP $code). Please try again."
+}
+
 internal fun formatPlanHeadline(
     kind: String,
     interval: String,
@@ -120,7 +129,7 @@ internal class ParentApi(private val ctx: Context) {
             val stream = if (code in 200..299) con.inputStream else con.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
-                throw IllegalStateException("Request failed (HTTP $code)")
+                throw IllegalStateException(formatApiError(body.optString("op", ""), code))
             }
             val parsed = JSONObject(text)
             if (parsed.optBoolean("signedOut", false)) {

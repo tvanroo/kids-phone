@@ -48,4 +48,32 @@ class ParentApiTest {
         assertTrue(formatPlanHeadline("purchase", "annual", 1800000000L, true, true).contains("\$19.99/yr"))
         assertTrue(formatPlanHeadline("purchase", "monthly", 1800000000L, false, false).contains("Plan ended"))
     }
+
+    @Test
+    fun formatApiErrorMatchesAuthAndRateLimitCodes() {
+        assertEquals(
+            "Incorrect username or passphrase. Try again or tap Forgot passphrase.",
+            formatApiError("login", 400),
+        )
+        assertEquals(
+            "That username is already registered or invalid. Tap Sign in if you already have an account.",
+            formatApiError("register", 400),
+        )
+        assertEquals(
+            "Enter a valid username or recovery email to request a reset link.",
+            formatApiError("requestRecovery", 400),
+        )
+        assertEquals(
+            "Too many attempts. Please wait 5 minutes and try again.",
+            formatApiError("login", 429),
+        )
+        assertEquals(
+            "Access denied or session expired. Please sign in again.",
+            formatApiError("read", 403),
+        )
+        assertEquals(
+            "Could not complete request (HTTP 502). Please try again.",
+            formatApiError("read", 502),
+        )
+    }
 }
