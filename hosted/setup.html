@@ -4,21 +4,30 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Setup Guide · Family Phone</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="topBrand">
-  <a href="/" class="brandLockup" style="text-decoration:none;color:inherit">
+  <a href="/" class="brandLockup brandLink">
     <span class="brandMark" aria-hidden="true"></span>
     <div><strong>Family Phone</strong><span class="brandSub">familyphone.app</span></div>
   </a>
-  <a href="/" class="pill mutedPill" style="text-decoration:none">Open console</a>
+  <a href="/" class="pill mutedPill navPill">Open console</a>
 </header>
-<main class="welcomeWrap" style="max-width:780px;margin:0 auto;padding:24px 16px 48px">
+<main class="docWrap">
   <article class="panelCard">
-    <span class="eyebrow">SETUP GUIDE</span>
+    <span class="eyebrow">SETUP GUIDE · ~2 MINUTES</span>
     <h1>Setting Up Family Phone</h1>
     <p class="muted">One app works on both Parent phones and Child phones. Choose the role when you first open Family Phone.</p>
+
+    <div class="quickStartBanner">
+      <span><strong>Already have the app on your child’s phone?</strong> Jump straight to Durable Kiosk Mode.</span>
+      <div class="btnRow">
+        <a href="#used-phone"><button type="button" class="smallBtn">1-Click USB Setup</button></a>
+        <a href="#fresh-phone"><button type="button" class="quiet smallBtn">Freshly Reset Phone</button></a>
+      </div>
+    </div>
 
     <h2>1. Parent Phone Setup</h2>
     <ol>
@@ -40,16 +49,16 @@
     <h2>3. Enable Durable Kiosk Mode (No Commands Needed)</h2>
     <p>On a standard Google Play install, Family Phone runs as a kid-friendly launcher and companion. To lock down the app store, settings, private DNS, and uninstalls, Android requires one-time <strong>Device Owner</strong> enrollment.</p>
 
-    <div class="panelCard" style="background:var(--surface-low);margin:14px 0">
-      <h3 style="margin-bottom:6px">Option A · Phone your child already uses (no factory reset, no commands)</h3>
+    <div id="used-phone" class="panelCard subPanel">
+      <h3>Option A · Phone your child already uses (no factory reset, no commands)</h3>
       <p class="mutedSmall">Keeps all apps, messages, and photos. Temporarily pauses signed-in accounts for about 60 seconds while enrollment runs directly from Chrome or Edge.</p>
 
       <details class="subDisclosure">
         <summary>First, turn on USB debugging (one time)</summary>
-        <ol style="margin:6px 0 0;padding-left:18px;font-size:13px">
+        <ol class="docList">
           <li>On the child's phone, open <strong>Settings → About phone → Software information</strong> and tap <strong>Build number</strong> 7 times.</li>
           <li>Go back to <strong>Settings → Developer options</strong> and turn on <strong>USB debugging</strong>.</li>
-          <li>Connect the phone to this computer with a USB cable. (You can turn USB debugging back off when setup finishes.)</li>
+          <li>Connect the phone to this computer with a USB cable. (Family Phone automatically locks USB debugging back off in Kids Mode.)</li>
         </ol>
       </details>
 
@@ -60,15 +69,15 @@
         <button id="usbCheckAgainBtn" type="button" class="quiet" hidden>Check again</button>
       </div>
 
-      <div id="usbStatus" hidden style="margin-top:12px"></div>
-      <p id="usbDetails" class="mutedSmall" hidden style="margin-top:8px;white-space:pre-wrap"></p>
+      <div id="usbStatus" class="mtMd" hidden></div>
+      <p id="usbDetails" class="mutedSmall mtSm preWrap" hidden></p>
 
-      <div id="usbAccountsPanel" hidden style="margin-top:12px">
-        <ul id="usbAccountsList" style="margin:6px 0 10px;padding-left:18px;font-size:13.5px"></ul>
+      <div id="usbAccountsPanel" class="mtMd" hidden>
+        <ul id="usbAccountsList" class="docAccountsList"></ul>
         <button id="usbOpenAccountsBtn" type="button" class="quiet">Open Accounts settings on phone</button>
       </div>
 
-      <div id="usbDonePanel" hidden style="margin-top:12px">
+      <div id="usbDonePanel" class="mtMd" hidden>
         <div class="btnRow">
           <button id="usbAddAccountBtn" type="button">Re-add child's Google account on phone</button>
           <button id="usbLaunchAppBtn" type="button" class="quiet">Open Family Phone on phone</button>
@@ -76,9 +85,9 @@
       </div>
     </div>
 
-    <div class="panelCard" style="background:var(--surface-low);margin:14px 0">
-      <h3 style="margin-bottom:6px">Option B · New or freshly reset phone (no computer needed)</h3>
-      <ol style="margin:6px 0 0;padding-left:18px;font-size:13.5px">
+    <div id="fresh-phone" class="panelCard subPanel">
+      <h3>Option B · New or freshly reset phone (no computer needed)</h3>
+      <ol class="docList">
         <li>Start on the Android <strong>Welcome</strong> screen (before signing into a Google account).</li>
         <li>Tap the empty area of the Welcome screen <strong>6 times</strong> to open Android's built-in QR scanner.</li>
         <li>Connect to Wi-Fi and follow the guided Device Owner provisioning prompt for <strong>Family Phone</strong>.</li>
@@ -88,7 +97,7 @@
 
     <p class="mutedSmall">To remove Device Owner later, unlock Parent Mode on the child phone, tap <strong>This phone → Advanced parent tools</strong>, and tap <strong>Remove device owner</strong>.</p>
 
-    <p class="mutedSmall" style="margin-top:24px"><a href="/">Back to Family Phone</a> · <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a> · <a href="/delete-account">Delete Account</a></p>
+    <p class="mutedSmall mtLg"><a href="/">Back to Family Phone</a> · <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a> · <a href="/delete-account">Delete Account</a></p>
   </article>
 </main>
 <script src="/webusb-setup.js" defer></script>

@@ -1715,7 +1715,7 @@ function phoneReport(card,s,device,d){
     const callsOk=d.settingsReceipt==="current" && d.dialerReady===true && d.phoneStateAccess!==false;
     const callsBad=d.settingsReceipt==="current" && (d.dialerReady===false || d.phoneStateAccess===false);
     addHealthBadge(healthGrid,"Calls",callsOk?"ok":callsBad?"warn":"muted");
-    addHealthBadge(healthGrid,"Network protection",d.network==="matched"?"ok":(d.network==="setup"||d.network==="review")?"warn":"muted");
+    addHealthBadge(healthGrid,"Network",d.network==="matched"?"ok":(d.network==="setup"||d.network==="review")?"warn":"muted");
 
     if(d.settingsReceipt==="current"){
       const steps=[];

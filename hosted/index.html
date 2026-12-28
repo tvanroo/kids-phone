@@ -1,17 +1,25 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Family Phone · Family console</title><link rel="stylesheet" href="style.css"><script defer src="phone.js"></script><script defer src="studio.js"></script><script defer src="app.js"></script></head>
+<title>Family Phone · Family console</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="style.css"><script defer src="phone.js"></script><script defer src="studio.js"></script><script defer src="app.js"></script></head>
 <body>
 <header id="welcomeHeader" class="topBrand">
   <div class="brandLockup"><span class="brandMark" aria-hidden="true"></span><div><strong>Family Phone</strong><span class="brandSub">familyphone.app</span></div></div>
-  <span class="stageBadge">Family console</span>
+  <div class="headerActions">
+    <a href="/setup" class="pill mutedPill navPill">Setup guide</a>
+    <span class="stageBadge">Family console</span>
+  </div>
 </header>
 
 <section id="welcome" class="welcomeWrap" hidden>
   <div id="welcomeCard" class="welcomeCard">
-    <span class="eyebrow">ONE PLAN FOR THE WHOLE FAMILY</span>
+    <span class="eyebrow">ONE PLAN FOR THE WHOLE FAMILY · ~2 MIN SETUP</span>
     <h1>Set up your family</h1>
     <p class="lead">Start with 14 days free. No card required. Unlimited kids phones (fair use).</p>
+    <div class="quickSteps" aria-label="Quick setup steps">
+      <span><strong>1</strong> Create family</span>
+      <span><strong>2</strong> Add child</span>
+      <span><strong>3</strong> Pair phone</span>
+    </div>
     <p id="welcomeError" class="inlineError" role="alert"></p>
     <form id="access" class="cleanForm">
       <label>Parent username<input name="name" required autocomplete="username" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,39}" placeholder="alex.rivera"></label>

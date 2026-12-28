@@ -612,10 +612,10 @@ class Main:ComponentActivity(){
                         AgentCard(accent=true){
                             StepProgressBar(stepIndex)
                             Text(step,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-                            Text(when(stepIndex) {
-                                1 -> "Save a private PIN or password. You will enter it once more to unlock the QR scanner."
-                                2 -> "Enter your recovery $kind and tap Unlock offline to continue pairing."
-                                3 -> if (isUnifiedApp()) "Tap Sign in to pair this phone below, or scan a pairing QR from your parent phone or familyphone.app."
+                            Text("~2 minutes to set up · " + when(stepIndex) {
+                                1 -> "Save a private PIN or password to unlock Parent Mode offline."
+                                2 -> "Enter your recovery $kind and tap Unlock offline to pair this phone."
+                                3 -> if (isUnifiedApp()) "Tap Sign in to pair this phone below, or scan a pairing QR."
                                     else "In your family console, open Family, choose a child, and tap Pair phone."
                                 else -> if(code!=null)"Enter this code in your family console and select Confirm phone."
                                     else "If you already confirmed, keep this screen open. If you need a new code, tap Get replacement code."

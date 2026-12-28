@@ -40,6 +40,7 @@ STATIC_FILES = {
     "/studio.js": ("studio.js", "text/javascript"),
     "/phone.js": ("phone.js", "text/javascript"),
     "/webusb-setup.js": ("webusb-setup.js", "text/javascript"),
+    "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     "/style.css": ("style.css", "text/css"),
 }
 
@@ -104,6 +105,12 @@ def application(db_path: Path, origin: str, *, clock=None, mailer=None) -> web.A
         path = req.path
         if path == "/health/ready":
             return web.Response(text="ready", headers=HEADERS)
+        if path == "/favicon.ico":
+            return web.Response(
+                body=b"" if req.method == "HEAD" else (ROOT / "favicon.svg").read_bytes(),
+                content_type="image/svg+xml",
+                headers=HEADERS,
+            )
 
         source = hashlib.sha256(client_ip(req).encode()).hexdigest()
         stamp = int(time.monotonic() // 60)
