@@ -19,7 +19,6 @@ internal class KioskGuards(private val c:Context) {
         DevicePolicyManager.LOCK_TASK_FEATURE_KEYGUARD or
         DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS or
         DevicePolicyManager.LOCK_TASK_FEATURE_HOME or
-        DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS or
         DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO
     private val secure=DevicePolicyManager.KEYGUARD_DISABLE_SECURE_NOTIFICATIONS or
         DevicePolicyManager.KEYGUARD_DISABLE_UNREDACTED_NOTIFICATIONS
