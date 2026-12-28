@@ -46,7 +46,7 @@ def run(browser, server, width):
 
     page.goto(origin)
     def credentials():
-        page.get_by_label("Parent username").fill("demo"+str(width))
+        page.locator('#access input[name="name"]').fill("demo"+str(width))
         page.get_by_label("Passphrase (8 or more").fill(phrase)
     phrase=secrets.token_urlsafe(6)
     credentials()
@@ -389,7 +389,7 @@ def run(browser, server, width):
         guest=other.new_page()
         guest.set_default_timeout(12000)
         guest.goto(origin)
-        guest.get_by_label("Parent username").fill("guest")
+        guest.locator('#access input[name="name"]').fill("guest")
         guest.get_by_label("Passphrase (8 or more").fill(secrets.token_urlsafe(24))
         guest.get_by_text("Join an invited family").click()
         guest.get_by_label("Invitation code").fill(code)
@@ -458,7 +458,7 @@ def run(browser, server, width):
             target.on("pageerror", lambda error: errors.append(str(error)))
             target.set_default_timeout(6000)
             target.goto(origin)
-            target.get_by_label("Parent username").fill("destination")
+            target.locator('#access input[name="name"]').fill("destination")
             target.get_by_label("Passphrase (8 or more").fill(secrets.token_urlsafe(18))
             target.get_by_role("button",name="Start free trial").click()
             target.get_by_role("button",name="Done",exact=True).click()
