@@ -21,14 +21,19 @@ internal class KioskGuards(private val c:Context) {
         DevicePolicyManager.LOCK_TASK_FEATURE_HOME or
         DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO
     private val secure=DevicePolicyManager.KEYGUARD_DISABLE_SECURE_NOTIFICATIONS or
-        DevicePolicyManager.KEYGUARD_DISABLE_UNREDACTED_NOTIFICATIONS
+        DevicePolicyManager.KEYGUARD_DISABLE_UNREDACTED_NOTIFICATIONS or
+        DevicePolicyManager.KEYGUARD_DISABLE_WIDGETS_ALL or
+        DevicePolicyManager.KEYGUARD_DISABLE_TRUST_AGENTS
     private val restrictions=setOf(
         UserManager.DISALLOW_CREATE_WINDOWS, UserManager.DISALLOW_ADD_USER,
         UserManager.DISALLOW_USER_SWITCH, UserManager.DISALLOW_MODIFY_ACCOUNTS,
         UserManager.DISALLOW_INSTALL_APPS, UserManager.DISALLOW_UNINSTALL_APPS,
-        UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, UserManager.DISALLOW_CONFIG_DATE_TIME,
-        UserManager.DISALLOW_CONFIG_VPN, UserManager.DISALLOW_CONFIG_PRIVATE_DNS,
-        UserManager.DISALLOW_DEBUGGING_FEATURES
+        UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY,
+        UserManager.DISALLOW_CONFIG_DATE_TIME, UserManager.DISALLOW_CONFIG_VPN,
+        UserManager.DISALLOW_CONFIG_PRIVATE_DNS, UserManager.DISALLOW_DEBUGGING_FEATURES,
+        UserManager.DISALLOW_SAFE_BOOT, UserManager.DISALLOW_FACTORY_RESET,
+        UserManager.DISALLOW_APPS_CONTROL, UserManager.DISALLOW_MOUNT_PHYSICAL_MEDIA,
+        UserManager.DISALLOW_SYSTEM_ERROR_DIALOGS
     )
 
     private fun quarantineMode()=c.policy().optString("playStoreMode")=="quarantine"
@@ -58,6 +63,7 @@ internal class KioskGuards(private val c:Context) {
         if(!activityGuard())runCatching { dpm.setLockTaskFeatures(admin,features) }
         if((keyguard and secure)!=secure)runCatching { dpm.setKeyguardDisabledFeatures(admin,keyguard or secure) }
         for(rule in activeRules)if(!state.getBoolean(rule))runCatching { dpm.addUserRestriction(admin,rule) }
+        runCatching { dpm.setStatusBarDisabled(admin,true) }
         if(quarantineMode() && state.getBoolean(UserManager.DISALLOW_INSTALL_APPS)){
             val baseline=runCatching { JSONObject(prefs.getString("guardBaseline","{}")!!) }.getOrDefault(JSONObject())
             if(baseline.has(UserManager.DISALLOW_INSTALL_APPS) && !baseline.getBoolean(UserManager.DISALLOW_INSTALL_APPS)){
@@ -74,6 +80,7 @@ internal class KioskGuards(private val c:Context) {
         val owned=restrictions.filter { previous.has(it) && !previous.getBoolean(it) }
         val state=current()
         for(rule in owned)if(state.getBoolean(rule))runCatching { dpm.clearUserRestriction(admin,rule) }
+        runCatching { dpm.setStatusBarDisabled(admin,false) }
         runCatching { dpm.setKeyguardDisabledFeatures(admin,keyguardBefore) }
         runCatching { dpm.setLockTaskFeatures(admin,featuresBefore) }
         val after=current()

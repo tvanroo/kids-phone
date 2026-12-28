@@ -244,7 +244,14 @@ class KioskSupervisor internal constructor(
             "com.xiaomi.mipicks",
             "org.fdroid.fdroid",
         )
-        val neverAllow = setOf("com.android.settings", "com.sec.android.app.launcher")
+        val neverAllow = setOf(
+            "com.android.settings",
+            "com.sec.android.app.launcher",
+            "com.google.android.googlequicksearchbox",
+            "com.samsung.android.bixby.agent",
+            "com.samsung.android.app.cocktailbarservice",
+            "com.samsung.android.app.spage",
+        )
         return candidates.filter { pkg ->
             pkg !in neverAllow &&
                 rules?.optString(pkg) != "block" &&
