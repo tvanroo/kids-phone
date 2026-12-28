@@ -273,7 +273,7 @@ def run(browser, server, width):
         page.locator("#refresh").click()
         health_pills=page.locator(".healthPillGrid .healthItem")
         expect(health_pills).to_have_count(3)
-        expect(health_pills).to_have_text(["Kiosk lock","Calls","Network protection"])
+        expect(health_pills).to_have_text(["Kiosk lock","Calls","Network"])
         expect(page.locator('[data-report="sms"]')).to_have_count(0)
         report=dict(owner=True,revision=owner("read")["revision"])
         for value in (False,True):
