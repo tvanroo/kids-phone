@@ -43,15 +43,19 @@ class Home : ComponentActivity() {
     internal var dark by mutableStateOf(false)
     private var state by mutableStateOf(Snapshot())
 
+    private fun isQuarantineStore(settings: org.json.JSONObject, pkg: String): Boolean =
+        pkg == "com.android.vending" && settings.optString("playStoreMode") == "quarantine"
+
     private fun permittedShortcut(current: Snapshot, pkg: String): Boolean {
-        if (!current.settings.permitsApp(pkg)) return false
+        val storeAllowed = isQuarantineStore(current.settings, pkg)
+        if (!current.settings.permitsApp(pkg) && !storeAllowed) return false
         if (current.parent) return true
         return runCatching {
             val manager = getSystemService(DevicePolicyManager::class.java)
             !packageManager.isPackageSuspended(pkg) &&
                 (!current.owner || (manager.isLockTaskPermitted(packageName) && manager.isLockTaskPermitted(pkg) &&
                     getSystemService(android.app.ActivityManager::class.java).lockTaskModeState ==
-                    android.app.ActivityManager.LOCK_TASK_MODE_LOCKED)) && !parentOnly(pkg)
+                    android.app.ActivityManager.LOCK_TASK_MODE_LOCKED)) && (storeAllowed || !parentOnly(pkg))
         }.getOrDefault(false)
     }
 
@@ -180,7 +184,12 @@ class Home : ComponentActivity() {
                                     else -> current.settings.schedulePause(now)
                                 }
                                 (if (message == null && !current.parent) {
-                                    current.settings.availableApps(now, false)
+                                    val base = current.settings.availableApps(now, false)
+                                    if (current.settings.optString("playStoreMode") == "quarantine") {
+                                        base + "com.android.vending"
+                                    } else {
+                                        base
+                                    }
                                 } else {
                                     emptySet()
                                 }) to message
@@ -205,10 +214,15 @@ class Home : ComponentActivity() {
             LaunchedEffect(state.parent, state.owner, policyRevision, period, homeFocused) {
                 while (homeFocused) {
                     if (hasWindowFocus()) {
-                        val current = state
                         visible = withContext(Dispatchers.IO) {
-                            current.settings.optJSONObject("apps")?.keys()?.asSequence()
-                                ?.filter { permittedShortcut(current, it) }?.toSet().orEmpty()
+                            val current = snapshot()
+                            val configured = current.settings.optJSONObject("apps")?.keys()?.asSequence()?.toSet().orEmpty()
+                            val candidates = if (current.settings.optString("playStoreMode") == "quarantine") {
+                                configured + "com.android.vending"
+                            } else {
+                                configured
+                            }
+                            candidates.filter { permittedShortcut(current, it) }.toSet()
                         }
                     }
                     delay(2500)
@@ -357,7 +371,8 @@ class Home : ComponentActivity() {
                         }
                         if (!state.parent) ChildTools(state.settings)
                         val permittedApps = visible.filter {
-                            state.settings.permitsApp(it) && packageManager.getLaunchIntentForPackage(it) != null
+                            (state.settings.permitsApp(it) || isQuarantineStore(state.settings, it)) &&
+                                packageManager.getLaunchIntentForPackage(it) != null
                         }.sorted()
                         if (permittedApps.isNotEmpty()) {
                             Text(
@@ -388,7 +403,8 @@ class Home : ComponentActivity() {
                                                             val allowed = withContext(Dispatchers.IO) {
                                                                 before.parent || runCatching {
                                                                     val now = ZonedDateTime.now()
-                                                                    pkg in before.settings.availableApps(now, schoolApplies(before, now))
+                                                                    isQuarantineStore(before.settings, pkg) ||
+                                                                        pkg in before.settings.availableApps(now, schoolApplies(before, now))
                                                                 }.getOrDefault(false)
                                                             }
                                                             val current = snapshot()

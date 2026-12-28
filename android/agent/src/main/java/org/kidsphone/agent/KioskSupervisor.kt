@@ -1,5 +1,6 @@
 package org.kidsphone.agent
 
+import org.kidsphone.isUnifiedApp
 import org.kidsphone.launcherPackage
 
 import android.app.ActivityManager
@@ -531,11 +532,11 @@ class KioskSupervisor internal constructor(
             prefs.edit().putBoolean(GUARD_FAILED,!guarded).apply()
             runCatching { applyHomeTarget(parent) }
             val old = prefs.getStringSet(APPROVED,emptySet()).orEmpty()
-            val retained = old.intersect(packages())
+            val retained = if (c.isUnifiedApp()) packages() else old.intersect(packages())
             val essential=base()
             // Keep both preparations separate. Changing ask to allow requires a fresh parent setup.
             val previousAsk=prefs.getStringSet(PREPARED_ASK,emptySet()).orEmpty()
-            val ask=previousAsk.intersect(c.askCandidates())
+            val ask = if (c.isUnifiedApp()) c.askCandidates() else previousAsk.intersect(c.askCandidates())
             // Keep installed apps suspended when the last assignment disappears.
             // Do not inventory unrelated apps or turn a re-add into an approval.
             val previousRemoved=prefs.getStringSet(REMOVED,emptySet()).orEmpty()
