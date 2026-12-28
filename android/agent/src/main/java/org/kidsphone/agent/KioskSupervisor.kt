@@ -412,7 +412,7 @@ class KioskSupervisor internal constructor(
             cancelBudget()
             cancelPeriod()
             watchVpn(null)
-            return@synchronized "Test restrictions released. Check the default home app."
+            return@synchronized "Kiosk restrictions released. Check the default home app."
         }
         if(!dialerReady(false))return@synchronized "Check the default Phone app and outgoing call restrictions before preparing the kiosk."
         val selected = packages()
@@ -435,7 +435,7 @@ class KioskSupervisor internal constructor(
             throw failure
         }
         reconcile(forceHome=true)
-        "Test allowlist applied"
+        "Kiosk allowlist applied"
     }
 
     internal fun acknowledgeInterruption() = synchronized(monitor) {

@@ -230,7 +230,7 @@ private fun NoticeBanner(text:String, warning:Boolean=false) {
 
 class Main:ComponentActivity(){
     private val io=Executors.newSingleThreadExecutor()
-    private var status by mutableStateOf("Test devices only")
+    private var status by mutableStateOf("")
     private var confirmationStart=-1L
     private fun confirmationVisible()=foreground && active() && confirmationStart==prefs().getLong("start",0)
     private val sessionListener=SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
@@ -546,7 +546,7 @@ class Main:ComponentActivity(){
                         }
                     }
                     Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
-                        Text("KIDS PHONE",style=MaterialTheme.typography.labelSmall,
+                        Text("FAMILY PHONE",style=MaterialTheme.typography.labelSmall,
                             color=MaterialTheme.colorScheme.primary,letterSpacing=1.5.sp,fontWeight=FontWeight.Bold)
                         Text("Family Phone Agent",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -596,7 +596,7 @@ class Main:ComponentActivity(){
                             Text(when(stepIndex) {
                                 1 -> "Save a private PIN or password. You will enter it once more to unlock the QR scanner."
                                 2 -> "Enter your recovery $kind and tap Unlock offline to continue pairing."
-                                3 -> "In your family console, open Your family, choose a child, and tap Pair test phone."
+                                3 -> "In your family console, open Family, choose a child, and tap Pair phone."
                                 else -> if(code!=null)"Enter this code in your family console and select Confirm phone."
                                     else "If you already confirmed, keep this screen open. If you need a new code, tap Get replacement code."
                             },style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -623,7 +623,7 @@ class Main:ComponentActivity(){
                                 style=MaterialTheme.typography.bodySmall,fontFamily=FontFamily.Monospace)
                         }
                     } else if(!status.startsWith("Confirm ") || confirmationVisible()) {
-                        if(status.isNotEmpty() && status!="Test devices only") NoticeBanner(status)
+                        if(status.isNotEmpty()) NoticeBanner(status)
                     }
                     KioskSupervisor(this@Main).warning()?.let { NoticeBanner(it,warning=true) }
                     if(!parent && kioskActive && !phoneStateAccess())
@@ -960,7 +960,7 @@ class Main:ComponentActivity(){
                                         Text("Strict DNS · "+dns)
                                         Text(if(vpn.isEmpty()) "No managed VPN" else "Always-on VPN · "+vpn+" · lockdown")
                                         Text("Blocks changes to DNS and VPN. May interrupt internet. Verify your recovery PIN first.")
-                                        Button(enabled=!busy,onClick={task{NetworkPolicy(this@Main).apply(dns,vpn)}}){Text("Apply test network settings")}
+                                        Button(enabled=!busy,onClick={task{NetworkPolicy(this@Main).apply(dns,vpn)}}){Text("Apply network settings")}
                                     }
                                     Text("Kids mode limits app installs, account and user changes, date and network settings, overlays and secure lock screen notifications. Verify the dialer, lock screen and recovery PIN before handoff.")
                                     val phoneAccess=phoneStateAccess()
@@ -974,10 +974,10 @@ class Main:ComponentActivity(){
                                     Button(enabled=phoneAccess && !busy,onClick={
                                         if(!active() || !phoneStateAccess())return@Button
                                         status=runCatching { KioskSupervisor(this@Main).configure(true) }.getOrDefault("Setup incomplete. Check the dialer and launcher.")
-                                    }){Text("Prepare test kiosk")}
+                                    }){Text("Enable kiosk")}
                                     OutlinedButton(onClick={
-                                        status=runCatching { KioskSupervisor(this@Main).configure(false) }.getOrDefault("Check test kiosk configuration")
-                                    }){Text("Release test kiosk")}
+                                        status=runCatching { KioskSupervisor(this@Main).configure(false) }.getOrDefault("Check kiosk configuration")
+                                    }){Text("Release kiosk")}
                                     var confirmClearOwner by remember { mutableStateOf(false) }
                                     if(!confirmClearOwner){
                                         OutlinedButton(enabled=!busy,onClick={

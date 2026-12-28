@@ -321,3 +321,17 @@ def test_native_android_session_auth(tmp_path):
             assert "pendingRequests" in read_body
 
     asyncio.run(run())
+
+
+def test_legal_and_setup_pages(tmp_path):
+    async def run():
+        db = tmp_path / "data" / "legal.sqlite"
+        app = application(db, "https://example.org")
+        async with TestClient(TestServer(app)) as client:
+            for route in ("/privacy", "/terms", "/delete-account", "/setup"):
+                res = await client.get(route)
+                assert res.status == 200
+                assert "text/html" in res.headers["Content-Type"]
+                assert "Family Phone" in await res.text()
+
+    asyncio.run(run())

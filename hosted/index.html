@@ -53,7 +53,7 @@
       </div>
     </form>
   </div>
-  <footer class="siteFooter">Family Phone · familyphone.app</footer>
+  <footer class="siteFooter">Family Phone · familyphone.app · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/delete-account">Delete account</a> · <a href="/setup">Setup guide</a></footer>
 </section>
 
 <section id="dashboard" class="workspaceShell" hidden>
@@ -275,7 +275,7 @@
         <summary>Integrations</summary>
         <h3 id="linkStatus"></h3>
         <p class="muted">Optional, read-only counts of paired phones, current reports and contact requests. Requires the isolated connector test harness. A code expires in five minutes.</p>
-        <div class="btnRow"><button id="link">Create test link</button><code id="linkCode"></code><button id="unlink" class="quiet">Disconnect Home Assistant</button></div>
+        <div class="btnRow"><button id="link">Create link</button><code id="linkCode"></code><button id="unlink" class="quiet">Disconnect Home Assistant</button></div>
       </details>
     </section>
 
@@ -366,17 +366,17 @@
         <p id="restoreHelp" class="muted">Restore requires a family with no saved children, policies, schedules or phone enrollments.</p>
         <div id="restore"><label>Restore into this empty family<input id="archive" type="file"></label><button id="import">Restore settings</button></div>
       </article>
-      <h2 class="subhead">Simulated activity</h2>
+      <h2 class="subhead">Billing activity</h2>
       <div id="history" class="cardStack"></div>
       <details id="deleteFamily" class="panelDisclosure">
-        <summary>Delete staging household</summary>
-        <p class="muted">Download a backup first. This removes all family settings and signs out every parent. Simulated financial entries remain separate.</p>
+        <summary>Delete household</summary>
+        <p class="muted">Download a backup first. This removes all family settings and signs out every parent. Financial ledger entries remain separate.</p>
         <label>Current owner passphrase<input id="verifyOwner" type="password" autocomplete="current-password"></label>
         <button class="danger" id="erase">Delete household</button>
       </details>
     </section>
 
-    <footer class="siteFooter">Use fictional data only. Staging uses synthetic data only. No real payments or messages.</footer>
+    <footer class="siteFooter">Family Phone · familyphone.app · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/delete-account">Delete account</a> · <a href="/setup">Setup guide</a></footer>
   </main>
 </section>
 

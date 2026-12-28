@@ -268,7 +268,7 @@ class Home : ComponentActivity() {
                                 color = if (state.parent) Color(0xFFFEF3C7) else MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Text(
-                                    if (state.parent) "PARENT MODE" else "KIDS PHONE",
+                                    if (state.parent) "PARENT MODE" else "FAMILY PHONE",
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                                     color = if (state.parent) Color(0xFF78350F) else MaterialTheme.colorScheme.onPrimaryContainer,
                                     style = MaterialTheme.typography.labelMedium,

@@ -32,6 +32,10 @@ HEADERS = {
 }
 STATIC_FILES = {
     "/": ("index.html", "text/html"),
+    "/privacy": ("privacy.html", "text/html"),
+    "/terms": ("terms.html", "text/html"),
+    "/delete-account": ("delete-account.html", "text/html"),
+    "/setup": ("setup.html", "text/html"),
     "/app.js": ("app.js", "text/javascript"),
     "/studio.js": ("studio.js", "text/javascript"),
     "/phone.js": ("phone.js", "text/javascript"),

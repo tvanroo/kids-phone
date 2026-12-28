@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Privacy Policy · Family Phone</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topBrand">
+  <a href="/" class="brandLockup" style="text-decoration:none;color:inherit">
+    <span class="brandMark" aria-hidden="true"></span>
+    <div><strong>Family Phone</strong><span class="brandSub">familyphone.app</span></div>
+  </a>
+  <a href="/" class="pill mutedPill" style="text-decoration:none">Open console</a>
+</header>
+<main class="welcomeWrap" style="max-width:780px;margin:0 auto;padding:24px 16px 48px">
+  <article class="panelCard">
+    <span class="eyebrow">PRIVACY POLICY</span>
+    <h1>Family Phone Privacy Policy</h1>
+    <p class="muted">Effective date: December 27, 2026 · Operated by vanRoojen LLC</p>
+
+    <h2>1. Summary</h2>
+    <p>Family Phone helps parents manage approved apps, screen time schedules, and kiosk protections on their children's Android phones. We do not show ads, sell personal data, or track continuous location history.</p>
+
+    <h2>2. Data We Collect</h2>
+    <ul>
+      <li><strong>Parent account data:</strong> Username, salted scrypt passphrase verifier, optional recovery email address, and role within your household.</li>
+      <li><strong>Household configuration:</strong> Child first names/profiles, schedules, bedtime hours, DNS filter choices, and approved/blocked app rules.</li>
+      <li><strong>Paired phone inventory:</strong> Installed launchable app labels and package IDs reported by a paired child phone strictly so parents can approve or remove apps. App stores and system packages are excluded from approvals.</li>
+      <li><strong>Device status &amp; requests:</strong> Whether kiosk mode, calling, and network filtering are active, plus pending in-app requests for extra time, apps, schedule exceptions, or parent mode.</li>
+      <li><strong>Subscription metadata:</strong> Plan interval, renewal state, and a one-way cryptographic hash of any Google Play purchase token.</li>
+    </ul>
+
+    <h2>3. Permissions Used on Android</h2>
+    <ul>
+      <li><code>QUERY_ALL_PACKAGES</code>: Lists installed apps so parents can approve or block them in Kids Mode.</li>
+      <li><code>BIND_DEVICE_ADMIN</code>: Enables optional Device Owner kiosk lockdown explicitly activated by a parent.</li>
+      <li><code>READ_PHONE_STATE</code>: Lets incoming calls display reliably during kiosk mode. Caller numbers and call history are not read or stored.</li>
+      <li><code>SCHEDULE_EXACT_ALARM</code>: Enforces bedtime and screen-time schedule boundaries accurately.</li>
+      <li><code>POST_NOTIFICATIONS</code>: Delivers in-app parent request alerts without relying on email or SMS.</li>
+      <li><code>CAMERA</code>: Used only when scanning a pairing QR code on a child phone.</li>
+    </ul>
+
+    <h2>4. How Data Is Protected</h2>
+    <p>All traffic between the Family Phone app, child phones, and <code>https://familyphone.app</code> is encrypted with HTTPS/TLS. Passphrases are hashed with scrypt and are never stored in plaintext. Device proofs are sealed using Android Keystore. Database storage is isolated per household.</p>
+
+    <h2>5. Third-Party Sharing</h2>
+    <p>We do not sell or share household data with advertisers or data brokers. We use Cloudflare for HTTPS tunnel transport and transactional passphrase-reset emails (only when you request a reset link and have a recovery email on file), and Google Play Billing for Android subscription checkout.</p>
+
+    <h2>6. Children's Privacy</h2>
+    <p>Family Phone accounts are created and managed solely by parents or legal guardians (18+). Child devices do not create accounts, do not display ads, and do not upload browsing history or message content.</p>
+
+    <h2>7. Retention &amp; Deletion</h2>
+    <p>You can delete your entire household and all associated parent accounts, child profiles, paired phone records, and app lists at any time from the console or app. See <a href="/delete-account">Account &amp; Data Deletion</a> for step-by-step instructions.</p>
+
+    <p class="mutedSmall" style="margin-top:24px"><a href="/">Back to Family Phone</a> · <a href="/terms">Terms of Service</a> · <a href="/delete-account">Delete Account</a> · <a href="/setup">Setup Guide</a></p>
+  </article>
+</main>
+</body>
+</html>

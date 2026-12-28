@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val releaseKeystorePath = System.getenv("FAMILYPHONE_UPLOAD_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "app.familyphone"
     compileSdk = 37
@@ -20,25 +22,55 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    if (releaseKeystorePath != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("FAMILYPHONE_UPLOAD_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("FAMILYPHONE_UPLOAD_KEY_ALIAS")
+                keyPassword = System.getenv("FAMILYPHONE_UPLOAD_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            if (releaseKeystorePath != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
     }
 
-    sourceSets["main"].kotlin.srcDirs(
-        "src/main/java",
-        "../contracts/src",
-        "../agent/src/main/java",
-        "../launcher/src/main/java",
+    sourceSets["main"].kotlin.directories.addAll(
+        listOf(
+            "src/main/java",
+            "../contracts/src",
+            "../agent/src/main/java",
+            "../launcher/src/main/java",
+        )
     )
-    sourceSets["main"].res.srcDirs(
-        "src/main/res",
-        "../agent/src/main/res",
+    sourceSets["main"].res.directories.addAll(
+        listOf(
+            "src/main/res",
+            "../agent/src/main/res",
+        )
     )
 }
 
 dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.6")
     implementation("androidx.compose.material3:material3:1.4.0")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
     implementation("com.android.billingclient:billing-ktx:7.1.1")

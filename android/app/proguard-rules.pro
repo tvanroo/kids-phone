@@ -1,0 +1,9 @@
+-keep class app.familyphone.** { *; }
+-keep class org.kidsphone.** { *; }
+-keep class com.android.billingclient.** { *; }
+-keep class com.google.i18n.phonenumbers.** { *; }
+-keep class com.google.zxing.** { *; }
+-keep class com.journeyapps.barcodescanner.** { *; }
+-keep class androidx.work.** { *; }
+-dontwarn com.google.i18n.phonenumbers.**
+-dontwarn java.lang.invoke.**

@@ -1485,7 +1485,7 @@ el("cancel").onclick=async()=>{
   if(!await send("read") || !state.available) return;
   const quote=state.quote;
   confirmAction("Cancel your subscription?",
-    "Cloud access ends immediately. Saved phone rules stay in place. Your simulated refund is "+money(quote)+".",
+    "Cloud access ends immediately. Saved phone rules stay in place. Your prorated refund is "+money(quote)+".",
     "Cancel and refund "+money(quote),async()=>{
       if(!await send("cancel",{quote})) {
         await send("read");
@@ -1934,7 +1934,7 @@ function familyControls(s,kids){
     const headerActions=append(header,"div","");
     headerActions.className="childHeaderActions";
     if(edit)control(headerActions,"Edit child",()=>editPerson("child:"+child),"quiet smallBtn");
-    if(owner && s.enrollment)control(headerActions,"Pair test phone",()=>send("pair",{child}),"smallBtn");
+    if(owner && s.enrollment)control(headerActions,"Pair phone",()=>send("pair",{child}),"smallBtn");
     if(owner){
       control(headerActions,"Delete child",()=>confirmAction("Delete "+child+"?",
         "This permanently removes their profile, family contact, private contacts and requests. "+
@@ -2080,7 +2080,7 @@ function familyControls(s,kids){
 el("link").onclick=()=>send("link");
 el("unlink").onclick=()=>send("unlink");
 
-el("erase").onclick=()=>confirmAction("Delete this staging household?","This permanently removes access for all parents.","Delete permanently",()=>{
+el("erase").onclick=()=>confirmAction("Delete this household?","This permanently removes access for all parents.","Delete permanently",()=>{
   send("erase",{phrase:el("verifyOwner").value});
   el("verifyOwner").value="";
 });
