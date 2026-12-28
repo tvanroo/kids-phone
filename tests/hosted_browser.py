@@ -128,17 +128,44 @@ def run(browser, server, width):
     fits()
 
     click("+ Add Policy")
-    expect(page.locator("#policyEditorDialog")).to_be_visible()
+    expect(page.locator("#policyEditorPage")).to_be_visible()
+    expect(page.locator("#childDetail")).to_be_hidden()
     page.locator("#wpName").fill("After School")
     page.locator("#wpColors button[aria-label='blue']").click()
     page.locator("#wpStart").fill("15:00")
     page.locator("#wpEnd").fill("17:00")
     expect(page.locator("#wpScheduleHint")).to_contain_text("5:00 PM")
-    page.locator("#policyEditorDialog").get_by_role("button", name="Save", exact=True).click()
-    expect(page.locator("#policyEditorDialog")).to_be_hidden()
+    page.locator("#policyEditorPage").get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator("#policyEditorPage")).to_be_hidden()
+    expect(page.locator("#childDetail")).to_be_visible()
     expect(page.locator("#childDetail")).to_contain_text("After School")
     expect(page.locator("#childDetail")).to_contain_text("3:00 PM–5:00 PM")
     fits()
+
+    # Clicking a calendar cell opens the spacious full-page editor (never a tiny clipped window)
+    page.locator(".weeklyGrid .wgCell").first.click()
+    expect(page.locator("#policyEditorPage")).to_be_visible()
+    expect(page.locator("#childDetail")).to_be_hidden()
+    grid_metrics = page.evaluate(
+        """() => {
+            const pageEl = document.getElementById('policyEditorPage');
+            const gridEl = document.getElementById('wpAppsGrid');
+            const cs = getComputedStyle(gridEl);
+            return {
+                pageHeight: pageEl.getBoundingClientRect().height,
+                gridHeight: gridEl.getBoundingClientRect().height,
+                maxHeight: cs.maxHeight,
+                overflowY: cs.overflowY
+            };
+        }"""
+    )
+    assert grid_metrics["pageHeight"] > 450, grid_metrics
+    assert grid_metrics["maxHeight"] == "none", grid_metrics
+    assert grid_metrics["overflowY"] == "visible", grid_metrics
+    fits()
+    page.locator("#wpCancelBtn").click()
+    expect(page.locator("#policyEditorPage")).to_be_hidden()
+    expect(page.locator("#childDetail")).to_be_visible()
 
     # Edit Child & tucked Delete Child inside Edit Child modal
     click("Edit Child")
@@ -166,7 +193,7 @@ def run(browser, server, width):
     page.locator("#wpName").fill("Study Hour")
     page.locator("#wpStart").fill("16:00")
     page.locator("#wpEnd").fill("17:00")
-    page.locator("#policyEditorDialog").get_by_role("button", name="Save", exact=True).click()
+    page.locator("#policyEditorPage").get_by_role("button", name="Save", exact=True).click()
     expect(page.locator("#childDetail")).to_contain_text("Study Hour")
 
     # Play Store Auto-Quarantine toggle & Web Safety DNS dialog

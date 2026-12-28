@@ -149,6 +149,52 @@
       </div>
 
       <div id="childDetail" hidden></div>
+
+      <div id="policyEditorPage" hidden>
+        <form id="policyEditorForm" class="cleanForm policyPageForm">
+          <div class="sheetTopBar policyPageBar">
+            <button type="button" class="quiet smallBtn" id="wpCancelBtn">Cancel</button>
+            <h2 id="policyEditorTitle">Edit Policy</h2>
+            <button type="submit" class="pillBtn smallBtn">Save</button>
+          </div>
+          <p id="wpError" class="inlineError" role="alert"></p>
+          <div class="panelCard">
+            <label>Policy Name<input id="wpName" required maxlength="40" placeholder="School Hours"></label>
+            <div class="fieldGroup mbZero">
+              <label>Color</label>
+              <div id="wpColors" class="wpColorRow" role="radiogroup" aria-label="Policy color"></div>
+            </div>
+          </div>
+          <div id="wpScheduleSection" class="panelCard">
+            <div class="fieldGroup mbZero">
+              <label>When It Applies</label>
+              <div id="wpDaysRow" class="wpDayRow mtSm" role="group" aria-label="Days of week"></div>
+              <div class="fieldGrid2 mtMd">
+                <label>Starts<input id="wpStart" type="time" value="08:00"></label>
+                <label>Ends<input id="wpEnd" type="time" value="15:00"></label>
+              </div>
+              <p id="wpScheduleHint" class="mutedSmall mtSm">Automatically switches back to Everyday outside these hours.</p>
+            </div>
+          </div>
+          <div id="wpDefaultNote" class="panelCard" hidden>
+            <strong>When It Applies</strong>
+            <p class="mutedSmall mtSm">Default fallback policy — active whenever no other scheduled policy applies.</p>
+          </div>
+          <div class="panelCard">
+            <div class="wpAppsHead">
+              <div>
+                <label class="mbZero">Allowed Apps</label>
+                <p id="wpAppsHint" class="mutedSmall">Tap apps allowed during this policy.</p>
+              </div>
+              <input id="wpAppSearch" type="search" class="wpAppSearchInput" placeholder="Search apps…" aria-label="Search apps" hidden>
+            </div>
+            <div id="wpAppsGrid" class="wpAppGrid mtMd"></div>
+          </div>
+          <div class="sheetDeleteRow">
+            <button type="button" class="danger quiet smallBtn" id="wpDeleteBtn" hidden>Delete Policy</button>
+          </div>
+        </form>
+      </div>
     </section>
 
     <section id="requests" hidden>
@@ -357,44 +403,6 @@
     <footer class="siteFooter">Family Phone · familyphone.app · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/delete-account">Delete account</a> · <a href="/setup">Setup guide</a></footer>
   </main>
 </section>
-
-<dialog id="policyEditorDialog" aria-labelledby="policyEditorTitle"><form id="policyEditorForm" class="cleanForm">
-  <div class="sheetTopBar">
-    <button type="button" class="quiet smallBtn" id="wpCancelBtn">Cancel</button>
-    <h2 id="policyEditorTitle">Edit Policy</h2>
-    <button type="submit" class="pillBtn smallBtn">Save</button>
-  </div>
-  <div class="sheetSection">
-    <label>Policy Name<input id="wpName" required maxlength="40" placeholder="School Hours"></label>
-    <div class="fieldGroup mbZero">
-      <label>Color</label>
-      <div id="wpColors" class="wpColorRow" role="radiogroup" aria-label="Policy color"></div>
-    </div>
-  </div>
-  <div class="sheetSection">
-    <div class="fieldGroup mbZero">
-      <label>Allowed Apps</label>
-      <p id="wpAppsHint" class="mutedSmall">Tap apps allowed during this policy.</p>
-      <div id="wpAppsGrid" class="wpAppGrid mtSm"></div>
-    </div>
-  </div>
-  <div id="wpScheduleSection" class="sheetSection">
-    <div class="fieldGroup mbZero">
-      <label>When It Applies</label>
-      <div id="wpDaysRow" class="wpDayRow mtSm" role="group" aria-label="Days of week"></div>
-      <div class="fieldGrid2 mtMd">
-        <label>Starts<input id="wpStart" type="time" value="08:00"></label>
-        <label>Ends<input id="wpEnd" type="time" value="15:00"></label>
-      </div>
-      <p id="wpScheduleHint" class="mutedSmall mtSm">Automatically switches back to Everyday outside these hours.</p>
-    </div>
-  </div>
-  <p id="wpDefaultNote" class="mutedSmall mtSm" hidden>Default fallback policy — applies whenever no other scheduled policy is active.</p>
-  <p id="wpError" class="inlineError" role="alert"></p>
-  <div class="sheetDeleteRow">
-    <button type="button" class="danger quiet smallBtn" id="wpDeleteBtn" hidden>Delete Policy</button>
-  </div>
-</form></dialog>
 
 <dialog id="phoneHealthDialog" aria-labelledby="phoneHealthTitle">
   <div class="sheetTopBar">

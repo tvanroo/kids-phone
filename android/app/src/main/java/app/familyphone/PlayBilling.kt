@@ -35,7 +35,7 @@ internal class PlayBillingManager(
 
     fun connect(onReady: (Boolean, String) -> Unit) {
         if (connected && productDetails != null) {
-            onReady(true, "Google Play billing ready.")
+            onReady(true, "")
             return
         }
         client.startConnection(object : BillingClientStateListener {
@@ -45,7 +45,7 @@ internal class PlayBillingManager(
                     queryProduct(onReady)
                 } else {
                     connected = false
-                    onReady(false, "Google Play billing unavailable (${result.debugMessage.ifBlank { "not installed from Play Store" }}).")
+                    onReady(false, "Sign in to Google Play on your parent phone, or manage your plan at familyphone.app.")
                 }
             }
 
@@ -66,11 +66,11 @@ internal class PlayBillingManager(
         client.queryProductDetailsAsync(params) { result, list ->
             if (result.responseCode == BillingClient.BillingResponseCode.OK && list.isNotEmpty()) {
                 productDetails = list.first()
-                onReady(true, "Google Play billing ready.")
+                onReady(true, "")
                 restorePurchases(userInitiated = false)
             } else {
                 productDetails = null
-                onReady(false, "Subscription product not yet published on Google Play Console.")
+                onReady(false, "Manage your plan in Google Play or at familyphone.app.")
             }
         }
     }
@@ -79,13 +79,13 @@ internal class PlayBillingManager(
         lastBasePlanId = basePlanId
         val details = productDetails
         if (details == null) {
-            onStatus("Google Play product unavailable on this sideloaded build. You can manage your plan at familyphone.app.")
+            onStatus("Manage your plan in Google Play on your parent phone or at familyphone.app.")
             return
         }
         val offer = details.subscriptionOfferDetails
             ?.firstOrNull { it.basePlanId == basePlanId }
             ?: run {
-                onStatus("Offer '$basePlanId' is not configured yet in Google Play Console.")
+                onStatus("Manage your plan in Google Play or at familyphone.app.")
                 return
             }
         val productParams = BillingFlowParams.ProductDetailsParams.newBuilder()

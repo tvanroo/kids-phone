@@ -153,3 +153,19 @@ def test_no_unguarded_legacy_agent_name_in_unified_surfaces():
                 if not any("isUnifiedApp" in p for p in prev):
                     offenders.append(f"{rel}:{idx}: {line.strip()}")
     assert not offenders, f"Unguarded 'Family Phone Agent' copy in unified surfaces: {offenders}"
+
+
+def test_policy_editor_never_uses_tiny_modal_or_embedded_webview():
+    html = (ROOT / "hosted" / "index.html").read_text(encoding="utf-8")
+    css = (ROOT / "hosted" / "style.css").read_text(encoding="utf-8")
+    console_kt = (
+        ROOT / "android" / "app" / "src" / "main" / "java" / "app" / "familyphone" / "ParentConsoleActivity.kt"
+    ).read_text(encoding="utf-8")
+    assert 'id="policyEditorPage"' in html
+    assert 'id="policyEditorDialog"' not in html
+    wp_grid_match = re.search(r"\.wpAppGrid\s*\{([^}]*)\}", css)
+    assert wp_grid_match, "Missing .wpAppGrid rule in hosted/style.css"
+    assert "max-height" not in wp_grid_match.group(1), wp_grid_match.group(1)
+    assert "EmbeddedWebConsole" not in console_kt
+    assert "android.webkit.WebView" not in console_kt
+

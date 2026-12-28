@@ -628,6 +628,7 @@ function clearPairTimer() { if (pairTimerId) { clearInterval(pairTimerId); pairT
 let homeCountry;
 let state, busy = false, generation = 0, polling = false, dirty = false;
 let selectedChild = lockedChildParam || null;
+let policyEditorActive = false;
 let addChildOpen = false;
 let phoneHealthChild = null;
 let homePreviewChild = null;
@@ -894,7 +895,7 @@ async function refreshIfChanged() {
     refreshLivePhoneHealth(next);
     if (!changed) return;
     const awaitingScan = !!activePair && Date.now() < activePair.expiresAt * 1000;
-    const modalBlocking = el("unlock").open || el("network").open || el("policyEditorDialog").open ||
+    const modalBlocking = el("unlock").open || el("network").open || policyEditorActive || !el("policyEditorPage").hidden ||
       el("editor").open || el("confirm").open || !el("notice").hidden || el("linkCode").textContent || awaitingScan ||
       (el("phoneHealthDialog").open && el("phoneHealthDialog").querySelector("input:focus"));
     if (dirty || modalBlocking) {
@@ -924,9 +925,16 @@ function tab(name) {
 }
 for (const button of document.querySelectorAll("[data-tab]")) {
   button.onclick = () => {
+    if (policyEditorActive) {
+      policyEditorActive = false;
+      dirty = false;
+      if (el("policyEditorPage")) el("policyEditorPage").hidden = true;
+    }
     if (button.dataset.tab === "family" && selectedChild && !lockedChildParam) {
       selectedChild = null;
       if (state) render(state);
+    } else if (state && button.dataset.tab === "family") {
+      render(state);
     }
     tab(button.dataset.tab);
   };
@@ -1001,9 +1009,18 @@ function resolvedChildApps(s, child, pol) {
   return out;
 }
 
+function closePolicyEditor() {
+  policyEditorActive = false;
+  dirty = false;
+  if (el("policyEditorPage")) el("policyEditorPage").hidden = true;
+  if (state) render(state);
+}
+
 function openPolicyEditor(s, child, existingPol) {
-  const dlg = el("policyEditorDialog");
-  if (!dlg) return;
+  const pageView = el("policyEditorPage");
+  if (!pageView) return;
+  selectedChild = child;
+  policyEditorActive = true;
   const list = (s.weeklyPolicies?.[child] || []).map(p => ({
     ...p,
     apps: [...(p.apps || [])],
@@ -1068,12 +1085,14 @@ function openPolicyEditor(s, child, existingPol) {
       allPkgs.set(pkg, cleanAppDisplayName(cat[pkg] || pkg.split(".").pop() || pkg));
     }
   }
+  const searchInput = el("wpAppSearch");
   const grid = el("wpAppsGrid");
   grid.replaceChildren();
   for (const [pkg, title] of [...allPkgs.entries()].sort((a, b) => a[1].localeCompare(b[1]))) {
     const tile = document.createElement("button");
     tile.type = "button";
     tile.className = "wpAppTile" + (appSet.has(pkg) ? " isOn" : "");
+    tile.dataset.appTitle = title.toLowerCase();
     append(tile, "span", (title[0] || "A").toUpperCase()).className = "wpAppTileGlyph";
     append(tile, "span", title);
     tile.onclick = () => {
@@ -1081,6 +1100,16 @@ function openPolicyEditor(s, child, existingPol) {
       tile.classList.toggle("isOn", appSet.has(pkg));
     };
     grid.append(tile);
+  }
+  if (searchInput) {
+    searchInput.value = "";
+    searchInput.hidden = allPkgs.size <= 8;
+    searchInput.oninput = () => {
+      const q = searchInput.value.trim().toLowerCase();
+      for (const tile of grid.querySelectorAll(".wpAppTile")) {
+        tile.hidden = Boolean(q && !(tile.dataset.appTitle || "").includes(q));
+      }
+    };
   }
 
   const schedSec = el("wpScheduleSection");
@@ -1113,9 +1142,9 @@ function openPolicyEditor(s, child, existingPol) {
   delBtn.hidden = isNew || !!draft.isDefault;
   delBtn.onclick = async () => {
     const next = list.filter(p => p.id !== draft.id);
-    if (await send("saveWeeklyPolicies", { child, policies: next })) dlg.close();
+    if (await send("saveWeeklyPolicies", { child, policies: next })) closePolicyEditor();
   };
-  el("wpCancelBtn").onclick = () => dlg.close();
+  el("wpCancelBtn").onclick = () => closePolicyEditor();
   el("policyEditorForm").onsubmit = async e => {
     e.preventDefault();
     const name = el("wpName").value.trim();
@@ -1133,9 +1162,13 @@ function openPolicyEditor(s, child, existingPol) {
       if (nextPol.windows[0].start === nextPol.windows[0].end) { el("wpError").textContent = "Start and end times must differ."; return; }
     }
     const next = isNew ? [...list, nextPol] : list.map(p => p.id === draft.id ? nextPol : p);
-    if (await send("saveWeeklyPolicies", { child, policies: next })) dlg.close();
+    if (await send("saveWeeklyPolicies", { child, policies: next })) closePolicyEditor();
   };
-  dlg.showModal();
+
+  el("kidsOverview").hidden = true;
+  el("childDetail").hidden = true;
+  pageView.hidden = false;
+  window.scrollTo({ top: 0, behavior: "instant" });
 }
 
 function renderWeeklyPolicies(host, s, child, edit) {
@@ -1763,7 +1796,16 @@ function renderKidsSection(s, kids) {
   }
   if (selectedChild && !s.children?.[selectedChild]) {
     selectedChild = lockedChildParam && s.children?.[lockedChildParam] ? lockedChildParam : null;
+    policyEditorActive = false;
   }
+
+  if (policyEditorActive && selectedChild && s.children?.[selectedChild]) {
+    el("kidsOverview").hidden = true;
+    el("childDetail").hidden = true;
+    el("policyEditorPage").hidden = false;
+    return;
+  }
+  el("policyEditorPage").hidden = true;
 
   const showDetail = Boolean(selectedChild && s.children?.[selectedChild]);
   el("kidsOverview").hidden = showDetail;

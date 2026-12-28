@@ -77,22 +77,24 @@ internal fun Context.ensureKioskEnabled() {
 
 internal fun Context.enableFullProtection():String = synchronized(transportLock) {
     check(owner() && active() && prefs().contains("policy"))
-    val steps=mutableListOf<String>()
-    val granted=bootstrapDeviceOwnerGrants()
-    val total=if (Build.VERSION.SDK_INT >= 33) 5 else 4
-    steps.add("Permissions: $granted/$total ready")
+    bootstrapDeviceOwnerGrants()
     val p=policy()
     val dns=p.optString("dns")
     val vpn=p.optString("vpn")
+    var netFailed=false
     if(dns.isNotEmpty() && !prefs().contains("networkChange")){
-        val net=runCatching { NetworkPolicy(this).apply(dns,vpn) }.getOrDefault("Network setup skipped.")
-        steps.add(net)
+        val net=runCatching { NetworkPolicy(this).apply(dns,vpn) }.getOrNull()
+        if(net==null || !prefs().contains("networkChange")) netFailed=true
     }
-    val kiosk=runCatching { KioskSupervisor(this).configure(true) }.getOrDefault("Kiosk setup incomplete.")
-    steps.add(kiosk)
-    val synced=runCatching { sync() }.getOrDefault("Sync pending.")
-    if(synced.startsWith("Received policy")) steps.add("Synced status to family console.")
-    steps.joinToString(" · ")
+    val kioskResult=runCatching { KioskSupervisor(this).configure(true) }.getOrDefault("Kiosk setup incomplete.")
+    val synced=runCatching { sync() }.getOrDefault("")
+    val kioskOk=prefs().getBoolean("managedKiosk",false)
+    when {
+        kioskOk && !netFailed && synced.startsWith("Received policy") -> "All phone protections are active and synced."
+        kioskOk && !netFailed -> "Phone protections are active."
+        netFailed -> "Check Private DNS settings and try again."
+        else -> kioskResult
+    }
 }
 
 private val KidsPhoneColorScheme = lightColorScheme(
@@ -110,6 +112,11 @@ private val KidsPhoneColorScheme = lightColorScheme(
     onSurface = Color(0xFF141D1C),
     surfaceVariant = Color(0xFFEBF2F0),
     onSurfaceVariant = Color(0xFF475553),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF7FAF9),
+    surfaceContainer = Color(0xFFF2F6F5),
+    surfaceContainerHigh = Color.White,
+    surfaceContainerHighest = Color(0xFFE6EEEC),
     outline = Color(0xFFD0DBD8),
     error = Color(0xFFBA1A1A),
     errorContainer = Color(0xFFFFDAD6),
@@ -190,7 +197,8 @@ private fun StatusPill(text:String, positive:Boolean=true, warning:Boolean=false
     }
     Surface(shape=RoundedCornerShape(50),color=bg) {
         Text(text,modifier=Modifier.padding(horizontal=10.dp,vertical=4.dp),
-            color=fg,style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.SemiBold)
+            color=fg,style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.SemiBold,
+            maxLines=1,softWrap=false)
     }
 }
 
@@ -469,7 +477,14 @@ class Main:ComponentActivity(){
     override fun onCreate(b:Bundle?){
         super.onCreate(b)
         deviceControls = intent.getBooleanExtra("deviceControls", false)
-        window.protectFamilyScreen()
+        val isDebuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        val allowDebugShots = isDebuggable && (
+            intent.getBooleanExtra("allowDebugScreenshots", false) ||
+                java.io.File(cacheDir, ".debug_qa_shots").exists()
+            )
+        if (!allowDebugShots) {
+            window.protectFamilyScreen()
+        }
         val pref=prefs()
         pref.registerOnSharedPreferenceChangeListener(sessionListener)
         ensurePeriodicSync()
@@ -573,9 +588,12 @@ class Main:ComponentActivity(){
                             launchedConsole=false
                         } else if(isUnifiedApp() && paired && !deviceControlsOnly && !launchedConsole) {
                             launchedConsole=true
+                            val allowShots = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+                                intent.getBooleanExtra("allowDebugScreenshots", false)
                             startActivity(Intent().setClassName(packageName,"app.familyphone.ParentConsoleActivity")
                                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                .putExtra("childParentMode",true))
+                                .putExtra("childParentMode",true)
+                                .putExtra("allowDebugScreenshots",allowShots))
                             finish()
                         }
                     }
@@ -597,15 +615,74 @@ class Main:ComponentActivity(){
                         }
                     }
                     val isUnifiedThisPhone = isUnifiedApp() && parent && paired
-                    if (!isUnifiedThisPhone) {
-                        Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
-                            Text("FAMILY PHONE",style=MaterialTheme.typography.labelSmall,
-                                color=MaterialTheme.colorScheme.primary,letterSpacing=1.5.sp,fontWeight=FontWeight.Bold)
+                    if (isUnifiedThisPhone) {
+                        val isDeviceOwner = owner()
+                        val kioskReadyHeader = isDeviceOwner && kioskActive && !pref.getBoolean("lockTaskLost", false)
+                        val needsCoreHeader = !isDeviceOwner || !kioskReadyHeader || !permsReady || !dnsReady
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            TextButton(
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                                modifier = Modifier.align(Alignment.CenterStart),
+                                onClick = {
+                                    if (deviceControlsOnly) {
+                                        finish()
+                                    } else {
+                                        startActivity(
+                                            Intent().setClassName(packageName, "app.familyphone.ParentConsoleActivity")
+                                                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                                .putExtra("childParentMode", true),
+                                        )
+                                    }
+                                },
+                            ) {
+                                Text("‹ Console", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            }
                             Text(
-                                if (isUnifiedApp()) "Family Phone" else "Family Phone Agent",
-                                style=MaterialTheme.typography.headlineMedium,
-                                fontWeight=FontWeight.Bold
+                                "This Phone",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.align(Alignment.Center),
                             )
+                            Box(modifier = Modifier.align(Alignment.CenterEnd)) {
+                                StatusPill(
+                                    text = when {
+                                        !isDeviceOwner -> "Kiosk Setup"
+                                        needsCoreHeader -> "Setup Needed"
+                                        else -> "Protected"
+                                    },
+                                    positive = isDeviceOwner && !needsCoreHeader,
+                                    warning = !isDeviceOwner || needsCoreHeader,
+                                )
+                            }
+                        }
+                    } else if (isUnifiedApp()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                "Family Phone",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            val lockInterrupted = pref.getBoolean("lockTaskLost", false)
+                            when {
+                                parent -> StatusPill("Parent Mode", positive = true)
+                                owner() && paired && kioskActive && !lockInterrupted -> StatusPill("Protected", positive = true)
+                                paired && lockInterrupted -> StatusPill("Review Needed", positive = false, warning = true)
+                                paired -> StatusPill("Setup Needed", positive = false, warning = true)
+                                else -> StatusPill("Setup", positive = false)
+                            }
+                        }
+                    } else {
+                        Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+                            Text(if (isUnifiedApp()) "Family Phone" else "Family Phone Agent",
+                                style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
                             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                 StatusPill(if(owner())"Device Owner" else "Ordinary install",positive=owner(),warning=!owner())
                                 if(paired && !changing) StatusPill(if(parent)"Parent mode" else "Kids mode",positive=kioskActive || parent,warning=!parent && !kioskActive)
@@ -707,37 +784,6 @@ class Main:ComponentActivity(){
                             mutableStateOf(pref.getBoolean("googleAccountPromptDone", false))
                         }
 
-                        Row(
-                            modifier=Modifier.fillMaxWidth(),
-                            verticalAlignment=Alignment.CenterVertically,
-                            horizontalArrangement=Arrangement.SpaceBetween,
-                        ){
-                            TextButton(
-                                contentPadding=PaddingValues(horizontal=4.dp,vertical=4.dp),
-                                onClick={
-                                    if(deviceControlsOnly){
-                                        finish()
-                                    }else{
-                                        startActivity(Intent().setClassName(packageName,"app.familyphone.ParentConsoleActivity")
-                                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                            .putExtra("childParentMode",true))
-                                    }
-                                },
-                            ){
-                                Text(if(deviceControlsOnly) "‹ Parent Console" else "‹ Console",fontWeight=FontWeight.SemiBold)
-                            }
-                            Text("This Phone",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-                            StatusPill(
-                                text=when {
-                                    !isDeviceOwner -> "● Kiosk Setup"
-                                    needsCore -> "● Setup needed"
-                                    else -> "● Protected"
-                                },
-                                positive=isDeviceOwner && !needsCore,
-                                warning=!isDeviceOwner || needsCore,
-                            )
-                        }
-
                         if (!isDeviceOwner) {
                             val defaultHomePkg=runCatching {
                                 packageManager.resolveActivity(
@@ -766,6 +812,11 @@ class Main:ComponentActivity(){
                                     active=!usbDebugEnabled,
                                 )
                                 if(!devEnabled){
+                                    Text(
+                                        "Tap Software information → Build number 7 times, then come back here.",
+                                        style=MaterialTheme.typography.bodySmall,
+                                        color=MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                     OutlinedButton(
                                         shape=ActionShape,
                                         modifier=Modifier.fillMaxWidth(),
@@ -774,8 +825,13 @@ class Main:ComponentActivity(){
                                             val fallback=Intent(android.provider.Settings.ACTION_SETTINGS)
                                             runCatching { startActivity(info) }.onFailure { runCatching { startActivity(fallback) } }
                                         },
-                                    ){ Text("Open About Phone (tap Build number 7×)") }
+                                    ){ Text("Open About Phone",maxLines=1,softWrap=false) }
                                 } else if(!usbDebugEnabled){
+                                    Text(
+                                        "Turn on USB debugging in Developer options, then come back here.",
+                                        style=MaterialTheme.typography.bodySmall,
+                                        color=MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                     OutlinedButton(
                                         shape=ActionShape,
                                         modifier=Modifier.fillMaxWidth(),
@@ -784,7 +840,7 @@ class Main:ComponentActivity(){
                                             val fallback=Intent(android.provider.Settings.ACTION_SETTINGS)
                                             runCatching { startActivity(dev) }.onFailure { runCatching { startActivity(fallback) } }
                                         },
-                                    ){ Text("Open Developer Options (turn on USB debugging)") }
+                                    ){ Text("Open Developer Options",maxLines=1,softWrap=false) }
                                 }
                                 HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.35f))
                                 ChecklistRow(
@@ -807,7 +863,7 @@ class Main:ComponentActivity(){
                                         val fallback=Intent(android.provider.Settings.ACTION_SETTINGS)
                                         runCatching { startActivity(accounts) }.onFailure { runCatching { startActivity(fallback) } }
                                     },
-                                ){ Text("Open Account Settings") }
+                                ){ Text("Open Account Settings",maxLines=1,softWrap=false) }
                                 HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.35f))
                                 ChecklistRow(
                                     label="3. Plug into computer at familyphone.app/setup",
@@ -824,7 +880,7 @@ class Main:ComponentActivity(){
                                             status="On a computer, open https://familyphone.app/setup in Chrome or Edge."
                                         }
                                     },
-                                ){ Text("Text Setup Link to Myself") }
+                                ){ Text("Text Setup Link to Myself",maxLines=1,softWrap=false) }
                                 Button(
                                     enabled=!busy,
                                     shape=ActionShape,
@@ -861,7 +917,7 @@ class Main:ComponentActivity(){
                                             version++
                                         }
                                     },
-                                ){ Text("Check Kiosk Status / Try Again",fontWeight=FontWeight.SemiBold) }
+                                ){ Text("Check Kiosk Status",fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false) }
                             }
 
                             AgentCard{
@@ -965,16 +1021,18 @@ class Main:ComponentActivity(){
                                     },
                                     style=MaterialTheme.typography.titleLarge,
                                     fontWeight=FontWeight.Bold,
+                                    textAlign=androidx.compose.ui.text.style.TextAlign.Center,
                                 )
                                 Text(
                                     "$syncText · $activePolicyLabel policy",
                                     style=MaterialTheme.typography.bodySmall,
                                     color=MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign=androidx.compose.ui.text.style.TextAlign.Center,
                                 )
                                 if(!accountPromptDone){
                                     Surface(
                                         color=Color(0xFFE0F2F0),
-                                        shape=RoundedCornerShape(10.dp),
+                                        shape=RoundedCornerShape(12.dp),
                                         modifier=Modifier.fillMaxWidth(),
                                     ){
                                         Column(
@@ -987,28 +1045,30 @@ class Main:ComponentActivity(){
                                                 style=MaterialTheme.typography.labelLarge,
                                                 fontWeight=FontWeight.SemiBold,
                                                 color=Color(0xFF004541),
+                                                textAlign=androidx.compose.ui.text.style.TextAlign.Center,
                                             )
-                                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                                OutlinedButton(
-                                                    onClick={
-                                                        pref.edit().putBoolean("googleAccountPromptDone",true).apply()
-                                                        accountPromptDone=true
-                                                        val addGoogle=Intent(android.provider.Settings.ACTION_ADD_ACCOUNT)
-                                                            .putExtra(android.provider.Settings.EXTRA_ACCOUNT_TYPES,arrayOf("com.google"))
-                                                        val addAny=Intent(android.provider.Settings.ACTION_ADD_ACCOUNT)
-                                                        val syncSet=Intent(android.provider.Settings.ACTION_SYNC_SETTINGS)
-                                                        runCatching { startActivity(addGoogle) }
-                                                            .recoverCatching { startActivity(addAny) }
-                                                            .onFailure { runCatching { startActivity(syncSet) } }
-                                                    },
-                                                ){ Text("Sign In to Google Account") }
-                                                TextButton(
-                                                    onClick={
-                                                        pref.edit().putBoolean("googleAccountPromptDone",true).apply()
-                                                        accountPromptDone=true
-                                                    },
-                                                ){ Text("Done") }
-                                            }
+                                            OutlinedButton(
+                                                shape=ActionShape,
+                                                modifier=Modifier.fillMaxWidth(),
+                                                onClick={
+                                                    pref.edit().putBoolean("googleAccountPromptDone",true).apply()
+                                                    accountPromptDone=true
+                                                    val addGoogle=Intent(android.provider.Settings.ACTION_ADD_ACCOUNT)
+                                                        .putExtra(android.provider.Settings.EXTRA_ACCOUNT_TYPES,arrayOf("com.google"))
+                                                    val addAny=Intent(android.provider.Settings.ACTION_ADD_ACCOUNT)
+                                                    val syncSet=Intent(android.provider.Settings.ACTION_SYNC_SETTINGS)
+                                                    runCatching { startActivity(addGoogle) }
+                                                        .recoverCatching { startActivity(addAny) }
+                                                        .onFailure { runCatching { startActivity(syncSet) } }
+                                                },
+                                            ){ Text("Sign In to Google Account",maxLines=1,softWrap=false) }
+                                            TextButton(
+                                                contentPadding=PaddingValues(horizontal=8.dp,vertical=2.dp),
+                                                onClick={
+                                                    pref.edit().putBoolean("googleAccountPromptDone",true).apply()
+                                                    accountPromptDone=true
+                                                },
+                                            ){ Text("Already signed in · Dismiss",style=MaterialTheme.typography.labelMedium,maxLines=1,softWrap=false) }
                                         }
                                     }
                                 }
@@ -1025,6 +1085,7 @@ class Main:ComponentActivity(){
                                             val epoch=visibilityEpoch
                                             val sStart=prefs().getLong("start",0)
                                             io.execute {
+                                                if(owner() && active()) runCatching { KioskSupervisor(this@Main).acknowledgeInterruption() }
                                                 val result=runCatching { enableFullProtection() }.getOrDefault("Check setup and retry")
                                                 val perms=runCatching { requiredPermissionsReady() }.getOrDefault(false)
                                                 val dns=runCatching {
@@ -1072,13 +1133,13 @@ class Main:ComponentActivity(){
                                 verticalAlignment=Alignment.CenterVertically,
                                 horizontalArrangement=Arrangement.SpaceBetween,
                             ){
-                                Text("Calls & Voicemail",style=MaterialTheme.typography.bodyLarge,fontWeight=FontWeight.Medium)
+                                Text("Calls & Voicemail",style=MaterialTheme.typography.bodyLarge,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f).padding(end=12.dp))
                                 if(permsReady){
                                     StatusPill("✓ Ready",positive=true)
                                 } else {
                                     OutlinedButton(enabled=!busy,onClick={
                                         if(active()) phonePermission.launch(android.Manifest.permission.READ_PHONE_STATE)
-                                    }){ Text("Allow") }
+                                    }){ Text("Allow",maxLines=1,softWrap=false) }
                                 }
                             }
                             HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.4f))
@@ -1087,7 +1148,7 @@ class Main:ComponentActivity(){
                                 verticalAlignment=Alignment.CenterVertically,
                                 horizontalArrangement=Arrangement.SpaceBetween,
                             ){
-                                Text("Web Safety (DNS)",style=MaterialTheme.typography.bodyLarge,fontWeight=FontWeight.Medium)
+                                Text("Web Safety (DNS)",style=MaterialTheme.typography.bodyLarge,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f).padding(end=12.dp))
                                 if(dnsReady){
                                     StatusPill("✓ Active",positive=true)
                                 } else {
@@ -1095,7 +1156,7 @@ class Main:ComponentActivity(){
                                         val dns=policy().optString("dns")
                                         val vpn=policy().optString("vpn")
                                         if(dns.isNotEmpty()) task { NetworkPolicy(this@Main).apply(dns,vpn) }
-                                    }){ Text("Turn On") }
+                                    }){ Text("Turn On",maxLines=1,softWrap=false) }
                                 }
                             }
                             HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.4f))
@@ -1104,7 +1165,7 @@ class Main:ComponentActivity(){
                                 verticalAlignment=Alignment.CenterVertically,
                                 horizontalArrangement=Arrangement.SpaceBetween,
                             ){
-                                Text("Kiosk & Alarms",style=MaterialTheme.typography.bodyLarge,fontWeight=FontWeight.Medium)
+                                Text("Kiosk & Alarms",style=MaterialTheme.typography.bodyLarge,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f).padding(end=12.dp))
                                 if(kioskReady && exactReady){
                                     StatusPill("✓ Locked",positive=true)
                                 } else if(!exactReady){
@@ -1116,12 +1177,13 @@ class Main:ComponentActivity(){
                                         }.onFailure {
                                             status="Open Android Settings → Special app access → Alarms & reminders → Family Phone."
                                         }
-                                    }){ Text("Allow Alarms") }
+                                    }){ Text("Allow Alarms",maxLines=1,softWrap=false) }
                                 } else {
                                     OutlinedButton(enabled=!busy,onClick={
+                                        if(owner() && active()) runCatching { KioskSupervisor(this@Main).acknowledgeInterruption() }
                                         ensureKioskEnabled()
                                         version++
-                                    }){ Text("Lock") }
+                                    }){ Text("Lock",maxLines=1,softWrap=false) }
                                 }
                             }
                         }
@@ -1133,7 +1195,7 @@ class Main:ComponentActivity(){
                                 verticalAlignment=Alignment.CenterVertically,
                                 horizontalArrangement=Arrangement.SpaceBetween,
                             ){
-                                Column(modifier=Modifier.weight(1f)){
+                                Column(modifier=Modifier.weight(1f).padding(end=8.dp)){
                                     Text("Parent Unlock ${kind.replaceFirstChar { it.uppercase() }}",style=MaterialTheme.typography.bodyLarge,fontWeight=FontWeight.Medium)
                                     Text(if(savedPassword) "Password set" else "PIN set",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -1141,7 +1203,7 @@ class Main:ComponentActivity(){
                                     showPinEdit=!showPinEdit
                                     if(showPinEdit){ changing=true; usePassword=savedPassword; pin=""; replacement=""; confirm="" }
                                     else { changing=false; invalidatePin() }
-                                }){ Text(if(showPinEdit) "Cancel" else "Change ›") }
+                                }){ Text(if(showPinEdit) "Cancel" else "Change ›",maxLines=1,softWrap=false) }
                             }
                             if(showPinEdit){
                                 val ready=!busy && pinRetrySeconds()==0L
@@ -1152,13 +1214,13 @@ class Main:ComponentActivity(){
                                     for(option in listOf(false,true)){
                                         FilterChip(selected=option==usePassword,enabled=ready,onClick={
                                             pin="";confirm="";replacement="";usePassword=option
-                                        },label={Text(if(option)"Password" else "PIN")})
+                                        },label={Text(if(option)"Password" else "PIN",maxLines=1,softWrap=false)})
                                     }
                                 }
                                 val label=if(usePassword)"password" else "PIN"
                                 RecoveryField("New $label",replacement,usePassword,ready,imeAction=ImeAction.Next){replacement=it}
                                 RecoveryField("Confirm $label",confirm,usePassword,ready,imeAction=ImeAction.Done,onSubmit=saveInline){confirm=it}
-                                Button(enabled=ready && valid,modifier=Modifier.fillMaxWidth(),onClick=saveInline){ Text("Save New $label") }
+                                Button(enabled=ready && valid,modifier=Modifier.fillMaxWidth(),onClick=saveInline){ Text("Save New $label",maxLines=1,softWrap=false) }
                             }
                             HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.4f))
                             Row(
@@ -1166,11 +1228,11 @@ class Main:ComponentActivity(){
                                 verticalAlignment=Alignment.CenterVertically,
                                 horizontalArrangement=Arrangement.SpaceBetween,
                             ){
-                                Column(modifier=Modifier.weight(1f)){
+                                Column(modifier=Modifier.weight(1f).padding(end=8.dp)){
                                     Text("Sync Policy Now",style=MaterialTheme.typography.bodyLarge,fontWeight=FontWeight.Medium)
                                     Text(syncText,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                OutlinedButton(enabled=!busy,onClick={ task { sync() } }){ Text("Sync") }
+                                OutlinedButton(enabled=!busy,onClick={ task { sync() } }){ Text("Sync",maxLines=1,softWrap=false) }
                             }
                             HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.4f))
                             Row(
@@ -1178,7 +1240,7 @@ class Main:ComponentActivity(){
                                 verticalAlignment=Alignment.CenterVertically,
                                 horizontalArrangement=Arrangement.SpaceBetween,
                             ){
-                                Column(modifier=Modifier.weight(1f)){
+                                Column(modifier=Modifier.weight(1f).padding(end=8.dp)){
                                     Text("Google & Device Accounts",style=MaterialTheme.typography.bodyLarge,fontWeight=FontWeight.Medium)
                                     Text("Add or manage signed-in accounts",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -1187,25 +1249,28 @@ class Main:ComponentActivity(){
                                         .putExtra(android.provider.Settings.EXTRA_ACCOUNT_TYPES,arrayOf("com.google"))
                                     val syncSet=Intent(android.provider.Settings.ACTION_SYNC_SETTINGS)
                                     runCatching { startActivity(syncSet) }.onFailure { runCatching { startActivity(addGoogle) } }
-                                }){ Text("Manage ›") }
+                                }){ Text("Manage ›",maxLines=1,softWrap=false) }
                             }
                         }
 
                         Column(
                             modifier=Modifier.fillMaxWidth(),
                             horizontalAlignment=Alignment.CenterHorizontally,
-                            verticalArrangement=Arrangement.spacedBy(4.dp),
+                            verticalArrangement=Arrangement.spacedBy(2.dp),
                         ){
                             TextButton(onClick={ showAdvancedFooter=!showAdvancedFooter }){
                                 Text(
                                     if(showAdvancedFooter) "Advanced & Unpair ⌃" else "Advanced & Unpair ⌄",
                                     color=MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines=1,
+                                    softWrap=false,
                                 )
                             }
                             Text(
                                 "Repair connection, preview launcher, or remove protection",
                                 style=MaterialTheme.typography.bodySmall,
                                 color=MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign=androidx.compose.ui.text.style.TextAlign.Center,
                             )
                         }
                         if(showAdvancedFooter){
@@ -1603,11 +1668,12 @@ class Main:ComponentActivity(){
                                     task{sync(request=beginRequest())}
                                 }){Text("Request parent access")}
                             } else {
-                                val suffix=pref.getString("id","").orEmpty().takeLast(6)
-                                val left=pref.getLong("requestStart",0)+120000L-SystemClock.elapsedRealtime()
-                                Text("Phone ending in $suffix · ${(left.coerceAtLeast(0)+999)/1000} seconds left")
+                                val childLabel=pref.getString("childName","").orEmpty().trim()
+                                val left=((pref.getLong("requestStart",0)+120000L-SystemClock.elapsedRealtime()).coerceAtLeast(0)+999)/1000
+                                val targetLabel=if(childLabel.isNotBlank()) "${childLabel}’s phone" else "this phone"
+                                Text("Approval requested for $targetLabel · ${left}s remaining",fontWeight=FontWeight.Medium)
                                 Text("Have a parent hold this phone, approve the request in your family console, then tap Check approval here.")
-                                Button(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth(),onClick={checkParentAccess(accessRequest)}){Text("Check approval")}
+                                Button(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth(),onClick={checkParentAccess(accessRequest)}){Text("Check approval",maxLines=1,softWrap=false)}
                             }
                             val lastSync=pref.getLong("lastPolicySyncAt",0)
                             if(lastSync>0){

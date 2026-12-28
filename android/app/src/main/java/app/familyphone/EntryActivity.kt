@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -38,10 +40,20 @@ internal val FamilyPhoneColors = lightColorScheme(
     primaryContainer = Color(0xFFD5ECEA),
     onPrimaryContainer = Color(0xFF00322E),
     secondary = Color(0xFF3E6360),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFD5ECEA),
+    onSecondaryContainer = Color(0xFF00322E),
     background = Color(0xFFF4F7F6),
+    onBackground = Color(0xFF141D1C),
     surface = Color.White,
     onSurface = Color(0xFF141D1C),
+    surfaceVariant = Color(0xFFEAF1EF),
     onSurfaceVariant = Color(0xFF4F5D5B),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF7FAF9),
+    surfaceContainer = Color(0xFFF2F6F5),
+    surfaceContainerHigh = Color.White,
+    surfaceContainerHighest = Color(0xFFE6EEEC),
     outline = Color(0xFFCBD5D3),
 )
 
@@ -66,7 +78,8 @@ class EntryActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val dpm = getSystemService(DevicePolicyManager::class.java)
         val isOwner = dpm?.isDeviceOwnerApp(packageName) == true
-        val hasChildPairing = getSharedPreferences("kids_phone", Context.MODE_PRIVATE).contains("hosts")
+        val hasChildPairing = getSharedPreferences("private", Context.MODE_PRIVATE).contains("hosts") ||
+            getSharedPreferences("kids_phone", Context.MODE_PRIVATE).contains("hosts")
         val savedRole = ParentPrefs.role(this)
 
         when {
@@ -84,16 +97,13 @@ class EntryActivity : ComponentActivity() {
             MaterialTheme(colorScheme = FamilyPhoneColors) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(
-                        modifier = Modifier.fillMaxSize().systemBarsPadding().padding(24.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .systemBarsPadding()
+                            .verticalScroll(rememberScrollState())
+                            .padding(24.dp),
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Text(
-                            "FAMILYPHONE.APP",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.secondary,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(Modifier.height(6.dp))
                         Text(
                             "Family Phone",
                             style = MaterialTheme.typography.headlineLarge,
@@ -135,7 +145,7 @@ class EntryActivity : ComponentActivity() {
                                     shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 ) {
-                                    Text("This is a Parent phone")
+                                    Text("This is a Parent phone", maxLines = 1, softWrap = false)
                                 }
                             }
                         }
@@ -167,7 +177,7 @@ class EntryActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(10.dp),
                                 ) {
-                                    Text("This is a Child's phone")
+                                    Text("This is a Child’s phone", maxLines = 1, softWrap = false)
                                 }
                             }
                         }
@@ -179,13 +189,21 @@ class EntryActivity : ComponentActivity() {
 
     private fun openParentMode() {
         setChildHomeEnabled(this, false)
-        startActivity(Intent(this, ParentConsoleActivity::class.java))
+        val allowShots = intent.getBooleanExtra("allowDebugScreenshots", false)
+        startActivity(
+            Intent(this, ParentConsoleActivity::class.java)
+                .putExtra("allowDebugScreenshots", allowShots),
+        )
         finish()
     }
 
     private fun openChildMode() {
         setChildHomeEnabled(this, true)
-        startActivity(Intent().setClassName(packageName, "org.kidsphone.agent.Main"))
+        val allowShots = intent.getBooleanExtra("allowDebugScreenshots", false)
+        startActivity(
+            Intent().setClassName(packageName, "org.kidsphone.agent.Main")
+                .putExtra("allowDebugScreenshots", allowShots),
+        )
         finish()
     }
 }
