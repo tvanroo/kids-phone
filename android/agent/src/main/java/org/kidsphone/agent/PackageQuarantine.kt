@@ -58,6 +58,48 @@ internal fun Context.pruneQuarantinedApps(policy: JSONObject) {
     }
 }
 
+internal fun Context.reconcileQuarantineSuspension(parentMode: Boolean) {
+    if (!owner()) return
+    val current = quarantinedAppsMap()
+    if (current.length() == 0) return
+    val apps = policy().optJSONObject("apps")
+    val pm = packageManager
+    val dpm = getSystemService(DevicePolicyManager::class.java)
+    val admin = ComponentName(this, Admin::class.java)
+    val candidates = current.keys().asSequence().filter { pkg ->
+        pkg !in PLAY_STORE_PACKAGES &&
+            !protectedPackage(pkg) &&
+            runCatching { pm.getApplicationInfo(pkg, 0); true }.getOrDefault(false)
+    }.toList()
+    if (candidates.isEmpty()) return
+    if (parentMode) {
+        runCatching { dpm.setPackagesSuspended(admin, candidates.toTypedArray(), false) }
+    } else {
+        val toSuspend = candidates.filter { apps?.optString(it) != "allow" }
+        if (toSuspend.isNotEmpty()) {
+            runCatching { dpm.setPackagesSuspended(admin, toSuspend.toTypedArray(), true) }
+        }
+    }
+}
+
+internal fun Context.clearAllQuarantineSuspensions() {
+    val pkgs = synchronized(quarantineLock) {
+        val current = runCatching {
+            JSONObject(prefs().getString(QUARANTINE_KEY, "{}")!!)
+        }.getOrDefault(JSONObject())
+        val names = current.keys().asSequence().toList()
+        if (current.length() > 0) {
+            prefs().edit().remove(QUARANTINE_KEY).commit()
+        }
+        names
+    }
+    if (owner() && pkgs.isNotEmpty()) {
+        val dpm = getSystemService(DevicePolicyManager::class.java)
+        val admin = ComponentName(this, Admin::class.java)
+        runCatching { dpm.setPackagesSuspended(admin, pkgs.toTypedArray(), false) }
+    }
+}
+
 internal fun Context.handlePendingUninstalls(pkgs: JSONArray?) {
     if (pkgs == null || pkgs.length() == 0 || !owner()) return
     val installer = packageManager.packageInstaller

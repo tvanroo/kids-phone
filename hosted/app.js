@@ -1537,8 +1537,10 @@ function renderSingleDeviceHealth(host, s, child, device, d, owner, edit) {
     const pinCopy = append(pinRow, "div", "");
     pinCopy.className = "healthControlCopy";
     append(pinCopy, "strong", "Parent Unlock PIN");
-    append(pinCopy, "span", d.pinKind === "password" ? "Offline password configured" : "Offline PIN configured");
-    control(pinRow, "Change ›", () => openDeviceActionModal({
+    append(pinCopy, "span", d.hasPin === false
+      ? "Not set yet — set a backup PIN for offline unlock"
+      : (d.pinKind === "password" ? "Offline password configured" : "Offline PIN configured"));
+    control(pinRow, d.hasPin === false ? "Set PIN ›" : "Change ›", () => openDeviceActionModal({
       title: "Set Parent Unlock PIN",
       desc: "Sets a new offline Parent Mode PIN or password for " + phoneName + " (synced automatically, never stored in plaintext).",
       submitLabel: "Save PIN",
@@ -1596,7 +1598,9 @@ function renderSingleDeviceHealth(host, s, child, device, d, owner, edit) {
     if (owner) {
       control(actions, "Disconnect Phone from " + child, () => confirmAction(
         "Disconnect " + phoneName + "?",
-        "Removes this device from " + child + "’s profile.",
+        !isOrdinary
+          ? "Removes " + phoneName + " from " + child + "’s profile immediately while keeping local Kids Mode active on the phone (unlockable via Offline PIN). To release Kiosk Lock remotely first, use Remove Protection (Allow Uninstall) above and wait for the phone to check in."
+          : "Removes this device from " + child + "’s profile.",
         "Disconnect",
         async () => {
           await send("revoke", { device });

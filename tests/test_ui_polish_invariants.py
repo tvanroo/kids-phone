@@ -257,7 +257,44 @@ def test_kiosk_secondary_process_guard_and_remote_device_commands(tmp_path):
     assert pin_cmd["verifier"] == expected_b64
 
     # Acknowledging clears pendingActions
-    sync(db, dev, proof, {"ackedDeviceCommands": [c["id"] for c in cmds]}, now)
+    sync(db, dev, proof, {"ackedDeviceCommands": [c["id"] for c in cmds], "hasPin": False}, now)
     state, _ = dispatch(db, key, {"op": "read"}, now, [ORIGIN])
     assert state["phones"][dev]["pendingActions"] == []
+    assert state["phones"][dev]["hasPin"] is False
+
+
+def test_workflow_catch22_guards():
+    guards_kt = (ROOT / "android/agent/src/main/java/org/kidsphone/agent/KioskGuards.kt").read_text()
+    assert "fun ensureParentModeUnrestricted()" in guards_kt
+    assert "if(rawBaseline==null)" in guards_kt
+
+    supervisor_kt = (ROOT / "android/agent/src/main/java/org/kidsphone/agent/KioskSupervisor.kt").read_text()
+    assert '"com.google.android.gms"' in supervisor_kt
+    assert '"com.google.android.webview"' in supervisor_kt
+    assert '"com.google.android.captiveportallogin"' in supervisor_kt
+    assert "reconcileQuarantineSuspension" in supervisor_kt
+    assert "clearAllQuarantineSuspensions" in supervisor_kt
+
+    net_kt = (ROOT / "android/agent/src/main/java/org/kidsphone/agent/NetworkPolicy.kt").read_text()
+    assert "fun updateOrApply(" in net_kt
+    assert "fun syncManagedDnsWithPolicy()" in net_kt
+    assert "fun forceClearAllAdminNetworkState()" in net_kt
+
+    main_kt = (ROOT / "android/agent/src/main/java/org/kidsphone/agent/Main.kt").read_text()
+    assert "Manifest.permission.ACCESS_FINE_LOCATION" in main_kt
+    webusb_js = (ROOT / "hosted/webusb-setup.js").read_text()
+    assert "android.permission.ACCESS_FINE_LOCATION" in webusb_js
+
+    policy_kt = (ROOT / "android/agent/src/main/java/org/kidsphone/agent/Policy.kt").read_text()
+    assert "fun Context.releaseAllDeviceOwnerProtections(" in policy_kt
+
+    console_kt = (ROOT / "android/app/src/main/java/app/familyphone/ParentConsoleActivity.kt").read_text()
+    assert "fun requestLockKidsMode()" in console_kt
+    assert "Set Offline Backup PIN" in console_kt
+    assert "ensureParentModeUnrestricted()" in console_kt
+
+    sub_kt = (ROOT / "android/app/src/main/java/app/familyphone/ParentSubScreens.kt").read_text()
+    assert "fun ensureAccountModifyAllowed(" in sub_kt
+    assert "Add Google Account" in sub_kt
+
 

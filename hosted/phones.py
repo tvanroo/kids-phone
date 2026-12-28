@@ -163,6 +163,10 @@ def sync(db, device, proof, body, now):
             model = clean_device_model(body.get("deviceModel"))
             if model:
                 state["home"]["devices"][device]["model"] = model
+        if "hasPin" in body and device in state["home"]["devices"]:
+            hp = body.get("hasPin")
+            if isinstance(hp, bool):
+                state["home"]["devices"][device]["hasPin"] = hp
         if "pinKind" in body and device in state["home"]["devices"]:
             pk = body.get("pinKind")
             if pk in ("pin", "password"):
@@ -360,6 +364,7 @@ def summary(home, now):
             result[device]["inParentMode"] = report.get("parent") is True
             result[device]["managedKiosk"] = report.get("managed") is True
             result[device]["lockInterrupted"] = report.get("lockInterrupted") is True
+            result[device]["hasPin"] = bool(record.get("hasPin", True))
             result[device]["pinKind"] = record.get("pinKind") or "pin"
             result[device]["activePolicy"] = record.get("activePolicy") or ""
             pending_labels = []

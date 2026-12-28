@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import org.json.JSONObject
+import org.kidsphone.agent.KioskGuards
 import org.kidsphone.agent.KioskSupervisor
 import org.kidsphone.agent.NetworkPolicy
 import org.kidsphone.agent.active
@@ -89,8 +90,10 @@ import org.kidsphone.agent.owner
 import org.kidsphone.agent.pairingCode
 import org.kidsphone.agent.policy as agentPolicy
 import org.kidsphone.agent.prefs as agentPrefs
+import org.kidsphone.agent.saveRecoverySecretInParentMode as agentSaveRecoverySecret
 import org.kidsphone.agent.session as agentSession
 import org.kidsphone.agent.sync as agentSync
+import org.kidsphone.agent.validRecovery as agentValidRecovery
 import org.kidsphone.protectFamilyScreen
 import java.util.concurrent.Executors
 
@@ -114,6 +117,7 @@ class ParentConsoleActivity : ComponentActivity() {
     private var phoneHealthChild by mutableStateOf<String?>(null)
     private var editingPolicyTarget by mutableStateOf<Pair<String, WeeklyPolicyModel?>?>(null)
     private var pendingInviteCode by mutableStateOf<String?>(null)
+    private var promptPinBeforeLock by mutableStateOf(false)
     private var billingStatus by mutableStateOf("")
     private var billingReady by mutableStateOf(false)
     private var nowSec by mutableLongStateOf(System.currentTimeMillis() / 1000L)
@@ -142,6 +146,9 @@ class ParentConsoleActivity : ComponentActivity() {
             if (!isChildParentSessionActive()) {
                 exitChildParentMode(lockNow = false)
                 return
+            }
+            io.execute {
+                runCatching { KioskGuards(this@ParentConsoleActivity).ensureParentModeUnrestricted() }
             }
         }
         api = ParentApi(this)
@@ -208,7 +215,7 @@ class ParentConsoleActivity : ComponentActivity() {
                                                 .putExtra("allowDebugScreenshots", allowDebugShots),
                                         )
                                     },
-                                    onLockKidsMode = { exitChildParentMode(lockNow = true) },
+                                    onLockKidsMode = { requestLockKidsMode() },
                                 )
                             }
                             Box(
@@ -278,8 +285,14 @@ class ParentConsoleActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (childParentMode && !isChildParentSessionActive()) {
-            exitChildParentMode(lockNow = false)
+        if (childParentMode) {
+            if (!isChildParentSessionActive()) {
+                exitChildParentMode(lockNow = false)
+            } else {
+                io.execute {
+                    runCatching { KioskGuards(this@ParentConsoleActivity).ensureParentModeUnrestricted() }
+                }
+            }
         }
     }
 
@@ -306,6 +319,14 @@ class ParentConsoleActivity : ComponentActivity() {
         val p = agentPrefs()
         val endMs = p.getLong("start", 0L) + p.getInt("minutes", 0) * 60_000L
         return ((endMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L) + 999L) / 1000L
+    }
+
+    private fun requestLockKidsMode() {
+        if (childParentMode && agentPrefs().contains("policy") && !agentPrefs().contains("verifier")) {
+            promptPinBeforeLock = true
+            return
+        }
+        exitChildParentMode(lockNow = true)
     }
 
     private fun exitChildParentMode(lockNow: Boolean) {
@@ -504,7 +525,7 @@ class ParentConsoleActivity : ComponentActivity() {
                         remainingSec = childRemainingSec,
                         pairedChildName = pairedThisPhoneChild,
                         onOfflineTools = null,
-                        onLockKidsMode = { exitChildParentMode(lockNow = true) },
+                        onLockKidsMode = { requestLockKidsMode() },
                     )
                 }
             },
@@ -1068,7 +1089,7 @@ class ParentConsoleActivity : ComponentActivity() {
                         refreshState(silent = true)
                     }
                 },
-                onLockThisPhoneNow = { exitChildParentMode(lockNow = true) },
+                onLockThisPhoneNow = { requestLockKidsMode() },
                 onRefreshAndSync = { isLocal ->
                     runAsync {
                         if (isLocal) runCatching { agentSync() }
@@ -1633,16 +1654,81 @@ class ParentConsoleActivity : ComponentActivity() {
                             val pol = runCatching { agentPolicy() }.getOrNull()
                             val nextDns = pol?.optString("dns").orEmpty()
                             if (owner()) {
-                                if (nextDns.isNotEmpty()) {
-                                    runCatching { NetworkPolicy(this@ParentConsoleActivity).apply(nextDns, pol?.optString("vpn").orEmpty()) }
-                                } else {
-                                    runCatching { NetworkPolicy(this@ParentConsoleActivity).release() }
+                                runCatching {
+                                    NetworkPolicy(this@ParentConsoleActivity).updateOrApply(
+                                        nextDns,
+                                        pol?.optString("vpn").orEmpty(),
+                                    )
                                 }
                                 runCatching { agentSync() }
                             }
                         }
                         applyState(res, "Updated Web Safety for $targetChild.")
                     }
+                },
+            )
+        }
+
+        if (promptPinBeforeLock) {
+            var pin1 by remember { mutableStateOf("") }
+            var pin2 by remember { mutableStateOf("") }
+            val pinValid = agentValidRecovery(pin1, false) && pin1 == pin2
+            val saveAndLock = {
+                if (!busy && pinValid) {
+                    val chosen = pin1
+                    promptPinBeforeLock = false
+                    runAsync {
+                        check(agentSaveRecoverySecret(chosen, false)) { "Could not save offline PIN. Please try again." }
+                        runOnUiThread { exitChildParentMode(lockNow = true) }
+                    }
+                }
+            }
+            AlertDialog(
+                onDismissRequest = { promptPinBeforeLock = false },
+                title = { Text("Set Offline Backup PIN") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "Before locking Kids Mode, save a 4–16 digit backup PIN so you can always unlock this phone offline (even without Wi-Fi or cell service).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedTextField(
+                            value = pin1,
+                            onValueChange = { pin1 = it },
+                            label = { Text("Backup PIN (4–16 digits)") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword,
+                                autoCorrectEnabled = false,
+                                imeAction = ImeAction.Next,
+                            ),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = pin2,
+                            onValueChange = { pin2 = it },
+                            label = { Text("Confirm backup PIN") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword,
+                                autoCorrectEnabled = false,
+                                imeAction = ImeAction.Done,
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { saveAndLock() }),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(enabled = !busy && pinValid, onClick = saveAndLock) {
+                        Text("Save & Lock", maxLines = 1, softWrap = false)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { promptPinBeforeLock = false }) { Text("Cancel") }
                 },
             )
         }

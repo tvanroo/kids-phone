@@ -387,7 +387,29 @@ class PolicyProvider:ContentProvider(){
     }
     if(response!=null) stageTime(edit,p,response,started)
     commitWithPause(edit,p,response,started)
+    runCatching { NetworkPolicy(this).syncManagedDnsWithPolicy() }
     KioskSupervisor(this).reconcile()
+}
+
+internal fun Context.releaseAllDeviceOwnerProtections(reason: String) {
+    if (!owner()) return
+    recordAuditEvent("device_owner_removed", reason, captureLocation = true)
+    runCatching { KioskSupervisor(this).configureFromRemote(false) }
+    runCatching { NetworkPolicy(this).forceClearAllAdminNetworkState() }
+    val dpm = getSystemService(DevicePolicyManager::class.java)
+    val admin = ComponentName(this, Admin::class.java)
+    runCatching {
+        for (rule in dpm.getUserRestrictions(admin).keySet().toList()) {
+            runCatching { dpm.clearUserRestriction(admin, rule) }
+        }
+    }
+    runCatching { dpm.setStatusBarDisabled(admin, false) }
+    runCatching { dpm.setKeyguardDisabledFeatures(admin, 0) }
+    runCatching { dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_NONE) }
+    runCatching {
+        @Suppress("DEPRECATION")
+        dpm.clearDeviceOwnerApp(packageName)
+    }
 }
 
 // Serialize network exchanges separately so local relocking never waits on HTTPS.
@@ -510,6 +532,8 @@ private fun Context.applyRemoteDeviceCommands(commands: JSONArray?): Boolean {
                     val vpn = p.optString("vpn")
                     if (dns.isNotEmpty() && !pref.contains("networkChange")) {
                         runCatching { NetworkPolicy(this).apply(dns, vpn) }
+                    } else if (pref.contains("networkChange")) {
+                        runCatching { NetworkPolicy(this).syncManagedDnsWithPolicy() }
                     }
                     pref.edit().remove("lockTaskLost").commit()
                     if (!pref.getBoolean("managedKiosk", false)) {
@@ -530,13 +554,7 @@ private fun Context.applyRemoteDeviceCommands(commands: JSONArray?): Boolean {
             }
             "remove_device_owner" -> {
                 if (owner()) {
-                    recordAuditEvent("device_owner_removed", "remote owner release", captureLocation = true)
-                    runCatching { NetworkPolicy(this).release() }
-                    runCatching { KioskSupervisor(this).configureFromRemote(false) }
-                    runCatching {
-                        @Suppress("DEPRECATION")
-                        getSystemService(DevicePolicyManager::class.java).clearDeviceOwnerApp(packageName)
-                    }
+                    releaseAllDeviceOwnerProtections("remote owner release")
                 }
             }
         }
@@ -661,6 +679,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
         if(it.has("checks") && message.toString().toByteArray().size>16384)it.remove("checks")
     }
     if((regular || parentAppRule!=null) && pref.contains("policy")) {
+        message.put("hasPin", pref.contains("verifier"))
         if (pref.contains("verifier")) {
             message.put("pinKind", if (pref.getBoolean("recoveryPassword", false)) "password" else "pin")
         }

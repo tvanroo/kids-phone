@@ -51,6 +51,7 @@ internal fun Context.bootstrapDeviceOwnerGrants(): Int {
         add(android.Manifest.permission.READ_PHONE_STATE)
         add(android.Manifest.permission.CAMERA)
         add(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        add(android.Manifest.permission.ACCESS_FINE_LOCATION)
         add(android.Manifest.permission.BLUETOOTH_CONNECT)
         if (Build.VERSION.SDK_INT >= 33) add(android.Manifest.permission.POST_NOTIFICATIONS)
     }
@@ -82,9 +83,9 @@ internal fun Context.enableFullProtection():String = synchronized(transportLock)
     val dns=p.optString("dns")
     val vpn=p.optString("vpn")
     var netFailed=false
-    if(dns.isNotEmpty() && !prefs().contains("networkChange")){
-        val net=runCatching { NetworkPolicy(this).apply(dns,vpn) }.getOrNull()
-        if(net==null || !prefs().contains("networkChange")) netFailed=true
+    if(dns.isNotEmpty() || prefs().contains("networkChange")){
+        val net=runCatching { NetworkPolicy(this).updateOrApply(dns,vpn) }.getOrNull()
+        if(dns.isNotEmpty() && (net==null || !prefs().contains("networkChange"))) netFailed=true
     }
     val kioskResult=runCatching { KioskSupervisor(this).configure(true) }.getOrDefault("Kiosk setup incomplete.")
     val synced=runCatching { sync() }.getOrDefault("")

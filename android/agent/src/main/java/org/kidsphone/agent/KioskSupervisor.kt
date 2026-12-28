@@ -165,6 +165,14 @@ class KioskSupervisor internal constructor(
     private fun systemHelpers(approved: Set<String>): Set<String> {
         if (!c.isUnifiedApp()) return emptySet()
         val candidates = mutableSetOf(
+            // Google Play Services, WebView & captive-portal Wi-Fi login
+            "com.google.android.gms",
+            "com.google.android.gsf",
+            "com.google.android.webview",
+            "com.android.webview",
+            "com.google.android.captiveportallogin",
+            "com.android.captiveportallogin",
+            "com.samsung.android.captiveportallogin",
             // Runtime permission dialogs, photo/doc pickers & share sheet
             "com.google.android.permissioncontroller",
             "com.android.permissioncontroller",
@@ -524,6 +532,7 @@ class KioskSupervisor internal constructor(
         if (!enable) {
             check(KioskGuards(c).restore())
             check(AppBlocks(c).apply(emptySet()))
+            runCatching { c.clearAllQuarantineSuspensions() }
             c.protectRequired(null)
             clearSystemHomePreferred()
             dpm.clearPackagePersistentPreferredActivities(admin,launcherPkg)
@@ -568,6 +577,7 @@ class KioskSupervisor internal constructor(
             runCatching { NetworkPolicy(c).releaseForEndedSubscription() }
             runCatching { KioskGuards(c).restore() }
             runCatching { AppBlocks(c).apply(emptySet()) }
+            runCatching { c.clearAllQuarantineSuspensions() }
             runCatching { c.protectRequired(null) }
             runCatching { clearSystemHomePreferred() }
             runCatching { dpm.clearPackagePersistentPreferredActivities(admin, launcherPkg) }
@@ -615,7 +625,14 @@ class KioskSupervisor internal constructor(
     /** Re-read session state for every delivery, including late alarms from an older session. */
     fun reconcile(forceHome:Boolean=false) = synchronized(monitor) {
         runCatching { c.expireInstall() }
-        if (!prefs.getBoolean(ENABLED,false)) return@synchronized
+        if (!prefs.getBoolean(ENABLED,false)) {
+            if (c.owner() && c.active()) {
+                runCatching { KioskGuards(c).ensureParentModeUnrestricted() }
+                runCatching { AppBlocks(c).apply(emptySet()) }
+                runCatching { c.reconcileQuarantineSuspension(parentMode = true) }
+            }
+            return@synchronized
+        }
         val sessionStart=prefs.getLong("start",-1)
         val result = runCatching {
             check(c.owner())
@@ -635,9 +652,16 @@ class KioskSupervisor internal constructor(
                 true
             }.getOrDefault(false)
             val guards=KioskGuards(c)
-            val guarded=runCatching { if(parent)guards.restore() else guards.enforce() }.getOrDefault(false) && cleared && periodScheduled
+            val guarded=runCatching {
+                if(parent){
+                    val ok=guards.restore()
+                    if(c.isUnifiedApp()) guards.ensureParentModeUnrestricted()
+                    ok
+                } else guards.enforce()
+            }.getOrDefault(false) && cleared && periodScheduled
             prefs.edit().putBoolean(GUARD_FAILED,!guarded).apply()
             runCatching { applyHomeTarget(parent) }
+            runCatching { c.reconcileQuarantineSuspension(parentMode = parent) }
             val old = prefs.getStringSet(APPROVED,emptySet()).orEmpty()
             val retained = if (c.isUnifiedApp()) packages() else old.intersect(packages())
             val essential=base()

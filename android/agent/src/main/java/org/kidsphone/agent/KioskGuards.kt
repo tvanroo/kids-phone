@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.UserManager
 import org.json.JSONObject
+import org.kidsphone.isUnifiedApp
 
 // Serialize the shared DNS/VPN restriction flags with network setup and recovery.
 // Never hold this lock during a provider connection check.
@@ -37,6 +38,11 @@ internal class KioskGuards(private val c:Context) {
         UserManager.DISALLOW_SYSTEM_ERROR_DIALOGS
     )
 
+    private val networkOwnedRules=setOf(
+        UserManager.DISALLOW_CONFIG_PRIVATE_DNS,
+        UserManager.DISALLOW_CONFIG_VPN
+    )
+
     private fun isDebugBuild()=(c.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE)!=0
     private fun quarantineMode()=c.policy().optString("playStoreMode")=="quarantine"
     private fun effectiveRestrictions():Set<String> {
@@ -61,7 +67,15 @@ internal class KioskGuards(private val c:Context) {
         val keyguard=dpm.getKeyguardDisabledFeatures(admin)
         if(!prefs.contains("guardBaseline")){
             val saved=JSONObject().put("features",dpm.getLockTaskFeatures(admin)).put("keyguard",keyguard)
-            for(rule in restrictions)saved.put(rule,state.getBoolean(rule))
+            val keepNet=prefs.contains("networkChange")
+            for(rule in restrictions){
+                val preExisting=if(c.isUnifiedApp()){
+                    keepNet && rule in networkOwnedRules && state.getBoolean(rule)
+                } else {
+                    state.getBoolean(rule)
+                }
+                saved.put(rule,preExisting)
+            }
             check(prefs.edit().putString("guardBaseline",saved.toString()).commit())
         }
         val activeRules=effectiveRestrictions()
@@ -83,10 +97,29 @@ internal class KioskGuards(private val c:Context) {
     }
 
     fun restore():Boolean = synchronized(restrictionLock) {
-        val previous=JSONObject(prefs.getString("guardBaseline",null) ?: return true)
+        val rawBaseline=prefs.getString("guardBaseline",null)
+        val keepNet=prefs.contains("networkChange")
+        if(rawBaseline==null){
+            val state=current()
+            for(rule in restrictions){
+                if(keepNet && rule in networkOwnedRules) continue
+                if(state.getBoolean(rule)) runCatching { dpm.clearUserRestriction(admin,rule) }
+            }
+            runCatching { dpm.setStatusBarDisabled(admin,false) }
+            if(c.isUnifiedApp()){
+                runCatching { dpm.setKeyguardDisabledFeatures(admin,0) }
+                runCatching { dpm.setLockTaskFeatures(admin,DevicePolicyManager.LOCK_TASK_FEATURE_NONE) }
+            }
+            return true
+        }
+        val previous=JSONObject(rawBaseline)
         val featuresBefore=previous.getInt("features")
         val keyguardBefore=previous.getInt("keyguard")
-        val owned=restrictions.filter { previous.has(it) && !previous.getBoolean(it) }
+        val owned=if(c.isUnifiedApp()){
+            restrictions.filter { !(keepNet && it in networkOwnedRules) }
+        } else {
+            restrictions.filter { previous.has(it) && !previous.getBoolean(it) }
+        }
         val state=current()
         for(rule in owned)if(state.getBoolean(rule))runCatching { dpm.clearUserRestriction(admin,rule) }
         runCatching { dpm.setStatusBarDisabled(admin,false) }
@@ -96,5 +129,18 @@ internal class KioskGuards(private val c:Context) {
         if(dpm.getLockTaskFeatures(admin)!=featuresBefore ||
             dpm.getKeyguardDisabledFeatures(admin)!=keyguardBefore || owned.any { after.getBoolean(it) })return false
         return prefs.edit().remove("guardBaseline").commit()
+    }
+
+    fun ensureParentModeUnrestricted(): Unit = synchronized(restrictionLock) {
+        if(!c.owner() || !c.active()) return@synchronized
+        restore()
+        val keepNet=prefs.contains("networkChange")
+        val state=current()
+        for(rule in restrictions){
+            if(keepNet && rule in networkOwnedRules) continue
+            if(state.getBoolean(rule)) runCatching { dpm.clearUserRestriction(admin,rule) }
+        }
+        runCatching { dpm.setStatusBarDisabled(admin,false) }
+        Unit
     }
 }

@@ -2,12 +2,14 @@ package app.familyphone
 
 import android.app.TimePickerDialog
 import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
+import android.os.UserManager
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas as ComposeCanvas
@@ -80,17 +82,46 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
+import org.kidsphone.agent.Admin
+import org.kidsphone.agent.KioskGuards
 import org.kidsphone.agent.KioskSupervisor
 import org.kidsphone.agent.NetworkPolicy
+import org.kidsphone.agent.active as agentActive
 import org.kidsphone.agent.alarmSettings as agentAlarmSettings
 import org.kidsphone.agent.enableFullProtection as agentEnableFullProtection
 import org.kidsphone.agent.ensureKioskEnabled as agentEnsureKioskEnabled
 import org.kidsphone.agent.owner as agentOwner
 import org.kidsphone.agent.policy as agentPolicy
 import org.kidsphone.agent.prefs as agentPrefs
-import org.kidsphone.agent.recordAuditEvent as agentRecordAuditEvent
+import org.kidsphone.agent.releaseAllDeviceOwnerProtections as agentReleaseAllDeviceOwnerProtections
 import org.kidsphone.agent.requiredPermissionsReady as agentRequiredPermissionsReady
 import org.kidsphone.agent.validRecovery as agentValidRecovery
+
+private fun ensureAccountModifyAllowed(ctx: Context) {
+    if (runCatching { ctx.agentOwner() && ctx.agentActive() }.getOrDefault(false)) {
+        runCatching { KioskGuards(ctx).ensureParentModeUnrestricted() }
+        runCatching {
+            val dpm = ctx.getSystemService(DevicePolicyManager::class.java)
+            val admin = ComponentName(ctx, Admin::class.java)
+            dpm.clearUserRestriction(admin, UserManager.DISALLOW_MODIFY_ACCOUNTS)
+        }
+    }
+}
+
+private fun openAddGoogleAccount(ctx: Context) {
+    ensureAccountModifyAllowed(ctx)
+    val addGoogle = Intent(Settings.ACTION_ADD_ACCOUNT)
+        .putExtra(Settings.EXTRA_ACCOUNT_TYPES, arrayOf("com.google"))
+    runCatching { ctx.startActivity(addGoogle) }
+        .recoverCatching { ctx.startActivity(Intent(Settings.ACTION_ADD_ACCOUNT)) }
+        .recoverCatching { ctx.startActivity(Intent(Settings.ACTION_SYNC_SETTINGS)) }
+}
+
+private fun openManageAccounts(ctx: Context) {
+    ensureAccountModifyAllowed(ctx)
+    runCatching { ctx.startActivity(Intent(Settings.ACTION_SYNC_SETTINGS)) }
+        .recoverCatching { openAddGoogleAccount(ctx) }
+}
 
 internal val BLOCKED_STORE_PKGS = setOf(
     "com.android.vending",
@@ -1659,6 +1690,11 @@ internal fun NativePhoneHealthScreen(
                 } else {
                     info.optString("network") == "matched"
                 }
+                val effectiveHasPin = if (isThisPhone) {
+                    aPrefs?.contains("verifier") == true
+                } else {
+                    info.optBoolean("hasPin", true)
+                }
                 val effectivePinIsPw = if (isThisPhone) {
                     aPrefs?.getBoolean("recoveryPassword", false) == true
                 } else {
@@ -1809,8 +1845,7 @@ internal fun NativePhoneHealthScreen(
                                             onClick = {
                                                 aPrefs?.edit()?.putBoolean("googleAccountPromptDone", false)?.apply()
                                                 googlePromptDone = false
-                                                runCatching { ctx.startActivity(Intent(Settings.ACTION_SYNC_SETTINGS)) }
-                                                    .onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) } }
+                                                openManageAccounts(ctx)
                                             },
                                         ) { Text("Open Account Settings", maxLines = 1, softWrap = false) }
                                         Button(
@@ -1870,9 +1905,7 @@ internal fun NativePhoneHealthScreen(
                                             onClick = {
                                                 aPrefs?.edit()?.putBoolean("googleAccountPromptDone", true)?.apply()
                                                 googlePromptDone = true
-                                                val addG = Intent(Settings.ACTION_ADD_ACCOUNT).putExtra(Settings.EXTRA_ACCOUNT_TYPES, arrayOf("com.google"))
-                                                runCatching { ctx.startActivity(addG) }
-                                                    .recoverCatching { ctx.startActivity(Intent(Settings.ACTION_SYNC_SETTINGS)) }
+                                                openAddGoogleAccount(ctx)
                                             },
                                         ) { Text("Sign In to Google Account", maxLines = 1, softWrap = false) }
                                         TextButton(
@@ -2046,7 +2079,7 @@ internal fun NativePhoneHealthScreen(
                                             val pol = ctx.agentPolicy()
                                             val d = pol.optString("dns")
                                             if (d.isNotEmpty()) {
-                                                val res = runCatching { NetworkPolicy(ctx).apply(d, pol.optString("vpn")) }
+                                                val res = runCatching { NetworkPolicy(ctx).updateOrApply(d, pol.optString("vpn")) }
                                                     .getOrDefault("Updated DNS.")
                                                 localTick++
                                                 onLocalStatusUpdated(res)
@@ -2087,12 +2120,20 @@ internal fun NativePhoneHealthScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("Parent Unlock PIN", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        if (effectivePinIsPw) "Offline password configured" else "Offline PIN configured",
+                                        when {
+                                            !effectiveHasPin -> "Not set yet — required for offline unlock"
+                                            effectivePinIsPw -> "Offline password configured"
+                                            else -> "Offline PIN configured"
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (!effectiveHasPin) Color(0xFF92400E) else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                Text("Change ›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                                if (!effectiveHasPin) {
+                                    HealthPill("Set PIN", "warn")
+                                } else {
+                                    Text("Change ›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                                }
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                         }
@@ -2118,25 +2159,39 @@ internal fun NativePhoneHealthScreen(
 
                         if (isThisPhone) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
-                                        runCatching { ctx.startActivity(Intent(Settings.ACTION_SYNC_SETTINGS)) }
-                                            .onFailure {
-                                                val addG = Intent(Settings.ACTION_ADD_ACCOUNT).putExtra(Settings.EXTRA_ACCOUNT_TYPES, arrayOf("com.google"))
-                                                runCatching { ctx.startActivity(addG) }
-                                            }
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Google & Device Accounts", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                                    Text("Sign in or manage Google Play accounts", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Google & Device Accounts", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "Add a 13+ or parent Google account here in Parent Mode for Play Store (Family Link supervised accounts require their own Device Owner).",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
-                                Text("Manage ›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    OutlinedButton(
+                                        shape = RoundedCornerShape(999.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                        onClick = { openAddGoogleAccount(ctx) },
+                                    ) { Text("Add Google Account", maxLines = 1, softWrap = false) }
+                                    TextButton(
+                                        onClick = { openManageAccounts(ctx) },
+                                    ) { Text("Manage ›", maxLines = 1, softWrap = false) }
+                                }
                             }
                         }
 
@@ -2220,13 +2275,7 @@ internal fun NativePhoneHealthScreen(
                                             ) { phrase ->
                                                 if (isThisPhone) {
                                                     Thread {
-                                                        ctx.agentRecordAuditEvent("device_owner_removed", "manual parent removal", captureLocation = true)
-                                                        runCatching { NetworkPolicy(ctx).release() }
-                                                        runCatching { KioskSupervisor(ctx).configure(false) }
-                                                        runCatching {
-                                                            @Suppress("DEPRECATION")
-                                                            ctx.getSystemService(DevicePolicyManager::class.java).clearDeviceOwnerApp(ctx.packageName)
-                                                        }
+                                                        ctx.agentReleaseAllDeviceOwnerProtections("manual parent removal")
                                                         localTick++
                                                         onLocalStatusUpdated("Protection removed. Family Phone can now be uninstalled.")
                                                     }.start()
@@ -2246,20 +2295,41 @@ internal fun NativePhoneHealthScreen(
                                             onClick = { confirmDisconnect = true },
                                         ) { Text("Disconnect Phone from $child", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) }
                                     } else {
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Button(
-                                                enabled = !busy,
-                                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                                                modifier = Modifier.weight(1f),
-                                                onClick = {
-                                                    confirmDisconnect = false
-                                                    onDisconnectDevice(deviceId)
-                                                },
-                                            ) { Text("Confirm Disconnect", maxLines = 1, softWrap = false) }
-                                            OutlinedButton(
-                                                modifier = Modifier.weight(1f),
-                                                onClick = { confirmDisconnect = false },
-                                            ) { Text("Cancel", maxLines = 1, softWrap = false) }
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            if (effectiveIsOwner) {
+                                                Text(
+                                                    if (isThisPhone) {
+                                                        "Releasing Kiosk Lock & DNS on this phone before disconnecting so it isn’t left locked."
+                                                    } else {
+                                                        "Note: Disconnecting cuts cloud access while keeping local Kids Mode active on $friendlyName (unlockable via Offline PIN). Use Remove Protection above first to release Kiosk Lock remotely."
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Button(
+                                                    enabled = !busy,
+                                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                                    modifier = Modifier.weight(1f),
+                                                    onClick = {
+                                                        confirmDisconnect = false
+                                                        if (isThisPhone) {
+                                                            runCatching { KioskSupervisor(ctx).configureFromRemote(false) }
+                                                            runCatching { NetworkPolicy(ctx).forceClearAllAdminNetworkState() }
+                                                            aPrefs?.edit()
+                                                                ?.remove("hosts")?.remove("id")?.remove("proof")
+                                                                ?.remove("policy")?.remove("studio")?.remove("boundary")
+                                                                ?.commit()
+                                                        }
+                                                        onDisconnectDevice(deviceId)
+                                                    },
+                                                ) { Text(if (isThisPhone && effectiveIsOwner) "Release & Disconnect" else "Confirm Disconnect", maxLines = 1, softWrap = false) }
+                                                OutlinedButton(
+                                                    modifier = Modifier.weight(1f),
+                                                    onClick = { confirmDisconnect = false },
+                                                ) { Text("Cancel", maxLines = 1, softWrap = false) }
+                                            }
                                         }
                                     }
                                 }

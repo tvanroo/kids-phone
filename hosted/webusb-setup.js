@@ -299,6 +299,7 @@
       "pm grant app.familyphone android.permission.READ_PHONE_STATE",
       "pm grant app.familyphone android.permission.POST_NOTIFICATIONS",
       "pm grant app.familyphone android.permission.ACCESS_COARSE_LOCATION",
+      "pm grant app.familyphone android.permission.ACCESS_FINE_LOCATION",
       "pm grant app.familyphone android.permission.CAMERA",
       "pm grant app.familyphone android.permission.BLUETOOTH_CONNECT",
       "pm enable app.familyphone/org.kidsphone.launcher.Home",

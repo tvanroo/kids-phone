@@ -45,6 +45,26 @@ internal fun validRecovery(value:String,password:Boolean):Boolean =
         value.none { it.isISOControl() || it.isSurrogate() }
     else value.length in 4..16 && value.all { it in '0'..'9' }
 
+internal fun Context.saveRecoverySecretInParentMode(secret: String, password: Boolean): Boolean {
+    if (!active() || !validRecovery(secret, password)) return false
+    val salt = randomHex(16)
+    val hash = derive(secret, salt)
+    val ok = synchronized(attempts) {
+        prefs().edit()
+            .putString("salt", salt)
+            .putString("verifier", hash)
+            .putBoolean("recoveryPassword", password)
+            .remove("fails")
+            .remove("retryElapsed")
+            .remove("retryBoot")
+            .commit()
+    }
+    if (ok) {
+        recordAuditEvent("recovery_pin_updated", if (password) "password updated" else "PIN updated")
+    }
+    return ok
+}
+
 internal fun Context.preparePin(pin:String,confirm:String,password:Boolean=false,replacement:String?=null):PinResult {
     val p=prefs()
     val verifier=p.getString("verifier",null)

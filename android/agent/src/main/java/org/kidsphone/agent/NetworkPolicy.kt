@@ -1,5 +1,6 @@
 package org.kidsphone.agent
 
+import org.kidsphone.isUnifiedApp
 import org.kidsphone.launcherPackage
 
 import android.app.admin.DevicePolicyManager
@@ -139,6 +140,85 @@ class NetworkPolicy(private val context: Context) {
             else "Network settings changed outside this setup. Nothing was released."
         } catch (_:Exception) {
             "Restore incomplete."
+        }
+    }
+
+    fun updateOrApply(host: String, vpn: String): String {
+        check(context.owner() && context.active())
+        runCatching { KioskGuards(context).restore() }
+        if (host.isEmpty() && vpn.isEmpty()) {
+            return if (prefs.contains(journal)) releaseForEndedSubscription() else "Automatic DNS active."
+        }
+        if (!prefs.contains(journal)) {
+            return apply(host, vpn)
+        }
+        require(host.length <= 253 && host.matches(Regex("""([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,63}""")))
+        if (vpn.isNotEmpty()) {
+            require(vpn != context.packageName && vpn != context.launcherPackage())
+            if (!providerAvailable(vpn)) {
+                return "VPN unavailable. Install or enable the selected always-on VPN app before applying network settings."
+            }
+        }
+        return try {
+            check(manager.setGlobalPrivateDnsModeSpecifiedHost(admin, host) == DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR)
+            if (vpn.isNotEmpty()) {
+                manager.setAlwaysOnVpnPackage(admin, vpn, true, bypass)
+            } else if (manager.getAlwaysOnVpnPackage(admin) != null) {
+                manager.setAlwaysOnVpnPackage(admin, null, false)
+            }
+            synchronized(restrictionLock) {
+                for (rule in restrictions) manager.addUserRestriction(admin, rule)
+            }
+            val target = JSONObject().put("dns", host).put("vpn", vpn)
+            check(prefs.edit().putString(journal, target.toString()).commit())
+            "Network settings updated."
+        } catch (_: Exception) {
+            "Network update incomplete. Check Private DNS settings."
+        }
+    }
+
+    internal fun syncManagedDnsWithPolicy() {
+        if (!context.isUnifiedApp() || !context.owner() || !prefs.contains(journal)) return
+        runCatching {
+            val desired = context.policy()
+            val host = desired.optString("dns")
+            val vpn = desired.optString("vpn")
+            if (host.isEmpty() && vpn.isEmpty()) {
+                releaseForEndedSubscription()
+                return
+            }
+            if (setupIntact()) return
+            if (vpn.isEmpty() && manager.getAlwaysOnVpnPackage(admin) == null &&
+                host.length <= 253 && host.matches(Regex("""([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,63}"""))
+            ) {
+                if (manager.setGlobalPrivateDnsModeSpecifiedHost(admin, host) == DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR) {
+                    synchronized(restrictionLock) {
+                        for (rule in restrictions) manager.addUserRestriction(admin, rule)
+                    }
+                    val target = JSONObject().put("dns", host).put("vpn", "")
+                    prefs.edit().putString(journal, target.toString()).commit()
+                }
+            }
+        }
+    }
+
+    internal fun forceClearAllAdminNetworkState() {
+        if (!context.owner()) return
+        runCatching {
+            if (manager.getGlobalPrivateDnsMode(admin) == DevicePolicyManager.PRIVATE_DNS_MODE_PROVIDER_HOSTNAME) {
+                manager.setGlobalPrivateDnsModeOpportunistic(admin)
+            }
+        }
+        runCatching {
+            if (manager.getAlwaysOnVpnPackage(admin) != null) {
+                manager.setAlwaysOnVpnPackage(admin, null, false)
+            }
+        }
+        synchronized(restrictionLock) {
+            for (rule in restrictions) {
+                runCatching { manager.clearUserRestriction(admin, rule) }
+            }
+            prefs.edit().remove(journal).commit()
         }
     }
 
