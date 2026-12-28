@@ -53,9 +53,9 @@ internal fun formatRequestSubtitle(item: PendingRequestItem, nowEpochSec: Long):
 internal fun formatApiError(op: String, code: Int): String = when {
     code == 429 -> "Too many attempts. Please wait 5 minutes and try again."
     code == 403 -> "Access denied or session expired. Please sign in again."
-    code == 400 && op == "login" -> "Incorrect username or passphrase. Try again or tap Forgot passphrase."
-    code == 400 && op == "register" -> "That username is already registered or invalid. Tap Sign in if you already have an account."
-    code == 400 && op == "requestRecovery" -> "Enter a valid username or recovery email to request a reset link."
+    code == 400 && op == "login" -> "Incorrect username, email, phone, or passphrase. Try again or tap Forgot passphrase."
+    code == 400 && op == "register" -> "That username, email, or phone is already registered or invalid. Tap Sign in if you already have an account."
+    code == 400 && op == "requestRecovery" -> "Enter a valid username, email, or phone number to request a reset link."
     else -> "Could not complete request (HTTP $code). Please try again."
 }
 
@@ -148,17 +148,18 @@ internal class ParentApi(private val ctx: Context) {
         }
     }
 
-    fun register(name: String, phrase: String, email: String): JSONObject {
+    fun register(name: String, phrase: String, email: String, phone: String = ""): JSONObject {
         val payload = JSONObject()
             .put("op", "register")
             .put("name", name.trim())
             .put("phrase", phrase)
         if (email.isNotBlank()) payload.put("email", email.trim())
+        if (phone.isNotBlank()) payload.put("phone", phone.trim())
         return post(payload)
     }
 
-    fun login(name: String, phrase: String): JSONObject =
-        post(JSONObject().put("op", "login").put("name", name.trim()).put("phrase", phrase))
+    fun login(identifier: String, phrase: String): JSONObject =
+        post(JSONObject().put("op", "login").put("identifier", identifier.trim()).put("phrase", phrase))
 
     fun requestRecovery(identifier: String): JSONObject =
         post(JSONObject().put("op", "requestRecovery").put("identifier", identifier.trim()))

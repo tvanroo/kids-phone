@@ -140,6 +140,10 @@ function renderGuidedWizard(s){
     const actions=append(host,"div","");
     actions.className="btnRow mtMd";
     control(actions,"Done · Open Family",()=>{wizardOpen=false;renderGuidedWizard(s);});
+    const smsLink=append(actions,"a","Text web portal link");
+    const smsPhone=s.accountPhone||"";
+    smsLink.href="sms:"+smsPhone+"?body="+encodeURIComponent("Family Phone web console: "+location.origin+"/");
+    smsLink.className="pill mutedPill navPill";
     const link=append(actions,"a","Enable Durable Kiosk (/setup)");
     link.href="/setup";
     link.className="pill mutedPill navPill";
@@ -1365,6 +1369,10 @@ function render(s) {
   if(el("recoveryEmailInput") && document.activeElement!==el("recoveryEmailInput") && savedEmail){
     el("recoveryEmailInput").value=savedEmail;
   }
+  if(el("textPortalLink")){
+    const smsPhone=s.accountPhone||"";
+    el("textPortalLink").href="sms:"+smsPhone+"?body="+encodeURIComponent("Family Phone web console: "+location.origin+"/");
+  }
   for(const id of ["parents","billing"]) document.querySelector('[data-tab="'+id+'"]').hidden=!owner || (id==="billing" && isEmbeddedApp);
   el("notice").hidden=!(s.recovery || s.invitation);
   el("once").textContent=s.recovery || s.invitation || "";
@@ -1400,13 +1408,16 @@ function render(s) {
     (p.renew ? "Renews for " + money(renewPrice) + (p.interval === "monthly" ? "/mo" : "/yr") + " on " : "Renewal off. Access ends ") + end + ".";
   el("status").textContent = el("term").textContent = summary;
   if(owner){
+    const isPlay = p.source === "google_play";
     el("deleteFamily").hidden=s.available && !trial;
     if(el("subscribeMonthly")) el("subscribeMonthly").hidden = !trial;
     el("subscribe").hidden = !trial;
-    el("stop").hidden = !s.available || !p.renew;
-    el("cancel").hidden = !s.available || trial;
-    el("value").textContent = p.cancelled !== null ? "Refund issued · " + money(p.returned) :
-      trial ? "No card on file. Unlimited kids phones (fair use)." : s.available ? "Refund if you cancel now · " + money(s.quote) : "";
+    el("stop").hidden = isPlay || !s.available || !p.renew;
+    el("cancel").hidden = isPlay || !s.available || trial;
+    el("value").textContent = isPlay ?
+      "Billed through Google Play. Manage or cancel anytime in Google Play → Payments & subscriptions; access continues through " + end + ". Refunds follow Google Play's refund policy." :
+      p.cancelled !== null ? "Refund issued · " + money(p.returned) :
+      trial ? "No card on file. Unlimited kids phones (fair use)." : s.available ? "Access continues through " + end + " when renewal is turned off. Immediate cancel quote · " + money(s.quote) : "";
   }
   renderCountry(s);
   renderAddressSuggestions(s);
@@ -1535,7 +1546,7 @@ if(el("resetForm"))el("resetForm").onsubmit=async e=>{
 if(el("forgotSend"))el("forgotSend").onclick=async ()=>{
   const identifier=el("forgotInput").value.trim();
   const status=el("forgotStatus");
-  if(!identifier){status.textContent="Enter your username or recovery email.";return;}
+  if(!identifier){status.textContent="Enter your username, email, or mobile number.";return;}
   el("forgotSend").disabled=true;
   status.textContent="Sending…";
   try{
@@ -1566,8 +1577,13 @@ if(el("recoveryEmailForm"))el("recoveryEmailForm").onsubmit=async e=>{
 el("access").onsubmit=async e=>{
   e.preventDefault();
   const nameInput=el("access").elements.name;
-  nameInput.value=nameInput.value.trim().toLowerCase();
+  nameInput.value=nameInput.value.trim();
   const fields=Object.fromEntries(new FormData(el("access")));
+  if(e.submitter.value==="login"){
+    fields.identifier=fields.name;
+  }else{
+    fields.name=fields.name.toLowerCase();
+  }
   if(await send(e.submitter.value,fields)) el("access").reset();
 };
 el("invite").onsubmit=async e=>{
@@ -1622,10 +1638,10 @@ el("child").onsubmit=async e=>{
   if(fields && await send("child",fields))el("child").reset();
 };
 if(el("subscribeMonthly")) el("subscribeMonthly").onclick=()=>confirmAction("Start monthly subscription?",
-  "Unlimited kids phones (fair use). $2.99/month, cancel anytime for a refund of unused time.",
+  "Unlimited kids phones (fair use). $2.99/month. Cancel anytime to stop renewal; access continues through the end of your billing period.",
   "Start $2.99/month",()=>send("subscribe",{interval:"monthly",accept:true}));
 el("subscribe").onclick=()=>confirmAction("Start annual subscription?",
-  "Unlimited kids phones (fair use). $19.99/year, cancel anytime for a refund of unused time.",
+  "Unlimited kids phones (fair use). $19.99/year. Cancel anytime to stop renewal; access continues through the end of your billing period.",
   "Start $19.99/year",()=>send("subscribe",{interval:"annual",accept:true}));
 el("stop").onclick=()=>send("stop_renewal");
 el("cancel").onclick=async()=>{

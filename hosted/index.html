@@ -30,16 +30,17 @@
     </div>
     <p id="welcomeError" class="inlineError" role="alert"></p>
     <form id="access" class="cleanForm">
-      <label>Parent username<input name="name" required autocomplete="username" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,39}" placeholder="alex.rivera"></label>
+      <label>Username, email, or phone<input name="name" required autocomplete="username" maxlength="254" placeholder="alex.rivera, email, or phone"></label>
       <label>Passphrase (8 or more characters)<input name="phrase" type="password" required minlength="8" maxlength="256" autocomplete="current-password"></label>
       <label>Recovery email (optional on sign-in)<input name="email" type="email" maxlength="254" autocomplete="email" placeholder="parent@example.com"></label>
+      <label>Mobile number (optional — for sign-in &amp; portal link)<input name="phone" type="tel" maxlength="32" autocomplete="tel" placeholder="(555) 123-4567"></label>
       <div class="btnRow">
         <button value="register">Start free trial</button>
         <button value="login" class="quiet">Sign in</button>
       </div>
       <details id="forgotBox" class="subDisclosure"><summary>Forgot passphrase? Email a reset link</summary>
-        <p class="muted">Enter your username or recovery email. We’ll send a 15-minute reset link if an email is on file.</p>
-        <label>Username or recovery email<input id="forgotInput" type="text" maxlength="254" autocomplete="email" placeholder="parent@example.com"></label>
+        <p class="muted">Enter your username, email, or mobile number. We’ll send a 15-minute reset link if an email is on file.</p>
+        <label>Username, email, or phone<input id="forgotInput" type="text" maxlength="254" autocomplete="username" placeholder="alex.rivera, email, or phone"></label>
         <div class="btnRow">
           <button type="button" id="forgotSend" class="quiet">Send reset link</button>
         </div>
@@ -53,7 +54,7 @@
         </div>
       </details>
     </form>
-    <p class="priceNote">$2.99/month or $19.99/year after your 14-day free trial. Cancel anytime for an automatic refund of unused time.</p>
+    <p class="priceNote">$2.99/month or $19.99/year after your 14-day free trial. Cancel anytime; access continues through the end of your billing period. Refunds follow Google Play's refund policy.</p>
   </div>
   <div id="resetCard" class="welcomeCard" hidden>
     <span class="eyebrow">ACCOUNT RECOVERY</span>
@@ -317,6 +318,12 @@
           <div class="formFooter"><button type="submit">Save recovery email</button></div>
           <p id="recoveryEmailStatus" class="mutedSmall" role="status"></p>
         </form>
+        <hr class="subDivider">
+        <h3>Web portal link</h3>
+        <p class="mutedSmall">Text yourself or a co-parent the web console link so it’s easy to find later.</p>
+        <div class="btnRow">
+          <a id="textPortalLink" class="pill mutedPill navPill" href="sms:?body=Family%20Phone%20web%20console%3A%20https%3A%2F%2Ffamilyphone.app%2F">Text web portal link</a>
+        </div>
       </article>
       <details id="countrySettings" class="panelDisclosure">
         <summary id="countrySummary">Family home country</summary>

@@ -52,15 +52,15 @@ class ParentApiTest {
     @Test
     fun formatApiErrorMatchesAuthAndRateLimitCodes() {
         assertEquals(
-            "Incorrect username or passphrase. Try again or tap Forgot passphrase.",
+            "Incorrect username, email, phone, or passphrase. Try again or tap Forgot passphrase.",
             formatApiError("login", 400),
         )
         assertEquals(
-            "That username is already registered or invalid. Tap Sign in if you already have an account.",
+            "That username, email, or phone is already registered or invalid. Tap Sign in if you already have an account.",
             formatApiError("register", 400),
         )
         assertEquals(
-            "Enter a valid username or recovery email to request a reset link.",
+            "Enter a valid username, email, or phone number to request a reset link.",
             formatApiError("requestRecovery", 400),
         )
         assertEquals(

@@ -209,9 +209,9 @@ class ParentConsoleActivity : ComponentActivity() {
                                             onSignedIn()
                                         }
                                     },
-                                    onRegister = { user, pass, email ->
+                                    onRegister = { user, pass, email, phone ->
                                         runAsync {
-                                            val res = api.register(user, pass, email)
+                                            val res = api.register(user, pass, email, phone)
                                             applyState(res, "14-day free trial started.")
                                             onSignedIn()
                                         }
@@ -1090,6 +1090,11 @@ class ParentConsoleActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { billing.restorePurchases(userInitiated = true) },
                     ) { Text("Restore Google Play purchase") }
+                    Text(
+                        "14-day free trial for new subscribers, then \$2.99/month or \$19.99/year. Auto-renews until canceled in Google Play; access continues through the end of your billing period. Refunds follow Google Play's refund policy.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             Card(
@@ -1102,6 +1107,18 @@ class ParentConsoleActivity : ComponentActivity() {
                     ParentPrefs.user(this@ParentConsoleActivity)?.let {
                         Text("Signed in as $it", style = MaterialTheme.typography.bodySmall)
                     }
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            val savedPhone = state?.optString("accountPhone").orEmpty()
+                            val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$savedPhone")).apply {
+                                putExtra("sms_body", "Family Phone web console: https://familyphone.app/")
+                            }
+                            runCatching { startActivity(smsIntent) }.onFailure {
+                                banner = "Web portal link: https://familyphone.app/"
+                            }
+                        },
+                    ) { Text("Text web portal link") }
                     OutlinedButton(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
@@ -1161,13 +1178,14 @@ private fun AuthScreen(
     isChildPaired: Boolean = false,
     defaultToSignIn: Boolean = false,
     onLogin: (String, String) -> Unit,
-    onRegister: (String, String, String) -> Unit,
+    onRegister: (String, String, String, String) -> Unit,
     onForgot: (String) -> Unit,
     onSwitchToChild: () -> Unit,
 ) {
     var username by remember { mutableStateOf("") }
     var phrase by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
     var createAccount by remember(isChildPhone, defaultToSignIn) {
         mutableStateOf(!isChildPhone && !defaultToSignIn)
     }
@@ -1224,7 +1242,13 @@ private fun AuthScreen(
             }
         }
         Spacer(Modifier.height(16.dp))
-        OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(
+            value = username,
+            onValueChange = { username = it },
+            label = { Text(if (!isChildPhone && createAccount) "Parent username" else "Username, email, or phone") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             value = phrase,
@@ -1238,11 +1262,20 @@ private fun AuthScreen(
         if (!isChildPhone && createAccount) {
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Recovery email (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = phone,
+                onValueChange = { phone = it },
+                label = { Text("Mobile number (optional)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(Modifier.height(16.dp))
             Button(
                 enabled = !busy && username.trim().length >= 3 && phrase.length >= 8,
                 modifier = Modifier.fillMaxWidth(),
-                onClick = { onRegister(username, phrase, email) },
+                onClick = { onRegister(username, phrase, email, phone) },
             ) { Text("Start 14-day free trial") }
         } else {
             Spacer(Modifier.height(16.dp))

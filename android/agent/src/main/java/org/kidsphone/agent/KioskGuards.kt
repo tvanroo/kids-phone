@@ -3,6 +3,7 @@ package org.kidsphone.agent
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.UserManager
 import org.json.JSONObject
 
@@ -36,9 +37,14 @@ internal class KioskGuards(private val c:Context) {
         UserManager.DISALLOW_SYSTEM_ERROR_DIALOGS
     )
 
+    private fun isDebugBuild()=(c.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE)!=0
     private fun quarantineMode()=c.policy().optString("playStoreMode")=="quarantine"
-    private fun effectiveRestrictions()=
-        if(quarantineMode()) restrictions-UserManager.DISALLOW_INSTALL_APPS else restrictions
+    private fun effectiveRestrictions():Set<String> {
+        val rules=restrictions.toMutableSet()
+        if(quarantineMode())rules.remove(UserManager.DISALLOW_INSTALL_APPS)
+        if(isDebugBuild())rules.remove(UserManager.DISALLOW_DEBUGGING_FEATURES)
+        return rules
+    }
 
     private fun current()=dpm.getUserRestrictions(admin)
     fun activityGuard()=dpm.getLockTaskFeatures(admin)==features
@@ -69,6 +75,9 @@ internal class KioskGuards(private val c:Context) {
             if(baseline.has(UserManager.DISALLOW_INSTALL_APPS) && !baseline.getBoolean(UserManager.DISALLOW_INSTALL_APPS)){
                 runCatching { dpm.clearUserRestriction(admin,UserManager.DISALLOW_INSTALL_APPS) }
             }
+        }
+        if(isDebugBuild() && state.getBoolean(UserManager.DISALLOW_DEBUGGING_FEATURES)){
+            runCatching { dpm.clearUserRestriction(admin,UserManager.DISALLOW_DEBUGGING_FEATURES) }
         }
         return activityGuard() && systemGuard()
     }
