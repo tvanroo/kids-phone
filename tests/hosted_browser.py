@@ -281,7 +281,7 @@ def run(browser, server, width):
                  sms=value,smsRead=value,smsReceive=value,smsSend=value,smsLine=value)),server.clock())
             page.locator("#refresh").click()
             expect(page.locator("#people")).to_contain_text("Dialer checks passed" if value else "Check calling before handoff")
-            expect(page.locator("#people")).to_contain_text("Agent Phone permission granted" if value else "Incoming calls may be hidden")
+            expect(page.locator("#people")).to_contain_text("Phone permission granted" if value else "Incoming calls may be hidden")
             expect(page.locator('[data-report="sms"]')).to_have_count(0)
             if value:
                 expect(page.locator("#people")).not_to_contain_text("Weekly breaks unconfirmed")
@@ -308,7 +308,7 @@ def run(browser, server, width):
         expect(people).to_contain_text("Dialer access unconfirmed")
         expect(people).not_to_contain_text("Dialer checks passed")
         expect(people).to_contain_text("Incoming call permission unconfirmed")
-        expect(people).not_to_contain_text("Agent Phone permission granted")
+        expect(people).not_to_contain_text("Phone permission granted")
         server.clock=lambda: start
         sync(server.db,device,proof,dict(status=locked),server.clock())
         expect(people).to_contain_text("Phone reported a locked kiosk",timeout=13000)
