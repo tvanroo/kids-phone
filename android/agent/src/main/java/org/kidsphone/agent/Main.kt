@@ -34,8 +34,8 @@ internal fun pairingCode(status:String):String? =
 
 internal fun Context.requiredPermissionsReady(): Boolean = phoneStateAccess()
 
-internal fun Context.ensureKioskEnabled() {
-    if (!owner() || !active() || prefs().getBoolean("managedKiosk", false)) return
+internal fun Context.bootstrapDeviceOwnerGrants(): Int {
+    if (!owner()) return 0
     runCatching {
         packageManager.setComponentEnabledSetting(
             ComponentName(launcherPackage(), "org.kidsphone.launcher.Home"),
@@ -43,43 +43,42 @@ internal fun Context.ensureKioskEnabled() {
             android.content.pm.PackageManager.DONT_KILL_APP,
         )
     }
-    runCatching {
-        val dpm = getSystemService(android.app.admin.DevicePolicyManager::class.java)
-        val admin = ComponentName(this, Admin::class.java)
-        dpm.setPermissionGrantState(
-            admin,
-            packageName,
-            android.Manifest.permission.READ_PHONE_STATE,
-            android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED,
-        )
+    val dpm = getSystemService(android.app.admin.DevicePolicyManager::class.java)
+    val admin = ComponentName(this, Admin::class.java)
+    val perms = buildList {
+        add(android.Manifest.permission.READ_PHONE_STATE)
+        add(android.Manifest.permission.CAMERA)
+        add(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        add(android.Manifest.permission.BLUETOOTH_CONNECT)
+        if (Build.VERSION.SDK_INT >= 33) add(android.Manifest.permission.POST_NOTIFICATIONS)
     }
+    var granted = 0
+    for (perm in perms) {
+        val ok = runCatching {
+            dpm.setPermissionGrantState(
+                admin,
+                packageName,
+                perm,
+                android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED,
+            )
+        }.getOrDefault(false)
+        if (ok) granted++
+    }
+    return granted
+}
+
+internal fun Context.ensureKioskEnabled() {
+    if (!owner() || !active() || prefs().getBoolean("managedKiosk", false)) return
+    bootstrapDeviceOwnerGrants()
     runCatching { KioskSupervisor(this).configure(true) }
 }
 
 internal fun Context.enableFullProtection():String = synchronized(transportLock) {
     check(owner() && active() && prefs().contains("policy"))
-    runCatching {
-        packageManager.setComponentEnabledSetting(
-            ComponentName(launcherPackage(), "org.kidsphone.launcher.Home"),
-            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-            android.content.pm.PackageManager.DONT_KILL_APP,
-        )
-    }
-    val dpm=getSystemService(android.app.admin.DevicePolicyManager::class.java)
-    val admin=ComponentName(this,Admin::class.java)
     val steps=mutableListOf<String>()
-    val perms=listOf(
-        packageName to android.Manifest.permission.READ_PHONE_STATE
-    )
-    var granted=0
-    for((pkg,perm) in perms){
-        val ok=runCatching {
-            dpm.setPermissionGrantState(admin,pkg,perm,
-                android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
-        }.getOrDefault(false)
-        if(ok) granted++
-    }
-    steps.add("Permissions: $granted/${perms.size} ready")
+    val granted=bootstrapDeviceOwnerGrants()
+    val total=if (Build.VERSION.SDK_INT >= 33) 5 else 4
+    steps.add("Permissions: $granted/$total ready")
     val p=policy()
     val dns=p.optString("dns")
     val vpn=p.optString("vpn")

@@ -289,11 +289,35 @@
     showDetails("");
   }
 
+  async function bootstrapPhoneGrants(adb) {
+    const commands = [
+      "appops set app.familyphone SCHEDULE_EXACT_ALARM allow",
+      "appops set app.familyphone WRITE_SETTINGS allow",
+      "pm grant app.familyphone android.permission.READ_PHONE_STATE",
+      "pm grant app.familyphone android.permission.POST_NOTIFICATIONS",
+      "pm grant app.familyphone android.permission.ACCESS_COARSE_LOCATION",
+      "pm grant app.familyphone android.permission.CAMERA",
+      "pm grant app.familyphone android.permission.BLUETOOTH_CONNECT",
+      "pm enable app.familyphone/org.kidsphone.launcher.Home",
+      "dumpsys deviceidle whitelist +app.familyphone",
+    ];
+    let ok = 0;
+    for (const cmd of commands) {
+      try {
+        await adb.shell(cmd);
+        ok++;
+      } catch (_) {}
+    }
+    return { ok, total: commands.length };
+  }
+
   async function evaluateAndEnroll() {
     if (!client) return;
     const owners = await client.shell("dpm list-owners");
     if (owners.includes("app.familyphone")) {
-      renderDone("✓ Durable Kiosk Mode is enabled on this phone!");
+      setStatus("Bootstrapping permissions, alarms, and kiosk protection…", "info");
+      const boot = await bootstrapPhoneGrants(client);
+      renderDone("✓ Durable Kiosk Mode is enabled! Permissions, alarms, and kiosk protection bootstrapped (" + boot.ok + "/" + boot.total + ").");
       return;
     }
 
@@ -369,7 +393,9 @@
     const result = await client.shell("dpm set-device-owner " + OWNER_COMPONENT);
     const verify = await client.shell("dpm list-owners");
     if (verify.includes("app.familyphone")) {
-      renderDone("✓ Durable Kiosk Mode enabled! You can now sign the child's Google account right back in.");
+      setStatus("Bootstrapping permissions, alarms, and kiosk protection…", "info");
+      const boot = await bootstrapPhoneGrants(client);
+      renderDone("✓ Durable Kiosk Mode enabled and permissions, alarms, and kiosk protection bootstrapped (" + boot.ok + "/" + boot.total + ")! You can now sign the child's Google account right back in.");
     } else {
       checkAgainBtn.hidden = false;
       setStatus("Android blocked enrollment. Check the details below and click Check again.", "warn");
