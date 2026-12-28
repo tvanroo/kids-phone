@@ -65,13 +65,86 @@ def quote(plan, now):
     return refund(plan["start"], plan["end"], now, plan["kind"] == "renewal", paid=plan.get("amount", ANNUAL))
 
 
-def request(db, tenant, data, now):
+def request(db, tenant, data, now, *, play_verifier=None):
     """Tenant comes from the server session. Serialize commands and journal events together."""
     with closing(sqlite3.connect(db, isolation_level=None)) as con:
         con.execute("BEGIN IMMEDIATE")
-        result = transact(con,tenant,data,now)
+        result = transact(con, tenant, data, now, play_verifier=play_verifier)
         con.commit()
         return result
+
+
+def apply_play_rtdn(db, notification, now, *, play_verifier=None):
+    """Apply a parsed Google Play subscription RTDN notification."""
+    token = notification.get("purchaseToken", "")
+    if not isinstance(token, str) or not token.strip():
+        return {"handled": False, "reason": "missing_token"}
+    token_hash = digest(token.strip())
+    with closing(sqlite3.connect(db, isolation_level=None)) as con:
+        con.execute("BEGIN IMMEDIATE")
+        con.execute("CREATE TABLE IF NOT EXISTS homes (tenant TEXT PRIMARY KEY, state TEXT)")
+        con.execute("CREATE TABLE IF NOT EXISTS journal (tenant TEXT, period TEXT, event TEXT, cents INTEGER, "
+                    "at INTEGER, PRIMARY KEY(tenant,period,event))")
+        con.execute("CREATE TABLE IF NOT EXISTS play_tokens (token_hash TEXT PRIMARY KEY, tenant TEXT NOT NULL)")
+        tok_row = con.execute("SELECT tenant FROM play_tokens WHERE token_hash=?", (token_hash,)).fetchone()
+        if not tok_row:
+            con.commit()
+            return {"handled": False, "reason": "unknown_token"}
+        tenant = tok_row[0]
+        row = con.execute("SELECT state FROM homes WHERE tenant=?", (tenant,)).fetchone()
+        if not row:
+            con.commit()
+            return {"handled": False, "reason": "unknown_tenant"}
+        state = json.loads(row[0])
+        plan = state.get("plan")
+        if not plan:
+            con.commit()
+            return {"handled": False, "reason": "no_plan"}
+
+        def record(event, cents=0):
+            con.execute("INSERT OR IGNORE INTO journal VALUES(?,?,?,?,?)",
+                        (tenant, plan["id"], event, cents, now))
+
+        if play_verifier is not None:
+            verified = play_verifier(token.strip())
+            expiry = int(verified["expiryTime"])
+            plan["playState"] = str(verified.get("subscriptionState") or "")
+            if verified.get("expired"):
+                plan["renew"] = False
+                plan["cancelled"] = plan.get("cancelled") if plan.get("cancelled") is not None else now
+                plan["end"] = min(plan["end"], expiry, now)
+                record("play_expired")
+            elif verified.get("cancelled"):
+                plan["renew"] = False
+                plan["end"] = expiry
+                record("play_cancel_scheduled")
+            elif verified.get("active"):
+                plan["cancelled"] = None
+                plan["renew"] = bool(verified.get("autoRenew", True))
+                plan["end"] = max(plan["end"], expiry)
+                record("play_renewed")
+        else:
+            notif_type = notification.get("notificationType")
+            if notif_type == 3:
+                plan["renew"] = False
+                record("play_cancel_scheduled")
+            elif notif_type in (5, 10, 12, 13):
+                plan["renew"] = False
+                plan["cancelled"] = now
+                plan["end"] = min(plan["end"], now)
+                record("play_expired")
+            elif notif_type in (1, 2, 7):
+                plan["cancelled"] = None
+                plan["renew"] = True
+                if plan["end"] <= now:
+                    interval = plan.get("interval", "monthly")
+                    plan["end"] = month_anniversary(now) if interval == "monthly" else anniversary(now)
+                record("play_renewed")
+
+        state["plan"] = plan
+        con.execute("INSERT OR REPLACE INTO homes VALUES(?,?)", (tenant, json.dumps(state)))
+        con.commit()
+        return {"handled": True, "tenant": tenant, "active": active(plan, now)}
 
 
 def empty_for_restore(state):
@@ -81,11 +154,12 @@ def empty_for_restore(state):
                 or home.get("studio",studio.defaults())!=studio.defaults())
 
 
-def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, actor=None):
+def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, actor=None, play_verifier=None):
     action = {}
     con.execute("CREATE TABLE IF NOT EXISTS homes (tenant TEXT PRIMARY KEY, state TEXT)")
     con.execute("CREATE TABLE IF NOT EXISTS journal (tenant TEXT, period TEXT, event TEXT, cents INTEGER, "
                 "at INTEGER, PRIMARY KEY(tenant,period,event))")
+    con.execute("CREATE TABLE IF NOT EXISTS play_tokens (token_hash TEXT PRIMARY KEY, tenant TEXT NOT NULL)")
     row = con.execute("SELECT state FROM homes WHERE tenant=?", (tenant,)).fetchone()
     state = json.loads(row[0]) if row else dict(home=initial("owner"), plan=None)
     plan, home = state["plan"], state["home"]
@@ -135,11 +209,32 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
             require(isinstance(token, str) and 16 <= len(token) <= 512 and token.strip() == token)
             require(product_id == "family_phone_household")
             require(base_plan_id in ("monthly", "annual"))
-            plan = period("purchase", now, interval=base_plan_id)
-            plan["source"] = "google_play"
-            plan["productId"] = product_id
-            plan["purchaseTokenHash"] = digest(token)
-            record("google_play_charge", plan["amount"])
+            verified = None
+            if play_verifier is not None:
+                verified = play_verifier(token)
+                require(verified.get("productId") == product_id)
+                require(verified.get("basePlanId") in ("monthly", "annual"))
+                require(verified.get("active") is True)
+                interval = verified["basePlanId"]
+            else:
+                interval = base_plan_id
+            token_hash = digest(token)
+            if plan.get("source") == "google_play" and plan.get("purchaseTokenHash") == token_hash and active(plan, now):
+                if verified is not None:
+                    plan["end"] = int(verified["expiryTime"])
+                    plan["renew"] = bool(verified.get("autoRenew", True))
+                    plan["playState"] = str(verified.get("subscriptionState") or "")
+            else:
+                plan = period("purchase", now, interval=interval)
+                if verified is not None:
+                    plan["end"] = int(verified["expiryTime"])
+                    plan["renew"] = bool(verified.get("autoRenew", True))
+                    plan["playState"] = str(verified.get("subscriptionState") or "")
+                plan["source"] = "google_play"
+                plan["productId"] = product_id
+                plan["purchaseTokenHash"] = token_hash
+                record("google_play_charge", plan["amount"])
+            con.execute("INSERT OR REPLACE INTO play_tokens (token_hash, tenant) VALUES (?, ?)", (token_hash, tenant))
         elif op == "tick":
             # Only the test scheduler can call this. Never bill on reads or trial expiry.
             if plan["renew"] and plan["cancelled"] is None:

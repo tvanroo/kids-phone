@@ -8,19 +8,21 @@ import json
 import logging
 import os
 from pathlib import Path
+import secrets
 import sqlite3
 import time
 from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import cfes
+from . import cfes, play_billing
 from .identity import dispatch, initialize
 from .phones import sync
-from .service import request as tenant_request
+from .service import apply_play_rtdn, request as tenant_request
 
 ROOT = Path(__file__).parent
 SYNC = "/api/kids_phone/sync"
+RTDN = "/api/play/rtdn"
 HEADERS = {
     "Cache-Control": "private, no-store",
     "Content-Security-Policy": (
@@ -82,7 +84,15 @@ def client_ip(req: web.Request) -> str:
     return req.remote or "unknown"
 
 
-def application(db_path: Path, origin: str, *, clock=None, mailer=None) -> web.Application:
+def application(
+    db_path: Path,
+    origin: str,
+    *,
+    clock=None,
+    mailer=None,
+    play_verifier=None,
+    rtdn_secret=None,
+) -> web.Application:
     origin = origin.rstrip("/")
     if not origin.startswith(("https://", "http://")):
         raise ValueError("KIDS_PHONE_ORIGIN must start with https:// or http://")
@@ -92,6 +102,12 @@ def application(db_path: Path, origin: str, *, clock=None, mailer=None) -> web.A
     init_db(db_path)
     now_fn = clock or (lambda: int(time.time()))
     active_mailer = mailer if mailer is not None else (cfes.send_email if cfes.configured() else None)
+    active_play_verifier = (
+        play_verifier
+        if play_verifier is not None
+        else (play_billing.verify_subscription if play_billing.configured() else None)
+    )
+    active_rtdn_secret = rtdn_secret if rtdn_secret is not None else play_billing.rtdn_token()
     lock = asyncio.Lock()
     counts: Counter = Counter()
     minute = 0
@@ -100,7 +116,15 @@ def application(db_path: Path, origin: str, *, clock=None, mailer=None) -> web.A
         now = now_fn()
         if path == SYNC:
             return sync(db_path, device, proof, data, now), None
-        return dispatch(db_path, cookie, data, now, [origin], mailer=active_mailer)
+        return dispatch(
+            db_path,
+            cookie,
+            data,
+            now,
+            [origin],
+            mailer=active_mailer,
+            play_verifier=active_play_verifier,
+        )
 
     async def handle(req: web.Request) -> web.Response:
         nonlocal minute
@@ -141,8 +165,44 @@ def application(db_path: Path, origin: str, *, clock=None, mailer=None) -> web.A
                 headers=resp_headers,
             )
 
-        if req.method != "POST" or path not in ("/api", SYNC):
+        if req.method != "POST" or path not in ("/api", SYNC, RTDN):
             raise web.HTTPNotFound()
+
+        if path == RTDN:
+            if not active_rtdn_secret:
+                raise web.HTTPServiceUnavailable()
+            supplied = req.query.get("token", "").strip()
+            if not supplied:
+                auth_header = req.headers.get("Authorization", "")
+                if auth_header.startswith("Bearer "):
+                    supplied = auth_header[7:].strip()
+            if not supplied or not secrets.compare_digest(supplied, active_rtdn_secret):
+                raise web.HTTPForbidden()
+            if req.content_length and req.content_length > 65536:
+                raise web.HTTPRequestEntityTooLarge(max_size=65536, actual_size=req.content_length)
+            raw_body = await req.read()
+            if len(raw_body) > 65536:
+                raise web.HTTPRequestEntityTooLarge(max_size=65536, actual_size=len(raw_body))
+            try:
+                payload = json.loads(raw_body)
+                notif = play_billing.parse_rtdn_push(payload)
+            except (TypeError, ValueError):
+                raise web.HTTPBadRequest()
+            if notif["kind"] == "test":
+                return web.json_response({"ok": True, "test": True}, headers=HEADERS)
+            try:
+                async with lock:
+                    outcome = await asyncio.to_thread(
+                        apply_play_rtdn,
+                        db_path,
+                        notif,
+                        now_fn(),
+                        play_verifier=active_play_verifier,
+                    )
+            except Exception as exc:
+                logging.error("Play RTDN handling failed (%s)", type(exc).__name__)
+                raise web.HTTPServiceUnavailable()
+            return web.json_response({"ok": True, **outcome}, headers=HEADERS)
 
         native_client = req.headers.get("X-FamilyPhone-Client") == "android"
         if path != SYNC:

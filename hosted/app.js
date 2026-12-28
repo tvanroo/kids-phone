@@ -1365,7 +1365,7 @@ function render(s) {
   if(el("recoveryEmailInput") && document.activeElement!==el("recoveryEmailInput") && savedEmail){
     el("recoveryEmailInput").value=savedEmail;
   }
-  for(const id of ["parents","billing"]) document.querySelector('[data-tab="'+id+'"]').hidden=!owner;
+  for(const id of ["parents","billing"]) document.querySelector('[data-tab="'+id+'"]').hidden=!owner || (id==="billing" && isEmbeddedApp);
   el("notice").hidden=!(s.recovery || s.invitation);
   el("once").textContent=s.recovery || s.invitation || "";
   el("instructions").textContent=s.invitation?"Share this one-use code privately with the invited parent. It expires in 24 hours.":

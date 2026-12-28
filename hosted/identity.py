@@ -111,7 +111,7 @@ def identify(con, data, now):
     return name,tenant,role,key,recovery,email
 
 
-def dispatch(db, cookie, data, now, hosts=(), *, mailer=None):
+def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None):
     op = data["op"]
     pending_mail = None
     with closing(sqlite3.connect(db,isolation_level=None)) as con:
@@ -284,7 +284,7 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None):
                     require(con.execute("SELECT count(*) FROM public_apps").fetchone()[0]<1000)
                     con.execute("INSERT INTO public_apps VALUES(?,?)",(pkg,catalog.verify(pkg)))
                 data={"op":"read"}
-            result = transact(con,tenant,data,now,hosts,parents=tx_parents,removed=removed,actor=name)
+            result = transact(con,tenant,data,now,hosts,parents=tx_parents,removed=removed,actor=name,play_verifier=play_verifier)
             result["catalog"]={**result["catalog"],**dict(con.execute("SELECT package,title FROM public_apps"))}
             result.update(user=name,role=role,accountEmail=account_email,
                           emailRecovery=bool(mailer is not None or cfes.configured()))

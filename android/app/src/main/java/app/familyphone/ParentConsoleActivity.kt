@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -132,6 +133,7 @@ class ParentConsoleActivity : ComponentActivity() {
             ctx = this,
             onStatus = { msg -> runOnUiThread { banner = msg; billingStatus = msg } },
             onVerifiedPurchase = { token, basePlanId ->
+                if (!signedIn || stateJson == null) return@PlayBillingManager
                 runAsync {
                     val res = api.call(
                         "verifyPlaySubscription",
@@ -1058,16 +1060,36 @@ class ParentConsoleActivity : ComponentActivity() {
                     )
                     Text("One parent subscription covers every paired child phone in your household.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(billingStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                    Button(
-                        enabled = !busy && billingReady,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { billing.launchSubscription(this@ParentConsoleActivity, PLAY_BASE_PLAN_MONTHLY) },
-                    ) { Text("Subscribe Monthly · \$2.99/mo") }
+                    val isGooglePlayActive = available && kind != "trial" && plan?.optString("source") == "google_play"
+                    if (isGooglePlayActive) {
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                val url = "https://play.google.com/store/account/subscriptions?sku=$PLAY_SUBSCRIPTION_PRODUCT_ID&package=app.familyphone"
+                                runCatching {
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }.onFailure {
+                                    banner = "Open Google Play → Payments & subscriptions to manage your plan."
+                                }
+                            },
+                        ) { Text("Manage subscription in Google Play") }
+                    } else {
+                        Button(
+                            enabled = !busy && billingReady,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { billing.launchSubscription(this@ParentConsoleActivity, PLAY_BASE_PLAN_MONTHLY) },
+                        ) { Text("Subscribe Monthly · \$2.99/mo") }
+                        OutlinedButton(
+                            enabled = !busy && billingReady,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { billing.launchSubscription(this@ParentConsoleActivity, PLAY_BASE_PLAN_ANNUAL) },
+                        ) { Text("Subscribe Annual · \$19.99/yr") }
+                    }
                     OutlinedButton(
                         enabled = !busy && billingReady,
                         modifier = Modifier.fillMaxWidth(),
-                        onClick = { billing.launchSubscription(this@ParentConsoleActivity, PLAY_BASE_PLAN_ANNUAL) },
-                    ) { Text("Subscribe Annual · \$19.99/yr") }
+                        onClick = { billing.restorePurchases(userInitiated = true) },
+                    ) { Text("Restore Google Play purchase") }
                 }
             }
             Card(

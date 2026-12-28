@@ -12,6 +12,7 @@ import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
+import com.android.billingclient.api.QueryPurchasesParams
 
 internal const val PLAY_SUBSCRIPTION_PRODUCT_ID = "family_phone_household"
 internal const val PLAY_BASE_PLAN_MONTHLY = "monthly"
@@ -66,6 +67,7 @@ internal class PlayBillingManager(
             if (result.responseCode == BillingClient.BillingResponseCode.OK && list.isNotEmpty()) {
                 productDetails = list.first()
                 onReady(true, "Google Play billing ready.")
+                restorePurchases(userInitiated = false)
             } else {
                 productDetails = null
                 onReady(false, "Subscription product not yet published on Google Play Console.")
@@ -99,25 +101,62 @@ internal class PlayBillingManager(
         }
     }
 
+    fun restorePurchases(userInitiated: Boolean = false) {
+        if (!connected) {
+            if (userInitiated) {
+                onStatus("Google Play billing is not connected yet.")
+            }
+            return
+        }
+        val params = QueryPurchasesParams.newBuilder()
+            .setProductType(BillingClient.ProductType.SUBS)
+            .build()
+        client.queryPurchasesAsync(params) { result, purchases ->
+            if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+                if (userInitiated) {
+                    onStatus("Could not check Google Play purchases (${result.debugMessage.ifBlank { result.responseCode.toString() }}).")
+                }
+                return@queryPurchasesAsync
+            }
+            val matching = purchases.filter {
+                it.purchaseState == Purchase.PurchaseState.PURCHASED &&
+                    it.products.contains(PLAY_SUBSCRIPTION_PRODUCT_ID)
+            }
+            if (matching.isEmpty()) {
+                if (userInitiated) {
+                    onStatus("No active Google Play subscription found for this account.")
+                }
+                return@queryPurchasesAsync
+            }
+            matching.forEach { purchase ->
+                handlePurchased(purchase)
+            }
+        }
+    }
+
+    private fun handlePurchased(purchase: Purchase) {
+        if (!purchase.isAcknowledged) {
+            val ack = AcknowledgePurchaseParams.newBuilder()
+                .setPurchaseToken(purchase.purchaseToken)
+                .build()
+            client.acknowledgePurchase(ack) { ackResult ->
+                if (ackResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                    onVerifiedPurchase(purchase.purchaseToken, lastBasePlanId)
+                } else {
+                    onStatus("Purchase acknowledgement pending. Try again shortly.")
+                }
+            }
+        } else {
+            onVerifiedPurchase(purchase.purchaseToken, lastBasePlanId)
+        }
+    }
+
     override fun onPurchasesUpdated(result: BillingResult, purchases: MutableList<Purchase>?) {
         when (result.responseCode) {
             BillingClient.BillingResponseCode.OK -> {
-                purchases.orEmpty().filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }.forEach { purchase ->
-                    if (!purchase.isAcknowledged) {
-                        val ack = AcknowledgePurchaseParams.newBuilder()
-                            .setPurchaseToken(purchase.purchaseToken)
-                            .build()
-                        client.acknowledgePurchase(ack) { ackResult ->
-                            if (ackResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                                onVerifiedPurchase(purchase.purchaseToken, lastBasePlanId)
-                            } else {
-                                onStatus("Purchase acknowledgement pending. Try again shortly.")
-                            }
-                        }
-                    } else {
-                        onVerifiedPurchase(purchase.purchaseToken, lastBasePlanId)
-                    }
-                }
+                purchases.orEmpty()
+                    .filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+                    .forEach { handlePurchased(it) }
             }
             BillingClient.BillingResponseCode.USER_CANCELED -> onStatus("Purchase canceled.")
             else -> onStatus("Billing error: ${result.debugMessage.ifBlank { result.responseCode.toString() }}")
