@@ -1,5 +1,8 @@
 "use strict";
 const el = id => document.getElementById(id);
+const urlParams = new URLSearchParams(location.search);
+const isChildParentEmbedded = urlParams.get("client") === "child_parent";
+const embeddedDeviceId = urlParams.get("device") || "";
 const phone=phoneTools();
 const regions=new Intl.DisplayNames(["en"],{type:"region"});
 const regionLabel=code=>regions.of(code)+" (+"+phone.getCountryCallingCode(code)+")";
@@ -1533,9 +1536,13 @@ function control(parent,text,action,className=""){
 const networkReport={
   pending:"Network · Waiting for a current phone report",
   ordinary:"Network · Ordinary installs cannot enforce DNS or VPN lockdown.",
-  unknown:"Network · Incomplete report. Update the Agent and sync.",
-  setup:"Network · Setup needed. Open parent mode on this phone to apply network settings.",
-  review:"Network · Check the saved setup in parent mode. Managed kids mode pauses apps until settings match or a parent restores them.",
+  unknown:"Network · Incomplete report. Update the app and sync.",
+  setup:isChildParentEmbedded
+    ? "Network · Setup needed. Tap This phone at the top of the screen to apply network settings."
+    : "Network · Setup needed. Open parent mode on this phone to apply network settings.",
+  review:isChildParentEmbedded
+    ? "Network · Check the saved setup under This phone above. Managed kids mode pauses apps until settings match or a parent restores them."
+    : "Network · Check the saved setup in parent mode. Managed kids mode pauses apps until settings match or a parent restores them.",
   matched:"Network · Android settings match. Test connectivity and filtering on the phone."
 };
 function editNetwork(child){
@@ -1710,16 +1717,28 @@ function phoneReport(card,s,device,d){
 
     if(d.settingsReceipt==="current"){
       const steps=[];
-      if(!kioskGood && !inParentMode)
-        steps.push("On the phone, tap Parent access to unlock Parent mode, tap Enable full phone protection if shown, then tap Return to kids mode.");
-      else if(d.phoneStateAccess===false || d.network==="setup")
-        steps.push("In Family Phone Agent on the phone, tap Enable full phone protection.");
+      const isThisPhone=isChildParentEmbedded && (device===embeddedDeviceId || inParentMode);
+      if(d.network==="ordinary"){
+        steps.push(isThisPhone
+          ? "This phone is an ordinary install (not Device Owner), so Android cannot enforce durable kiosk lock or DNS/VPN protection. Tap This phone above for setup steps (factory-reset QR or ADB)."
+          : "This phone is an ordinary install (not Device Owner), so Android cannot enforce durable kiosk lock or DNS/VPN protection. Open familyphone.app/setup to enable Durable Kiosk Mode (factory-reset QR or ADB after temporarily removing accounts).");
+      }else if(isThisPhone){
+        if(d.phoneStateAccess===false || d.network==="setup")
+          steps.push("Tap This phone at the top of the screen, then tap Enable full phone protection.");
+      }else{
+        if(!kioskGood && !inParentMode)
+          steps.push("On the phone, tap Parent access to unlock Parent mode, tap Enable full phone protection if shown, then tap Return to kids mode.");
+        else if(d.phoneStateAccess===false || d.network==="setup")
+          steps.push("In Family Phone on the phone, tap Enable full phone protection.");
+      }
       if(inParentMode)
-        steps.push("When finished on the phone, tap Return to kids mode to lock the home screen for your child.");
+        steps.push(isThisPhone
+          ? "When finished, tap Kids Mode at the top right to lock this phone for your child."
+          : "When finished on the phone, tap Return to kids mode to lock the home screen for your child.");
       if(steps.length){
         const box=append(card,"div","");
         box.className="nextStepsBox";
-        append(box,"strong","Next steps on the phone");
+        append(box,"strong",isThisPhone?"Next steps on this phone":"Next steps on the phone");
         const list=append(box,"ol","");
         for(const step of steps)append(list,"li",step);
       }else if(kioskGood && callsOk && d.network==="matched"){
@@ -1741,14 +1760,18 @@ function phoneReport(card,s,device,d){
   if(Object.hasOwn(d,"phoneStateAccess")){
     const access=d.settingsReceipt==="current"?d.phoneStateAccess:null;
     if(access===false)
-      append(diag,"p","Incoming calls may be hidden in kiosk mode. In parent mode, allow Phone access for the Agent and test a call.").className="warning";
-    else append(diag,"small",access===true?"Agent Phone permission granted. Test incoming calls before handoff.":"Incoming call permission unconfirmed. Update the Agent and sync.");
+      append(diag,"p",isChildParentEmbedded
+        ? "Incoming calls may be hidden in kiosk mode. Tap This phone above to allow Phone access in Family Phone and test a call."
+        : "Incoming calls may be hidden in kiosk mode. In parent mode, allow Phone access for Family Phone and test a call.").className="warning";
+    else append(diag,"small",access===true?"Phone permission granted. Test incoming calls before handoff.":"Incoming call permission unconfirmed. Update Family Phone and sync.");
   }
   if(d.timerAccess===false){
-    const warning=append(diag,"p","Alarms & reminders are off. Temporary apps and schedule exceptions need this permission. Automatic return to kids mode may be late. In parent mode, enable Alarms & reminders for Family Phone Agent, then sync.");
+    const warning=append(diag,"p",isChildParentEmbedded
+      ? "Alarms & reminders are off. Temporary apps and schedule exceptions need this permission. Automatic return to kids mode may be late. Tap This phone above to enable Alarms & reminders for Family Phone, then sync."
+      : "Alarms & reminders are off. Temporary apps and schedule exceptions need this permission. Automatic return to kids mode may be late. In parent mode, enable Alarms & reminders for Family Phone, then sync.");
     warning.className="warning";
   }else if(d.timerAccess===null){
-    append(diag,"p","Timer access unconfirmed. Sync the Agent to check Alarms & reminders.").className="mutedSmall";
+    append(diag,"p","Timer access unconfirmed. Sync Family Phone to check Alarms & reminders.").className="mutedSmall";
   }
   if(d.network){
     const notice=append(diag,"p",networkReport[d.network]);
@@ -1788,7 +1811,9 @@ function phoneReport(card,s,device,d){
       }
       if(status==="requested"||status==="missing"){
         report.open=true;
-        append(report,"p","Open parent mode on the phone, select the Google Play listing and verify the publisher before installing. Sync to check installation.");
+        append(report,"p",isChildParentEmbedded
+          ? "Tap This phone above → Advanced parent tools to open the Google Play listing and verify the publisher before installing."
+          : "Open parent mode on the phone, select the Google Play listing and verify the publisher before installing. Sync to check installation.");
       }
     }
   }
@@ -1874,12 +1899,12 @@ function familyControls(s,kids){
     const box=append(el("people"),"article","");
     box.className="pairBox";
     append(box,"h2","Connect a phone for "+activePair.child);
-    append(box,"p","In Family Phone Agent, save a recovery PIN, tap Unlock offline, then tap Scan pairing QR. Scan before the timer expires, then enter the 8-digit code shown on the phone.").className="muted";
+    append(box,"p","In Family Phone, save a recovery PIN, tap Unlock offline, then tap Scan pairing QR. Scan before the timer expires, then enter the 8-digit code shown on the phone.").className="muted";
     const timer=append(box,"p","");
     timer.className="pairTimer";
     const img=append(box,"img","");
     img.src=activePair.qr;
-    img.alt="Pairing QR for Family Phone Agent";
+    img.alt="Pairing QR for Family Phone";
     const btns=append(box,"div","");
     btns.className="btnRow";
     const regen=append(btns,"button","Generate new QR");

@@ -73,6 +73,7 @@ import android.graphics.BitmapFactory
 import org.kidsphone.agent.KioskSupervisor
 import org.kidsphone.agent.active
 import org.kidsphone.agent.owner
+import org.kidsphone.agent.pairingCode
 import org.kidsphone.agent.prefs as agentPrefs
 import org.kidsphone.agent.session as agentSession
 import org.kidsphone.agent.sync as agentSync
@@ -180,6 +181,7 @@ class ParentConsoleActivity : ComponentActivity() {
                                     busy = busy,
                                     banner = banner,
                                     isChildPhone = childParentMode,
+                                    isChildPaired = childParentMode && agentPrefs().contains("policy"),
                                     defaultToSignIn = ParentPrefs.user(this@ParentConsoleActivity) != null,
                                     onLogin = { user, pass ->
                                         runAsync {
@@ -568,11 +570,48 @@ class ParentConsoleActivity : ComponentActivity() {
         }
     }
 
+    private fun pairThisPhone(state: JSONObject, child: String) {
+        runAsync {
+            check(isChildParentSessionActive()) { "Parent session expired — unlock again." }
+            val prefs = agentPrefs()
+            if (prefs.contains("hosts")) {
+                if (prefs.getBoolean("managedKiosk", false)) {
+                    runCatching { KioskSupervisor(this).configure(false) }
+                }
+                prefs.edit()
+                    .remove("hosts").remove("id").remove("proof")
+                    .remove("policy").remove("studio").remove("boundary")
+                    .commit()
+            }
+            val pairRes = api.call("pair", state, JSONObject().put("child", child))
+            val payload = pairRes.optJSONObject("action")?.optString("payload", "").orEmpty()
+            check(payload.isNotBlank()) { "Could not prepare pairing ticket. Please try again." }
+            val syncRes = agentSync(qr = payload)
+            val code = pairingCode(syncRes)
+            val deviceId = prefs.getString("id", "").orEmpty()
+            check(!code.isNullOrBlank() && deviceId.isNotBlank()) {
+                syncRes.ifBlank { "Pairing could not be started on this phone." }
+            }
+            val confirmRes = api.call(
+                "confirm",
+                pairRes,
+                JSONObject().put("device", deviceId).put("confirmation", code),
+            )
+            runCatching { agentSync() }
+            setChildHomeEnabled(this, true)
+            applyState(confirmRes, "This phone is now paired to $child.")
+        }
+    }
+
     @Composable
     private fun FamilyTab(state: JSONObject?) {
         var showAddChild by remember { mutableStateOf(false) }
         var newChildName by remember { mutableStateOf("") }
         var confirmCode by remember { mutableStateOf("") }
+        var replaceTargetChild by remember { mutableStateOf<String?>(null) }
+        val thisDeviceId = remember(stateJson, childParentMode) {
+            if (childParentMode) agentPrefs().getString("id", null) else null
+        }
 
         val actionQr = state?.optJSONObject("action")?.optString("qr", "").orEmpty()
         val qrExpiresAt = state?.optJSONObject("action")?.optLong("expiresAt", 0L) ?: 0L
@@ -614,7 +653,8 @@ class ParentConsoleActivity : ComponentActivity() {
             if (childNames.isEmpty()) {
                 InfoCard(
                     title = "No children yet",
-                    body = "Tap Add child to create your first profile, then tap Pair phone to link any number of kids phones.",
+                    body = if (childParentMode) "Tap Add child to create your first profile, then tap Pair this phone."
+                    else "Tap Add child to create your first profile, then tap Pair phone to link any number of kids phones.",
                 )
             } else {
                 childNames.forEach { child ->
@@ -650,22 +690,47 @@ class ParentConsoleActivity : ComponentActivity() {
                                     Text(child, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                     Text(profile, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    TextButton(onClick = { selectedTab = 2 }) { Text("Edit policies") }
-                                    OutlinedButton(
+                                TextButton(onClick = { selectedTab = 2 }) { Text("Edit policies") }
+                            }
+                            val isPairedToThisChild = childParentMode && thisDeviceId != null && childPhones.any { it.first == thisDeviceId }
+                            if (isPairedToThisChild) {
+                                Text(
+                                    "✓ Paired to this phone",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (childParentMode && !isPairedToThisChild) {
+                                    Button(
                                         enabled = !busy,
                                         onClick = {
-                                            runAsync {
-                                                applyState(api.call("pair", state, JSONObject().put("child", child)), "Pairing QR ready.")
+                                            if (agentPrefs().contains("hosts")) {
+                                                replaceTargetChild = child
+                                            } else {
+                                                pairThisPhone(state, child)
                                             }
                                         },
-                                    ) { Text("Pair phone") }
+                                    ) { Text("Pair this phone") }
                                 }
+                                OutlinedButton(
+                                    enabled = !busy,
+                                    onClick = {
+                                        runAsync {
+                                            applyState(api.call("pair", state, JSONObject().put("child", child)), "Pairing QR ready.")
+                                        }
+                                    },
+                                ) { Text(if (childParentMode) "Pair another phone" else "Pair phone") }
                             }
                             childPhones.forEach { (id, info) ->
                                 val confirmed = info.optBoolean("confirmed")
                                 val statusText = info.optString("status")
-                                Text("Phone ${id.takeLast(6)} · $statusText", style = MaterialTheme.typography.bodySmall)
+                                val tag = if (id == thisDeviceId) " · This phone" else ""
+                                Text("Phone ${id.takeLast(6)}$tag · $statusText", style = MaterialTheme.typography.bodySmall)
                                 if (!confirmed) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                         OutlinedTextField(
@@ -730,6 +795,28 @@ class ParentConsoleActivity : ComponentActivity() {
             }
         }
 
+        replaceTargetChild?.let { targetChild ->
+            AlertDialog(
+                onDismissRequest = { replaceTargetChild = null },
+                title = { Text("Replace pairing on this phone?") },
+                text = {
+                    Text("This phone is already paired. Continuing will switch this phone to $targetChild and replace its current pairing.")
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !busy && state != null,
+                        onClick = {
+                            replaceTargetChild = null
+                            if (state != null) pairThisPhone(state, targetChild)
+                        },
+                    ) { Text("Pair this phone") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { replaceTargetChild = null }) { Text("Cancel") }
+                },
+            )
+        }
+
         if (showAddChild) {
             AlertDialog(
                 onDismissRequest = { showAddChild = false },
@@ -787,7 +874,14 @@ class ParentConsoleActivity : ComponentActivity() {
                             return !target.startsWith(origin)
                         }
                     }
-                    loadUrl("$origin/")
+                    loadUrl(
+                        if (childParentMode) {
+                            val dev = agentPrefs().getString("id", "").orEmpty()
+                            "$origin/?client=child_parent&device=$dev"
+                        } else {
+                            "$origin/"
+                        },
+                    )
                 }
             },
         )
@@ -899,6 +993,7 @@ private fun AuthScreen(
     busy: Boolean,
     banner: String,
     isChildPhone: Boolean = false,
+    isChildPaired: Boolean = false,
     defaultToSignIn: Boolean = false,
     onLogin: (String, String) -> Unit,
     onRegister: (String, String, String) -> Unit,
@@ -931,7 +1026,11 @@ private fun AuthScreen(
         Spacer(Modifier.height(6.dp))
         Text(
             if (isChildPhone) {
-                "This child phone is paired to your household. Sign in with your parent account to manage apps, schedules, and requests — or tap This phone above for offline device controls."
+                if (isChildPaired) {
+                    "This child phone is paired to your household. Sign in with your parent account to manage apps, schedules, and requests — or tap This phone above for offline device controls."
+                } else {
+                    "Sign in with your parent account to pair this phone directly to a child — no QR code needed."
+                }
             } else {
                 "14-day free trial · Unlimited kids phones · \$2.99/mo after trial."
             },

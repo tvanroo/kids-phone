@@ -23,8 +23,9 @@ def test_phone_lifecycle(tmp_path):
 
         state = admin("child",name="Demo",profile="Young Kids")
         with patch("segno.make") as encode:
-            admin("pair",child="Demo")
+            pair_state = admin("pair",child="Demo")
             ticket = json.loads(encode.call_args.args[0])["ticket"]
+            assert json.loads(pair_state["action"]["payload"])["ticket"] == ticket
         device, proof = secrets.token_hex(16), secrets.token_hex(32)
         pending = sync(db,device,proof,dict(ticket=ticket),now)
         with pytest.raises(ValueError):

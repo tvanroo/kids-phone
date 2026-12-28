@@ -30,7 +30,8 @@ def manage(con, tenant, state, data, hosts):
         require(hosts)
         raw = engine.admin("owner",op,dict(child=data["child"],hosts=hosts))
         expires_at = int(engine.tickets[digest(raw["ticket"])][1])
-        result = {"child":data["child"],"qr":segno.make(json.dumps(raw,separators=(",",":"))).png_data_uri(scale=5),"expiresAt":expires_at}
+        payload = json.dumps(raw,separators=(",",":"))
+        result = {"child":data["child"],"qr":segno.make(payload).png_data_uri(scale=5),"payload":payload,"expiresAt":expires_at}
     elif op == "confirm":
         code = re.sub(r"[\s-]+", "", str(data["confirmation"]))
         result = engine.admin("owner",op,dict(device=data["device"],confirmation=code))

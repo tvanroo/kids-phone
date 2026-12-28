@@ -328,7 +328,7 @@ class Main:ComponentActivity(){
             }
         }
         if(choices.isNotEmpty() && !canTimeGrants()) {
-            Text("Temporary apps are paused. Ask a parent to enable Alarms & reminders for Family Phone Agent.")
+            Text("Temporary apps are paused. Ask a parent to enable Alarms & reminders for Family Phone.")
             return
         }
         if(choices.isNotEmpty()) Text("Temporary apps · School hours still apply")
@@ -559,7 +559,13 @@ class Main:ComponentActivity(){
                     Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
                         Text("FAMILY PHONE",style=MaterialTheme.typography.labelSmall,
                             color=MaterialTheme.colorScheme.primary,letterSpacing=1.5.sp,fontWeight=FontWeight.Bold)
-                        Text("Family Phone Agent",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+                        Text(
+                            if (isUnifiedApp()) {
+                                if (parent && deviceControlsOnly) "This Phone" else "Family Phone"
+                            } else "Family Phone Agent",
+                            style=MaterialTheme.typography.headlineMedium,
+                            fontWeight=FontWeight.Bold
+                        )
                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             StatusPill(if(owner())"Device Owner" else "Ordinary install",positive=owner(),warning=!owner())
                             if(paired && !changing) StatusPill(if(parent)"Parent mode" else "Kids mode",positive=kioskActive || parent,warning=!parent && !kioskActive)
@@ -607,7 +613,8 @@ class Main:ComponentActivity(){
                             Text(when(stepIndex) {
                                 1 -> "Save a private PIN or password. You will enter it once more to unlock the QR scanner."
                                 2 -> "Enter your recovery $kind and tap Unlock offline to continue pairing."
-                                3 -> "In your family console, open Family, choose a child, and tap Pair phone."
+                                3 -> if (isUnifiedApp()) "Tap Sign in to pair this phone below, or scan a pairing QR from your parent phone or familyphone.app."
+                                    else "In your family console, open Family, choose a child, and tap Pair phone."
                                 else -> if(code!=null)"Enter this code in your family console and select Confirm phone."
                                     else "If you already confirmed, keep this screen open. If you need a new code, tap Get replacement code."
                             },style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -652,7 +659,7 @@ class Main:ComponentActivity(){
                         }
                     }
                     if(!parent && kioskActive && !phoneStateAccess())
-                        NoticeBanner("Incoming calls may be hidden. Have a parent restore Phone access for the Agent.",warning=true)
+                        NoticeBanner("Incoming calls may be hidden. Have a parent restore Phone access for Family Phone.",warning=true)
                     if(owner() && parent && paired){
                         AgentCard(accent=true){
                             val kioskReady=kioskActive && !pref.getBoolean("lockTaskLost",false)
@@ -697,6 +704,49 @@ class Main:ComponentActivity(){
                             } else {
                                 NoticeBanner("All protections are active and synced. Tap Return to kids mode below to lock the phone for your child.")
                             }
+                        }
+                    }
+                    if(!owner() && parent && paired){
+                        val defaultHomePkg=runCatching {
+                            packageManager.resolveActivity(
+                                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
+                            )?.activityInfo?.packageName
+                        }.getOrNull()
+                        val isDefaultHome=defaultHomePkg==launcherPackage()
+                        val phonePermReady=phoneStateAccess()
+                        AgentCard(accent=true){
+                            Text("Set up phone protection & kiosk mode",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                            Text("This phone is an ordinary install (not Device Owner), so Android prevents automatic kiosk lockdown and kids can still exit the launcher unless Device Owner is enabled.",
+                                style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                                ChecklistRow("Default Home app set to Family Phone", done=isDefaultHome, active=!isDefaultHome)
+                                ChecklistRow("Incoming call protection (Phone permission)", done=phonePermReady, active=!phonePermReady)
+                                ChecklistRow("Durable Kiosk Lock (Device Owner)", done=false, active=true)
+                            }
+                            if(!isDefaultHome){
+                                Button(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
+                                    val homeSettings=Intent(android.provider.Settings.ACTION_HOME_SETTINGS)
+                                    val fallback=Intent(android.provider.Settings.ACTION_SETTINGS)
+                                    runCatching { startActivity(homeSettings) }.onFailure { runCatching { startActivity(fallback) } }
+                                }){Text("Set Family Phone as Default Home",fontWeight=FontWeight.SemiBold)}
+                            }
+                            if(!phonePermReady){
+                                OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(44.dp),onClick={
+                                    if(active())phonePermission.launch(android.Manifest.permission.READ_PHONE_STATE)
+                                }){Text("Allow Phone access")}
+                            }
+                            HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.5f))
+                            Text("How to enable Durable Kiosk Lock (Device Owner)",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
+                            Text("• Option 1 (no computer): On a factory-reset child phone, tap the Welcome screen 6 times and scan the Durable Kiosk QR at familyphone.app/setup.",
+                                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("• Option 2 (existing phone via ADB): Temporarily remove signed-in accounts in Settings → Accounts, then run:\nadb shell dpm set-device-owner app.familyphone/org.kidsphone.agent.Admin",
+                                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            OutlinedButton(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(44.dp),onClick={
+                                val accounts=Intent(android.provider.Settings.ACTION_SYNC_SETTINGS)
+                                val fallback=Intent(android.provider.Settings.ACTION_SETTINGS)
+                                runCatching { startActivity(accounts) }.onFailure { runCatching { startActivity(fallback) } }
+                            }){Text("Open Accounts settings")}
                         }
                     }
                     if(!active()){
@@ -749,14 +799,21 @@ class Main:ComponentActivity(){
                     } else {
                         AgentCard{
                             if(!setup && !connected){
-                                Button(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
+                                if(isUnifiedApp()){
+                                    Button(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
+                                        startActivity(Intent().setClassName(packageName,"app.familyphone.ParentConsoleActivity")
+                                            .putExtra("childParentMode",true)
+                                            .putExtra("open_tab",1))
+                                    }){Text("Sign in to pair this phone (no QR needed)",fontWeight=FontWeight.SemiBold)}
+                                }
+                                OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
                                     pairingSession=pref.getLong("start",0)
                                     scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))
                                 }){Text("Scan pairing QR",fontWeight=FontWeight.SemiBold)}
                             }
                             if(paired){
                                 Text("Lock phone for child",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-                                Text("Ends Parent Mode, opens the locked Family Phone home screen, and updates your web console.",
+                                Text("Ends Parent Mode, returns to the Family Phone home screen, and syncs status.",
                                     style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 Button(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
                                     if(owner() && active()) runCatching { KioskSupervisor(this@Main).acknowledgeInterruption() }
@@ -804,7 +861,7 @@ class Main:ComponentActivity(){
                             scheduleTarget()?.let { pause ->
                                 val state=scheduleState()
                                 if(!canTimeGrants()) {
-                                    Text("Schedule exceptions are paused. Ask a parent to enable Alarms & reminders for Family Phone Agent.")
+                                    Text("Schedule exceptions are paused. Ask a parent to enable Alarms & reminders for Family Phone.")
                                     return@let
                                 }
                                 Text(pause.label+" · School rules still apply")
