@@ -175,6 +175,7 @@ class ParentConsoleActivity : ComponentActivity() {
                                     onThisPhone = {
                                         startActivity(
                                             Intent().setClassName(packageName, "org.kidsphone.agent.Main")
+                                                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
                                                 .putExtra(EXTRA_DEVICE_CONTROLS, true),
                                         )
                                     },
@@ -299,7 +300,7 @@ class ParentConsoleActivity : ComponentActivity() {
                 runCatching { agentSync() }
             }.start()
         }
-        finish()
+        finishAffinity()
     }
 
     @Composable
@@ -423,6 +424,7 @@ class ParentConsoleActivity : ComponentActivity() {
                         onThisPhone = {
                             startActivity(
                                 Intent().setClassName(packageName, "org.kidsphone.agent.Main")
+                                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
                                     .putExtra(EXTRA_DEVICE_CONTROLS, true),
                             )
                         },

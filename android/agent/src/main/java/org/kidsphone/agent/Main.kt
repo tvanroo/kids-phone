@@ -536,7 +536,9 @@ class Main:ComponentActivity(){
                         } else if(isUnifiedApp() && paired && !deviceControlsOnly && !launchedConsole) {
                             launchedConsole=true
                             startActivity(Intent().setClassName(packageName,"app.familyphone.ParentConsoleActivity")
+                                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                                 .putExtra("childParentMode",true))
+                            finish()
                         }
                     }
                     val savedPassword=pref.getBoolean("recoveryPassword",false)
@@ -651,8 +653,13 @@ class Main:ComponentActivity(){
                             shape=ActionShape,
                             modifier=Modifier.fillMaxWidth().height(48.dp),
                             onClick={
-                                startActivity(Intent().setClassName(packageName,"app.familyphone.ParentConsoleActivity")
-                                    .putExtra("childParentMode",true))
+                                if(deviceControlsOnly){
+                                    finish()
+                                }else{
+                                    startActivity(Intent().setClassName(packageName,"app.familyphone.ParentConsoleActivity")
+                                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                        .putExtra("childParentMode",true))
+                                }
                             }
                         ){
                             Text(if(deviceControlsOnly) "← Back to Parent Console" else "Open Parent Console",fontWeight=FontWeight.SemiBold)
@@ -715,6 +722,12 @@ class Main:ComponentActivity(){
                         }.getOrNull()
                         val isDefaultHome=defaultHomePkg==launcherPackage()
                         val phonePermReady=phoneStateAccess()
+                        val devEnabled=runCatching {
+                            android.provider.Settings.Global.getInt(contentResolver,android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED,0)==1
+                        }.getOrDefault(false)
+                        val usbDebugEnabled=runCatching {
+                            android.provider.Settings.Global.getInt(contentResolver,android.provider.Settings.Global.ADB_ENABLED,0)==1
+                        }.getOrDefault(false)
                         AgentCard(accent=true){
                             Text("Set up phone protection & kiosk mode",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
                             Text("This phone is an ordinary install (not Device Owner), so Android prevents automatic kiosk lockdown and kids can still exit the launcher unless Device Owner is enabled.",
@@ -722,7 +735,8 @@ class Main:ComponentActivity(){
                             Column(verticalArrangement=Arrangement.spacedBy(7.dp)) {
                                 ChecklistRow("Default Home app set to Family Phone", done=isDefaultHome, active=!isDefaultHome)
                                 ChecklistRow("Incoming call protection (Phone permission)", done=phonePermReady, active=!phonePermReady)
-                                ChecklistRow("Durable Kiosk Lock (Device Owner)", done=false, active=true)
+                                ChecklistRow("USB debugging ready for 1-click setup", done=usbDebugEnabled, active=!usbDebugEnabled)
+                                ChecklistRow("Durable Kiosk Lock (Device Owner)", done=false, active=usbDebugEnabled)
                             }
                             if(!isDefaultHome){
                                 Button(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
@@ -738,8 +752,26 @@ class Main:ComponentActivity(){
                             }
                             HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.5f))
                             Text("How to enable Durable Kiosk Lock (Device Owner)",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
-                            Text("• Already-used phone (no factory reset, no commands): Plug into any computer with Chrome or Edge and open familyphone.app/setup for the 1-click guided setup.",
-                                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            if(!devEnabled){
+                                Text("Step 1: Open About Phone, tap Software information if shown, then tap Build number 7 times and come back here.",
+                                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(44.dp),onClick={
+                                    val info=Intent(android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS)
+                                    val fallback=Intent(android.provider.Settings.ACTION_SETTINGS)
+                                    runCatching { startActivity(info) }.onFailure { runCatching { startActivity(fallback) } }
+                                }){Text("Open About Phone (tap Build number 7×)")}
+                            }else if(!usbDebugEnabled){
+                                Text("Step 2: Developer Options is on! Open it below, toggle USB debugging ON, and come back here.",
+                                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(44.dp),onClick={
+                                    val dev=Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                                    val fallback=Intent(android.provider.Settings.ACTION_SETTINGS)
+                                    runCatching { startActivity(dev) }.onFailure { runCatching { startActivity(fallback) } }
+                                }){Text("Open Developer Options (enable USB debugging)")}
+                            }else{
+                                Text("✓ USB debugging is on! Plug into Chrome or Edge and open familyphone.app/setup to finish in 1 click (no factory reset, no commands). Family Phone automatically locks USB debugging back off in Kids Mode.",
+                                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)
+                            }
                             Text("• Freshly reset phone (no computer): Tap the Android Welcome screen 6 times and follow the Durable Kiosk QR guide at familyphone.app/setup.",
                                 style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             Button(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(44.dp),onClick={
@@ -806,6 +838,7 @@ class Main:ComponentActivity(){
                                 if(isUnifiedApp()){
                                     Button(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
                                         startActivity(Intent().setClassName(packageName,"app.familyphone.ParentConsoleActivity")
+                                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                                             .putExtra("childParentMode",true)
                                             .putExtra("open_tab",1))
                                     }){Text("Sign in to pair this phone (no QR needed)",fontWeight=FontWeight.SemiBold)}
