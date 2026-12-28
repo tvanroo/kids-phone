@@ -24,14 +24,19 @@ internal class KioskGuards(private val c:Context) {
         UserManager.DISALLOW_USER_SWITCH, UserManager.DISALLOW_MODIFY_ACCOUNTS,
         UserManager.DISALLOW_INSTALL_APPS, UserManager.DISALLOW_UNINSTALL_APPS,
         UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, UserManager.DISALLOW_CONFIG_DATE_TIME,
-        UserManager.DISALLOW_CONFIG_VPN, UserManager.DISALLOW_CONFIG_PRIVATE_DNS
+        UserManager.DISALLOW_CONFIG_VPN, UserManager.DISALLOW_CONFIG_PRIVATE_DNS,
+        UserManager.DISALLOW_DEBUGGING_FEATURES
     )
+
+    private fun quarantineMode()=c.policy().optString("playStoreMode")=="quarantine"
+    private fun effectiveRestrictions()=
+        if(quarantineMode()) restrictions-UserManager.DISALLOW_INSTALL_APPS else restrictions
 
     private fun current()=dpm.getUserRestrictions(admin)
     fun activityGuard()=dpm.getLockTaskFeatures(admin)==features
     fun missing():Set<String> {
         val state=current()
-        val pending=restrictions.filterNot { state.getBoolean(it) }.toMutableSet()
+        val pending=effectiveRestrictions().filterNot { state.getBoolean(it) }.toMutableSet()
         if((dpm.getKeyguardDisabledFeatures(admin) and secure)!=secure)pending.add("secure_notifications")
         return pending
     }
@@ -45,10 +50,17 @@ internal class KioskGuards(private val c:Context) {
             for(rule in restrictions)saved.put(rule,state.getBoolean(rule))
             check(prefs.edit().putString("guardBaseline",saved.toString()).commit())
         }
+        val activeRules=effectiveRestrictions()
         // Apply each independently. An unsupported OEM setting must not disable the rest.
         if(!activityGuard())runCatching { dpm.setLockTaskFeatures(admin,features) }
         if((keyguard and secure)!=secure)runCatching { dpm.setKeyguardDisabledFeatures(admin,keyguard or secure) }
-        for(rule in restrictions)if(!state.getBoolean(rule))runCatching { dpm.addUserRestriction(admin,rule) }
+        for(rule in activeRules)if(!state.getBoolean(rule))runCatching { dpm.addUserRestriction(admin,rule) }
+        if(quarantineMode() && state.getBoolean(UserManager.DISALLOW_INSTALL_APPS)){
+            val baseline=runCatching { JSONObject(prefs.getString("guardBaseline","{}")!!) }.getOrDefault(JSONObject())
+            if(baseline.has(UserManager.DISALLOW_INSTALL_APPS) && !baseline.getBoolean(UserManager.DISALLOW_INSTALL_APPS)){
+                runCatching { dpm.clearUserRestriction(admin,UserManager.DISALLOW_INSTALL_APPS) }
+            }
+        }
         return activityGuard() && systemGuard()
     }
 

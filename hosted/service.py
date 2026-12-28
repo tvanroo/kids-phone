@@ -233,21 +233,61 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                     changes = data["changes"]
                     require(type(changes) is dict and changes and
                             set(changes) <= {"requests","breaks","apps","texting","weekdayStart","weekendStart","end",
-                                             "onlineMinutes","offlineMinutes"})
-                    require(type(changes.get("apps",{})) is dict)
-                    overrides = {**child["overrides"],**changes}
-                    if "requests" in changes:
-                        validate_portable_overrides({"requests":changes["requests"]})
-                        previous=child["overrides"].get("requests",{})
-                        overrides["requests"]={**previous,"schedule":{**previous.get("schedule",{}),
-                                                                     **changes["requests"]["schedule"]}}
-                    for key in ("onlineMinutes","offlineMinutes"):
-                        if key in changes:
-                            if changes[key] is None:
-                                overrides.pop(key)
-                            else:
-                                require(type(changes[key]) is int and 1<=changes[key]<=1440)
-                    engine.admin("owner","child",dict(name=data["child"],profile=child["profile"],overrides=overrides))
+                                             "onlineMinutes","offlineMinutes","playStoreMode"})
+                    play_mode = changes.pop("playStoreMode", None) if "playStoreMode" in changes else None
+                    if play_mode is not None:
+                        require(play_mode in ("blocked", "quarantine"))
+                        modes = dict(home.get("playStoreModes") or {})
+                        modes[data["child"]] = play_mode
+                        home["playStoreModes"] = modes
+                    if not changes:
+                        home["revision"] += 1
+                    else:
+                        require(type(changes.get("apps",{})) is dict)
+                        overrides = {**child["overrides"],**changes}
+                        if "requests" in changes:
+                            validate_portable_overrides({"requests":changes["requests"]})
+                            previous=child["overrides"].get("requests",{})
+                            overrides["requests"]={**previous,"schedule":{**previous.get("schedule",{}),
+                                                                         **changes["requests"]["schedule"]}}
+                        for key in ("onlineMinutes","offlineMinutes"):
+                            if key in changes:
+                                if changes[key] is None:
+                                    overrides.pop(key)
+                                else:
+                                    require(type(changes[key]) is int and 1<=changes[key]<=1440)
+                        engine.admin("owner","child",dict(name=data["child"],profile=child["profile"],overrides=overrides))
+                elif op == "quarantineDecision":
+                    require(actor in parents)
+                    from custom_components.kids_phone.policy import valid_app_package
+                    child_name = data["child"]
+                    dev_id = data["device"]
+                    pkg = data["package"]
+                    decision = data["decision"]
+                    require(child_name in home["children"] and valid_app_package(pkg) and decision in ("approve", "uninstall"))
+                    record = home["devices"].get(dev_id)
+                    require(record and record.get("confirmed") and not record.get("rollbackDetected") and record["child"] == child_name)
+                    qapps = dict(record.get("quarantinedApps") or {})
+                    qapps.pop(pkg, None)
+                    record["quarantinedApps"] = qapps
+                    if decision == "approve":
+                        child = home["children"][child_name]
+                        apps = dict(child["overrides"].get("apps") or home["profiles"][child["profile"]]["apps"])
+                        apps[pkg] = "allow"
+                        overrides = {**child["overrides"], "apps": apps}
+                        engine.admin("owner", "child", dict(name=child_name, profile=child["profile"], overrides=overrides))
+                        phones.ingest_audit_events(home, dev_id, child_name, [
+                            {"id": "qa-" + secrets.token_hex(8), "at": now, "event": "quarantine_approved", "detail": f"{pkg} approved by {actor}"}
+                        ])
+                    else:
+                        uninstalls = list(record.get("pendingUninstalls") or [])
+                        if pkg not in uninstalls:
+                            uninstalls.append(pkg)
+                        record["pendingUninstalls"] = uninstalls
+                        home["revision"] += 1
+                        phones.ingest_audit_events(home, dev_id, child_name, [
+                            {"id": "qu-" + secrets.token_hex(8), "at": now, "event": "quarantine_uninstall", "detail": f"{pkg} uninstall requested by {actor}"}
+                        ])
                 elif op == "country":
                     engine.admin("owner","directory",dict(action="country",country=data["country"],
                                                           expectedRevision=home["revision"]))
@@ -306,6 +346,7 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
     for child, values in home["children"].items():
         profile = home["profiles"][values["profile"]]
         rules[child]["breaks"] = values["overrides"].get("breaks", profile.get("breaks", []))
+        rules[child]["playStoreMode"] = (home.get("playStoreModes") or {}).get(child, "blocked")
         schedule={**profile["requests"]["schedule"],**values["overrides"].get("requests",{}).get("schedule",{})}
         rules[child]["scheduleRequest"]={k:schedule[k] for k in ("enabled","minutes","expires","cooldown")}
         rules[child]["parentDefaults"] = {key:profile[key] for key in ("onlineMinutes","offlineMinutes")}
@@ -318,8 +359,9 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
     for record in home["devices"].values():
         if record.get("confirmed") and not record.get("rollbackDetected") and record.get("installedApps"):
             installed_apps.setdefault(record["child"], {}).update(record["installedApps"])
+    audit_log = list(home.get("auditLog") or [])[-50:] if actor in parents else []
     return dict(scheduleRequests=exceptions,pendingRequests=pending_reqs,unlocks=pending,unlockApprovals=approvals,studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
-                installedApps=installed_apps,
+                installedApps=installed_apps, auditLog=audit_log,
                 controls=studio.CONTROLS,groups=studio.book(home)["groups"],canRestore=can_restore, familyCards=family.roster(home, parents), rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
                 suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
                 price=ANNUAL, annualPrice=ANNUAL, monthlyPrice=MONTHLY, trialDays=TRIAL_DAYS, profiles=PRESETS, events=events, revision=home["revision"],

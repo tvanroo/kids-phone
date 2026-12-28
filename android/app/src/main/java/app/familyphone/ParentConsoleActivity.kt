@@ -20,6 +20,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -539,7 +541,7 @@ class ParentConsoleActivity : ComponentActivity() {
                                 OutlinedButton(
                                     enabled = !busy,
                                     onClick = { decideRequest(state, item, approve = false) },
-                                ) { Text("Decline") }
+                                ) { Text(if (item.kind == "quarantine") "Uninstall" else "Decline") }
                             }
                         }
                     }
@@ -593,6 +595,19 @@ class ParentConsoleActivity : ComponentActivity() {
 
     private fun decideRequest(state: JSONObject?, item: PendingRequestItem, approve: Boolean) {
         runAsync {
+            if (item.kind == "quarantine") {
+                val pkg = item.pkg ?: return@runAsync
+                val extra = JSONObject()
+                    .put("child", item.child)
+                    .put("device", item.device)
+                    .put("package", pkg)
+                    .put("decision", if (approve) "approve" else "uninstall")
+                applyState(
+                    api.call("quarantineDecision", state, extra),
+                    if (approve) "Approved ${item.label ?: pkg}." else "Uninstall queued for ${item.label ?: pkg}.",
+                )
+                return@runAsync
+            }
             val extra = JSONObject()
                 .put("request", item.id)
                 .put("child", item.child)
@@ -650,6 +665,7 @@ class ParentConsoleActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun FamilyTab(state: JSONObject?) {
         var showAddChild by remember { mutableStateOf(false) }
@@ -806,6 +822,43 @@ class ParentConsoleActivity : ComponentActivity() {
                                 }
                             }
                             if (appEntries.isNotEmpty()) {
+                                val approvedList = appEntries.filter { currentApps.optString(it.first) == "allow" }
+                                if (approvedList.isNotEmpty()) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                                    Text(
+                                        "What $child sees · ${approvedList.size} apps",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        approvedList.take(12).forEach { (_, label) ->
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                                shape = RoundedCornerShape(999.dp),
+                                            ) {
+                                                Text(
+                                                    label,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                        if (approvedList.size > 12) {
+                                            Text(
+                                                "+${approvedList.size - 12} more",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(vertical = 4.dp),
+                                            )
+                                        }
+                                    }
+                                }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                                 val allowedCount = appEntries.count { currentApps.optString(it.first) == "allow" }
                                 Text(
@@ -838,6 +891,46 @@ class ParentConsoleActivity : ComponentActivity() {
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            val auditArr = state?.optJSONArray("auditLog")
+            if (auditArr != null && auditArr.length() > 0) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Security & unlock audit log", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        val startIdx = (auditArr.length() - 8).coerceAtLeast(0)
+                        for (i in auditArr.length() - 1 downTo startIdx) {
+                            val ev = auditArr.optJSONObject(i) ?: continue
+                            val name = ev.optString("event").replace('_', ' ')
+                            val childLabel = ev.optString("child")
+                            val detail = ev.optString("detail")
+                            val atSec = ev.optLong("at", 0L)
+                            val whenText = if (atSec > 0L) {
+                                java.text.DateFormat.getDateTimeInstance(
+                                    java.text.DateFormat.SHORT,
+                                    java.text.DateFormat.SHORT,
+                                ).format(java.util.Date(atSec * 1000L))
+                            } else ""
+                            val loc = if (ev.has("lat") && ev.has("lon")) {
+                                " · ${ev.optDouble("lat")}, ${ev.optDouble("lon")}"
+                            } else ""
+                            Text(
+                                "${name.replaceFirstChar { it.uppercase() }}${if (childLabel.isNotBlank()) " · $childLabel" else ""}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                "$whenText${if (detail.isNotBlank()) " · $detail" else ""}$loc",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (i > startIdx) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                         }
                     }
                 }

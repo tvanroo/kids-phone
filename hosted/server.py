@@ -40,6 +40,8 @@ STATIC_FILES = {
     "/studio.js": ("studio.js", "text/javascript"),
     "/phone.js": ("phone.js", "text/javascript"),
     "/webusb-setup.js": ("webusb-setup.js", "text/javascript"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+    "/sw.js": ("sw.js", "text/javascript"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     "/style.css": ("style.css", "text/css"),
 }
@@ -129,11 +131,14 @@ def application(db_path: Path, origin: str, *, clock=None, mailer=None) -> web.A
             if not item:
                 raise web.HTTPNotFound()
             name, mime = item
+            resp_headers = dict(HEADERS)
+            if path == "/sw.js":
+                resp_headers["Service-Worker-Allowed"] = "/"
             return web.Response(
                 body=b"" if req.method == "HEAD" else (ROOT / name).read_bytes(),
                 content_type=mime,
                 charset="utf-8",
-                headers=HEADERS,
+                headers=resp_headers,
             )
 
         if req.method != "POST" or path not in ("/api", SYNC):

@@ -787,3 +787,55 @@ def test_cancelled_subscription_releases_kiosk(tmp_path):
     with pytest.raises(ValueError):
         sync(db, secrets.token_hex(16), secrets.token_hex(32), dict(ticket=new_ticket), now)
 
+
+def test_play_store_quarantine_and_audit_log(tmp_path):
+    db = tmp_path / "quarantine_audit.sqlite"
+    initialize(db)
+    now = int(time.time())
+    state, key = dispatch(db, "", dict(op="register", name="qhome",
+                                       phrase=secrets.token_urlsafe(24)), now)
+
+    def admin(op, **fields):
+        return dispatch(db, key, dict(op=op, period=state["plan"]["id"],
+                                      revision=state["revision"], **fields),
+                        now, ["https://example.org"])[0]
+
+    state = admin("child", name="Maya", profile="Older Kids")
+    with patch("segno.make") as encode:
+        admin("pair", child="Maya")
+        ticket = json.loads(encode.call_args.args[0])["ticket"]
+    device, proof = secrets.token_hex(16), secrets.token_hex(32)
+    pending = sync(db, device, proof, dict(ticket=ticket), now)
+    state = admin("confirm", device=device, confirmation=pending["confirmation"])
+
+    # Enable Play Store Auto-Quarantine for Maya.
+    state = admin("rules", child="Maya", changes={"playStoreMode": "quarantine"})
+    assert state["rules"]["Maya"]["playStoreMode"] == "quarantine"
+    reply = sync(db, device, proof, dict(
+        status={"revision": state["revision"], "owner": True, "parent": False},
+        quarantinedApps={"com.example.game": "Fun Game", "com.example.chat": "Chat App"},
+        auditEvents=[
+            {"id": "ev-0001", "at": now, "event": "offline_unlock_success", "detail": "Recovery PIN used", "lat": 47.6062, "lon": -122.3321},
+            {"id": "ev-0002", "at": now + 1, "event": "app_quarantined", "detail": "com.example.game"},
+            {"id": "bad-ev", "at": now, "event": "unknown_event", "detail": "ignored"},
+        ],
+    ), now)
+    assert reply["policy"]["playStoreMode"] == "quarantine"
+    assert reply["ackedAuditIds"] == ["ev-0001", "ev-0002"]
+
+    state = admin("read")
+    assert state["phones"][device]["quarantinedApps"] == {"com.example.game": "Fun Game", "com.example.chat": "Chat App"}
+    assert f"q:{device}:com.example.game" in state["pendingRequests"]
+    assert len(state["auditLog"]) == 2
+    assert state["auditLog"][0]["lat"] == 47.606
+
+    # Approve Fun Game and request uninstall of Chat App.
+    state = admin("quarantineDecision", child="Maya", device=device, package="com.example.game", decision="approve")
+    assert state["rules"]["Maya"]["apps"]["com.example.game"] == "allow"
+    assert "com.example.game" not in state["phones"][device]["quarantinedApps"]
+
+    state = admin("quarantineDecision", child="Maya", device=device, package="com.example.chat", decision="uninstall")
+    next_reply = sync(db, device, proof, {}, now)
+    assert next_reply["uninstallPackages"] == ["com.example.chat"]
+    assert "uninstallPackages" not in sync(db, device, proof, {}, now)
+

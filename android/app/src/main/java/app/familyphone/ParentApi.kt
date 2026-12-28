@@ -17,6 +17,7 @@ internal data class PendingRequestItem(
     val revision: Long? = null,
     val minutes: Int? = null,
     val pkg: String? = null,
+    val label: String? = null,
     val scope: String? = null,
 )
 
@@ -26,13 +27,14 @@ internal fun diffNewRequestIds(
 ): Set<String> = currentPendingIds - previouslyNotifiedIds
 
 internal fun formatRequestTitle(item: PendingRequestItem, catalog: Map<String, String> = emptyMap()): String {
-    val label = item.pkg?.let { catalog[it] ?: it }
+    val label = item.label?.takeIf { it.isNotBlank() } ?: item.pkg?.let { catalog[it] ?: it }
     return when (item.kind) {
         "unlock" -> "${item.child} wants parent mode"
         "time" -> "${item.child} asks for extra time"
         "schedule" -> "${item.child} asks for a schedule exception"
         "app" -> "${item.child} asks to open ${label ?: "an app"}"
         "install" -> "${item.child} asks to install ${label ?: "an app"}"
+        "quarantine" -> "Quarantined download: ${label ?: "new app"}"
         else -> "Request from ${item.child}"
     }
 }
@@ -224,6 +226,7 @@ internal class ParentApi(private val ctx: Context) {
                         revision = if (row.has("revision")) row.optLong("revision") else null,
                         minutes = row.optInt("minutes").takeIf { it > 0 },
                         pkg = row.optString("package").takeIf { it.isNotBlank() },
+                        label = row.optString("label").takeIf { it.isNotBlank() },
                         scope = row.optString("scope").takeIf { it.isNotBlank() },
                     )
                 }

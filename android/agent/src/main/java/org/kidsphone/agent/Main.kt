@@ -854,6 +854,7 @@ class Main:ComponentActivity(){
                                     style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 Button(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
                                     if(owner() && active()) runCatching { KioskSupervisor(this@Main).acknowledgeInterruption() }
+                                    recordAuditEvent("parent_mode_ended", "returned to kids mode")
                                     session(0)
                                     version++
                                     status="Locked in kids mode"
@@ -1108,6 +1109,7 @@ class Main:ComponentActivity(){
                                         Button(enabled=!busy,onClick={
                                             if(!active() || !owner()) return@Button
                                             confirmClearOwner=false
+                                            recordAuditEvent("device_owner_removed", "manual parent removal", captureLocation = true)
                                             runCatching { NetworkPolicy(this@Main).release() }
                                             runCatching { KioskSupervisor(this@Main).configure(false) }
                                             runCatching {

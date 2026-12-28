@@ -105,6 +105,12 @@
 
         <receiver android:name="org.kidsphone.agent.PlatformResult" android:exported="false"/>
         <receiver android:name="org.kidsphone.agent.InstallResult" android:exported="false"/>
+        <receiver android:name="org.kidsphone.agent.PackageQuarantineReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_ADDED"/>
+                <data android:scheme="package"/>
+            </intent-filter>
+        </receiver>
         <receiver
             android:name="org.kidsphone.agent.Admin"
             android:permission="android.permission.BIND_DEVICE_ADMIN"

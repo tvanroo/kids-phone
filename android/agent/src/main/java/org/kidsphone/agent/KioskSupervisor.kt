@@ -144,6 +144,13 @@ class KioskSupervisor internal constructor(
         return setOf(c.packageName, launcherPkg, dialer)
     }
 
+    private fun playStoreAllowlist(): Set<String> {
+        if (c.policy().optString("playStoreMode") != "quarantine") return emptySet()
+        return PLAY_STORE_PACKAGES.filter { pkg ->
+            runCatching { c.packageManager.getApplicationInfo(pkg, 0).enabled }.getOrDefault(false)
+        }.toSet()
+    }
+
     // Android can stop the process and remove all exact alarms on revocation.
     // Arm a distinct inexact operation first. Each delivery rechecks current
     // policy, so a delayed fallback can never replay a previous decision.
@@ -412,12 +419,13 @@ class KioskSupervisor internal constructor(
             cancelBudget()
             cancelPeriod()
             watchVpn(null)
+            c.recordAuditEvent("kiosk_released", "manual parent release", captureLocation = true)
             return@synchronized "Kiosk restrictions released. Check the default home app."
         }
         if(!dialerReady(false))return@synchronized "Check the default Phone app and outgoing call restrictions before preparing the kiosk."
         val selected = packages()
         val ask = c.askCandidates()
-        val desired = base() + selected.filter { c.policy().optJSONObject("apps")?.optString(it)=="allow" }
+        val desired = base() + playStoreAllowlist() + selected.filter { c.policy().optJSONObject("apps")?.optString(it)=="allow" }
         val original = dpm.getLockTaskPackages(admin)
         val existing = prefs.getBoolean(ENABLED,false)
         findSystemHome()
@@ -460,6 +468,7 @@ class KioskSupervisor internal constructor(
             runCatching { watchVpn(null) }
         }
         prefs.edit().putBoolean("subscriptionEnded", true).apply()
+        c.recordAuditEvent("subscription_released", "subscription ended")
         "Subscription ended · kiosk restrictions released."
     }
 
@@ -471,6 +480,7 @@ class KioskSupervisor internal constructor(
     internal fun recoverExit() = synchronized(monitor) {
         if(!prefs.getBoolean(ENABLED,false) || c.active() || !c.owner()) return@synchronized
         prefs.edit().putBoolean(LOST,true).apply()
+        c.recordAuditEvent("kiosk_interrupted", "lock task exited outside parent mode", captureLocation = true)
         reconcile()
     }
 
@@ -534,8 +544,9 @@ class KioskSupervisor internal constructor(
             watchVpn(if(!parent && prefs.contains("networkChange"))
                 projection.optString("vpn").takeIf { it.isNotEmpty() } else null)
             val networkReady=parent || NetworkPolicy(c).setupIntact()
+            val storeApps=playStoreAllowlist()
             val optional=eligible((retained+ask)-essential,!guarded || !networkReady)
-            val desired=if(guarded && networkReady) essential+optional else essential
+            val desired=if(guarded && networkReady) essential+storeApps+optional else essential
             val actual = dpm.getLockTaskPackages(admin).toSet()
             if (actual != desired) {
                 dpm.setLockTaskPackages(admin,desired.toTypedArray())

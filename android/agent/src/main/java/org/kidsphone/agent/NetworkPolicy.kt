@@ -122,7 +122,10 @@ class NetworkPolicy(private val context: Context) {
         check(context.owner() && context.active())
         val session=prefs.getLong("start",-1)
         return try {
-            if(restore(session)) "Automatic DNS restored. Network restrictions released."
+            if(restore(session)) {
+                context.recordAuditEvent("network_restored", "manual parent release", captureLocation = true)
+                "Automatic DNS restored. Network restrictions released."
+            }
             else "Network settings changed outside this setup. Nothing was released. Check Private DNS and always-on VPN with a parent."
         } catch (_:Exception) {
             "Restore incomplete. Keep the phone with a parent, unlock again and retry."

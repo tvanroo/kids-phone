@@ -43,6 +43,72 @@ def manage(con, tenant, state, data, hosts):
     return result
 
 
+ALLOWED_AUDIT_EVENTS = frozenset((
+    "offline_unlock_success",
+    "offline_unlock_failed",
+    "online_unlock_approved",
+    "kiosk_released",
+    "kiosk_interrupted",
+    "device_owner_removed",
+    "network_restored",
+    "subscription_released",
+    "parent_mode_ended",
+    "app_quarantined",
+    "quarantine_approved",
+    "quarantine_uninstall",
+))
+
+
+def clean_quarantined_apps(raw):
+    from custom_components.kids_phone.policy import valid_app_package
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for pkg, label in list(raw.items())[:20]:
+        if isinstance(pkg, str) and valid_app_package(pkg):
+            text = str(label or pkg).strip()[:64] or pkg
+            out[pkg] = text
+    return out
+
+
+def ingest_audit_events(home, device, child, raw_events):
+    acked = []
+    if not isinstance(raw_events, list):
+        return acked
+    log = list(home.get("auditLog") or [])
+    seen = {e.get("id") for e in log if isinstance(e, dict)}
+    for item in raw_events[:20]:
+        if not isinstance(item, dict):
+            continue
+        eid = item.get("id")
+        event = item.get("event")
+        at = item.get("at")
+        if not isinstance(eid, str) or not (4 <= len(eid) <= 64):
+            continue
+        if event not in ALLOWED_AUDIT_EVENTS or type(at) is not int or at <= 0:
+            continue
+        acked.append(eid)
+        if eid in seen:
+            continue
+        entry = {
+            "id": eid,
+            "at": at,
+            "event": event,
+            "device": device,
+            "child": child,
+            "detail": str(item.get("detail") or "")[:160],
+        }
+        lat, lon = item.get("lat"), item.get("lon")
+        if isinstance(lat, (int, float)) and not isinstance(lat, bool) and -90 <= lat <= 90:
+            if isinstance(lon, (int, float)) and not isinstance(lon, bool) and -180 <= lon <= 180:
+                entry["lat"] = round(float(lat), 3)
+                entry["lon"] = round(float(lon), 3)
+        log.append(entry)
+        seen.add(eid)
+    home["auditLog"] = log[-200:]
+    return acked
+
+
 def sync(db, device, proof, body, now):
     from .service import active
     require(type(body) is dict and type(device) is str and type(proof) is str)
@@ -84,6 +150,20 @@ def sync(db, device, proof, body, now):
                     and secrets.compare_digest(digest(proof),record["keyHash"]))
             return {"changed":body["contactWait"] != stamp()}
         reply = engine.phone(device, proof, body, parent_group=False, report_at=now)
+        if "policy" in reply:
+            record = state["home"]["devices"][device]
+            child = record["child"]
+            mode = (state["home"].get("playStoreModes") or {}).get(child, "blocked")
+            reply["policy"]["playStoreMode"] = mode if mode in ("blocked", "quarantine") else "blocked"
+            if "quarantinedApps" in body:
+                record["quarantinedApps"] = clean_quarantined_apps(body["quarantinedApps"])
+            if "auditEvents" in body:
+                acked = ingest_audit_events(state["home"], device, child, body["auditEvents"])
+                if acked:
+                    reply["ackedAuditIds"] = acked
+            pending_uninstalls = record.pop("pendingUninstalls", None)
+            if pending_uninstalls:
+                reply["uninstallPackages"] = list(pending_uninstalls)
         if "policy" in reply and "studio" in state["home"]:
             from .studio import assigned_apps
             plan=reply.get("studio")
@@ -175,6 +255,19 @@ def pending_requests(home):
             if opt in row:
                 entry[opt] = row[opt]
         result[key] = entry
+    for dev_id, device in home["devices"].items():
+        if not device.get("confirmed") or device.get("rollbackDetected"):
+            continue
+        for pkg, label in (device.get("quarantinedApps") or {}).items():
+            result[f"q:{dev_id}:{pkg}"] = {
+                "child": device["child"],
+                "kind": "quarantine",
+                "device": dev_id,
+                "package": pkg,
+                "label": label,
+                "state": "pending",
+                "until": int(time.time()) + 86400 * 7,
+            }
     return result
 
 
@@ -213,6 +306,7 @@ def summary(home, now):
             result[device]["network"]=network_status(home,record,now)
             if not record.get("rollbackDetected"):
                 result[device]["installedApps"]=dict(record.get("installedApps") or {})
+                result[device]["quarantinedApps"]=dict(record.get("quarantinedApps") or {})
             current=(not record.get("rollbackDetected") and 0 <= now-record.get("last",0) < 900 and
                      type(report.get("revision")) is int and report["revision"]==home["revision"])
             # A download request reports the previous revision. Only a subsequent

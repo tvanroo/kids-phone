@@ -1,0 +1,19 @@
+{
+  "name": "Family Phone",
+  "short_name": "Family Phone",
+  "description": "Simple parental controls, app approvals, and safe kids mode for your whole family.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f2f6f5",
+  "theme_color": "#004541",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

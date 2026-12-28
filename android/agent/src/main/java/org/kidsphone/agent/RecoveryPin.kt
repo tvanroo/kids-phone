@@ -84,6 +84,7 @@ internal fun Context.preparePin(pin:String,confirm:String,password:Boolean=false
             if(p.getLong("retryElapsed",-1)==deadline && p.getInt("fails",0)==count)
                 check(p.edit().putLong("retryElapsed",SystemClock.elapsedRealtime()+delayMillis(count)).commit())
         }
+        recordAuditEvent("offline_unlock_failed", "attempt #$count", captureLocation = true)
         return PinResult { "Access denied" }
     }
     val newSalt=replacement?.let { randomHex(16) }
@@ -113,6 +114,7 @@ internal fun Context.preparePin(pin:String,confirm:String,password:Boolean=false
                     "Saved. Unlock with your new "+if(password)"password." else "PIN."
                 } else {
                     openOfflineSession(sessionStart)
+                    recordAuditEvent("offline_unlock_success", "recovery " + if(currentPassword)"password" else "PIN", captureLocation = true)
                     "Parent session active"
                 }
             }

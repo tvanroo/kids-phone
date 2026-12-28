@@ -5,6 +5,146 @@ const isChildParentEmbedded = urlParams.get("client") === "child_parent";
 const isEmbeddedApp = isChildParentEmbedded || urlParams.get("client") === "android_parent";
 const embeddedDeviceId = urlParams.get("device") || "";
 if(isEmbeddedApp && document.body) document.body.classList.add("embeddedApp");
+if("serviceWorker" in navigator && location.protocol==="https:"){
+  navigator.serviceWorker.register("/sw.js").catch(()=>{});
+}
+const isIosSafari=/iPhone|iPad|iPod/.test(navigator.userAgent) && !window.navigator.standalone && !isEmbeddedApp;
+let wizardOpen=false;
+let wizardStep=1;
+let wizardMode="child";
+let wizardChild="";
+let wizardProfile="Older Kids";
+function updateIosBanner(){
+  const b=el("iosInstallBanner");
+  if(!b)return;
+  b.hidden=!(isIosSafari && !localStorage.getItem("fpIosBannerDismissed"));
+}
+if(el("dismissIosBanner")) el("dismissIosBanner").onclick=()=>{
+  localStorage.setItem("fpIosBannerDismissed","1");
+  updateIosBanner();
+};
+if(el("openWizard")) el("openWizard").onclick=()=>{
+  wizardOpen=!wizardOpen;
+  wizardStep=1;
+  if(state) renderGuidedWizard(state);
+};
+function renderGuidedWizard(s){
+  const host=el("guidedWizard");
+  if(!host)return;
+  host.hidden=!wizardOpen || !s || !s.available || s.role==="viewer";
+  if(host.hidden)return;
+  host.replaceChildren();
+  const progress=append(host,"div","");
+  progress.className="wizardProgress";
+  for(let i=1;i<=4;i++){
+    const seg=append(progress,"div","");
+    seg.className="wizardStepSeg"+(i<wizardStep?" isDone":i===wizardStep?" isActive":"");
+  }
+  const head=append(host,"div","");
+  head.className="panelSubhead";
+  append(head,"span","STEP "+wizardStep+" OF 4 · ~2 MIN SETUP").className="eyebrow";
+  control(head,"Close",()=>{wizardOpen=false;host.hidden=true;},"quiet smallBtn");
+
+  if(wizardStep===1){
+    append(host,"h2","How are we setting up?");
+    append(host,"p","Pick your goal. Every step saves automatically as you go.").className="muted";
+    const grid=append(host,"div","");
+    grid.className="wizardChoiceGrid";
+    const c1=append(grid,"button","");
+    c1.type="button";
+    c1.className="wizardChoiceCard"+(wizardMode==="child"?" isSelected":"");
+    append(c1,"strong","Set up a kid’s phone");
+    append(c1,"span","Pair a separate Android phone for your child with starter safe apps.");
+    c1.onclick=()=>{wizardMode="child";renderGuidedWizard(s);};
+    const c2=append(grid,"button","");
+    c2.type="button";
+    c2.className="wizardChoiceCard"+(wizardMode==="test"?" isSelected":"");
+    append(c2,"strong","Test Kids Mode on THIS phone");
+    append(c2,"span","Try the locked home screen right now before handing a phone over.");
+    c2.onclick=()=>{wizardMode="test";renderGuidedWizard(s);};
+    const actions=append(host,"div","");
+    actions.className="btnRow";
+    control(actions,"Continue →",()=>{wizardStep=2;renderGuidedWizard(s);});
+  }else if(wizardStep===2){
+    append(host,"h2",wizardMode==="test"?"Who are we previewing?":"Who is this phone for?");
+    append(host,"p","Starter safe apps (Phone, Messages, Clock, Calculator, Camera, Gallery) are turned on automatically.").className="muted";
+    const lbl=append(host,"label","Child’s first name");
+    const inp=append(lbl,"input","");
+    inp.placeholder="Olive";
+    inp.value=wizardChild;
+    inp.oninput=()=>{wizardChild=inp.value;};
+    const grid=append(host,"div","");
+    grid.className="wizardChoiceGrid";
+    for(const [name,age,desc] of [
+      ["Young Kids","Ages 6–9","Bedtime 7:30 PM · Safe apps only"],
+      ["Older Kids","Ages 10–12","Bedtime 8:30 PM · Approved apps + requests"],
+      ["Teens","Ages 13–17","Bedtime 10:00 PM · Flexible routines"]
+    ]){
+      const card=append(grid,"button","");
+      card.type="button";
+      card.className="wizardChoiceCard"+(wizardProfile===name?" isSelected":"");
+      append(card,"strong",name+" · "+age);
+      append(card,"span",desc);
+      card.onclick=()=>{wizardProfile=name;renderGuidedWizard(s);};
+    }
+    const actions=append(host,"div","");
+    actions.className="btnRow";
+    control(actions,"← Back",()=>{wizardStep=1;renderGuidedWizard(s);},"quiet");
+    control(actions,"Save & Continue →",async()=>{
+      const chosen=(wizardChild||inp.value).trim();
+      if(!chosen){inp.focus();return;}
+      wizardChild=chosen;
+      if(!s.children[chosen]){
+        const ok=await send("child",{name:chosen,profile:wizardProfile});
+        if(!ok)return;
+      }
+      wizardStep=3;
+      if(state) renderGuidedWizard(state);
+    });
+  }else if(wizardStep===3){
+    append(host,"h2","Connect "+(wizardChild||"the child’s")+" phone");
+    if(wizardMode==="test"){
+      append(host,"p","Open Family Phone on the Android phone you’re testing, unlock Parent Mode, and tap Sign in to pair this phone (no QR needed).").className="muted";
+    }else{
+      append(host,"p","Scan the pairing QR from Family Phone on the child’s phone, or tap Sign in to pair this phone (no QR needed).").className="muted";
+    }
+    if(activePair && activePair.child===wizardChild){
+      const img=append(host,"img","");
+      img.src=activePair.qr;
+      img.alt="Pairing QR for "+wizardChild;
+      img.className="wizardQrImg";
+    }
+    const actions=append(host,"div","");
+    actions.className="btnRow";
+    control(actions,"← Back",()=>{wizardStep=2;renderGuidedWizard(s);},"quiet");
+    if(wizardChild && s.children[wizardChild]){
+      control(actions,"Show pairing QR",async()=>{
+        await send("pair",{child:wizardChild});
+        if(state) renderGuidedWizard(state);
+      });
+    }
+    control(actions,"Copy setup link",()=>{
+      navigator.clipboard?.writeText(location.origin+"/setup");
+      el("activity").textContent="Copied https://familyphone.app/setup";
+    },"quiet");
+    control(actions,"I’m paired · Next →",()=>{wizardStep=4;renderGuidedWizard(s);},"quiet");
+  }else{
+    append(host,"h2","✓ Ready for handoff!");
+    append(host,"p",(wizardChild||"Your child")+"’s starter profile is live with safe baseline apps, bedtime schedule, and Cloudflare Families DNS filtering.").className="muted";
+    const pills=append(host,"div","");
+    pills.className="btnRow";
+    for(const lbl of ["Safe Apps On","DNS Filtered","In-App Requests Ready"]){
+      const p=append(pills,"span",lbl);
+      p.className="pill ok";
+    }
+    const actions=append(host,"div","");
+    actions.className="btnRow mtMd";
+    control(actions,"Done · Open Family",()=>{wizardOpen=false;renderGuidedWizard(s);});
+    const link=append(actions,"a","Enable Durable Kiosk (/setup)");
+    link.href="/setup";
+    link.className="pill mutedPill navPill";
+  }
+}
 const phone=phoneTools();
 const regions=new Intl.DisplayNames(["en"],{type:"region"});
 const regionLabel=code=>regions.of(code)+" (+"+phone.getCountryCallingCode(code)+")";
@@ -1270,6 +1410,8 @@ function render(s) {
   }
   renderCountry(s);
   renderAddressSuggestions(s);
+  updateIosBanner();
+  renderGuidedWizard(s);
   const kids = Object.keys(s.children);
   const onboarding = owner && s.available && !kids.length;
   if(onboarding)showSetupWhenReady=false;
@@ -1853,17 +1995,24 @@ function familyControls(s,kids){
     const heading=item.kind==="time"?phone+" asks for extra time":
       item.kind==="app"?phone+" asks to open "+(catalog[item.package]||item.package):
       item.kind==="install"?phone+" asks to install "+(catalog[item.package]||item.package):
+      item.kind==="quarantine"?phone+" downloaded "+(item.label||item.package)+" (quarantined)":
       phone+" request";
     append(row,"h2",heading);
     const detailParts=[];
+    if(item.kind==="quarantine")detailParts.push("Hidden from child until approved");
     if(item.minutes)detailParts.push("Up to "+item.minutes+" min");
-    detailParts.push("Expires "+new Date(item.until*1000).toLocaleTimeString());
+    if(item.kind!=="quarantine")detailParts.push("Expires "+new Date(item.until*1000).toLocaleTimeString());
     append(row,"p",detailParts.join(" · ")).className="muted";
     const btns=append(row,"div","");
     btns.className="btnRow";
-    const payload={request,child:item.child,device:item.device,kind:item.kind,until:item.until,revision:item.revision};
-    control(btns,"Approve",()=>send("requestDecision",{...payload,approve:true,...(item.minutes?{minutes:item.minutes}:{})}));
-    control(btns,"Decline",()=>send("requestDecision",{...payload,approve:false}),"quiet");
+    if(item.kind==="quarantine"){
+      control(btns,"Approve",()=>send("quarantineDecision",{child:item.child,device:item.device,package:item.package,decision:"approve"}));
+      control(btns,"Uninstall",()=>send("quarantineDecision",{child:item.child,device:item.device,package:item.package,decision:"uninstall"}),"danger");
+    }else{
+      const payload={request,child:item.child,device:item.device,kind:item.kind,until:item.until,revision:item.revision};
+      control(btns,"Approve",()=>send("requestDecision",{...payload,approve:true,...(item.minutes?{minutes:item.minutes}:{})}));
+      control(btns,"Decline",()=>send("requestDecision",{...payload,approve:false}),"quiet");
+    }
   }
   if(edit) for(const [request,item] of Object.entries(s.unlocks||{}))accessRequest(request,item);
   if(edit) for(const [request,item] of Object.entries(s.unlockApprovals||{})){
@@ -2105,6 +2254,52 @@ function familyControls(s,kids){
     }
     weeklyBreaks(policyPanel,s,child,edit);
     if(edit && s.rules[child].scheduleRequest) scheduleOptions(policyPanel,s,child);
+    // Live "What <Child> sees" Phone Twin Preview + Quarantined Play Store drawer
+    const childPhones=Object.entries(s.phones||{}).filter(([,p])=>p.child===child && p.confirmed);
+    const qItems=childPhones.flatMap(([devId,p])=>Object.entries(p.quarantinedApps||{}).map(([pkg,label])=>({devId,pkg,label})));
+    const twin=append(policyPanel,"div","");
+    twin.className="phoneTwin";
+    const tHead=append(twin,"div","");
+    tHead.className="phoneTwinHead";
+    append(tHead,"strong","What "+child+" sees right now");
+    const tBadge=append(tHead,"span",qItems.length?qItems.length+" waiting approval":"Bedtime "+formatClock(r.end));
+    tBadge.className="phoneTwinBadge"+(qItems.length?" isQuarantine":"");
+    const tGrid=append(twin,"div","");
+    tGrid.className="phoneTwinGrid";
+    const previewApps=approvedNames.slice(0,9);
+    for(const name of (previewApps.length?previewApps:["Phone","Messages","Clock"])){
+      const tile=append(tGrid,"div","");
+      tile.className="phoneTwinTile";
+      append(tile,"span",(name[0]||"A").toUpperCase()).className="phoneTwinGlyph";
+      append(tile,"span",name);
+    }
+    if(qItems.length){
+      const qWrap=append(twin,"div","");
+      qWrap.className="phoneTwinQuarantine";
+      append(qWrap,"strong","Quarantined downloads (hidden from "+child+")");
+      for(const qi of qItems){
+        const qRow=append(qWrap,"div","");
+        qRow.className="quarantineItem";
+        append(qRow,"span",qi.label+" ("+qi.pkg+")");
+        const qb=append(qRow,"div","");
+        qb.className="btnRow";
+        control(qb,"Approve",()=>send("quarantineDecision",{child,device:qi.devId,package:qi.pkg,decision:"approve"}),"smallBtn");
+        control(qb,"Uninstall",()=>send("quarantineDecision",{child,device:qi.devId,package:qi.pkg,decision:"uninstall"}),"danger smallBtn");
+      }
+    }
+    // Play Store Access toggle (Blocked vs Auto-Quarantine)
+    if(edit){
+      const psRow=append(policyPanel,"div","");
+      psRow.className="playStoreRow";
+      const psCopy=append(psRow,"div","");
+      psCopy.className="routineCopy";
+      append(psCopy,"span","Google Play Store").className="routineLabel";
+      const isQ=r.playStoreMode==="quarantine";
+      append(psCopy,"span",isQ?"Allowed with Auto-Quarantine (new downloads pause until approved)":"Blocked in Kids Mode (safest default)").className="routineValue";
+      control(psRow,isQ?"Block Play Store":"Allow + Auto-Quarantine",()=>{
+        send("rules",{child,changes:{playStoreMode:isQ?"blocked":"quarantine"}});
+      },"quiet smallBtn");
+    }
     const policyActions=append(policyPanel,"div","");
     policyActions.className="btnRow";
     if(edit)control(policyActions,"Network protection",()=>editNetwork(child),"quiet smallBtn");
@@ -2114,6 +2309,41 @@ function familyControls(s,kids){
       append(advanced,"p","Original app rules apply where no policy replaces them.");
       control(advanced,"Edit rules",()=>editRules(child,s.rules[child]),"quiet smallBtn");
       parentTimers(advanced,child,s);
+    }
+  }
+  // Security & Audit Log across paired phones
+  const auditEntries=(s.auditLog||[]).slice().reverse();
+  if(auditEntries.length){
+    const auditCard=append(el("people"),"details","");
+    auditCard.className="panelCard";
+    append(auditCard,"summary","Security & unlock audit log · "+auditEntries.length+" event(s)");
+    const list=append(auditCard,"div","");
+    list.className="auditList";
+    const labels={
+      offline_unlock_success:"Offline PIN unlock used",
+      offline_unlock_failed:"Failed offline PIN attempt",
+      online_unlock_approved:"Parent mode approved online",
+      kiosk_released:"Kiosk lock released",
+      kiosk_interrupted:"Kiosk lock interrupted",
+      device_owner_removed:"Device Owner removed",
+      network_restored:"Managed network settings restored",
+      subscription_released:"Kiosk auto-released (plan ended)",
+      parent_mode_ended:"Returned to Kids Mode",
+      app_quarantined:"New Play Store download quarantined",
+      quarantine_approved:"Quarantined app approved",
+      quarantine_uninstall:"Quarantined app uninstall requested"
+    };
+    const highEvents=new Set(["offline_unlock_success","offline_unlock_failed","kiosk_released","kiosk_interrupted","device_owner_removed"]);
+    for(const ev of auditEntries.slice(0,30)){
+      const row=append(list,"div","");
+      row.className="auditRow"+(highEvents.has(ev.event)?" auditHigh":"");
+      const left=append(row,"div","");
+      append(left,"strong",(labels[ev.event]||ev.event)+" · "+(ev.child||""));
+      if(ev.detail) append(left,"div",ev.detail).className="mutedSmall";
+      const right=append(row,"div","");
+      right.className="auditMeta";
+      const loc=(ev.lat!==undefined && ev.lon!==undefined)?" · approx "+ev.lat+", "+ev.lon:"";
+      right.textContent=new Date(ev.at*1000).toLocaleString()+" · "+(ev.device||"").slice(-6)+loc;
     }
   }
 }

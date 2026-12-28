@@ -429,6 +429,10 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
         if(it.has("checks") && message.toString().toByteArray().size>16384)it.remove("checks")
     }
     if((regular || parentAppRule!=null) && pref.contains("policy")) {
+        val quarantined=quarantinedAppsMap()
+        if(quarantined.length()>0) message.put("quarantinedApps", quarantined)
+        val audits=pendingAuditEvents()
+        if(audits.length()>0) message.put("auditEvents", audits)
         val budget=15200-message.toString().toByteArray(Charsets.UTF_8).size
         if(budget>256) {
             runCatching { buildInstalledAppsPayload(installedLaunchableApps(), budget) }
@@ -501,6 +505,9 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             }
             if(message.optJSONObject("status")?.optBoolean("timeReward")!=true) data.remove("timeReward")
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"),data,started)
+            ackAuditEvents(data.optJSONArray("ackedAuditIds"))
+            pruneQuarantinedApps(policy())
+            handlePendingUninstalls(data.optJSONArray("uninstallPackages"))
             if(regular){
                 val receipt=pref.edit().putLong("lastPolicySyncAt",System.currentTimeMillis())
                 (report.opt("phoneStateAccess") as? Boolean)?.let { receipt.putBoolean("reportedPhoneAccess",it) }
