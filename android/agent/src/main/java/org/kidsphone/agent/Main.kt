@@ -1211,6 +1211,6 @@ private fun RecoveryField(label:String,value:String,password:Boolean,ready:Boole
         if(password || updated.all { it in '0'..'9' })update(updated)
     },modifier=Modifier.fillMaxWidth(),enabled=ready,label={Text(label)},
         visualTransformation=PasswordVisualTransformation(),
-        keyboardOptions=KeyboardOptions(keyboardType=if(password)KeyboardType.Password else KeyboardType.NumberPassword),
+        keyboardOptions=KeyboardOptions(keyboardType=if(password)KeyboardType.Password else KeyboardType.NumberPassword, autoCorrectEnabled = false),
         singleLine=true)
 }
