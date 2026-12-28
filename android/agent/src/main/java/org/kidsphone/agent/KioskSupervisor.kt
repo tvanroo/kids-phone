@@ -363,6 +363,10 @@ class KioskSupervisor internal constructor(
         addCategory(Intent.CATEGORY_DEFAULT)
     }
 
+    private fun bareHomeFilter() = IntentFilter(Intent.ACTION_MAIN).apply {
+        addCategory(Intent.CATEGORY_HOME)
+    }
+
     private fun clearSystemHomePreferred() {
         prefs.getString(SYSTEM_HOME,null)?.let(ComponentName::unflattenFromString)?.let { saved ->
             runCatching { dpm.clearPackagePersistentPreferredActivities(admin,saved.packageName) }
@@ -394,23 +398,17 @@ class KioskSupervisor internal constructor(
     }
 
     private fun applyHomeTarget(parent:Boolean) {
-        val current=runCatching {
-            c.packageManager.resolveActivity(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-                PackageManager.MATCH_DEFAULT_ONLY
-            )?.activityInfo?.let { ComponentName(it.packageName,it.name) }
-        }.getOrNull()
         if(parent) {
             val system=findSystemHome()
-            if(system != null && current == system) return
             runCatching { dpm.clearPackagePersistentPreferredActivities(admin,launcherPkg) }
             if(system != null) {
                 runCatching { dpm.addPersistentPreferredActivity(admin,homeFilter(),system) }
+                runCatching { dpm.addPersistentPreferredActivity(admin,bareHomeFilter(),system) }
             }
         } else {
-            if(current == home) return
             clearSystemHomePreferred()
             dpm.addPersistentPreferredActivity(admin,homeFilter(),home)
+            dpm.addPersistentPreferredActivity(admin,bareHomeFilter(),home)
         }
     }
 
@@ -443,6 +441,7 @@ class KioskSupervisor internal constructor(
             dpm.setLockTaskPackages(admin,desired.toTypedArray())
             check(dpm.getLockTaskPackages(admin).toSet()==desired)
             dpm.addPersistentPreferredActivity(admin,homeFilter(),home)
+            dpm.addPersistentPreferredActivity(admin,bareHomeFilter(),home)
             check(prefs.edit().putBoolean(ENABLED,true).remove(LOST).putStringSet(APPROVED,selected).putStringSet(PREPARED_ASK,ask).commit())
         } catch (failure: Exception) {
             if (!existing) {
