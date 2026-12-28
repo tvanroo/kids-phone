@@ -738,10 +738,14 @@ class Main:ComponentActivity(){
                             }
                             HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.5f))
                             Text("How to enable Durable Kiosk Lock (Device Owner)",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
-                            Text("• Option 1 (no computer): On a factory-reset child phone, tap the Welcome screen 6 times and scan the Durable Kiosk QR at familyphone.app/setup.",
+                            Text("• Already-used phone (no factory reset, no commands): Plug into any computer with Chrome or Edge and open familyphone.app/setup for the 1-click guided setup.",
                                 style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("• Option 2 (existing phone via ADB): Temporarily remove signed-in accounts in Settings → Accounts, then run:\nadb shell dpm set-device-owner app.familyphone/org.kidsphone.agent.Admin",
+                            Text("• Freshly reset phone (no computer): Tap the Android Welcome screen 6 times and follow the Durable Kiosk QR guide at familyphone.app/setup.",
                                 style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            Button(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(44.dp),onClick={
+                                val guide=Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://familyphone.app/setup"))
+                                runCatching { startActivity(guide) }
+                            }){Text("Open familyphone.app/setup")}
                             OutlinedButton(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(44.dp),onClick={
                                 val accounts=Intent(android.provider.Settings.ACTION_SYNC_SETTINGS)
                                 val fallback=Intent(android.provider.Settings.ACTION_SETTINGS)

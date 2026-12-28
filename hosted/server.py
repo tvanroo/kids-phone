@@ -39,6 +39,7 @@ STATIC_FILES = {
     "/app.js": ("app.js", "text/javascript"),
     "/studio.js": ("studio.js", "text/javascript"),
     "/phone.js": ("phone.js", "text/javascript"),
+    "/webusb-setup.js": ("webusb-setup.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
 }
 

@@ -33,17 +33,64 @@
     <ol>
       <li>Install <strong>Family Phone</strong> on the child's Android phone and select <strong>This is a Child's phone</strong>.</li>
       <li>Save a parent recovery PIN so you can always unlock Parent Mode offline.</li>
-      <li>Scan the pairing QR code from the Parent phone (or <a href="https://familyphone.app/">https://familyphone.app/</a>), then confirm the 8-digit code shown on the child's phone.</li>
+      <li>Unlock Parent Mode and tap <strong>Sign in to pair this phone</strong> (no QR needed) or scan a pairing QR code from your Parent phone.</li>
       <li>Toggle <strong>Approved apps</strong> directly on the phone or in the Parent app — installed apps appear automatically.</li>
     </ol>
 
-    <h2>3. Full Locked Kiosk (Optional Device Owner Mode)</h2>
-    <p>On a standard Google Play install, Family Phone runs as a kid-friendly launcher and management companion. For full hardware-enforced kiosk mode (blocking app stores, settings escapes, private DNS changes, and uninstalls), Android requires setting Family Phone as <strong>Device Owner</strong> on a freshly reset phone or via ADB during parent setup:</p>
-    <pre style="background:var(--surface-low);padding:12px;border-radius:8px;overflow-x:auto"><code>adb shell dpm set-device-owner app.familyphone/org.kidsphone.agent.Admin</code></pre>
-    <p class="mutedSmall">To remove Device Owner later, unlock Parent Mode on the child phone, open <strong>Advanced parent tools</strong>, and tap <strong>Remove device owner</strong>.</p>
+    <h2>3. Enable Durable Kiosk Mode (No Commands Needed)</h2>
+    <p>On a standard Google Play install, Family Phone runs as a kid-friendly launcher and companion. To lock down the app store, settings, private DNS, and uninstalls, Android requires one-time <strong>Device Owner</strong> enrollment.</p>
+
+    <div class="panelCard" style="background:var(--surface-low);margin:14px 0">
+      <h3 style="margin-bottom:6px">Option A · Phone your child already uses (no factory reset, no commands)</h3>
+      <p class="mutedSmall">Keeps all apps, messages, and photos. Temporarily pauses signed-in accounts for about 60 seconds while enrollment runs directly from Chrome or Edge.</p>
+
+      <details class="subDisclosure">
+        <summary>First, turn on USB debugging (one time)</summary>
+        <ol style="margin:6px 0 0;padding-left:18px;font-size:13px">
+          <li>On the child's phone, open <strong>Settings → About phone → Software information</strong> and tap <strong>Build number</strong> 7 times.</li>
+          <li>Go back to <strong>Settings → Developer options</strong> and turn on <strong>USB debugging</strong>.</li>
+          <li>Connect the phone to this computer with a USB cable. (You can turn USB debugging back off when setup finishes.)</li>
+        </ol>
+      </details>
+
+      <div id="usbUnsupported" class="warning" hidden>Open this page in Chrome or Edge on a Mac, Windows PC, or Chromebook to run the 1-click USB setup.</div>
+
+      <div class="btnRow">
+        <button id="usbConnectBtn" type="button">Connect child's phone</button>
+        <button id="usbCheckAgainBtn" type="button" class="quiet" hidden>Check again</button>
+      </div>
+
+      <div id="usbStatus" hidden style="margin-top:12px"></div>
+      <p id="usbDetails" class="mutedSmall" hidden style="margin-top:8px;white-space:pre-wrap"></p>
+
+      <div id="usbAccountsPanel" hidden style="margin-top:12px">
+        <ul id="usbAccountsList" style="margin:6px 0 10px;padding-left:18px;font-size:13.5px"></ul>
+        <button id="usbOpenAccountsBtn" type="button" class="quiet">Open Accounts settings on phone</button>
+      </div>
+
+      <div id="usbDonePanel" hidden style="margin-top:12px">
+        <div class="btnRow">
+          <button id="usbAddAccountBtn" type="button">Re-add child's Google account on phone</button>
+          <button id="usbLaunchAppBtn" type="button" class="quiet">Open Family Phone on phone</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panelCard" style="background:var(--surface-low);margin:14px 0">
+      <h3 style="margin-bottom:6px">Option B · New or freshly reset phone (no computer needed)</h3>
+      <ol style="margin:6px 0 0;padding-left:18px;font-size:13.5px">
+        <li>Start on the Android <strong>Welcome</strong> screen (before signing into a Google account).</li>
+        <li>Tap the empty area of the Welcome screen <strong>6 times</strong> to open Android's built-in QR scanner.</li>
+        <li>Connect to Wi-Fi and follow the guided Device Owner provisioning prompt for <strong>Family Phone</strong>.</li>
+        <li>Once enrolled, sign into the child's Google account and pair the phone with your household.</li>
+      </ol>
+    </div>
+
+    <p class="mutedSmall">To remove Device Owner later, unlock Parent Mode on the child phone, tap <strong>This phone → Advanced parent tools</strong>, and tap <strong>Remove device owner</strong>.</p>
 
     <p class="mutedSmall" style="margin-top:24px"><a href="/">Back to Family Phone</a> · <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a> · <a href="/delete-account">Delete Account</a></p>
   </article>
 </main>
+<script src="/webusb-setup.js" defer></script>
 </body>
 </html>

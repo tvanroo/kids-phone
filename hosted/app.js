@@ -1722,8 +1722,8 @@ function phoneReport(card,s,device,d){
       const isThisPhone=isChildParentEmbedded && (device===embeddedDeviceId || inParentMode);
       if(d.network==="ordinary"){
         steps.push(isThisPhone
-          ? "This phone is an ordinary install (not Device Owner), so Android cannot enforce durable kiosk lock or DNS/VPN protection. Tap This phone above for setup steps (factory-reset QR or ADB)."
-          : "This phone is an ordinary install (not Device Owner), so Android cannot enforce durable kiosk lock or DNS/VPN protection. Open familyphone.app/setup to enable Durable Kiosk Mode (factory-reset QR or ADB after temporarily removing accounts).");
+          ? "This phone is an ordinary install (not Device Owner), so Android cannot enforce durable kiosk lock or DNS/VPN protection. Tap This phone above for guided Durable Kiosk setup."
+          : "This phone is an ordinary install (not Device Owner), so Android cannot enforce durable kiosk lock or DNS/VPN protection. Open familyphone.app/setup for the 1-click guided setup (no factory reset, no commands).");
       }else if(isThisPhone){
         if(d.phoneStateAccess===false || d.network==="setup")
           steps.push("Tap This phone at the top of the screen, then tap Enable full phone protection.");
