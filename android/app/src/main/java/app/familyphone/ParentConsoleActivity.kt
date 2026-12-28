@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -68,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -559,6 +561,24 @@ class ParentConsoleActivity : ComponentActivity() {
         }
 
         unlockTarget?.let { target ->
+            val submitUnlock: () -> Unit = {
+                if (!busy && unlockPhrase.length >= 8) {
+                    val phrase = unlockPhrase
+                    unlockTarget = null
+                    unlockPhrase = ""
+                    runAsync {
+                        val extra = JSONObject()
+                            .put("request", target.id)
+                            .put("child", target.child)
+                            .put("device", target.device)
+                            .put("until", target.until)
+                            .put("minutes", (target.minutes ?: 15).coerceAtLeast(1))
+                            .put("approve", true)
+                            .put("phrase", phrase)
+                        applyState(api.call("parentAccess", state, extra), "Parent mode approved.")
+                    }
+                }
+            }
             AlertDialog(
                 onDismissRequest = { unlockTarget = null },
                 title = { Text("Confirm parent mode") },
@@ -570,7 +590,12 @@ class ParentConsoleActivity : ComponentActivity() {
                             onValueChange = { unlockPhrase = it },
                             label = { Text("Passphrase") },
                             visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                autoCorrectEnabled = false,
+                                imeAction = ImeAction.Done,
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { submitUnlock() }),
                             singleLine = true,
                         )
                     }
@@ -578,22 +603,7 @@ class ParentConsoleActivity : ComponentActivity() {
                 confirmButton = {
                     Button(
                         enabled = !busy && unlockPhrase.length >= 8,
-                        onClick = {
-                            val phrase = unlockPhrase
-                            unlockTarget = null
-                            unlockPhrase = ""
-                            runAsync {
-                                val extra = JSONObject()
-                                    .put("request", target.id)
-                                    .put("child", target.child)
-                                    .put("device", target.device)
-                                    .put("until", target.until)
-                                    .put("minutes", (target.minutes ?: 15).coerceAtLeast(1))
-                                    .put("approve", true)
-                                    .put("phrase", phrase)
-                                applyState(api.call("parentAccess", state, extra), "Parent mode approved.")
-                            }
-                        },
+                        onClick = submitUnlock,
                     ) { Text("Approve") }
                 },
                 dismissButton = {
@@ -807,26 +817,31 @@ class ParentConsoleActivity : ComponentActivity() {
                                 val tag = if (id == thisDeviceId) " · This phone" else ""
                                 Text("Phone ${id.takeLast(6)}$tag · $statusText", style = MaterialTheme.typography.bodySmall)
                                 if (!confirmed) {
+                                    val submitCode: () -> Unit = {
+                                        val digits = confirmCode.filter(Char::isDigit)
+                                        if (!busy && digits.length == 8) {
+                                            confirmCode = ""
+                                            runAsync {
+                                                applyState(
+                                                    api.call("confirm", state, JSONObject().put("device", id).put("confirmation", digits)),
+                                                    "Phone paired.",
+                                                )
+                                            }
+                                        }
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                         OutlinedTextField(
                                             value = confirmCode,
                                             onValueChange = { confirmCode = it },
                                             label = { Text("8-digit code") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                                            keyboardActions = KeyboardActions(onDone = { submitCode() }),
                                             singleLine = true,
                                             modifier = Modifier.weight(1f),
                                         )
                                         Button(
                                             enabled = !busy && confirmCode.filter(Char::isDigit).length == 8,
-                                            onClick = {
-                                                val code = confirmCode.filter(Char::isDigit)
-                                                confirmCode = ""
-                                                runAsync {
-                                                    applyState(
-                                                        api.call("confirm", state, JSONObject().put("device", id).put("confirmation", code)),
-                                                        "Phone paired.",
-                                                    )
-                                                }
-                                            },
+                                            onClick = submitCode,
                                         ) { Text("Confirm") }
                                     }
                                 }
@@ -970,6 +985,18 @@ class ParentConsoleActivity : ComponentActivity() {
         }
 
         if (showAddChild) {
+            val submitChild: () -> Unit = {
+                val name = newChildName.trim()
+                if (!busy && name.isNotBlank()) {
+                    showAddChild = false
+                    runAsync {
+                        applyState(
+                            api.call("child", state, JSONObject().put("name", name).put("profile", "Older Kids")),
+                            "Added $name.",
+                        )
+                    }
+                }
+            }
             AlertDialog(
                 onDismissRequest = { showAddChild = false },
                 title = { Text("Add child") },
@@ -978,22 +1005,15 @@ class ParentConsoleActivity : ComponentActivity() {
                         value = newChildName,
                         onValueChange = { newChildName = it },
                         label = { Text("Child's first name") },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submitChild() }),
                         singleLine = true,
                     )
                 },
                 confirmButton = {
                     Button(
                         enabled = !busy && newChildName.isNotBlank(),
-                        onClick = {
-                            val name = newChildName.trim()
-                            showAddChild = false
-                            runAsync {
-                                applyState(
-                                    api.call("child", state, JSONObject().put("name", name).put("profile", "Older Kids")),
-                                    "Added $name.",
-                                )
-                            }
-                        },
+                        onClick = submitChild,
                     ) { Text("Add") }
                 },
                 dismissButton = {
@@ -1262,11 +1282,19 @@ private fun AuthScreen(
                 Text(banner, modifier = Modifier.padding(12.dp), color = Color(0xFF78350F), style = MaterialTheme.typography.bodySmall)
             }
         }
+        val isRegistering = !isChildPhone && createAccount
+        val submitLogin: () -> Unit = {
+            if (!busy && username.trim().length >= 3 && phrase.length >= 8) onLogin(username, phrase)
+        }
+        val submitRegister: () -> Unit = {
+            if (!busy && username.trim().length >= 3 && phrase.length >= 8) onRegister(username, phrase, email, phone)
+        }
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(
             value = username,
             onValueChange = { username = it },
-            label = { Text(if (!isChildPhone && createAccount) "Parent username" else "Username, email, or phone") },
+            label = { Text(if (isRegistering) "Parent username" else "Username, email, or phone") },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -1276,19 +1304,34 @@ private fun AuthScreen(
             onValueChange = { phrase = it },
             label = { Text("Passphrase (8+ characters)") },
             visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                autoCorrectEnabled = false,
+                imeAction = if (isRegistering) ImeAction.Next else ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = { if (!isRegistering) submitLogin() },
+            ),
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        if (!isChildPhone && createAccount) {
+        if (isRegistering) {
             Spacer(Modifier.height(10.dp))
-            OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Recovery email (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = { Text("Recovery email (optional)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = phone,
                 onValueChange = { phone = it },
                 label = { Text("Mobile number (optional)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submitRegister() }),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1296,14 +1339,14 @@ private fun AuthScreen(
             Button(
                 enabled = !busy && username.trim().length >= 3 && phrase.length >= 8,
                 modifier = Modifier.fillMaxWidth(),
-                onClick = { onRegister(username, phrase, email, phone) },
+                onClick = submitRegister,
             ) { Text("Start 14-day free trial") }
         } else {
             Spacer(Modifier.height(16.dp))
             Button(
                 enabled = !busy && username.trim().length >= 3 && phrase.length >= 8,
                 modifier = Modifier.fillMaxWidth(),
-                onClick = { onLogin(username, phrase) },
+                onClick = submitLogin,
             ) { Text("Sign in") }
             TextButton(
                 enabled = !busy && username.isNotBlank(),

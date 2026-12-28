@@ -25,7 +25,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.journeyapps.barcodescanner.*
 import java.util.concurrent.Executors
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 
 internal fun pairingCode(status:String):String? =
@@ -882,7 +884,9 @@ class Main:ComponentActivity(){
                             }
                             if(showPinEdit){
                                 val ready=!busy && pinRetrySeconds()==0L
-                                RecoveryField("Current $kind",pin,savedPassword,ready){pin=it}
+                                val valid=validRecovery(pin,savedPassword) && validRecovery(replacement,usePassword) && replacement==confirm
+                                val saveInline={ if(ready && valid){ submitPin(); showPinEdit=false } }
+                                RecoveryField("Current $kind",pin,savedPassword,ready,imeAction=ImeAction.Next){pin=it}
                                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                     for(option in listOf(false,true)){
                                         FilterChip(selected=option==usePassword,enabled=ready,onClick={
@@ -891,13 +895,9 @@ class Main:ComponentActivity(){
                                     }
                                 }
                                 val label=if(usePassword)"password" else "PIN"
-                                RecoveryField("New $label",replacement,usePassword,ready){replacement=it}
-                                RecoveryField("Confirm $label",confirm,usePassword,ready){confirm=it}
-                                val valid=validRecovery(pin,savedPassword) && validRecovery(replacement,usePassword) && replacement==confirm
-                                Button(enabled=ready && valid,modifier=Modifier.fillMaxWidth(),onClick={
-                                    submitPin()
-                                    showPinEdit=false
-                                }){ Text("Save New $label") }
+                                RecoveryField("New $label",replacement,usePassword,ready,imeAction=ImeAction.Next){replacement=it}
+                                RecoveryField("Confirm $label",confirm,usePassword,ready,imeAction=ImeAction.Done,onSubmit=saveInline){confirm=it}
+                                Button(enabled=ready && valid,modifier=Modifier.fillMaxWidth(),onClick=saveInline){ Text("Save New $label") }
                             }
                             HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.4f))
                             Row(
@@ -1143,9 +1143,22 @@ class Main:ComponentActivity(){
                         val ready=!busy && retry==0L
                         if(retry>0 && !busy)Text("Try again in $retry seconds",color=MaterialTheme.colorScheme.error)
                         val currentPassword=if(setup)usePassword else savedPassword
+                        val valid=validRecovery(pin,currentPassword) && when{
+                            changing -> validRecovery(replacement,usePassword) && replacement==confirm
+                            setup -> confirm==pin
+                            else -> true
+                        }
+                        val submitAction={ if(ready && valid) submitPin() }
                         if(changing)Text("Change recovery access",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
                         else if(!setup)Text("Parent unlock",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
-                        if(!setup) RecoveryField(if(changing)"Current $kind" else "Recovery $kind",pin,savedPassword,ready){pin=it}
+                        if(!setup) RecoveryField(
+                            if(changing)"Current $kind" else "Recovery $kind",
+                            pin,
+                            savedPassword,
+                            ready,
+                            imeAction=if(changing) ImeAction.Next else ImeAction.Done,
+                            onSubmit=if(changing) null else submitAction,
+                        ){pin=it}
                         if(setup || changing){
                             Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
                                 for(option in listOf(false,true)){
@@ -1159,17 +1172,12 @@ class Main:ComponentActivity(){
                                 else "Use 4–16 digits. A longer PIN is harder to guess. Avoid birthdays.",
                                 style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             RecoveryField(if(setup)"Set recovery $label" else "New $label",
-                                if(setup)pin else replacement,usePassword,ready){if(setup)pin=it else replacement=it}
-                            RecoveryField("Confirm $label",confirm,usePassword,ready){confirm=it}
+                                if(setup)pin else replacement,usePassword,ready,imeAction=ImeAction.Next){if(setup)pin=it else replacement=it}
+                            RecoveryField("Confirm $label",confirm,usePassword,ready,imeAction=ImeAction.Done,onSubmit=submitAction){confirm=it}
                             val chosen=if(setup)pin else replacement
                             if(confirm.isNotEmpty() && chosen!=confirm)Text("The entries must match.",color=MaterialTheme.colorScheme.error)
                         }
-                        val valid=validRecovery(pin,currentPassword) && when{
-                            changing -> validRecovery(replacement,usePassword) && replacement==confirm
-                            setup -> confirm==pin
-                            else -> true
-                        }
-                        Button(enabled=ready && valid,modifier=Modifier.fillMaxWidth(),onClick={submitPin()}){
+                        Button(enabled=ready && valid,modifier=Modifier.fillMaxWidth(),onClick=submitAction){
                             Text(when {
                                 changing -> "Save change"
                                 !setup -> "Unlock offline"
@@ -1530,11 +1538,27 @@ class Main:ComponentActivity(){
 
 
 @Composable
-private fun RecoveryField(label:String,value:String,password:Boolean,ready:Boolean,update:(String)->Unit) {
+private fun RecoveryField(
+    label:String,
+    value:String,
+    password:Boolean,
+    ready:Boolean,
+    imeAction:ImeAction=ImeAction.Done,
+    onSubmit:(()->Unit)?=null,
+    update:(String)->Unit,
+) {
     OutlinedTextField(value,{updated->
         if(password || updated.all { it in '0'..'9' })update(updated)
     },modifier=Modifier.fillMaxWidth(),enabled=ready,label={Text(label)},
         visualTransformation=PasswordVisualTransformation(),
-        keyboardOptions=KeyboardOptions(keyboardType=if(password)KeyboardType.Password else KeyboardType.NumberPassword, autoCorrectEnabled = false),
+        keyboardOptions=KeyboardOptions(
+            keyboardType=if(password)KeyboardType.Password else KeyboardType.NumberPassword,
+            autoCorrectEnabled=false,
+            imeAction=imeAction,
+        ),
+        keyboardActions=KeyboardActions(
+            onDone={ onSubmit?.invoke() },
+            onGo={ onSubmit?.invoke() },
+        ),
         singleLine=true)
 }
