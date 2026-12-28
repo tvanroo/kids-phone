@@ -305,7 +305,7 @@ def run(browser, server, width):
         server.clock=lambda: start+900
         expect(people).to_contain_text("Waiting for a recent report",timeout=13000)
         expect(people).not_to_contain_text("Phone reported a locked kiosk")
-        expect(people).to_contain_text("Dialer access unconfirmed")
+        expect(people).to_contain_text("Dialer check pending")
         expect(people).not_to_contain_text("Dialer checks passed")
         expect(people).to_contain_text("Incoming call permission unconfirmed")
         expect(people).not_to_contain_text("Phone permission granted")

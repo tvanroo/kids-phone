@@ -162,6 +162,97 @@ class KioskSupervisor internal constructor(
         }.toSet()
     }
 
+    private fun systemHelpers(approved: Set<String>): Set<String> {
+        if (!c.isUnifiedApp()) return emptySet()
+        val candidates = mutableSetOf(
+            // Runtime permission dialogs, photo/doc pickers & share sheet
+            "com.google.android.permissioncontroller",
+            "com.android.permissioncontroller",
+            "com.google.android.providers.media.module",
+            "com.android.providers.media.module",
+            "com.google.android.documentsui",
+            "com.android.documentsui",
+            "com.android.intentresolver",
+            // Sound / ringtone picker for Clock, Alarms & Phone
+            "com.samsung.android.app.soundpicker",
+            "com.google.android.soundpicker",
+            // Phone, in-call UI, contacts & visual voicemail
+            "com.samsung.android.incallui",
+            "com.samsung.android.dialer",
+            "com.google.android.dialer",
+            "com.android.dialer",
+            "com.android.server.telecom",
+            "com.android.phone",
+            "com.samsung.android.app.contacts",
+            "com.google.android.contacts",
+            "com.android.contacts",
+            "com.samsung.vvm",
+            "com.samsung.vvm.se",
+            "com.tmobile.vvm.application",
+            "com.att.mobile.android.vvm",
+            "com.motorola.visualvoicemail",
+            "com.google.android.apps.voicemail",
+        )
+        // Active keyboard (IME)
+        runCatching {
+            android.provider.Settings.Secure.getString(
+                c.contentResolver,
+                android.provider.Settings.Secure.DEFAULT_INPUT_METHOD,
+            )?.substringBefore('/')?.takeIf { it.isNotBlank() }?.let { candidates += it }
+        }
+        // Dynamic voicemail activity discovery
+        for (vmIntent in listOf(
+            Intent("android.provider.action.CONFIGURE_VOICEMAIL"),
+            Intent(Intent.ACTION_CALL, android.net.Uri.parse("voicemail:")),
+        )) {
+            runCatching {
+                c.packageManager.queryIntentActivities(vmIntent, 0).forEach { info ->
+                    info.activityInfo?.packageName?.takeIf { it.isNotBlank() }?.let { candidates += it }
+                }
+            }
+        }
+        // Companion dependencies keyed off approved apps
+        val cameraPkgs = setOf(
+            "com.sec.android.app.camera",
+            "com.google.android.GoogleCamera",
+            "com.android.camera2",
+        )
+        if (approved.any { it in cameraPkgs }) {
+            candidates += "com.sec.android.gallery3d"
+            candidates += "com.google.android.apps.photos"
+            candidates += "com.sec.android.mimage.photoretouching"
+            candidates += "com.samsung.android.video"
+        }
+        val messagingPkgs = setOf(
+            "com.google.android.apps.messaging",
+            "com.samsung.android.messaging",
+            "com.android.mms",
+        )
+        if (approved.any { it in messagingPkgs }) {
+            candidates += "com.sec.android.gallery3d"
+            candidates += "com.google.android.apps.photos"
+            candidates += "com.google.android.ims"
+        }
+        val policy = c.policy()
+        val rules = policy.optJSONObject("apps")
+        val playQuarantine = policy.optString("playStoreMode") == "quarantine"
+        val appStores = setOf(
+            "com.android.vending",
+            "com.sec.android.app.samsungapps",
+            "com.amazon.venezia",
+            "com.huawei.appmarket",
+            "com.xiaomi.mipicks",
+            "org.fdroid.fdroid",
+        )
+        val neverAllow = setOf("com.android.settings", "com.sec.android.app.launcher")
+        return candidates.filter { pkg ->
+            pkg !in neverAllow &&
+                rules?.optString(pkg) != "block" &&
+                (playQuarantine || pkg !in appStores) &&
+                runCatching { c.packageManager.getApplicationInfo(pkg, 0).enabled }.getOrDefault(false)
+        }.toSet()
+    }
+
     // Android can stop the process and remove all exact alarms on revocation.
     // Arm a distinct inexact operation first. Each delivery rechecks current
     // policy, so a delayed fallback can never replay a previous decision.
@@ -433,7 +524,8 @@ class KioskSupervisor internal constructor(
         if(!dialerReady(false))return@synchronized "Check the default Phone app and outgoing call restrictions before preparing the kiosk."
         val selected = packages()
         val ask = c.askCandidates()
-        val desired = base() + playStoreAllowlist() + selected.filter { c.policy().optJSONObject("apps")?.optString(it)=="allow" }
+        val desired = base() + playStoreAllowlist() + systemHelpers(selected) +
+            selected.filter { c.policy().optJSONObject("apps")?.optString(it)=="allow" }
         val original = dpm.getLockTaskPackages(admin)
         val existing = prefs.getBoolean(ENABLED,false)
         findSystemHome()
@@ -555,7 +647,7 @@ class KioskSupervisor internal constructor(
             val networkReady=parent || NetworkPolicy(c).setupIntact()
             val storeApps=playStoreAllowlist()
             val optional=eligible((retained+ask)-essential,!guarded || !networkReady)
-            val desired=if(guarded && networkReady) essential+storeApps+optional else essential
+            val desired=if(guarded && networkReady) essential+storeApps+systemHelpers(optional)+optional else essential
             val actual = dpm.getLockTaskPackages(admin).toSet()
             if (actual != desired) {
                 dpm.setLockTaskPackages(admin,desired.toTypedArray())
