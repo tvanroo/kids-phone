@@ -114,7 +114,12 @@ private fun Context.saveSession(minutes:Int,offline:Boolean) {
 }
 internal fun Context.rawPolicy()=JSONObject(prefs().getString("policy","{}")!!)
 private fun Context.cachedStudio()=prefs().getString("studio",null)?.let { JSONObject(it) }
-fun Context.policy()=rawPolicy().projectStudio(cachedStudio())
+fun Context.policy():JSONObject {
+    val projected=rawPolicy().projectStudio(cachedStudio())
+    val mode=prefs().getString("playStoreMode",null)
+    if(mode in setOf("blocked","quarantine")) projected.put("playStoreMode",mode)
+    return projected
+}
 
 // Only for preparing the local kiosk. Temporary periods cannot revoke
 // Everyday preparation. Active access still uses policy() on each check.
@@ -240,7 +245,7 @@ class PolicyProvider:ContentProvider(){
     require(p.getInt("schema")==1 && rev>=policy().optLong("revision",0))
     val cached=rawPolicy()
     val previousRev=cached.optLong("revision",0)
-    if(rev==previousRev) require(cached.toString()==p.toString())
+    if(rev==previousRev && !isUnifiedApp()) require(cached.toString()==p.toString())
     val edit=prefs().edit().putString("policy",p.toString()).putString("periods","{}")
         .putString("boundary",boundary?.toString())
         .remove("subscriptionEnded")
@@ -505,6 +510,9 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
                 return "Waiting for confirmation. Unlock parent mode for a replacement code."
             }
             if(message.optJSONObject("status")?.optBoolean("timeReward")!=true) data.remove("timeReward")
+            data.optString("playStoreMode").takeIf { it in setOf("blocked","quarantine") }?.let { mode ->
+                pref.edit().putString("playStoreMode", mode).apply()
+            }
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"),data,started)
             ackAuditEvents(data.optJSONArray("ackedAuditIds"))
             pruneQuarantinedApps(policy())

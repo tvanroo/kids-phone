@@ -820,7 +820,7 @@ def test_play_store_quarantine_and_audit_log(tmp_path):
             {"id": "bad-ev", "at": now, "event": "unknown_event", "detail": "ignored"},
         ],
     ), now)
-    assert reply["policy"]["playStoreMode"] == "quarantine"
+    assert reply["playStoreMode"] == "quarantine"
     assert reply["ackedAuditIds"] == ["ev-0001", "ev-0002"]
 
     state = admin("read")
