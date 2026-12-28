@@ -1912,14 +1912,16 @@ function renderWeeklyPolicies(host, s, child, edit){
   for(const d of WP_DAY_ORDER){
     append(grid,"div",WP_DAY_NAMES[d]).className="wgDayHead";
   }
+  const is24=s.timeFormat==="24h";
   for(let h=7;h<=22;h++){
-    const lbl=h%3===1||h===22 ? ((h%12||12)+(h<12?"a":"p")) : "";
+    const hhmm=String(h).padStart(2,"0")+":00";
+    const lbl=h%3===1||h===22 ? (is24 ? String(h).padStart(2,"0") : ((h%12||12)+(h<12?"a":"p"))) : "";
     append(grid,"div",lbl).className="wgHourLbl";
     for(const d of WP_DAY_ORDER){
       const activePol=wpActiveAt(policies,d,h);
       const cell=document.createElement("div");
       cell.className="wgCell wp-"+(activePol?.color||"teal");
-      cell.title=WP_DAY_NAMES[d]+" "+((h%12||12)+(h<12?" AM":" PM"))+" · "+(activePol?.name||"Everyday");
+      cell.title=WP_DAY_NAMES[d]+" "+formatClock(hhmm)+" · "+(activePol?.name||"Everyday");
       if(edit && activePol) cell.onclick=()=>openPolicyEditor(s,child,activePol);
       grid.append(cell);
     }
@@ -2472,7 +2474,7 @@ function familyControls(s,kids){
     append(tHead,"span","FAMILY PHONE · "+child.toUpperCase()).className="phoneTwinPill";
     const tBadge=append(tHead,"span",qItems.length?qItems.length+" waiting approval":"Bedtime "+formatClock(r.end));
     tBadge.className="phoneTwinBadge"+(qItems.length?" isQuarantine":"");
-    const nowClock=new Date().toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
+    const nowClock=new Date().toLocaleTimeString([],{hour:"numeric",minute:"2-digit",hour12:s.timeFormat!=="24h"});
     append(twin,"div",nowClock).className="phoneTwinClock";
     append(twin,"div","Phone").className="phoneTwinPhoneBtn";
     const installedMap=s.installedApps?.[child]||null;
@@ -2500,7 +2502,7 @@ function familyControls(s,kids){
       for(const qi of qItems){
         const qRow=append(qWrap,"div","");
         qRow.className="quarantineItem";
-        append(qRow,"span",qi.label+" ("+qi.pkg+")");
+        append(qRow,"span",qi.label||qi.pkg);
         const qb=append(qRow,"div","");
         qb.className="btnRow";
         control(qb,"Approve",()=>send("quarantineDecision",{child,device:qi.devId,package:qi.pkg,decision:"approve"}),"smallBtn");
@@ -2610,7 +2612,7 @@ function weeklyBreaks(card,s,child,edit){
   append(area,"summary","Weekly app breaks · "+(saved.length||"Off"));
   append(area,"p","Pause apps children can open, including required apps, in the phone’s local time. Calls and hidden background apps stay available. On ordinary installs, only launcher shortcuts pause. Add up to 14 breaks. Remove all and save to turn breaks off.");
   if(!edit){
-    for(const item of saved)append(area,"p",item.days.map(day=>days[day-1]).join(", ")+" · "+item.start+"–"+item.end);
+    for(const item of saved)append(area,"p",item.days.map(day=>days[day-1]).join(", ")+" · "+formatClock(item.start)+"–"+formatClock(item.end));
     return;
   }
   const form=append(area,"form","");

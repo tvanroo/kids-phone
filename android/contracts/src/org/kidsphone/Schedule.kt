@@ -3,7 +3,15 @@ package org.kidsphone
 import java.time.Duration
 import java.time.LocalTime
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import org.json.JSONObject
+
+private val CLOCK_12H: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+private val CLOCK_24H: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+
+fun formatPolicyClock(time: LocalTime, timeFormat: String?): String =
+    if (timeFormat == "12h") time.format(CLOCK_12H) else time.format(CLOCK_24H)
 
 /** Half-open local intervals. The same rule applies to both occurrences of a repeated hour. */
 data class ScheduleBreak(val days:Set<Int>, val start:LocalTime, val end:LocalTime) {
@@ -44,12 +52,13 @@ data class Pause(val scope:String,val label:String,val end:LocalTime?)
 
 fun JSONObject.pauses(now:ZonedDateTime):List<Pause> = buildList {
     val time=now.toLocalTime()
+    val fmt=optString("timeFormat","")
     val start=LocalTime.parse(getString(if(now.dayOfWeek.value>=6)"weekendStart" else "weekdayStart"))
     val end=LocalTime.parse(getString("end"))
-    if(time<start) add(Pause("early","Available from $start",start))
+    if(time<start) add(Pause("early","Available from ${formatPolicyClock(start, fmt)}",start))
     if(time>=end) add(Pause("late","Bedtime",null))
     scheduleBreaks().forEachIndexed { i,rule ->
-        if(rule.includes(now)) add(Pause("break:$i","Scheduled break until ${rule.end}",rule.end))
+        if(rule.includes(now)) add(Pause("break:$i","Scheduled break until ${formatPolicyClock(rule.end, fmt)}",rule.end))
     }
 }
 
@@ -87,6 +96,11 @@ fun nextScheduleCheckMillis(policy:JSONObject, now:ZonedDateTime, closingOnly:Bo
     policy.optJSONObject("school")?.takeIf { day<=5 && it.optString("zone").isNotEmpty() }?.let {
         times.add(LocalTime.parse(it.getString("start")))
         if(!closingOnly)times.add(LocalTime.parse(it.getString("end")))
+    }
+    policy.optJSONArray("weeklyPolicyBoundaries")?.let { arr ->
+        for (i in 0 until arr.length()) {
+            runCatching { LocalTime.parse(arr.optString(i)) }.getOrNull()?.let { times.add(it) }
+        }
     }
     return nextLocalCheckMillis(now,times)
 }

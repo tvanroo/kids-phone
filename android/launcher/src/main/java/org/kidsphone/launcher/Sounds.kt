@@ -8,12 +8,26 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.text.input.ImeAction
 import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.*
+
+internal fun parseFlexibleAlarmTime(raw: String): LocalTime {
+    val cleaned = raw.trim().uppercase(Locale.US).replace(Regex("\\s+"), " ")
+    for (pattern in listOf("H:mm", "HH:mm", "h:mm a", "hh:mm a", "h:mma", "hh:mma")) {
+        runCatching { LocalTime.parse(cleaned, DateTimeFormatter.ofPattern(pattern, Locale.US)) }
+            .getOrNull()
+            ?.let { return it }
+    }
+    return LocalTime.parse(cleaned, DateTimeFormatter.ISO_LOCAL_TIME)
+}
 
 internal fun Context.childCan(key:String)=snapshot().let { !it.parent && key in it.settings.controls() }
 
@@ -107,13 +121,23 @@ internal fun Context.chooseTone(uri:Uri){
         if(!getSystemService(AlarmManager::class.java).canScheduleExactAlarms())
             Text("Ask a parent to allow Alarms & reminders for Family Phone.")
         else {
-            Text("Chimes for six seconds if alarms are allowed at that time.")
-            OutlinedTextField(text,{text=it.take(5)},singleLine=true,label={Text("Time (24-hour HH:mm)")})
-            TextButton(onClick={
-                error=runCatching {
-                    at=setChildAlarm(LocalTime.parse(text,DateTimeFormatter.ISO_LOCAL_TIME)); text=""
+            val use24h = snapshot().settings.optString("timeFormat") == "24h"
+            val submitAlarm: () -> Unit = {
+                error = runCatching {
+                    at = setChildAlarm(parseFlexibleAlarmTime(text))
+                    text = ""
                 }.isFailure
-            }){Text(if(at>0)"Replace alarm" else "Set alarm")}
+            }
+            Text("Chimes for six seconds if alarms are allowed at that time.")
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(8) },
+                singleLine = true,
+                label = { Text(if (use24h) "Time (HH:mm, e.g. 07:30)" else "Time (e.g. 7:30 AM)") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submitAlarm() }),
+            )
+            TextButton(onClick = submitAlarm) { Text(if (at > 0) "Replace alarm" else "Set alarm") }
         }
         if(error)Text("Check the time and alarm permission.")
     }

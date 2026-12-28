@@ -60,4 +60,22 @@ class ScheduleTest {
         assertEquals(1000L,nextLocalCheckMillis(first.plusMinutes(30).minusSeconds(1),listOf(rest.start)))
         assertEquals(1800000L,nextLocalCheckMillis(first.plusMinutes(30),listOf(rest.start)))
     }
+
+    @Test fun pauseLabelsRespect12hAnd24hPreferences() {
+        val afternoon = LocalTime.of(15, 0)
+        val breakEnd = LocalTime.of(16, 30)
+        val morning = LocalTime.of(7, 5)
+
+        // Unset / 24h defaults to HH:mm so legacy fixtures remain compatible.
+        assertEquals("15:00", formatPolicyClock(afternoon, null))
+        assertEquals("15:00", formatPolicyClock(afternoon, ""))
+        assertEquals("15:00", formatPolicyClock(afternoon, "24h"))
+        assertEquals("16:30", formatPolicyClock(breakEnd, "24h"))
+        assertEquals("07:05", formatPolicyClock(morning, "24h"))
+
+        // 12h formats times with AM/PM.
+        assertEquals("3:00 PM", formatPolicyClock(afternoon, "12h"))
+        assertEquals("4:30 PM", formatPolicyClock(breakEnd, "12h"))
+        assertEquals("7:05 AM", formatPolicyClock(morning, "12h"))
+    }
 }

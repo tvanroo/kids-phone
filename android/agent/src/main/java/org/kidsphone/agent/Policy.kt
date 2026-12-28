@@ -150,10 +150,30 @@ internal fun Context.activeWeeklyPolicy(nowCal: java.util.Calendar = java.util.C
     return fallback
 }
 
+private fun Context.weeklyPolicyBoundaryTimes(): List<String> {
+    val raw = prefs().getString("weeklyPolicies", null) ?: return emptyList()
+    val list = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+    val out = linkedSetOf<String>()
+    for (i in 0 until list.length()) {
+        val windows = list.optJSONObject(i)?.optJSONArray("windows") ?: continue
+        for (w in 0 until windows.length()) {
+            val win = windows.optJSONObject(w) ?: continue
+            win.optString("start").takeIf { it.matches(Regex("[0-9]{2}:[0-9]{2}")) }?.let { out.add(it) }
+            win.optString("end").takeIf { it.matches(Regex("[0-9]{2}:[0-9]{2}")) }?.let { out.add(it) }
+        }
+    }
+    return out.toList()
+}
+
 fun Context.policy():JSONObject {
     val projected=rawPolicy().projectStudio(cachedStudio())
     val mode=prefs().getString("playStoreMode",null)
     if(mode in setOf("blocked","quarantine")) projected.put("playStoreMode",mode)
+    val savedFmt = prefs().getString("timeFormat", null)?.takeIf { it in setOf("12h", "24h") }
+    val effectiveFmt = savedFmt ?: if (isUnifiedApp()) {
+        if (android.text.format.DateFormat.is24HourFormat(this)) "24h" else "12h"
+    } else null
+    if (effectiveFmt != null) projected.put("timeFormat", effectiveFmt)
     activeWeeklyPolicy()?.let { activePol ->
         val nextApps = JSONObject()
         val arr = activePol.optJSONArray("apps") ?: JSONArray()
@@ -173,6 +193,15 @@ fun Context.policy():JSONObject {
         }
         projected.put("apps", nextApps)
         projected.put("activePolicyName", activePol.optString("name"))
+        // Weekly policies own the 24/7 app schedule (Everyday / School Hours / Bedtime);
+        // keep legacy preset weekdayStart=15:00 / end=20:30 from pausing allowed apps.
+        if (projected.has("weekdayStart")) projected.put("weekdayStart", "00:00")
+        if (projected.has("weekendStart")) projected.put("weekendStart", "00:00")
+        if (projected.has("end")) projected.put("end", "23:59")
+        val boundaries = weeklyPolicyBoundaryTimes()
+        if (boundaries.isNotEmpty()) {
+            projected.put("weeklyPolicyBoundaries", JSONArray(boundaries))
+        }
     }
     return projected
 }
@@ -571,6 +600,9 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             }
             data.optJSONArray("weeklyPolicies")?.let { wp ->
                 pref.edit().putString("weeklyPolicies", wp.toString()).apply()
+            }
+            data.optString("timeFormat").takeIf { it in setOf("12h", "24h") }?.let { fmt ->
+                pref.edit().putString("timeFormat", fmt).apply()
             }
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"),data,started)
             ackAuditEvents(data.optJSONArray("ackedAuditIds"))

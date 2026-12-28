@@ -131,7 +131,7 @@ function assign(s,child,source){
     }
     if(selected!=="everyday"){
       const p=s.studio.periods[selected];
-      const enabled=checkBox(body,"Use "+p.name+" · "+p.start+" – "+p.end,!!rows[selected]);
+      const enabled=checkBox(body,"Use "+p.name+" · "+formatClock(p.start)+" – "+formatClock(p.end),!!rows[selected]);
       enabled.onchange=()=>{if(enabled.checked)rows[selected]={};else delete rows[selected];draw();};
       if(!enabled.checked)return;
     }
@@ -276,7 +276,7 @@ function renderStudio(s){
     const card=append(schedules,"article","");
     card.className="panelCard periodCard";
     append(card,"h2",p.name+" · Priority "+p.priority);
-    append(card,"p",p.days.map(i=>weekdays[i-1]).join(" ")+" · "+p.start+" – "+p.end).className="muted";
+    append(card,"p",p.days.map(i=>weekdays[i-1]).join(" ")+" · "+formatClock(p.start)+" – "+formatClock(p.end)).className="muted";
     append(card,"p","Used by "+(impacted(s,id).join(", ")||"no children")).className="mutedSmall";
     if(edit){
       const btns=append(card,"div","");

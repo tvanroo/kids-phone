@@ -1425,16 +1425,17 @@ class Main:ComponentActivity(){
                                 if(owner()){
                                     HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.5f))
                                     Text("Protection & network diagnostics",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
+                                    val appTitle=if(isUnifiedApp()) "Family Phone" else "Family Phone Agent"
                                     val exact=KioskSupervisor(this@Main).exactAccess()
                                     Text(if(exact) "Alarms & reminders · available" else
-                                        "Android may delay automatic return if the agent stops. Allow Alarms & reminders for Family Phone Agent before handoff.")
+                                        "Android may delay automatic return if the agent stops. Allow Alarms & reminders for $appTitle before handoff.")
                                     if(!exact) OutlinedButton(enabled=!busy,onClick={
                                         runCatching {
                                             val target=requireNotNull(alarmSettings())
                                             check(active())
                                             startActivity(target)
                                         }.onFailure {
-                                            status="In Android Settings, open Special app access, then Alarms & reminders and choose Family Phone Agent."
+                                            status="In Android Settings, open Special app access, then Alarms & reminders and choose $appTitle."
                                         }
                                     }) { Text("Open Alarms & reminders") }
                                     val usesSchool=policy().optJSONObject("school")?.optString("zone").orEmpty().isNotEmpty()
@@ -1471,7 +1472,7 @@ class Main:ComponentActivity(){
                                         OutlinedButton(enabled=!busy,onClick={
                                             if(active())phonePermission.launch(android.Manifest.permission.READ_PHONE_STATE)
                                         }) { Text("Allow Phone access") }
-                                        Text("If no prompt appears, open Android Settings → Apps → Family Phone Agent → Permissions → Phone.")
+                                        Text("If no prompt appears, open Android Settings → Apps → $appTitle → Permissions → Phone.")
                                     } else Text("Phone permission granted. Test incoming calls before handoff.")
                                     Button(enabled=phoneAccess && !busy,onClick={
                                         if(!active() || !phoneStateAccess())return@Button

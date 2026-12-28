@@ -2,6 +2,7 @@ package org.kidsphone.agent
 
 import android.content.Context
 import android.content.pm.PackageManager
+import org.kidsphone.isUnifiedApp
 import android.os.SystemClock
 import java.time.Duration
 import java.time.ZonedDateTime
@@ -39,7 +40,10 @@ internal fun Context.attachApp(p:JSONObject):Long {
 
 internal fun Context.askForApp(pkg:String):String = synchronized(transportLock) {
     check(!active())
-    if(!canTimeGrants()) return "Ask a parent to enable Alarms & reminders for Family Phone Agent."
+    if(!canTimeGrants()) {
+        val appTitle = if (isUnifiedApp()) "Family Phone" else "Family Phone Agent"
+        return "Ask a parent to enable Alarms & reminders for $appTitle."
+    }
     require(supportsAppRequests() && pkg in requestableApps())
     val state=appState()
     if(state!=null) {

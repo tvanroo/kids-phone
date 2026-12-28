@@ -155,6 +155,8 @@ def sync(db, device, proof, body, now):
             child = record["child"]
             mode = (state["home"].get("playStoreModes") or {}).get(child, "quarantine")
             reply["playStoreMode"] = mode if mode in ("blocked", "quarantine") else "quarantine"
+            time_fmt = (state["home"].get("preferences") or {}).get("timeFormat", "12h")
+            reply["timeFormat"] = time_fmt if time_fmt in ("12h", "24h") else "12h"
             from .service import default_weekly_policies
             child_rec = state["home"]["children"].get(child)
             eff_apps = {}

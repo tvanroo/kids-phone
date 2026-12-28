@@ -44,6 +44,7 @@ import org.kidsphone.nextScheduleCheckMillis
 import org.kidsphone.parentOnly
 import org.kidsphone.permitsApp
 import org.kidsphone.protectFamilyScreen
+import org.kidsphone.isUnifiedApp
 import org.kidsphone.schedulePause
 
 class Home : ComponentActivity() {
@@ -166,8 +167,15 @@ class Home : ComponentActivity() {
             LaunchedEffect(Unit) {
                 while (true) {
                     refresh()
-                    clock = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
-                    today = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d"))
+                    val fmtPref = state.settings.optString("timeFormat")
+                    val use24 = when (fmtPref) {
+                        "24h" -> true
+                        "12h" -> false
+                        else -> android.text.format.DateFormat.is24HourFormat(this@Home)
+                    }
+                    val clockPattern = if (use24) "HH:mm" else "h:mm a"
+                    clock = LocalTime.now().format(DateTimeFormatter.ofPattern(clockPattern, java.util.Locale.US))
+                    today = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d", java.util.Locale.US))
                     delay(1000)
                 }
             }
@@ -317,7 +325,13 @@ class Home : ComponentActivity() {
                                             agentIntent()
                                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                                         )
-                                    }.onFailure { notice = "Install Family Phone Agent to manage this phone" }
+                                    }.onFailure {
+                                        notice = if (isUnifiedApp()) {
+                                            "Unable to open Parent access right now."
+                                        } else {
+                                            "Install Family Phone Agent to manage this phone"
+                                        }
+                                    }
                                 }
                             ) { Text("Parent access", style = MaterialTheme.typography.labelLarge) }
                         }
@@ -363,6 +377,17 @@ class Home : ComponentActivity() {
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth().height(76.dp)
                         ) { Text("Phone", fontSize = 19.sp, fontWeight = FontWeight.SemiBold) }
+                        val activePolicyLabel = state.settings.optString("activePolicyName")
+                        if (!state.parent && pause == null && activePolicyLabel.isNotBlank() && activePolicyLabel != "Everyday") {
+                            Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                                Text(
+                                    "$activePolicyLabel schedule active",
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
                         if (!state.parent) pause?.let {
                             Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFFEF3C7)) {
                                 Text(
