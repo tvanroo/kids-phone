@@ -403,7 +403,13 @@
       await evaluateAndEnroll();
     } catch (err) {
       const msg = err && err.message ? err.message : "Could not connect to the phone.";
-      if (!msg.toLowerCase().includes("no device selected")) {
+      const lower = msg.toLowerCase();
+      if (lower.includes("no device selected")) {
+        return;
+      }
+      if (lower.includes("claiminterface") || lower.includes("unable to claim")) {
+        setStatus("Another app on this computer (such as Samsung Smart Switch, Android Studio, another browser tab, or a background USB tool) is already connected to this phone. Close it — or unplug and replug the USB cable — then click Connect child's phone again.", "warn");
+      } else {
         setStatus(msg, "warn");
       }
     }
