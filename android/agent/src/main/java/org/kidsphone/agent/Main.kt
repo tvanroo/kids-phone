@@ -277,6 +277,7 @@ class Main:ComponentActivity(){
     private var usePassword by mutableStateOf(false)
     private var replacement by mutableStateOf("")
     private var version by mutableIntStateOf(0)
+    private var deviceControls by mutableStateOf(false)
     override fun onResume() {
         super.onResume()
         foreground=true
@@ -457,8 +458,15 @@ class Main:ComponentActivity(){
         io.shutdown()
         super.onDestroy()
     }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        deviceControls = intent.getBooleanExtra("deviceControls", false)
+        version++
+    }
     override fun onCreate(b:Bundle?){
         super.onCreate(b)
+        deviceControls = intent.getBooleanExtra("deviceControls", false)
         window.protectFamilyScreen()
         val pref=prefs()
         pref.registerOnSharedPreferenceChangeListener(sessionListener)
@@ -556,7 +564,7 @@ class Main:ComponentActivity(){
                     val paired=pref.contains("policy")
                     val connected=pref.contains("hosts")
                     val parent=active()
-                    val deviceControlsOnly=intent.getBooleanExtra("deviceControls",false)
+                    val deviceControlsOnly=deviceControls
                     var launchedConsole by rememberSaveable { mutableStateOf(false) }
                     LaunchedEffect(parent,paired){
                         if(!parent) {

@@ -78,7 +78,6 @@
             android:directBootAware="true"
             android:exported="true"
             android:excludeFromRecents="true"
-            android:lockTaskMode="if_whitelisted"
             android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
