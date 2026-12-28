@@ -877,6 +877,24 @@ class Main:ComponentActivity(){
                                     scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))
                                 }){Text("Scan pairing QR",fontWeight=FontWeight.SemiBold)}
                             }
+                            if(owner() && !KioskSupervisor(this@Main).exactAccess()){
+                                Surface(color=Color(0xFFFEF3C7),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth()){
+                                    Column(modifier=Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                                        Text("Allow Alarms & reminders",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold,color=Color(0xFF78350F))
+                                        Text("Keeps bedtime locks, schedule exceptions, and automatic return to Kids Mode right on time.",
+                                            style=MaterialTheme.typography.bodySmall,color=Color(0xFF78350F))
+                                        OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth(),onClick={
+                                            runCatching {
+                                                val target=requireNotNull(alarmSettings())
+                                                check(active())
+                                                startActivity(target)
+                                            }.onFailure {
+                                                status="In Android Settings, open Special app access → Alarms & reminders and enable Family Phone."
+                                            }
+                                        }){Text("Enable Alarms & reminders")}
+                                    }
+                                }
+                            }
                             if(paired){
                                 Text("Lock phone for child",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
                                 Text("Ends Parent Mode, returns to the Family Phone home screen, and syncs status.",

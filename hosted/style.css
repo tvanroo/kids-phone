@@ -764,28 +764,37 @@ dialog h2{margin-bottom:14px}
 .wizardQrImg{max-width:200px;margin:8px 0;border-radius:8px;border:1px solid var(--border)}
 
 .phoneTwin{
-  margin-top:8px;padding:12px;border-radius:14px;
-  background:linear-gradient(180deg,#0f2f2d 0%,#163c3a 100%);color:#fff;
-  border:1px solid #0b2422;
+  margin-top:10px;padding:14px;border-radius:18px;
+  background:#f2f6f5;color:#141d1c;
+  border:2px solid #cfdcd9;
+  box-shadow:0 8px 20px rgba(0,69,65,.06);
 }
-.phoneTwinHead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;font-size:12px}
-.phoneTwinHead strong{font-size:12.5px;color:#fff}
-.phoneTwinBadge{padding:2px 8px;border-radius:9999px;background:rgba(167,243,208,.2);color:#a7f3d0;font-weight:600;font-size:11px}
-.phoneTwinBadge.isQuarantine{background:rgba(254,243,199,.25);color:#fde68a}
-.phoneTwinGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.phoneTwinHead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:12px}
+.phoneTwinHead strong{font-size:12.5px;color:#004541}
+.phoneTwinPill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:9999px;background:#e0f2f0;color:#004541;font-weight:700;font-size:10px;letter-spacing:.08em}
+.phoneTwinBadge{padding:2px 8px;border-radius:9999px;background:#e0f2f0;color:#004541;font-weight:600;font-size:11px}
+.phoneTwinBadge.isQuarantine{background:#fef3c7;color:#92400e}
+.phoneTwinClock{font-size:28px;font-weight:700;color:#141d1c;letter-spacing:-.03em;line-height:1.1;margin:2px 0 8px}
+.phoneTwinPhoneBtn{
+  width:100%;padding:12px;border-radius:12px;background:#004541;color:#fff;
+  font-weight:700;font-size:14px;text-align:center;margin-bottom:10px;
+}
+.phoneTwinLabel{font-size:10px;font-weight:700;letter-spacing:.08em;color:#475553;margin:2px 0 6px;text-transform:uppercase}
+.phoneTwinGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .phoneTwinTile{
-  display:flex;flex-direction:column;align-items:center;gap:4px;
-  padding:8px 4px;border-radius:10px;background:rgba(255,255,255,.1);
-  text-align:center;font-size:11px;color:#f0fdfa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  padding:11px 6px;border-radius:12px;background:#fff;border:1px solid #d0dbd8;
+  text-align:center;font-size:12px;font-weight:600;color:#141d1c;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 .phoneTwinGlyph{
-  width:28px;height:28px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;
-  background:rgba(167,243,208,.22);color:#ecfdf5;font-weight:700;font-size:12px;
+  width:32px;height:32px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;
+  background:#e0f2f0;color:#004541;font-weight:700;font-size:13px;
 }
-.phoneTwinQuarantine{margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.15)}
+.phoneTwinQuarantine{margin-top:10px;padding-top:10px;border-top:1px solid #d0dbd8}
 .quarantineItem{
   display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
-  padding:8px 10px;margin-top:6px;border-radius:8px;background:rgba(254,243,199,.14);font-size:12.5px;
+  padding:8px 10px;margin-top:6px;border-radius:8px;background:#fef3c7;color:#78350f;font-size:12.5px;
 }
 
 .playStoreRow{

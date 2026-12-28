@@ -1898,7 +1898,7 @@ function phoneReport(card,s,device,d){
     const note=append(diag,"p",dialer===false?
       "Check calling before handoff. Review the default Phone app, outgoing call restrictions and kiosk access.":
       dialer===true?"Dialer checks passed. Verify calls on the phone.":
-      "Dialer access unconfirmed. Update the Agent and sync.");
+      "Dialer check pending — open Family Phone on this device and sync.");
     note.className=dialer===false?"warning":"mutedSmall";
   }
   if(Object.hasOwn(d,"phoneStateAccess")){
@@ -2254,20 +2254,33 @@ function familyControls(s,kids){
     }
     weeklyBreaks(policyPanel,s,child,edit);
     if(edit && s.rules[child].scheduleRequest) scheduleOptions(policyPanel,s,child);
-    // Live "What <Child> sees" Phone Twin Preview + Quarantined Play Store drawer
+    // Live "What <Child> sees" Phone Twin Preview matching actual Kids Mode Home.kt
     const childPhones=Object.entries(s.phones||{}).filter(([,p])=>p.child===child && p.confirmed);
     const qItems=childPhones.flatMap(([devId,p])=>Object.entries(p.quarantinedApps||{}).map(([pkg,label])=>({devId,pkg,label})));
+    const isQ=(r.playStoreMode||"quarantine")==="quarantine";
     const twin=append(policyPanel,"div","");
     twin.className="phoneTwin";
     const tHead=append(twin,"div","");
     tHead.className="phoneTwinHead";
-    append(tHead,"strong","What "+child+" sees right now");
+    append(tHead,"span","FAMILY PHONE · "+child.toUpperCase()).className="phoneTwinPill";
     const tBadge=append(tHead,"span",qItems.length?qItems.length+" waiting approval":"Bedtime "+formatClock(r.end));
     tBadge.className="phoneTwinBadge"+(qItems.length?" isQuarantine":"");
+    const nowClock=new Date().toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
+    append(twin,"div",nowClock).className="phoneTwinClock";
+    append(twin,"div","Phone").className="phoneTwinPhoneBtn";
+    const installedMap=s.installedApps?.[child]||null;
+    const allowedEntries=Object.entries(r.apps||{}).filter(([,m])=>m==="allow").map(([pkg])=>[
+      pkg,
+      installedMap?.[pkg]||s.catalog?.[pkg]||pkg.split(".").pop()||pkg
+    ]).filter(([pkg])=>!installedMap||!Object.keys(installedMap).length||Object.prototype.hasOwnProperty.call(installedMap,pkg));
+    if(isQ && !allowedEntries.some(([pkg])=>pkg==="com.android.vending")){
+      allowedEntries.push(["com.android.vending","Google Play"]);
+    }
+    allowedEntries.sort((a,b)=>a[1].localeCompare(b[1]));
+    append(twin,"div","Approved apps · "+allowedEntries.length).className="phoneTwinLabel";
     const tGrid=append(twin,"div","");
     tGrid.className="phoneTwinGrid";
-    const previewApps=approvedNames.slice(0,9);
-    for(const name of (previewApps.length?previewApps:["Phone","Messages","Clock"])){
+    for(const [,name] of allowedEntries.slice(0,12)){
       const tile=append(tGrid,"div","");
       tile.className="phoneTwinTile";
       append(tile,"span",(name[0]||"A").toUpperCase()).className="phoneTwinGlyph";
@@ -2287,15 +2300,14 @@ function familyControls(s,kids){
         control(qb,"Uninstall",()=>send("quarantineDecision",{child,device:qi.devId,package:qi.pkg,decision:"uninstall"}),"danger smallBtn");
       }
     }
-    // Play Store Access toggle (Blocked vs Auto-Quarantine)
+    // Play Store Access toggle (Auto-Quarantine default vs Blocked)
     if(edit){
       const psRow=append(policyPanel,"div","");
       psRow.className="playStoreRow";
       const psCopy=append(psRow,"div","");
       psCopy.className="routineCopy";
       append(psCopy,"span","Google Play Store").className="routineLabel";
-      const isQ=r.playStoreMode==="quarantine";
-      append(psCopy,"span",isQ?"Allowed with Auto-Quarantine (new downloads pause until approved)":"Blocked in Kids Mode (safest default)").className="routineValue";
+      append(psCopy,"span",isQ?"Allowed with Auto-Quarantine (new downloads pause until approved)":"Blocked in Kids Mode").className="routineValue";
       control(psRow,isQ?"Block Play Store":"Allow + Auto-Quarantine",()=>{
         send("rules",{child,changes:{playStoreMode:isQ?"blocked":"quarantine"}});
       },"quiet smallBtn");

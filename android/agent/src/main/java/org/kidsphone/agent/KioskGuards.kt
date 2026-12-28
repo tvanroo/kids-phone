@@ -16,7 +16,10 @@ internal class KioskGuards(private val c:Context) {
     private val dpm=c.getSystemService(DevicePolicyManager::class.java)
     private val prefs=c.prefs()
     private val features=DevicePolicyManager.LOCK_TASK_FEATURE_BLOCK_ACTIVITY_START_IN_TASK or
-        DevicePolicyManager.LOCK_TASK_FEATURE_KEYGUARD or DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS
+        DevicePolicyManager.LOCK_TASK_FEATURE_KEYGUARD or
+        DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS or
+        DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS or
+        DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO
     private val secure=DevicePolicyManager.KEYGUARD_DISABLE_SECURE_NOTIFICATIONS or
         DevicePolicyManager.KEYGUARD_DISABLE_UNREDACTED_NOTIFICATIONS
     private val restrictions=setOf(

@@ -161,8 +161,9 @@ class PolicyProvider:ContentProvider(){
     }
     override fun call(method:String,arg:String?,extras:Bundle?):Bundle {
         val c=requireNotNull(context)
-        c.enforceCallingPermission(c.policyPermission(),"Restricted")
-        check(callingPackage==c.launcherPackage() || (c.isUnifiedApp() && callingPackage==c.packageName))
+        val sameProcess=c.isUnifiedApp() && Binder.getCallingUid()==Process.myUid()
+        if(!sameProcess) c.enforceCallingPermission(c.policyPermission(),"Restricted")
+        check(sameProcess || callingPackage==c.launcherPackage() || (c.isUnifiedApp() && callingPackage==c.packageName))
         if(method=="wifi" || method=="bluetooth"){
             val token=Binder.clearCallingIdentity()
             try { return c.connectionControl(method,extras) }

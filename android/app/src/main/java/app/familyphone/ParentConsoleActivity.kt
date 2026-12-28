@@ -264,9 +264,6 @@ class ParentConsoleActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (childParentMode && !isChildParentSessionActive()) {
-            clearChildParentCredentials()
-        }
         billing.destroy()
         io.shutdownNow()
         super.onDestroy()
@@ -291,7 +288,6 @@ class ParentConsoleActivity : ComponentActivity() {
     }
 
     private fun exitChildParentMode(lockNow: Boolean) {
-        clearChildParentCredentials()
         if (lockNow) {
             if (runCatching { owner() && active() }.getOrDefault(false)) {
                 runCatching { KioskSupervisor(this).acknowledgeInterruption() }

@@ -3,11 +3,14 @@ package org.kidsphone.launcher
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,11 +19,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
@@ -45,6 +53,16 @@ class Home : ComponentActivity() {
 
     private fun isQuarantineStore(settings: org.json.JSONObject, pkg: String): Boolean =
         pkg == "com.android.vending" && settings.optString("playStoreMode") == "quarantine"
+
+    private fun loadAppIconBitmap(pkg: String): ImageBitmap? = runCatching {
+        val drawable = packageManager.getApplicationIcon(pkg)
+        val size = 96
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, size, size)
+        drawable.draw(canvas)
+        bitmap.asImageBitmap()
+    }.getOrNull()
 
     private fun permittedShortcut(current: Snapshot, pkg: String): Boolean {
         val storeAllowed = isQuarantineStore(current.settings, pkg)
@@ -393,10 +411,18 @@ class Home : ComponentActivity() {
                                             val enabled = state.parent || pkg in available
                                             val detail = if (enabled) "" else " · Paused"
                                             if (app != null) {
+                                                val appIcon = remember(pkg) { loadAppIconBitmap(pkg) }
+                                                val appLabel = remember(pkg) {
+                                                    runCatching {
+                                                        app.resolveActivityInfo(packageManager, 0)?.loadLabel(packageManager)?.toString()
+                                                            ?: packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+                                                    }.getOrDefault(pkg)
+                                                }
                                                 OutlinedButton(
                                                     enabled = enabled,
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                                    modifier = Modifier.weight(1f).heightIn(min = 84.dp),
                                                     onClick = {
                                                         scope.launch {
                                                             val before = snapshot()
@@ -420,7 +446,40 @@ class Home : ComponentActivity() {
                                                         }
                                                     }
                                                 ) {
-                                                    Text((app.resolveActivityInfo(packageManager, 0)?.loadLabel(packageManager)?.toString() ?: pkg) + detail)
+                                                    Column(
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        if (appIcon != null) {
+                                                            Image(
+                                                                bitmap = appIcon,
+                                                                contentDescription = appLabel,
+                                                                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)),
+                                                            )
+                                                        } else {
+                                                            Surface(
+                                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                modifier = Modifier.size(40.dp),
+                                                            ) {
+                                                                Box(contentAlignment = Alignment.Center) {
+                                                                    Text(
+                                                                        appLabel.take(1).uppercase(),
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                        Text(
+                                                            appLabel + detail,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            textAlign = TextAlign.Center,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }

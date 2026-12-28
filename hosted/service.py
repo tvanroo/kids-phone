@@ -346,7 +346,7 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
     for child, values in home["children"].items():
         profile = home["profiles"][values["profile"]]
         rules[child]["breaks"] = values["overrides"].get("breaks", profile.get("breaks", []))
-        rules[child]["playStoreMode"] = (home.get("playStoreModes") or {}).get(child, "blocked")
+        rules[child]["playStoreMode"] = (home.get("playStoreModes") or {}).get(child, "quarantine")
         schedule={**profile["requests"]["schedule"],**values["overrides"].get("requests",{}).get("schedule",{})}
         rules[child]["scheduleRequest"]={k:schedule[k] for k in ("enabled","minutes","expires","cooldown")}
         rules[child]["parentDefaults"] = {key:profile[key] for key in ("onlineMinutes","offlineMinutes")}

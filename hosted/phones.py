@@ -153,8 +153,8 @@ def sync(db, device, proof, body, now):
         if "policy" in reply:
             record = state["home"]["devices"][device]
             child = record["child"]
-            mode = (state["home"].get("playStoreModes") or {}).get(child, "blocked")
-            reply["policy"]["playStoreMode"] = mode if mode in ("blocked", "quarantine") else "blocked"
+            mode = (state["home"].get("playStoreModes") or {}).get(child, "quarantine")
+            reply["policy"]["playStoreMode"] = mode if mode in ("blocked", "quarantine") else "quarantine"
             if "quarantinedApps" in body:
                 record["quarantinedApps"] = clean_quarantined_apps(body["quarantinedApps"])
             if "auditEvents" in body:
