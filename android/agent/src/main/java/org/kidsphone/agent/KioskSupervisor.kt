@@ -137,9 +137,19 @@ class KioskSupervisor internal constructor(
             (!managed || dpm.isLockTaskPermitted(pkg))
     }
 
+    private fun componentEnabled(component: ComponentName): Boolean {
+        return when (c.packageManager.getComponentEnabledSetting(component)) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED -> false
+            else -> runCatching { c.packageManager.getActivityInfo(component, 0).isEnabled }.getOrDefault(false)
+        }
+    }
+
     private fun base(): Set<String> {
         check(c.packageManager.checkSignatures(c.packageName, launcherPkg) == PackageManager.SIGNATURE_MATCH)
-        check(c.packageManager.getActivityInfo(home,0).enabled)
+        check(componentEnabled(home))
         val dialer = requireNotNull(c.getSystemService(TelecomManager::class.java).defaultDialerPackage)
         return setOf(c.packageName, launcherPkg, dialer)
     }
@@ -360,8 +370,7 @@ class KioskSupervisor internal constructor(
 
     private fun findSystemHome():ComponentName? {
         prefs.getString(SYSTEM_HOME,null)?.let(ComponentName::unflattenFromString)?.let { saved ->
-            if(saved.packageName != launcherPkg &&
-                runCatching { c.packageManager.getActivityInfo(saved,0).enabled }.getOrDefault(false)) {
+            if(saved.packageName != launcherPkg && componentEnabled(saved)) {
                 return saved
             }
         }
@@ -567,7 +576,7 @@ class KioskSupervisor internal constructor(
             // Android removes withdrawn lock-task packages. Never foreground Home over a call
             // merely because an unrelated optional app exhausted its budget.
             val locked=am.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_LOCKED
-            val hasBase=runCatching { c.packageManager.getActivityInfo(baseTask,0).enabled }.getOrDefault(false)
+            val hasBase=componentEnabled(baseTask)
             if(c.active() && locked && hasBase) {
                 c.startActivity(Intent("$LAUNCHER.RELEASE").setComponent(baseTask)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
