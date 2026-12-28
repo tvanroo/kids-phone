@@ -684,6 +684,322 @@ class Main:ComponentActivity(){
                     KioskSupervisor(this@Main).warning()?.let { NoticeBanner(it,warning=true) }
                     if(pref.getBoolean("subscriptionEnded",false))
                         NoticeBanner("Subscription ended · kiosk restrictions have been released automatically.",warning=true)
+                    if (isUnifiedApp() && parent && paired && owner()) {
+                        val kioskReady=kioskActive && !pref.getBoolean("lockTaskLost",false)
+                        val exactReady=KioskSupervisor(this@Main).exactAccess()
+                        val needsCore=!kioskReady || !permsReady || !dnsReady
+                        val lastSync=pref.getLong("lastPolicySyncAt",0)
+                        val syncText=if(lastSync>0){
+                            "Last synced "+java.text.DateFormat.getDateTimeInstance(
+                                java.text.DateFormat.SHORT,java.text.DateFormat.SHORT
+                            ).format(java.util.Date(lastSync))
+                        } else "Waiting for first sync"
+                        val activePolicyLabel=policy().optString("activePolicyName").ifBlank { "Everyday" }
+                        var showPinEdit by rememberSaveable { mutableStateOf(false) }
+                        var showAdvancedFooter by rememberSaveable { mutableStateOf(false) }
+                        var confirmClearOwner by remember { mutableStateOf(false) }
+
+                        Row(
+                            modifier=Modifier.fillMaxWidth(),
+                            verticalAlignment=Alignment.CenterVertically,
+                            horizontalArrangement=Arrangement.SpaceBetween,
+                        ){
+                            TextButton(
+                                contentPadding=PaddingValues(horizontal=4.dp,vertical=4.dp),
+                                onClick={
+                                    if(deviceControlsOnly){
+                                        finish()
+                                    }else{
+                                        startActivity(Intent().setClassName(packageName,"app.familyphone.ParentConsoleActivity")
+                                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                            .putExtra("childParentMode",true))
+                                    }
+                                },
+                            ){
+                                Text(if(deviceControlsOnly) "← Parent Console" else "Open Console",fontWeight=FontWeight.SemiBold)
+                            }
+                            StatusPill(if(needsCore) "Setup needed" else "Protected",positive=!needsCore,warning=needsCore)
+                        }
+
+                        AgentCard(accent=true){
+                            Column(
+                                modifier=Modifier.fillMaxWidth(),
+                                horizontalAlignment=Alignment.CenterHorizontally,
+                                verticalArrangement=Arrangement.spacedBy(8.dp),
+                            ){
+                                Surface(
+                                    shape=RoundedCornerShape(50),
+                                    color=if(needsCore) Color(0xFFFEF3C7) else Color(0xFFDCFCE7),
+                                    modifier=Modifier.size(56.dp),
+                                ){
+                                    Box(contentAlignment=Alignment.Center){
+                                        Text(
+                                            if(needsCore) "!" else "✓",
+                                            fontSize=24.sp,
+                                            fontWeight=FontWeight.Bold,
+                                            color=if(needsCore) Color(0xFF92400E) else Color(0xFF065F46),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    if(needsCore) "Finish Phone Protection" else "This Phone is Protected",
+                                    style=MaterialTheme.typography.titleLarge,
+                                    fontWeight=FontWeight.Bold,
+                                )
+                                Text(
+                                    "$syncText · $activePolicyLabel",
+                                    style=MaterialTheme.typography.bodySmall,
+                                    color=MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                if(needsCore){
+                                    Button(
+                                        enabled=!busy,
+                                        shape=ActionShape,
+                                        modifier=Modifier.fillMaxWidth().height(50.dp),
+                                        onClick={
+                                            if(busy)return@Button
+                                            invalidatePin()
+                                            busy=true
+                                            val epoch=visibilityEpoch
+                                            val sStart=prefs().getLong("start",0)
+                                            io.execute {
+                                                val result=runCatching { enableFullProtection() }.getOrDefault("Check setup and retry")
+                                                val perms=runCatching { requiredPermissionsReady() }.getOrDefault(false)
+                                                val dns=runCatching {
+                                                    policy().optString("dns").isEmpty() ||
+                                                        (pref.contains("networkChange") && NetworkPolicy(this@Main).setupIntact())
+                                                }.getOrDefault(false)
+                                                runOnUiThread {
+                                                    confirmationStart=sStart
+                                                    status=if(result.startsWith("Confirm ") && (epoch!=visibilityEpoch || !confirmationVisible()))
+                                                        "Previous code hidden." else result
+                                                    permsReady=perms
+                                                    dnsReady=dns
+                                                    busy=false
+                                                    version++
+                                                }
+                                            }
+                                        },
+                                    ){ Text("Enable Full Protection",fontWeight=FontWeight.SemiBold) }
+                                } else {
+                                    Button(
+                                        shape=ActionShape,
+                                        modifier=Modifier.fillMaxWidth().height(50.dp),
+                                        onClick={
+                                            if(owner() && active()) runCatching { KioskSupervisor(this@Main).acknowledgeInterruption() }
+                                            ensureKioskEnabled()
+                                            recordAuditEvent("parent_mode_ended", "returned to kids mode")
+                                            session(0)
+                                            version++
+                                            status="Locked in kids mode"
+                                            KioskSupervisor(this@Main).reconcile(forceHome=true)
+                                            io.execute {
+                                                SystemClock.sleep(1000)
+                                                runCatching { sync() }
+                                            }
+                                        },
+                                    ){ Text("Lock Back into Kids Mode",fontWeight=FontWeight.SemiBold) }
+                                }
+                            }
+                        }
+
+                        AgentCard{
+                            Row(
+                                modifier=Modifier.fillMaxWidth(),
+                                verticalAlignment=Alignment.CenterVertically,
+                                horizontalArrangement=Arrangement.SpaceBetween,
+                            ){
+                                Text("Calls & Voicemail",style=MaterialTheme.typography.bodyLarge,fontWeight=FontWeight.Medium)
+                                if(permsReady){
+                                    StatusPill("Ready",positive=true)
+                                } else {
+                                    OutlinedButton(enabled=!busy,onClick={
+                                        if(active()) phonePermission.launch(android.Manifest.permission.READ_PHONE_STATE)
+                                    }){ Text("Allow") }
+                                }
+                            }
+                            HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.4f))
+                            Row(
+                                modifier=Modifier.fillMaxWidth(),
+                                verticalAlignment=Alignment.CenterVertically,
+                                horizontalArrangement=Arrangement.SpaceBetween,
+                            ){
+                                Text("Web Safety (DNS)",style=MaterialTheme.typography.bodyLarge,fontWeight=FontWeight.Medium)
+                                if(dnsReady){
+                                    StatusPill("Active",positive=true)
+                                } else {
+                                    OutlinedButton(enabled=!busy,onClick={
+                                        val dns=policy().optString("dns")
+                                        val vpn=policy().optString("vpn")
+                                        if(dns.isNotEmpty()) task { NetworkPolicy(this@Main).apply(dns,vpn) }
+                                    }){ Text("Turn On") }
+                                }
+                            }
+                            HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.4f))
+                            Row(
+                                modifier=Modifier.fillMaxWidth(),
+                                verticalAlignment=Alignment.CenterVertically,
+                                horizontalArrangement=Arrangement.SpaceBetween,
+                            ){
+                                Text("Kiosk & Alarms",style=MaterialTheme.typography.bodyLarge,fontWeight=FontWeight.Medium)
+                                if(kioskReady && exactReady){
+                                    StatusPill("Locked",positive=true)
+                                } else if(!exactReady){
+                                    OutlinedButton(enabled=!busy,onClick={
+                                        runCatching {
+                                            val target=requireNotNull(alarmSettings())
+                                            check(active())
+                                            startActivity(target)
+                                        }.onFailure {
+                                            status="Open Android Settings → Special app access → Alarms & reminders → Family Phone."
+                                        }
+                                    }){ Text("Allow Alarms") }
+                                } else {
+                                    OutlinedButton(enabled=!busy,onClick={
+                                        ensureKioskEnabled()
+                                        version++
+                                    }){ Text("Lock") }
+                                }
+                            }
+                        }
+
+                        AgentCard{
+                            Row(
+                                modifier=Modifier.fillMaxWidth(),
+                                verticalAlignment=Alignment.CenterVertically,
+                                horizontalArrangement=Arrangement.SpaceBetween,
+                            ){
+                                Column(modifier=Modifier.weight(1f)){
+                                    Text("Parent Unlock ${kind.replaceFirstChar { it.uppercase() }}",style=MaterialTheme.typography.bodyLarge,fontWeight=FontWeight.Medium)
+                                    Text(if(savedPassword) "Password set" else "PIN set",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                TextButton(onClick={
+                                    showPinEdit=!showPinEdit
+                                    if(showPinEdit){ changing=true; usePassword=savedPassword; pin=""; replacement=""; confirm="" }
+                                    else { changing=false; invalidatePin() }
+                                }){ Text(if(showPinEdit) "Cancel" else "Change ›") }
+                            }
+                            if(showPinEdit){
+                                val ready=!busy && pinRetrySeconds()==0L
+                                RecoveryField("Current $kind",pin,savedPassword,ready){pin=it}
+                                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                    for(option in listOf(false,true)){
+                                        FilterChip(selected=option==usePassword,enabled=ready,onClick={
+                                            pin="";confirm="";replacement="";usePassword=option
+                                        },label={Text(if(option)"Password" else "PIN")})
+                                    }
+                                }
+                                val label=if(usePassword)"password" else "PIN"
+                                RecoveryField("New $label",replacement,usePassword,ready){replacement=it}
+                                RecoveryField("Confirm $label",confirm,usePassword,ready){confirm=it}
+                                val valid=validRecovery(pin,savedPassword) && validRecovery(replacement,usePassword) && replacement==confirm
+                                Button(enabled=ready && valid,modifier=Modifier.fillMaxWidth(),onClick={
+                                    submitPin()
+                                    showPinEdit=false
+                                }){ Text("Save New $label") }
+                            }
+                            HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.4f))
+                            Row(
+                                modifier=Modifier.fillMaxWidth(),
+                                verticalAlignment=Alignment.CenterVertically,
+                                horizontalArrangement=Arrangement.SpaceBetween,
+                            ){
+                                Column(modifier=Modifier.weight(1f)){
+                                    Text("Sync Policy Now",style=MaterialTheme.typography.bodyLarge,fontWeight=FontWeight.Medium)
+                                    Text(syncText,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                OutlinedButton(enabled=!busy,onClick={ task { sync() } }){ Text("Sync") }
+                            }
+                        }
+
+                        Column(
+                            modifier=Modifier.fillMaxWidth(),
+                            horizontalAlignment=Alignment.CenterHorizontally,
+                            verticalArrangement=Arrangement.spacedBy(4.dp),
+                        ){
+                            TextButton(onClick={ showAdvancedFooter=!showAdvancedFooter }){
+                                Text(
+                                    if(showAdvancedFooter) "Advanced & Unpair ⌃" else "Advanced & Unpair ⌄",
+                                    color=MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(
+                                "Repair connection, preview launcher, or remove protection",
+                                style=MaterialTheme.typography.bodySmall,
+                                color=MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if(showAdvancedFooter){
+                            AgentCard{
+                                OutlinedButton(
+                                    shape=ActionShape,
+                                    modifier=Modifier.fillMaxWidth(),
+                                    onClick={
+                                        startActivity(Intent().setClassName(packageName,"org.kidsphone.launcher.Home"))
+                                    },
+                                ){ Text("Preview Kids Home Unlocked") }
+                                OutlinedButton(
+                                    enabled=!busy,
+                                    shape=ActionShape,
+                                    modifier=Modifier.fillMaxWidth(),
+                                    onClick={
+                                        if(active()){
+                                            repairSession=pref.getLong("start",0)
+                                            repairScanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))
+                                        }
+                                    },
+                                ){ Text("Scan Repair or Switch Household QR") }
+                                OutlinedButton(
+                                    enabled=!busy,
+                                    shape=ActionShape,
+                                    modifier=Modifier.fillMaxWidth(),
+                                    onClick={
+                                        status=runCatching { KioskSupervisor(this@Main).configure(false) }.getOrDefault("Check kiosk configuration")
+                                    },
+                                ){ Text("Temporarily Release Kiosk") }
+                                if(pref.contains("networkChange")){
+                                    OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth(),onClick={
+                                        task { NetworkPolicy(this@Main).release() }
+                                    }){ Text("Restore Original DNS / Network") }
+                                }
+                                HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.4f))
+                                if(!confirmClearOwner){
+                                    TextButton(
+                                        modifier=Modifier.fillMaxWidth(),
+                                        onClick={ if(active() && owner()) confirmClearOwner=true },
+                                    ){ Text("Remove Family Phone (Uninstall)",color=MaterialTheme.colorScheme.error) }
+                                } else {
+                                    Text(
+                                        "This removes all kiosk and network restrictions so you can uninstall Family Phone.",
+                                        style=MaterialTheme.typography.bodySmall,
+                                        color=MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Button(
+                                        enabled=!busy,
+                                        modifier=Modifier.fillMaxWidth(),
+                                        onClick={
+                                            if(!active() || !owner()) return@Button
+                                            confirmClearOwner=false
+                                            recordAuditEvent("device_owner_removed", "manual parent removal", captureLocation = true)
+                                            runCatching { NetworkPolicy(this@Main).release() }
+                                            runCatching { KioskSupervisor(this@Main).configure(false) }
+                                            runCatching {
+                                                @Suppress("DEPRECATION")
+                                                getSystemService(android.app.admin.DevicePolicyManager::class.java).clearDeviceOwnerApp(packageName)
+                                            }.onSuccess {
+                                                status="Protection removed. You can now uninstall Family Phone."
+                                            }.onFailure {
+                                                status="Could not remove protection automatically."
+                                            }
+                                            version++
+                                        },
+                                    ){ Text("Confirm Remove Protection") }
+                                    TextButton(modifier=Modifier.fillMaxWidth(),onClick={ confirmClearOwner=false }){ Text("Cancel") }
+                                }
+                            }
+                        }
+                    } else {
                     if(isUnifiedApp() && parent && paired){
                         Button(
                             shape=ActionShape,
@@ -876,7 +1192,7 @@ class Main:ComponentActivity(){
                                         startActivity(Intent().setClassName(packageName,"app.familyphone.ParentConsoleActivity")
                                             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                                             .putExtra("childParentMode",true)
-                                            .putExtra("open_tab",1))
+                                            .putExtra("open_tab",0))
                                     }){Text("Sign in to pair this phone (no QR needed)",fontWeight=FontWeight.SemiBold)}
                                 }
                                 OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
@@ -1203,6 +1519,7 @@ class Main:ComponentActivity(){
                                 }
                             }
                         }
+                    }
                     }
                 }
                 }

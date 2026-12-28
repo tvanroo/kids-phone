@@ -114,10 +114,66 @@ private fun Context.saveSession(minutes:Int,offline:Boolean) {
 }
 internal fun Context.rawPolicy()=JSONObject(prefs().getString("policy","{}")!!)
 private fun Context.cachedStudio()=prefs().getString("studio",null)?.let { JSONObject(it) }
+internal fun Context.activeWeeklyPolicy(nowCal: java.util.Calendar = java.util.Calendar.getInstance()): JSONObject? {
+    val raw = prefs().getString("weeklyPolicies", null) ?: return null
+    val list = runCatching { JSONArray(raw) }.getOrNull() ?: return null
+    if (list.length() == 0) return null
+    val today = nowCal.get(java.util.Calendar.DAY_OF_WEEK) - 1 // 0=Sun..6=Sat
+    val yesterday = (today + 6) % 7
+    val hhmm = "%02d:%02d".format(
+        nowCal.get(java.util.Calendar.HOUR_OF_DAY),
+        nowCal.get(java.util.Calendar.MINUTE),
+    )
+    var fallback: JSONObject? = null
+    for (i in 0 until list.length()) {
+        val pol = list.optJSONObject(i) ?: continue
+        if (pol.optBoolean("isDefault", false)) {
+            fallback = pol
+            continue
+        }
+        val windows = pol.optJSONArray("windows") ?: continue
+        for (w in 0 until windows.length()) {
+            val win = windows.optJSONObject(w) ?: continue
+            val start = win.optString("start")
+            val end = win.optString("end")
+            val days = win.optJSONArray("days") ?: continue
+            val hasToday = (0 until days.length()).any { days.optInt(it, -1) == today }
+            val hasYesterday = (0 until days.length()).any { days.optInt(it, -1) == yesterday }
+            val matched = if (start < end) {
+                hasToday && hhmm >= start && hhmm < end
+            } else {
+                (hasToday && hhmm >= start) || (hasYesterday && hhmm < end)
+            }
+            if (matched) return pol
+        }
+    }
+    return fallback
+}
+
 fun Context.policy():JSONObject {
     val projected=rawPolicy().projectStudio(cachedStudio())
     val mode=prefs().getString("playStoreMode",null)
     if(mode in setOf("blocked","quarantine")) projected.put("playStoreMode",mode)
+    activeWeeklyPolicy()?.let { activePol ->
+        val nextApps = JSONObject()
+        val arr = activePol.optJSONArray("apps") ?: JSONArray()
+        for (i in 0 until arr.length()) {
+            val pkg = arr.optString(i)
+            if (pkg.isNotBlank()) nextApps.put(pkg, "allow")
+        }
+        // Preserve any non-default "ask" or "install" entries from base policy while applying active schedule allowlist.
+        val baseApps = projected.optJSONObject("apps")
+        if (baseApps != null) {
+            val keys = baseApps.keys()
+            while (keys.hasNext()) {
+                val pkg = keys.next()
+                val v = baseApps.optString(pkg)
+                if (!nextApps.has(pkg) && v in setOf("ask", "install")) nextApps.put(pkg, v)
+            }
+        }
+        projected.put("apps", nextApps)
+        projected.put("activePolicyName", activePol.optString("name"))
+    }
     return projected
 }
 
@@ -512,6 +568,9 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             if(message.optJSONObject("status")?.optBoolean("timeReward")!=true) data.remove("timeReward")
             data.optString("playStoreMode").takeIf { it in setOf("blocked","quarantine") }?.let { mode ->
                 pref.edit().putString("playStoreMode", mode).apply()
+            }
+            data.optJSONArray("weeklyPolicies")?.let { wp ->
+                pref.edit().putString("weeklyPolicies", wp.toString()).apply()
             }
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"),data,started)
             ackAuditEvents(data.optJSONArray("ackedAuditIds"))

@@ -287,7 +287,7 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                 current = transact(con,tenant,{"op":"read"},now)
                 require(data["period"] == current["plan"]["id"])
             require(op != "tick")
-            require(role == "owner" or op == "read" or role == "parent" and op in ("child","editChild","contact","editContact","removeContact","review","rules","network","parentContact","country","preferences","assign","policy","period","groups","addGroup","listing","parentAccess","withdrawAccess","scheduleDecision","requestDecision"))
+            require(role == "owner" or op == "read" or role == "parent" and op in ("child","editChild","contact","editContact","removeContact","review","rules","network","parentContact","country","preferences","assign","policy","period","groups","addGroup","listing","parentAccess","withdrawAccess","scheduleDecision","requestDecision","saveWeeklyPolicies"))
             if op == "parentAccess" and data.get("approve") is True:
                 con.execute("DELETE FROM failures WHERE at<=?", (now-300,))
                 require(con.execute("SELECT count(*) FROM failures WHERE name=?", (name,)).fetchone()[0] < 5)

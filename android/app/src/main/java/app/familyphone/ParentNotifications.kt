@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 internal object ParentNotifications {
     const val CHANNEL_ID = "family_requests"
     const val EXTRA_TAB = "open_tab"
-    const val TAB_REQUESTS = 0
+    const val TAB_REQUESTS = 1
     private const val WORK_NAME = "family_phone_request_poll"
 
     fun ensureChannel(ctx: Context) {

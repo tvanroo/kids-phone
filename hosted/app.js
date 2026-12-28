@@ -1760,6 +1760,193 @@ function parentTimers(card,child,s){
   };
 }
 
+const WP_COLOR_HEX={teal:"#004541",amber:"#d97706",blue:"#2563eb",purple:"#7c3aed",slate:"#475569"};
+const WP_DAY_LABELS=["S","M","T","W","T","F","S"];
+const WP_DAY_ORDER=[1,2,3,4,5,6,0]; // Mon..Sun display order (0=Sun..6=Sat storage)
+const WP_DAY_NAMES=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+
+function wpFormatDays(days){
+  if(!days||!days.length) return "No days";
+  const sorted=[...days].sort((a,b)=>a-b).join(",");
+  if(sorted==="1,2,3,4,5") return "Mon–Fri";
+  if(sorted==="0,6") return "Sat–Sun";
+  if(sorted==="0,1,2,3,4") return "Sun–Thu";
+  if(sorted==="5,6") return "Fri–Sat";
+  if(sorted==="0,1,2,3,4,5,6") return "Every day";
+  return days.map(d=>WP_DAY_NAMES[d]).join(", ");
+}
+
+function wpActiveAt(policies, day, hour){
+  const hhmm=String(hour).padStart(2,"0")+":30";
+  const prevDay=(day+6)%7;
+  const fallback=policies.find(p=>p.isDefault)||policies[0];
+  for(const pol of policies){
+    if(pol.isDefault) continue;
+    for(const win of (pol.windows||[])){
+      const s=win.start||"00:00", e=win.end||"00:00";
+      const days=win.days||[];
+      const hasToday=days.includes(day);
+      const hasPrev=days.includes(prevDay);
+      const hit=s<e ? (hasToday && hhmm>=s && hhmm<e) : ((hasToday && hhmm>=s) || (hasPrev && hhmm<e));
+      if(hit) return pol;
+    }
+  }
+  return fallback;
+}
+
+function openPolicyEditor(s, child, existingPol){
+  const dlg=el("policyEditorDialog");
+  if(!dlg) return;
+  const list=(s.weeklyPolicies?.[child]||[]).map(p=>({...p,apps:[...(p.apps||[])],windows:(p.windows||[]).map(w=>({...w,days:[...(w.days||[])]}))}));
+  const isNew=!existingPol;
+  const draft=existingPol ? {...existingPol,apps:[...(existingPol.apps||[])],windows:(existingPol.windows||[]).map(w=>({...w,days:[...(w.days||[])]}))} :
+    {id:"pol-"+Date.now().toString(36).slice(-6),name:"",color:"amber",isDefault:false,apps:["com.samsung.android.dialer","com.sec.android.app.clockpackage"],windows:[{days:[1,2,3,4,5],start:"15:00",end:"17:00"}]};
+  el("policyEditorTitle").textContent=isNew?"Add Policy":"Edit Policy";
+  el("wpName").value=draft.name||"";
+  el("wpError").textContent="";
+  const selectedColor={val:draft.color||"teal"};
+  const colorsHost=el("wpColors");
+  colorsHost.replaceChildren();
+  for(const c of ["teal","amber","blue","purple","slate"]){
+    const btn=document.createElement("button");
+    btn.type="button";
+    btn.className="wpColorDot"+(c===selectedColor.val?" isSelected":"");
+    btn.style.background=WP_COLOR_HEX[c];
+    btn.setAttribute("aria-label",c);
+    btn.onclick=()=>{
+      selectedColor.val=c;
+      colorsHost.querySelectorAll(".wpColorDot").forEach(b=>b.classList.toggle("isSelected",b===btn));
+    };
+    colorsHost.append(btn);
+  }
+  const appSet=new Set(draft.apps||[]);
+  const installed=s.installedApps?.[child]||{};
+  const cat=fullCatalog(s);
+  const allPkgs=new Map();
+  for(const [pkg,title] of Object.entries(installed)) allPkgs.set(pkg,title);
+  for(const pkg of (draft.apps||[])) if(!allPkgs.has(pkg)) allPkgs.set(pkg,cat[pkg]||pkg.split(".").pop()||pkg);
+  for(const pkg of Object.keys(s.rules[child]?.apps||{})) if(!allPkgs.has(pkg)) allPkgs.set(pkg,cat[pkg]||pkg.split(".").pop()||pkg);
+  const grid=el("wpAppsGrid");
+  grid.replaceChildren();
+  for(const [pkg,title] of [...allPkgs.entries()].sort((a,b)=>a[1].localeCompare(b[1]))){
+    const tile=document.createElement("button");
+    tile.type="button";
+    tile.className="wpAppTile"+(appSet.has(pkg)?" isOn":"");
+    append(tile,"span",(title[0]||"A").toUpperCase()).className="wpAppTileGlyph";
+    append(tile,"span",title.replace(/\s*\((Google|Samsung)\)$/,""));
+    tile.onclick=()=>{
+      if(appSet.has(pkg)) appSet.delete(pkg); else appSet.add(pkg);
+      tile.classList.toggle("isOn",appSet.has(pkg));
+    };
+    grid.append(tile);
+  }
+  const schedSec=el("wpScheduleSection");
+  const defNote=el("wpDefaultNote");
+  schedSec.hidden=!!draft.isDefault;
+  defNote.hidden=!draft.isDefault;
+  const daySet=new Set(draft.windows?.[0]?.days||[1,2,3,4,5]);
+  const daysHost=el("wpDaysRow");
+  daysHost.replaceChildren();
+  for(const d of WP_DAY_ORDER){
+    const btn=document.createElement("button");
+    btn.type="button";
+    btn.className="wpDayBtn"+(daySet.has(d)?" isOn":"");
+    btn.textContent=WP_DAY_LABELS[d];
+    btn.onclick=()=>{
+      if(daySet.has(d)) daySet.delete(d); else daySet.add(d);
+      btn.classList.toggle("isOn",daySet.has(d));
+    };
+    daysHost.append(btn);
+  }
+  el("wpStart").value=draft.windows?.[0]?.start||"08:00";
+  el("wpEnd").value=draft.windows?.[0]?.end||"15:00";
+  const delBtn=el("wpDeleteBtn");
+  delBtn.hidden=isNew || !!draft.isDefault;
+  delBtn.onclick=async()=>{
+    const next=list.filter(p=>p.id!==draft.id);
+    if(await send("saveWeeklyPolicies",{child,policies:next})) dlg.close();
+  };
+  el("wpCancelBtn").onclick=()=>dlg.close();
+  el("policyEditorForm").onsubmit=async e=>{
+    e.preventDefault();
+    const name=el("wpName").value.trim();
+    if(!name){el("wpError").textContent="Enter a policy name.";return;}
+    const nextPol={
+      id:draft.id,
+      name,
+      color:selectedColor.val,
+      isDefault:!!draft.isDefault,
+      apps:[...appSet].slice(0,80),
+      windows:draft.isDefault ? [] : [{days:[...daySet].sort((a,b)=>a-b),start:el("wpStart").value,end:el("wpEnd").value}],
+    };
+    if(!nextPol.isDefault){
+      if(!nextPol.windows[0].days.length){el("wpError").textContent="Pick at least one day.";return;}
+      if(nextPol.windows[0].start===nextPol.windows[0].end){el("wpError").textContent="Start and end times must differ.";return;}
+    }
+    const next=isNew ? [...list,nextPol] : list.map(p=>p.id===draft.id?nextPol:p);
+    if(await send("saveWeeklyPolicies",{child,policies:next})) dlg.close();
+  };
+  dlg.showModal();
+}
+
+function renderWeeklyPolicies(host, s, child, edit){
+  const policies=s.weeklyPolicies?.[child]||[];
+  if(!policies.length) return;
+  const wrap=append(host,"div","");
+  wrap.className="weeklyPolicyWrap";
+  const head=append(wrap,"div","");
+  head.className="weeklyPolicyHead";
+  append(head,"h3","Policies & Weekly Schedule");
+  if(edit) control(head,"+ Add Policy",()=>openPolicyEditor(s,child,null),"smallBtn");
+  const pills=append(wrap,"div","");
+  pills.className="weeklyPolicyPills";
+  for(const pol of policies){
+    const pill=append(pills,"span",pol.name+(pol.isDefault?" (Default)":"")+" · "+(pol.apps?.length||0)+" apps");
+    pill.className="wpPill wp-"+(pol.color||"teal");
+  }
+  const gWrap=append(wrap,"div","");
+  gWrap.className="weeklyGridWrap";
+  const grid=append(gWrap,"div","");
+  grid.className="weeklyGrid";
+  append(grid,"div","");
+  for(const d of WP_DAY_ORDER){
+    append(grid,"div",WP_DAY_NAMES[d]).className="wgDayHead";
+  }
+  for(let h=7;h<=22;h++){
+    const lbl=h%3===1||h===22 ? ((h%12||12)+(h<12?"a":"p")) : "";
+    append(grid,"div",lbl).className="wgHourLbl";
+    for(const d of WP_DAY_ORDER){
+      const activePol=wpActiveAt(policies,d,h);
+      const cell=document.createElement("div");
+      cell.className="wgCell wp-"+(activePol?.color||"teal");
+      cell.title=WP_DAY_NAMES[d]+" "+((h%12||12)+(h<12?" AM":" PM"))+" · "+(activePol?.name||"Everyday");
+      if(edit && activePol) cell.onclick=()=>openPolicyEditor(s,child,activePol);
+      grid.append(cell);
+    }
+  }
+  const cards=append(wrap,"div","");
+  cards.className="weeklyPolicyCards";
+  for(const pol of policies){
+    const btn=document.createElement("button");
+    btn.type="button";
+    btn.className="wpCard";
+    const left=append(btn,"div","");
+    left.className="wpCardLeft";
+    const title=append(left,"div","");
+    title.className="wpCardTitle";
+    const dot=append(title,"span","");
+    dot.className="wpCardDot";
+    dot.style.background=WP_COLOR_HEX[pol.color||"teal"];
+    append(title,"span",pol.name);
+    const meta=pol.isDefault ? "Default · "+(pol.apps?.length||0)+" apps" :
+      (pol.windows||[]).map(w=>wpFormatDays(w.days)+" "+formatClock(w.start)+"–"+formatClock(w.end)).join(", ")+" · "+(pol.apps?.length||0)+" apps";
+    append(left,"div",meta).className="wpCardMeta";
+    append(btn,"span","›").className="muted";
+    if(edit) btn.onclick=()=>openPolicyEditor(s,child,pol);
+    cards.append(btn);
+  }
+}
+
 function editRules(child,rules){
   const form=el("rules");
   form.hidden=false;
@@ -2163,17 +2350,21 @@ function familyControls(s,kids){
         code.autocomplete="off";
         control(row,"Confirm phone",()=>send("confirm",{device,confirmation:code.value.replace(/[\s-]+/g,"")}));
       }
-      const actions=append(healthPanel,"div","");
+      const manageDet=append(healthPanel,"details","");
+      manageDet.className="deviceManageDetails";
+      append(manageDet,"summary","Manage phone");
+      const actions=append(manageDet,"div","");
       actions.className="phoneActions";
       control(actions,"Disconnect",()=>confirmAction("Disconnect phone?","Locally saved settings will remain.","Disconnect",()=>send("revoke",{device})),"danger smallBtn");
     }
 
-    // Right panel: Plain-language Policy Summary & Controls
+    // Right panel: Unified Policies & Visual 7-Day Weekly Schedule
     const policyPanel=append(grid,"div","");
     policyPanel.className="childPolicyPanel";
+    renderWeeklyPolicies(policyPanel,s,child,edit);
     const policyHead=append(policyPanel,"div","");
     policyHead.className="panelSubhead";
-    append(policyHead,"h3","Plain-language policy summary");
+    append(policyHead,"h3","Policy details & controls");
     const r=s.rules[child];
     const routineStrip=append(policyPanel,"div","");
     routineStrip.className="routineStrip";

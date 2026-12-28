@@ -107,6 +107,7 @@ class ParentConsoleActivity : ComponentActivity() {
     private var busy by mutableStateOf(false)
     private var banner by mutableStateOf("")
     private var selectedTab by mutableIntStateOf(0)
+    private var showEmbeddedConsole by mutableStateOf(false)
     private var billingStatus by mutableStateOf("Checking Google Play billing…")
     private var billingReady by mutableStateOf(false)
     private var nowSec by mutableLongStateOf(System.currentTimeMillis() / 1000L)
@@ -126,7 +127,7 @@ class ParentConsoleActivity : ComponentActivity() {
         }
         api = ParentApi(this)
         signedIn = ParentPrefs.session(this) != null
-        selectedTab = intent.getIntExtra(ParentNotifications.EXTRA_TAB, 0).coerceIn(0, 3)
+        selectedTab = intent.getIntExtra(ParentNotifications.EXTRA_TAB, 0).coerceIn(0, 2)
         ParentNotifications.ensureChannel(this)
 
         billing = PlayBillingManager(
@@ -264,7 +265,7 @@ class ParentConsoleActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val tab = intent.getIntExtra(ParentNotifications.EXTRA_TAB, -1)
-        if (tab in 0..3) selectedTab = tab
+        if (tab in 0..2) selectedTab = tab
     }
 
     override fun onDestroy() {
@@ -439,8 +440,14 @@ class ParentConsoleActivity : ComponentActivity() {
             bottomBar = {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     NavigationBarItem(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
+                        selected = selectedTab == 0 && !showEmbeddedConsole,
+                        onClick = { showEmbeddedConsole = false; selectedTab = 0 },
+                        icon = { Text("⌂", fontSize = 18.sp) },
+                        label = { Text("Kids", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1 && !showEmbeddedConsole,
+                        onClick = { showEmbeddedConsole = false; selectedTab = 1 },
                         icon = { Text(if (pendingCount > 0) "●" else "○", fontSize = 18.sp) },
                         label = {
                             Text(
@@ -452,22 +459,10 @@ class ParentConsoleActivity : ComponentActivity() {
                         },
                     )
                     NavigationBarItem(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        icon = { Text("⌂", fontSize = 18.sp) },
-                        label = { Text("Family", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 2,
-                        onClick = { selectedTab = 2 },
-                        icon = { Text("⊞", fontSize = 18.sp) },
-                        label = { Text("Console", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 3,
-                        onClick = { selectedTab = 3 },
-                        icon = { Text("◇", fontSize = 18.sp) },
-                        label = { Text("Plan", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                        selected = selectedTab == 2 && !showEmbeddedConsole,
+                        onClick = { showEmbeddedConsole = false; selectedTab = 2 },
+                        icon = { Text("⚙", fontSize = 18.sp) },
+                        label = { Text("Settings", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     )
                 }
             },
@@ -488,11 +483,23 @@ class ParentConsoleActivity : ComponentActivity() {
                         }
                     }
                 }
-                when (selectedTab) {
-                    0 -> RequestsTab(state)
-                    1 -> FamilyTab(state)
-                    2 -> EmbeddedWebConsole(ParentPrefs.session(this@ParentConsoleActivity).orEmpty())
-                    else -> PlanTab(state)
+                if (showEmbeddedConsole) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = { showEmbeddedConsole = false; refreshState(silent = true) }) {
+                            Text("← Back")
+                        }
+                        Text("Policies & Weekly Schedule", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    }
+                    EmbeddedWebConsole(ParentPrefs.session(this@ParentConsoleActivity).orEmpty())
+                } else {
+                    when (selectedTab) {
+                        0 -> FamilyTab(state)
+                        1 -> RequestsTab(state)
+                        else -> PlanTab(state)
+                    }
                 }
             }
         }
@@ -693,7 +700,7 @@ class ParentConsoleActivity : ComponentActivity() {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Family", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("Kids", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Button(enabled = !busy && state != null, onClick = { newChildName = ""; showAddChild = true }) {
                     Text("Add child")
                 }
@@ -756,7 +763,7 @@ class ParentConsoleActivity : ComponentActivity() {
                                     Text(child, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                     Text(profile, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                TextButton(onClick = { selectedTab = 2 }) { Text("Edit policies") }
+                                TextButton(onClick = { showEmbeddedConsole = true }) { Text("Policies & Schedule ›") }
                             }
                             val isPairedToThisChild = childParentMode && thisDeviceId != null && childPhones.any { it.first == thisDeviceId }
                             if (isPairedToThisChild) {
@@ -1045,7 +1052,21 @@ class ParentConsoleActivity : ComponentActivity() {
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Plan", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Household & Co-Parents", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Manage policies, weekly schedules, co-parents, time zone, and backups.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { showEmbeddedConsole = true },
+                    ) { Text("Open Full Family Settings ›") }
+                }
+            }
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),

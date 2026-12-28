@@ -155,6 +155,13 @@ def sync(db, device, proof, body, now):
             child = record["child"]
             mode = (state["home"].get("playStoreModes") or {}).get(child, "quarantine")
             reply["playStoreMode"] = mode if mode in ("blocked", "quarantine") else "quarantine"
+            from .service import default_weekly_policies
+            child_rec = state["home"]["children"].get(child)
+            eff_apps = {}
+            if child_rec:
+                prof = state["home"]["profiles"][child_rec["profile"]]
+                eff_apps = child_rec.get("overrides", {}).get("apps", prof.get("apps", {}))
+            reply["weeklyPolicies"] = (state["home"].get("weeklyPolicies") or {}).get(child) or default_weekly_policies(eff_apps)
             if "quarantinedApps" in body:
                 record["quarantinedApps"] = clean_quarantined_apps(body["quarantinedApps"])
             if "auditEvents" in body:

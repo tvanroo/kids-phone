@@ -16,6 +16,132 @@ DAY = 86400
 TRIAL_DAYS = 14
 MONTHLY = 299
 ANNUAL = 1999
+WEEKLY_POLICY_COLORS = ("teal", "amber", "blue", "purple", "slate")
+_TIME_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+_POLICY_ID_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
+_STARTER_EVERYDAY_APPS = (
+    "com.samsung.android.dialer",
+    "com.google.android.dialer",
+    "com.samsung.android.messaging",
+    "com.google.android.apps.messaging",
+    "com.sec.android.app.clockpackage",
+    "com.google.android.deskclock",
+    "com.sec.android.app.popupcalculator",
+    "com.google.android.calculator",
+    "com.sec.android.app.camera",
+    "com.google.android.GoogleCamera",
+    "com.sec.android.gallery3d",
+    "com.google.android.apps.photos",
+)
+_STARTER_SCHOOL_APPS = (
+    "com.samsung.android.dialer",
+    "com.google.android.dialer",
+    "com.sec.android.app.clockpackage",
+    "com.google.android.deskclock",
+    "com.sec.android.app.popupcalculator",
+    "com.google.android.calculator",
+)
+_STARTER_BEDTIME_APPS = (
+    "com.sec.android.app.clockpackage",
+    "com.google.android.deskclock",
+    "com.samsung.android.dialer",
+    "com.google.android.dialer",
+)
+
+
+def default_weekly_policies(approved_apps=None):
+    """Three built-in, ready-to-use policies: Everyday (default), School Hours, and Bedtime."""
+    allowed = set(_STARTER_EVERYDAY_APPS)
+    if isinstance(approved_apps, dict):
+        for pkg, mode in approved_apps.items():
+            if mode == "allow" and isinstance(pkg, str):
+                allowed.add(pkg)
+    return [
+        {
+            "id": "everyday",
+            "name": "Everyday",
+            "color": "teal",
+            "isDefault": True,
+            "apps": sorted(allowed)[:80],
+            "windows": [],
+        },
+        {
+            "id": "school",
+            "name": "School Hours",
+            "color": "amber",
+            "isDefault": False,
+            "apps": list(_STARTER_SCHOOL_APPS),
+            "windows": [{"days": [1, 2, 3, 4, 5], "start": "08:00", "end": "15:00"}],
+        },
+        {
+            "id": "bedtime",
+            "name": "Bedtime",
+            "color": "slate",
+            "isDefault": False,
+            "apps": list(_STARTER_BEDTIME_APPS),
+            "windows": [
+                {"days": [0, 1, 2, 3, 4], "start": "20:30", "end": "07:00"},
+                {"days": [5, 6], "start": "21:30", "end": "08:00"},
+            ],
+        },
+    ]
+
+
+def validate_weekly_policies(policies):
+    from custom_components.kids_phone.policy import valid_app_package
+    require(isinstance(policies, list) and 1 <= len(policies) <= 8)
+    cleaned = []
+    seen_ids = set()
+    default_count = 0
+    for item in policies:
+        require(isinstance(item, dict))
+        pid = item.get("id")
+        name = item.get("name")
+        color = item.get("color", "teal")
+        is_default = item.get("isDefault", False)
+        apps = item.get("apps", [])
+        windows = item.get("windows", [])
+        require(isinstance(pid, str) and _POLICY_ID_RE.fullmatch(pid) is not None and pid not in seen_ids)
+        seen_ids.add(pid)
+        require(isinstance(name, str) and 1 <= len(name.strip()) <= 40)
+        require(color in WEEKLY_POLICY_COLORS)
+        require(type(is_default) is bool)
+        if is_default:
+            default_count += 1
+        require(isinstance(apps, list) and len(apps) <= 80)
+        clean_apps = []
+        seen_apps = set()
+        for pkg in apps:
+            require(isinstance(pkg, str) and valid_app_package(pkg))
+            if pkg not in seen_apps:
+                seen_apps.add(pkg)
+                clean_apps.append(pkg)
+        require(isinstance(windows, list) and len(windows) <= 14)
+        clean_windows = []
+        for win in windows:
+            require(isinstance(win, dict))
+            days = win.get("days", [])
+            start = win.get("start")
+            end = win.get("end")
+            require(isinstance(days, list) and 1 <= len(days) <= 7)
+            clean_days = sorted({d for d in days if type(d) is int and 0 <= d <= 6})
+            require(len(clean_days) == len(set(days)) and len(clean_days) == len(days))
+            require(isinstance(start, str) and _TIME_RE.fullmatch(start) is not None)
+            require(isinstance(end, str) and _TIME_RE.fullmatch(end) is not None)
+            require(start != end)
+            clean_windows.append({"days": clean_days, "start": start, "end": end})
+        cleaned.append(
+            {
+                "id": pid,
+                "name": name.strip(),
+                "color": color,
+                "isDefault": is_default,
+                "apps": clean_apps,
+                "windows": clean_windows,
+            }
+        )
+    require(default_count == 1)
+    return cleaned
 
 
 def month_anniversary(start):
@@ -409,6 +535,25 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                     engine.admin("owner","directory",dict(**item, request=data["request"],
                         action="decline" if choice=="decline" else "save",family=choice=="family",groups=data.get("groups",[]),
                         expectedRevision=home["revision"]))
+                elif op == "saveWeeklyPolicies":
+                    child_name = data.get("child")
+                    require(child_name in home["children"])
+                    cleaned = validate_weekly_policies(data.get("policies"))
+                    weekly = dict(home.get("weeklyPolicies") or {})
+                    weekly[child_name] = cleaned
+                    home["weeklyPolicies"] = weekly
+                    default_pol = next(p for p in cleaned if p["isDefault"])
+                    child_rec = home["children"][child_name]
+                    overrides = dict(child_rec.get("overrides") or {})
+                    existing_apps = dict(overrides.get("apps") or home["profiles"][child_rec["profile"]].get("apps", {}))
+                    default_set = set(default_pol["apps"])
+                    new_apps = {pkg: "allow" for pkg in default_set}
+                    for pkg, mode in existing_apps.items():
+                        if pkg not in new_apps and mode in ("ask", "install"):
+                            new_apps[pkg] = mode
+                    overrides["apps"] = new_apps
+                    child_rec["overrides"] = overrides
+                    home["revision"] += 1
                 elif op in ("child","editChild","deleteChild"):
                     family.child(con, tenant, state, data)
                 elif op in ("editSaved","removeSaved"):
@@ -455,8 +600,12 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
         if record.get("confirmed") and not record.get("rollbackDetected") and record.get("installedApps"):
             installed_apps.setdefault(record["child"], {}).update(record["installedApps"])
     audit_log = list(home.get("auditLog") or [])[-50:] if actor in parents else []
+    weekly_policies = {
+        child: (home.get("weeklyPolicies") or {}).get(child) or default_weekly_policies(rules[child]["apps"])
+        for child in home["children"]
+    }
     return dict(scheduleRequests=exceptions,pendingRequests=pending_reqs,unlocks=pending,unlockApprovals=approvals,studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
-                installedApps=installed_apps, auditLog=audit_log,
+                installedApps=installed_apps, auditLog=audit_log, weeklyPolicies=weekly_policies,
                 controls=studio.CONTROLS,groups=studio.book(home)["groups"],canRestore=can_restore, familyCards=family.roster(home, parents), rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
                 suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
                 price=ANNUAL, annualPrice=ANNUAL, monthlyPrice=MONTHLY, trialDays=TRIAL_DAYS, profiles=PRESETS, events=events, revision=home["revision"],

@@ -455,5 +455,38 @@
   <div class="btnRow"><button>Allow parent mode</button><button type="button" class="quiet" id="cancelUnlock">Go back</button></div>
 </form></dialog>
 
+<dialog id="policyEditorDialog" aria-labelledby="policyEditorTitle"><form id="policyEditorForm" class="cleanForm">
+  <div class="panelSubhead">
+    <span class="eyebrow">POLICY EDITOR</span>
+    <button type="button" class="quiet smallBtn" id="wpCancelBtn">Cancel</button>
+  </div>
+  <h2 id="policyEditorTitle">Edit Policy</h2>
+  <label>Label<input id="wpName" required maxlength="40" placeholder="School Hours"></label>
+  <div class="fieldGroup">
+    <label>Color</label>
+    <div id="wpColors" class="wpColorRow" role="radiogroup" aria-label="Policy color"></div>
+  </div>
+  <div class="fieldGroup">
+    <label>Allowed apps</label>
+    <p id="wpAppsHint" class="mutedSmall">Tap apps allowed during this policy.</p>
+    <div id="wpAppsGrid" class="wpAppGrid"></div>
+  </div>
+  <div id="wpScheduleSection" class="fieldGroup">
+    <label>When it applies</label>
+    <div id="wpDaysRow" class="wpDayRow" role="group" aria-label="Days of week"></div>
+    <div class="fieldGrid2">
+      <label>Starts<input id="wpStart" type="time" value="08:00"></label>
+      <label>Ends<input id="wpEnd" type="time" value="15:00"></label>
+    </div>
+    <p id="wpScheduleHint" class="mutedSmall">Automatically switches back to Everyday outside these hours.</p>
+  </div>
+  <p id="wpDefaultNote" class="mutedSmall" hidden>Default fallback policy — applies whenever no other scheduled policy is active.</p>
+  <p id="wpError" class="inlineError" role="alert"></p>
+  <div class="btnRow">
+    <button type="submit">Save policy</button>
+    <button type="button" class="danger quiet" id="wpDeleteBtn" hidden>Delete policy</button>
+  </div>
+</form></dialog>
+
 <dialog id="confirm"><h2 id="title"></h2><p id="detail" class="muted"></p><div class="btnRow"><button id="yes"></button><button class="quiet" id="no">Go back</button></div></dialog>
 </body></html>

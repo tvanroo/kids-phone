@@ -881,3 +881,43 @@ dialog h2{margin-bottom:14px}
   .sectionHeader{margin-bottom:14px;gap:10px}
   h1{font-size:22px}
 }
+
+/* Unified Policies & Visual 7-Day Weekly Schedule */
+.weeklyPolicyWrap{display:grid;gap:12px;padding:14px;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
+.weeklyPolicyHead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.weeklyPolicyHead h3{margin:0;font-size:16px}
+.weeklyPolicyPills{display:flex;flex-wrap:wrap;gap:6px}
+.wpPill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid transparent}
+.wpPill::before{content:"";width:8px;height:8px;border-radius:999px;background:currentColor}
+.wp-teal{background:#dcfce7;color:#065f46;border-color:#a7f3d0}
+.wp-amber{background:#fef3c7;color:#92400e;border-color:#fde68a}
+.wp-blue{background:#dbeafe;color:#1e40af;border-color:#bfdbfe}
+.wp-purple{background:#f3e8ff;color:#6b21a8;border-color:#e9d5ff}
+.wp-slate{background:#e2e8f0;color:#334155;border-color:#cbd5e1}
+.weeklyGridWrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.weeklyGrid{display:grid;grid-template-columns:36px repeat(7,minmax(44px,1fr));gap:3px;min-width:340px;font-size:11px}
+.wgDayHead{text-align:center;font-weight:600;color:var(--muted);padding:2px 0 4px}
+.wgHourLbl{color:var(--muted);font-size:10px;text-align:right;padding-right:4px;line-height:18px;font-variant-numeric:tabular-nums}
+.wgCell{height:18px;border-radius:5px;border:1px solid transparent;cursor:pointer;transition:transform .1s ease}
+.wgCell:hover{transform:scale(1.06)}
+.weeklyPolicyCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
+.wpCard{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:#fff;text-align:left;cursor:pointer;color:var(--ink)}
+.wpCard:hover{border-color:var(--accent);background:#f8fbfa}
+.wpCardLeft{display:grid;gap:2px;min-width:0}
+.wpCardTitle{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700}
+.wpCardDot{width:9px;height:9px;border-radius:999px;flex:none}
+.wpCardMeta{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wpColorRow{display:flex;gap:10px;align-items:center}
+.wpColorDot{width:32px;height:32px;border-radius:999px;border:2px solid transparent;cursor:pointer;padding:0;min-height:0}
+.wpColorDot.isSelected{outline:2px solid var(--ink);outline-offset:2px}
+.wpAppGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px;max-height:220px;overflow-y:auto;padding:2px}
+.wpAppTile{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 6px;border:1px solid var(--border);border-radius:12px;background:#f8faf9;color:var(--muted);cursor:pointer;font-size:12px;text-align:center}
+.wpAppTile.isOn{border-color:#004541;background:#ecfdf5;color:#004541;font-weight:600}
+.wpAppTileGlyph{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:#e2eae8;color:#334155;font-weight:700;font-size:13px}
+.wpAppTile.isOn .wpAppTileGlyph{background:#004541;color:#fff}
+.wpDayRow{display:flex;gap:6px;flex-wrap:wrap}
+.wpDayBtn{width:36px;height:36px;border-radius:999px;padding:0;min-height:0;border:1px solid var(--border);background:#f1f5f4;color:var(--muted);font-size:12px;font-weight:700;cursor:pointer}
+.wpDayBtn.isOn{background:#004541;color:#fff;border-color:#004541}
+.deviceManageDetails{margin-top:6px;font-size:13px}
+.deviceManageDetails summary{cursor:pointer;color:var(--muted);font-weight:600;padding:4px 0}
+.subDivider{border:none;border-top:1px solid var(--border);margin:16px 0}
