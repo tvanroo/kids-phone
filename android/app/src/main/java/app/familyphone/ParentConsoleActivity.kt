@@ -79,6 +79,7 @@ import org.json.JSONObject
 import android.graphics.BitmapFactory
 import org.kidsphone.agent.KioskSupervisor
 import org.kidsphone.agent.active
+import org.kidsphone.agent.ensureKioskEnabled
 import org.kidsphone.agent.owner
 import org.kidsphone.agent.pairingCode
 import org.kidsphone.agent.prefs as agentPrefs
@@ -295,6 +296,7 @@ class ParentConsoleActivity : ComponentActivity() {
             if (runCatching { owner() && active() }.getOrDefault(false)) {
                 runCatching { KioskSupervisor(this).acknowledgeInterruption() }
             }
+            runCatching { ensureKioskEnabled() }
             runCatching { agentSession(0) }
             runCatching { KioskSupervisor(this).reconcile(forceHome = true) }
             Thread {

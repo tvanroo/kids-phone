@@ -34,8 +34,37 @@ internal fun pairingCode(status:String):String? =
 
 internal fun Context.requiredPermissionsReady(): Boolean = phoneStateAccess()
 
+internal fun Context.ensureKioskEnabled() {
+    if (!owner() || !active() || prefs().getBoolean("managedKiosk", false)) return
+    runCatching {
+        packageManager.setComponentEnabledSetting(
+            ComponentName(launcherPackage(), "org.kidsphone.launcher.Home"),
+            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            android.content.pm.PackageManager.DONT_KILL_APP,
+        )
+    }
+    runCatching {
+        val dpm = getSystemService(android.app.admin.DevicePolicyManager::class.java)
+        val admin = ComponentName(this, Admin::class.java)
+        dpm.setPermissionGrantState(
+            admin,
+            packageName,
+            android.Manifest.permission.READ_PHONE_STATE,
+            android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED,
+        )
+    }
+    runCatching { KioskSupervisor(this).configure(true) }
+}
+
 internal fun Context.enableFullProtection():String = synchronized(transportLock) {
     check(owner() && active() && prefs().contains("policy"))
+    runCatching {
+        packageManager.setComponentEnabledSetting(
+            ComponentName(launcherPackage(), "org.kidsphone.launcher.Home"),
+            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            android.content.pm.PackageManager.DONT_KILL_APP,
+        )
+    }
     val dpm=getSystemService(android.app.admin.DevicePolicyManager::class.java)
     val admin=ComponentName(this,Admin::class.java)
     val steps=mutableListOf<String>()
@@ -854,6 +883,7 @@ class Main:ComponentActivity(){
                                     style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 Button(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(48.dp),onClick={
                                     if(owner() && active()) runCatching { KioskSupervisor(this@Main).acknowledgeInterruption() }
+                                    ensureKioskEnabled()
                                     recordAuditEvent("parent_mode_ended", "returned to kids mode")
                                     session(0)
                                     version++
@@ -865,7 +895,10 @@ class Main:ComponentActivity(){
                                     }
                                 }) { Text("Return to kids mode",fontWeight=FontWeight.SemiBold) }
                             } else {
-                                Button(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(46.dp),onClick={ session(0);version++;status="Session ended" }) { Text("Return to kids mode",fontWeight=FontWeight.SemiBold) }
+                                Button(shape=ActionShape,modifier=Modifier.fillMaxWidth().height(46.dp),onClick={
+                                    ensureKioskEnabled()
+                                    session(0);version++;status="Session ended"
+                                }) { Text("Return to kids mode",fontWeight=FontWeight.SemiBold) }
                             }
                             val lastSync=pref.getLong("lastPolicySyncAt",0)
                             if(paired && lastSync>0){
