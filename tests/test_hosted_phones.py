@@ -745,3 +745,44 @@ def test_unified_pending_requests_and_decision(tmp_path):
                   approve=False)
     assert app_rid not in state["pendingRequests"]
 
+
+def test_cancelled_subscription_releases_kiosk(tmp_path):
+    db = tmp_path / "cancel_release.sqlite"
+    initialize(db)
+    now = int(time.time())
+    state, key = dispatch(db, "", dict(op="register", name="cancelhome",
+                                       phrase=secrets.token_urlsafe(24)), now)
+
+    def admin(op, at=now, **fields):
+        return dispatch(db, key, dict(op=op, period=state["plan"]["id"],
+                                      revision=state["revision"], **fields),
+                        at, ["https://example.org"])[0]
+
+    state = admin("child", name="Alex", profile="Older Kids")
+    with patch("segno.make") as encode:
+        admin("pair", child="Alex")
+        ticket = json.loads(encode.call_args.args[0])["ticket"]
+    device, proof = secrets.token_hex(16), secrets.token_hex(32)
+    pending = sync(db, device, proof, dict(ticket=ticket), now)
+    state = admin("confirm", device=device, confirmation=pending["confirmation"])
+
+    # Prepare a fresh ticket before cancelling to verify new pairing is blocked after cancel.
+    with patch("segno.make") as encode:
+        admin("pair", child="Alex")
+        new_ticket = json.loads(encode.call_args.args[0])["ticket"]
+
+    # Expired trial also releases kiosk on authenticated device sync.
+    expired_at = state["plan"]["end"]
+    expired_reply = sync(db, device, proof, {}, expired_at)
+    assert expired_reply == {"subscriptionEnded": True, "releaseKiosk": True, "reason": "expired"}
+
+    # Cancel active plan and verify release directive + auth check + blocked new pairing.
+    state = admin("cancel", quote=0)
+    assert state["plan"]["cancelled"] is not None
+    reply = sync(db, device, proof, {}, now)
+    assert reply == {"subscriptionEnded": True, "releaseKiosk": True, "reason": "cancelled"}
+    with pytest.raises(ValueError):
+        sync(db, device, secrets.token_hex(32), {}, now)
+    with pytest.raises(ValueError):
+        sync(db, secrets.token_hex(16), secrets.token_hex(32), dict(ticket=new_ticket), now)
+

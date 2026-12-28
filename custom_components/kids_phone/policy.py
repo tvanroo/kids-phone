@@ -26,6 +26,25 @@ APP_STORES = frozenset((
     "org.fdroid.fdroid",
 ))
 
+SAFE_BASELINE_APPS = {
+    "com.google.android.dialer": "allow",
+    "com.samsung.android.dialer": "allow",
+    "com.google.android.apps.messaging": "allow",
+    "com.samsung.android.messaging": "allow",
+    "com.google.android.deskclock": "allow",
+    "com.sec.android.app.clockpackage": "allow",
+    "com.google.android.calculator": "allow",
+    "com.sec.android.app.popupcalculator": "allow",
+    "com.google.android.contacts": "allow",
+    "com.samsung.android.app.contacts": "allow",
+    "com.google.android.calendar": "allow",
+    "com.samsung.android.calendar": "allow",
+    "com.google.android.GoogleCamera": "allow",
+    "com.sec.android.app.camera": "allow",
+    "com.google.android.apps.photos": "allow",
+    "com.sec.android.gallery3d": "allow",
+}
+
 def preset(i):
     minutes = {"time": [15,30,30][i], "app": [15,15,30][i]}
     enabled = (("time",), ("time","app","contact"), REQUESTS)[i]
@@ -39,7 +58,7 @@ def preset(i):
             for key in REQUESTS},
         "texting": "approved",
         "media": {key:False for key in ("pictures","video","files","groups","links","delete")},
-        "apps": {}, "appMinutes": {}, "dns": "family.cloudflare-dns.com", "vpn": "",
+        "apps": dict(SAFE_BASELINE_APPS), "appMinutes": {}, "dns": "family.cloudflare-dns.com", "vpn": "",
         "school": {"zone": "", "start":"08:00","end":"15:00"},
         "zones": [], "staleMinutes": 30
     }

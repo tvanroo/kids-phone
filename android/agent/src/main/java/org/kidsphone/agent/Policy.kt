@@ -242,6 +242,7 @@ class PolicyProvider:ContentProvider(){
     if(rev==previousRev) require(cached.toString()==p.toString())
     val edit=prefs().edit().putString("policy",p.toString()).putString("periods","{}")
         .putString("boundary",boundary?.toString())
+        .remove("subscriptionEnded")
     if(response!=null){
         val studio=response.optJSONObject("studio")
         if(studio!=null)JSONObject(p.toString()).projectStudio(studio)
@@ -477,6 +478,10 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             }
             if(con.responseCode!=200) continue
             val data=JSONObject(con.inputStream.bufferedReader().use{it.readText()})
+            if(data.optBoolean("releaseKiosk",false) || data.optBoolean("subscriptionEnded",false)) {
+                return runCatching { KioskSupervisor(this).releaseForEndedSubscription() }
+                    .getOrDefault("Subscription ended · kiosk restrictions released.")
+            }
             // A hold is authoritative across both addresses. Never apply a policy,
             // grant or unlock while the recovered server is waiting for verification.
             if(data.has("restoreHold") || restoreStart!=null) {

@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
@@ -68,10 +69,23 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import android.graphics.BitmapFactory
+import org.kidsphone.agent.KioskSupervisor
+import org.kidsphone.agent.active
+import org.kidsphone.agent.owner
+import org.kidsphone.agent.prefs as agentPrefs
+import org.kidsphone.agent.session as agentSession
+import org.kidsphone.agent.sync as agentSync
+import org.kidsphone.protectFamilyScreen
 import java.util.concurrent.Executors
 
 class ParentConsoleActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_CHILD_PARENT_MODE = "childParentMode"
+        const val EXTRA_DEVICE_CONTROLS = "deviceControls"
+    }
+
     private val io = Executors.newSingleThreadExecutor()
+    private val childParentMode by lazy { intent.getBooleanExtra(EXTRA_CHILD_PARENT_MODE, false) }
     private lateinit var api: ParentApi
     private lateinit var billing: PlayBillingManager
 
@@ -90,6 +104,13 @@ class ParentConsoleActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (childParentMode) {
+            window.protectFamilyScreen()
+            if (!isChildParentSessionActive()) {
+                exitChildParentMode(lockNow = false)
+                return
+            }
+        }
         api = ParentApi(this)
         signedIn = ParentPrefs.session(this) != null
         selectedTab = intent.getIntExtra(ParentNotifications.EXTRA_TAB, 0).coerceIn(0, 3)
@@ -128,57 +149,92 @@ class ParentConsoleActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = FamilyPhoneColors) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    if (!signedIn) {
-                        AuthScreen(
-                            busy = busy,
-                            banner = banner,
-                            onLogin = { user, pass ->
-                                runAsync {
-                                    val res = api.login(user, pass)
-                                    applyState(res, "")
-                                    onSignedIn()
-                                }
-                            },
-                            onRegister = { user, pass, email ->
-                                runAsync {
-                                    val res = api.register(user, pass, email)
-                                    applyState(res, "14-day free trial started.")
-                                    onSignedIn()
-                                }
-                            },
-                            onForgot = { id ->
-                                runAsync {
-                                    api.requestRecovery(id)
-                                    runOnUiThread {
-                                        banner = "If an account email is on file, a reset link has been sent."
+                    var childRemainingSec by remember { mutableLongStateOf(remainingChildSessionSeconds()) }
+                    LaunchedEffect(childParentMode) {
+                        while (childParentMode) {
+                            if (!isChildParentSessionActive()) {
+                                exitChildParentMode(lockNow = false)
+                                break
+                            }
+                            childRemainingSec = remainingChildSessionSeconds()
+                            delay(1000L)
+                        }
+                    }
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (childParentMode) {
+                            ChildParentModeBar(
+                                remainingSec = childRemainingSec,
+                                onThisPhone = {
+                                    startActivity(
+                                        Intent().setClassName(packageName, "org.kidsphone.agent.Main")
+                                            .putExtra(EXTRA_DEVICE_CONTROLS, true),
+                                    )
+                                },
+                                onLockKidsMode = { exitChildParentMode(lockNow = true) },
+                            )
+                        }
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            if (!signedIn) {
+                                AuthScreen(
+                                    busy = busy,
+                                    banner = banner,
+                                    showSwitchToChild = !childParentMode,
+                                    onLogin = { user, pass ->
+                                        runAsync {
+                                            val res = api.login(user, pass)
+                                            applyState(res, "")
+                                            onSignedIn()
+                                        }
+                                    },
+                                    onRegister = { user, pass, email ->
+                                        runAsync {
+                                            val res = api.register(user, pass, email)
+                                            applyState(res, "14-day free trial started.")
+                                            onSignedIn()
+                                        }
+                                    },
+                                    onForgot = { id ->
+                                        runAsync {
+                                            api.requestRecovery(id)
+                                            runOnUiThread {
+                                                banner = "If an account email is on file, a reset link has been sent."
+                                            }
+                                        }
+                                    },
+                                    onSwitchToChild = {
+                                        ParentPrefs.setRole(this@ParentConsoleActivity, "child")
+                                        setChildHomeEnabled(this@ParentConsoleActivity, true)
+                                        startActivity(Intent().setClassName(packageName, "org.kidsphone.agent.Main"))
+                                        finish()
+                                    },
+                                )
+                            } else {
+                                LaunchedEffect(signedIn) {
+                                    while (signedIn) {
+                                        delay(15_000L)
+                                        nowSec = System.currentTimeMillis() / 1000L
+                                        if (!busy) refreshState(silent = true)
                                     }
                                 }
-                            },
-                            onSwitchToChild = {
-                                ParentPrefs.setRole(this@ParentConsoleActivity, "child")
-                                setChildHomeEnabled(this@ParentConsoleActivity, true)
-                                startActivity(Intent().setClassName(packageName, "org.kidsphone.agent.Main"))
-                                finish()
-                            },
-                        )
-                    } else {
-                        LaunchedEffect(signedIn) {
-                            while (signedIn) {
-                                delay(15_000L)
-                                nowSec = System.currentTimeMillis() / 1000L
-                                if (!busy) refreshState(silent = true)
+                                LaunchedEffect(stateJson) {
+                                    while (true) {
+                                        delay(1000L)
+                                        nowSec = System.currentTimeMillis() / 1000L
+                                    }
+                                }
+                                ConsoleScaffold()
                             }
                         }
-                        LaunchedEffect(stateJson) {
-                            while (true) {
-                                delay(1000L)
-                                nowSec = System.currentTimeMillis() / 1000L
-                            }
-                        }
-                        ConsoleScaffold()
                     }
                 }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (childParentMode && !isChildParentSessionActive()) {
+            exitChildParentMode(lockNow = false)
         }
     }
 
@@ -189,9 +245,79 @@ class ParentConsoleActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (childParentMode && !isChildParentSessionActive()) {
+            clearChildParentCredentials()
+        }
         billing.destroy()
         io.shutdownNow()
         super.onDestroy()
+    }
+
+    private fun isChildParentSessionActive(): Boolean = runCatching { active() }.getOrDefault(false)
+
+    private fun remainingChildSessionSeconds(): Long {
+        val p = agentPrefs()
+        val endMs = p.getLong("start", 0L) + p.getInt("minutes", 0) * 60_000L
+        return ((endMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L) + 999L) / 1000L
+    }
+
+    private fun clearChildParentCredentials() {
+        ParentNotifications.cancelPolling(this)
+        ParentPrefs.clearSession(this)
+        runCatching {
+            val cookieMgr = CookieManager.getInstance()
+            cookieMgr.removeAllCookies(null)
+            cookieMgr.flush()
+        }
+    }
+
+    private fun exitChildParentMode(lockNow: Boolean) {
+        clearChildParentCredentials()
+        if (lockNow) {
+            if (runCatching { owner() && active() }.getOrDefault(false)) {
+                runCatching { KioskSupervisor(this).acknowledgeInterruption() }
+            }
+            runCatching { agentSession(0) }
+            runCatching { KioskSupervisor(this).reconcile(forceHome = true) }
+            Thread {
+                SystemClock.sleep(1000)
+                runCatching { agentSync() }
+            }.start()
+        }
+        finish()
+    }
+
+    @Composable
+    private fun ChildParentModeBar(
+        remainingSec: Long,
+        onThisPhone: () -> Unit,
+        onLockKidsMode: () -> Unit,
+    ) {
+        val mins = remainingSec / 60L
+        val secs = remainingSec % 60L
+        Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Parent Mode",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        "${mins}:${secs.toString().padStart(2, '0')} remaining",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+                OutlinedButton(onClick = onThisPhone) { Text("This phone") }
+                Button(onClick = onLockKidsMode) { Text("Kids Mode") }
+            }
+        }
     }
 
     private fun requestNotifPermission() {
@@ -499,9 +625,17 @@ class ParentConsoleActivity : ComponentActivity() {
                     }
                     val currentApps = rulesObj?.optJSONObject(child)?.optJSONObject("apps") ?: JSONObject()
                     val installed = installedByChild?.optJSONObject(child)
-                    val appEntries = buildList {
-                        installed?.keys()?.forEach { pkg -> add(pkg to installed.optString(pkg, pkg)) }
+                    val catalog = ParentApi.parseCatalog(state!!)
+                    val appEntries = if (installed != null && installed.length() > 0) {
+                        buildList {
+                            installed.keys().forEach { pkg -> add(pkg to installed.optString(pkg, catalog[pkg] ?: pkg)) }
+                        }
+                    } else {
+                        buildList {
+                            currentApps.keys().forEach { pkg -> add(pkg to (catalog[pkg] ?: pkg)) }
+                        }
                     }.sortedWith(compareByDescending<Pair<String, String>> { currentApps.optString(it.first) == "allow" }.thenBy { it.second.lowercase() })
+                    val hasInstalled = installed != null && installed.length() > 0
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -514,14 +648,17 @@ class ParentConsoleActivity : ComponentActivity() {
                                     Text(child, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                     Text(profile, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                OutlinedButton(
-                                    enabled = !busy,
-                                    onClick = {
-                                        runAsync {
-                                            applyState(api.call("pair", state, JSONObject().put("child", child)), "Pairing QR ready.")
-                                        }
-                                    },
-                                ) { Text("Pair phone") }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    TextButton(onClick = { selectedTab = 2 }) { Text("Edit policies") }
+                                    OutlinedButton(
+                                        enabled = !busy,
+                                        onClick = {
+                                            runAsync {
+                                                applyState(api.call("pair", state, JSONObject().put("child", child)), "Pairing QR ready.")
+                                            }
+                                        },
+                                    ) { Text("Pair phone") }
+                                }
                             }
                             childPhones.forEach { (id, info) ->
                                 val confirmed = info.optBoolean("confirmed")
@@ -555,8 +692,12 @@ class ParentConsoleActivity : ComponentActivity() {
                             if (appEntries.isNotEmpty()) {
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                                 val allowedCount = appEntries.count { currentApps.optString(it.first) == "allow" }
-                                Text("Installed apps · $allowedCount approved / ${appEntries.size}", style = MaterialTheme.typography.labelLarge)
-                                appEntries.take(15).forEach { (pkg, label) ->
+                                Text(
+                                    if (hasInstalled) "Installed apps · $allowedCount approved / ${appEntries.size}"
+                                    else "Starter approved apps · $allowedCount enabled (pair phone to load all apps)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                                appEntries.take(20).forEach { (pkg, label) ->
                                     val allowed = currentApps.optString(pkg) == "allow"
                                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
@@ -712,15 +853,17 @@ class ParentConsoleActivity : ComponentActivity() {
                             }
                         },
                     ) { Text("Sign out") }
-                    TextButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
-                            ParentPrefs.setRole(this@ParentConsoleActivity, "child")
-                            setChildHomeEnabled(this@ParentConsoleActivity, true)
-                            startActivity(Intent().setClassName(packageName, "org.kidsphone.agent.Main"))
-                            finish()
-                        },
-                    ) { Text("Switch this phone to Child Mode") }
+                    if (!childParentMode) {
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                ParentPrefs.setRole(this@ParentConsoleActivity, "child")
+                                setChildHomeEnabled(this@ParentConsoleActivity, true)
+                                startActivity(Intent().setClassName(packageName, "org.kidsphone.agent.Main"))
+                                finish()
+                            },
+                        ) { Text("Switch this phone to Child Mode") }
+                    }
                 }
             }
         }
@@ -753,6 +896,7 @@ class ParentConsoleActivity : ComponentActivity() {
 private fun AuthScreen(
     busy: Boolean,
     banner: String,
+    showSwitchToChild: Boolean = true,
     onLogin: (String, String) -> Unit,
     onRegister: (String, String, String) -> Unit,
     onForgot: (String) -> Unit,
@@ -807,8 +951,10 @@ private fun AuthScreen(
             modifier = Modifier.fillMaxWidth(),
             onClick = { onForgot(email.ifBlank { username }) },
         ) { Text("Forgot passphrase? Email a reset link") }
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            TextButton(onClick = onSwitchToChild) { Text("Set up this phone as a Child’s phone instead") }
+        if (showSwitchToChild) {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                TextButton(onClick = onSwitchToChild) { Text("Set up this phone as a Child’s phone instead") }
+            }
         }
     }
 }

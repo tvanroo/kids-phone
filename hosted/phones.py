@@ -53,7 +53,17 @@ def sync(db, device, proof, body, now):
                           lookup).fetchone()
         require(row)
         tenant, state = row[0], json.loads(row[1])
-        require(active(state["plan"],now))
+        if not active(state["plan"], now):
+            if lookup[0] == "device" and "contactWait" not in body:
+                record = state["home"]["devices"].get(device)
+                require(record and record.get("confirmed") and not record.get("rollbackDetected")
+                        and secrets.compare_digest(digest(proof), record["keyHash"]))
+                return {
+                    "subscriptionEnded": True,
+                    "releaseKiosk": True,
+                    "reason": "cancelled" if state["plan"].get("cancelled") is not None else "expired",
+                }
+            raise ValueError("Subscription is not active")
         engine = Household(state["home"])
         engine.tickets = state.get("tickets",{})
         def stamp():

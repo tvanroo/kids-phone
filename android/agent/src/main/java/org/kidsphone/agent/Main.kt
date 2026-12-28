@@ -528,6 +528,17 @@ class Main:ComponentActivity(){
                     val paired=pref.contains("policy")
                     val connected=pref.contains("hosts")
                     val parent=active()
+                    val deviceControlsOnly=intent.getBooleanExtra("deviceControls",false)
+                    var launchedConsole by rememberSaveable { mutableStateOf(false) }
+                    LaunchedEffect(parent,paired){
+                        if(!parent) {
+                            launchedConsole=false
+                        } else if(isUnifiedApp() && paired && !deviceControlsOnly && !launchedConsole) {
+                            launchedConsole=true
+                            startActivity(Intent().setClassName(packageName,"app.familyphone.ParentConsoleActivity")
+                                .putExtra("childParentMode",true))
+                        }
+                    }
                     val savedPassword=pref.getBoolean("recoveryPassword",false)
                     val kind=if(savedPassword)"password" else "PIN"
                     val kioskActive=pref.getBoolean("managedKiosk",false)
@@ -626,6 +637,20 @@ class Main:ComponentActivity(){
                         if(status.isNotEmpty()) NoticeBanner(status)
                     }
                     KioskSupervisor(this@Main).warning()?.let { NoticeBanner(it,warning=true) }
+                    if(pref.getBoolean("subscriptionEnded",false))
+                        NoticeBanner("Subscription ended · kiosk restrictions have been released automatically.",warning=true)
+                    if(isUnifiedApp() && parent && paired){
+                        Button(
+                            shape=ActionShape,
+                            modifier=Modifier.fillMaxWidth().height(48.dp),
+                            onClick={
+                                startActivity(Intent().setClassName(packageName,"app.familyphone.ParentConsoleActivity")
+                                    .putExtra("childParentMode",true))
+                            }
+                        ){
+                            Text(if(deviceControlsOnly) "← Back to Parent Console" else "Open Parent Console",fontWeight=FontWeight.SemiBold)
+                        }
+                    }
                     if(!parent && kioskActive && !phoneStateAccess())
                         NoticeBanner("Incoming calls may be hidden. Have a parent restore Phone access for the Agent.",warning=true)
                     if(owner() && parent && paired){

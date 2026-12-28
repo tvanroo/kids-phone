@@ -13,12 +13,22 @@ const BLOCKED_APP_STORES=new Set([
 ]);
 const APP_STORE_MESSAGE="App Stores stay blocked in Kids Mode as a second layer to prevent installing unapproved apps.";
 const COMMON_APPS_CATALOG={
+  "com.google.android.dialer":"Phone (Google)",
+  "com.samsung.android.dialer":"Phone (Samsung)",
   "com.google.android.apps.messaging":"Google Messages",
   "com.samsung.android.messaging":"Samsung Messages",
+  "com.google.android.deskclock":"Clock (Google)",
+  "com.sec.android.app.clockpackage":"Clock (Samsung)",
+  "com.google.android.calculator":"Calculator (Google)",
+  "com.sec.android.app.popupcalculator":"Calculator (Samsung)",
   "com.google.android.contacts":"Google Contacts",
   "com.samsung.android.app.contacts":"Samsung Contacts",
   "com.google.android.calendar":"Google Calendar",
   "com.samsung.android.calendar":"Samsung Calendar",
+  "com.google.android.GoogleCamera":"Camera (Google)",
+  "com.sec.android.app.camera":"Camera (Samsung)",
+  "com.google.android.apps.photos":"Google Photos",
+  "com.sec.android.gallery3d":"Samsung Gallery",
   "com.android.chrome":"Chrome",
   "com.sec.android.app.sbrowser":"Samsung Internet",
   "com.google.android.gm":"Gmail"
@@ -279,6 +289,7 @@ function renderStudio(s){
   const apps=el("lib-apps");apps.replaceChildren();
   const appsIntro=append(apps,"article","");
   appsIntro.className="panelCard studioToolbar";
+  append(appsIntro,"p","Starter example policies are ready below — click Edit on any policy to customize, or approve apps per child on the Family tab.").className="muted";
   append(appsIntro,"p","One list of each type can apply. Background apps take priority over required apps, then optional apps. Background service health and location permissions still need parent verification.").className="muted";
   append(appsIntro,"p","App Store Protection: "+APP_STORE_MESSAGE).className="appStoreNote";
   if(edit){

@@ -129,6 +129,43 @@ class NetworkPolicy(private val context: Context) {
         }
     }
 
+    internal fun releaseForEndedSubscription():String {
+        if(!context.owner() || !prefs.contains(journal)) return "No managed network settings active."
+        return try {
+            if(restoreForEndedSubscription()) "Automatic DNS restored. Network restrictions released."
+            else "Network settings changed outside this setup. Nothing was released."
+        } catch (_:Exception) {
+            "Restore incomplete."
+        }
+    }
+
+    private fun restoreForEndedSubscription():Boolean {
+        val change = JSONObject(requireNotNull(prefs.getString(journal,null)))
+        val mode=manager.getGlobalPrivateDnsMode(admin)
+        val strict=mode==DevicePolicyManager.PRIVATE_DNS_MODE_PROVIDER_HOSTNAME
+        val automatic=DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC
+        if(strict) {
+            if(manager.getGlobalPrivateDnsHost(admin)!=change.getString("dns"))return false
+        } else if(mode!=automatic)return false
+        val active = manager.getAlwaysOnVpnPackage(admin)
+        if(active!=null && (active!=change.getString("vpn") || !vpnMatches(active)))return false
+        if(strict) {
+            check(manager.setGlobalPrivateDnsModeOpportunistic(admin)==DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR)
+        }
+        check(manager.getGlobalPrivateDnsMode(admin)==automatic)
+        if(active!=null) {
+            check(vpnMatches(active))
+            manager.setAlwaysOnVpnPackage(admin,null,false)
+        }
+        synchronized(restrictionLock) {
+            check(manager.getAlwaysOnVpnPackage(admin)==null && manager.getGlobalPrivateDnsMode(admin)==automatic)
+            for (rule in restrictions) manager.clearUserRestriction(admin,rule)
+            check(restrictions.none { manager.getUserRestrictions(admin).getBoolean(it) })
+            check(prefs.edit().remove(journal).commit())
+        }
+        return true
+    }
+
     private fun restore(session:Long):Boolean {
         val change = JSONObject(requireNotNull(prefs.getString(journal,null)))
         val mode=manager.getGlobalPrivateDnsMode(admin)

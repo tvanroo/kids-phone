@@ -1485,7 +1485,7 @@ el("cancel").onclick=async()=>{
   if(!await send("read") || !state.available) return;
   const quote=state.quote;
   confirmAction("Cancel your subscription?",
-    "Cloud access ends immediately. Saved phone rules stay in place. Your prorated refund is "+money(quote)+".",
+    "Cloud access ends immediately. Paired child phones automatically release kiosk restrictions on their next sync. Your prorated refund is "+money(quote)+".",
     "Cancel and refund "+money(quote),async()=>{
       if(!await send("cancel",{quote})) {
         await send("read");
@@ -1991,7 +1991,18 @@ function familyControls(s,kids){
     hoursCopy.className="routineCopy";
     append(hoursCopy,"span","Hours & bedtime").className="routineLabel";
     append(hoursCopy,"span","Weekdays "+formatClock(r.weekdayStart)+" – "+formatClock(r.end)+" · Weekends "+formatClock(r.weekendStart)+" – "+formatClock(r.end)).className="routineValue";
-    if(edit)control(hoursRow,"Customize hours",()=>editRules(child,r),"quiet smallBtn");
+    if(edit)control(hoursRow,"Manage apps & hours",()=>editRules(child,r),"quiet smallBtn");
+    const approvedNames=[...new Set(Object.entries(r.apps||{}).filter(([,m])=>m==="allow").map(([pkg])=>{
+      const label=fullCatalog(s)[pkg]||pkg;
+      return label.replace(/\s*\((Google|Samsung)\)$/,"").replace(/^(Google|Samsung)\s+/,"");
+    }))];
+    const appsRow=append(routineStrip,"div","");
+    appsRow.className="routineRow";
+    const appsCopy=append(appsRow,"div","");
+    appsCopy.className="routineCopy";
+    append(appsCopy,"span","Approved apps").className="routineLabel";
+    append(appsCopy,"span",approvedNames.length?approvedNames.join(", "):"No apps approved yet").className="routineValue";
+    if(edit)control(appsRow,"Edit apps",()=>editRules(child,r),"quiet smallBtn");
     if(r.dns){
       const dnsRow=append(routineStrip,"div","");
       dnsRow.className="routineRow";
@@ -2013,6 +2024,7 @@ function familyControls(s,kids){
       });
       const approvedCount=entries.filter(([pkg])=>currentApps[pkg]==="allow").length;
       const box=append(policyPanel,"details","");
+      box.open=true;
       box.className="installedAppsSection";
       append(box,"summary","Installed apps · "+approvedCount+" approved · "+entries.length+" installed");
       const wrap=append(box,"div","");
@@ -2061,6 +2073,8 @@ function familyControls(s,kids){
       };
       if(filterInput) filterInput.oninput=drawInstalled;
       drawInstalled();
+    }else{
+      append(policyPanel,"p","Starter baseline active (Phone, Messages, Clock, Calculator, Contacts, Calendar, Camera, Gallery). Pair a phone to see and toggle all installed apps.").className="mutedSmall";
     }
     weeklyBreaks(policyPanel,s,child,edit);
     if(edit && s.rules[child].scheduleRequest) scheduleOptions(policyPanel,s,child);

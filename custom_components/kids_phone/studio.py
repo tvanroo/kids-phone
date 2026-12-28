@@ -3,7 +3,7 @@ from copy import deepcopy
 import re
 import secrets
 
-from .policy import require, valid_app_package, refresh_approval_periods
+from .policy import SAFE_BASELINE_APPS, require, valid_app_package, refresh_approval_periods
 from .directory import clean, book
 
 APPS = ("required", "background", "optional")
@@ -11,13 +11,31 @@ TYPES = ("contacts", "messages", *APPS, "calendars", "settings")
 CONTROLS = ("brightness","volume","theme","timeout","wallpaper","bluetooth","wifi","ringtone","alarm","flashlight")
 BASIC = ["brightness","volume","theme","bluetooth","alarm","flashlight"]
 CATALOG = {
+    "com.google.android.dialer":"Phone (Google)",
+    "com.samsung.android.dialer":"Phone (Samsung)",
+    "com.google.android.apps.messaging":"Google Messages",
+    "com.samsung.android.messaging":"Samsung Messages",
+    "com.google.android.deskclock":"Clock (Google)",
+    "com.sec.android.app.clockpackage":"Clock (Samsung)",
+    "com.google.android.calculator":"Calculator (Google)",
+    "com.sec.android.app.popupcalculator":"Calculator (Samsung)",
+    "com.google.android.contacts":"Google Contacts",
+    "com.samsung.android.app.contacts":"Samsung Contacts",
+    "com.google.android.calendar":"Google Calendar",
+    "com.samsung.android.calendar":"Samsung Calendar",
+    "com.google.android.GoogleCamera":"Camera (Google)",
+    "com.sec.android.app.camera":"Camera (Samsung)",
+    "com.google.android.apps.photos":"Google Photos",
+    "com.sec.android.gallery3d":"Samsung Gallery",
+    "com.android.chrome":"Chrome",
+    "com.sec.android.app.sbrowser":"Samsung Internet",
+    "com.google.android.gm":"Gmail",
     "com.apple.android.music":"Apple Music",
     "io.homeassistant.companion.android":"Home Assistant",
     "com.spotify.music":"Spotify",
     "org.khanacademy.android":"Khan Academy",
     "com.google.android.apps.maps":"Google Maps",
     "com.google.android.apps.classroom":"Google Classroom",
-    "com.google.android.calendar":"Google Calendar",
     "com.google.android.keep":"Google Keep",
 }
 CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
@@ -27,9 +45,27 @@ def defaults():
     policies = {
         "contacts":[("All approved",["all"]),("Family",["family"]),("Parents",["parents"])],
         "messages":[("Send and receive","approved"),("Receive only","receive"),("Off","off")],
-        "required":[("Essentials",[]),("School kit",["com.google.android.apps.classroom"])],
+        "required":[
+            ("Essentials",list(SAFE_BASELINE_APPS.keys())),
+            ("School kit",[
+                "com.google.android.apps.classroom",
+                "org.khanacademy.android",
+                "com.google.android.calculator",
+                "com.sec.android.app.popupcalculator",
+                "com.google.android.deskclock",
+                "com.sec.android.app.clockpackage",
+                "com.google.android.calendar",
+                "com.samsung.android.calendar",
+            ]),
+        ],
         "background":[("No background apps",[]),("Family safety",["io.homeassistant.companion.android"])],
-        "optional":[("No extras",[]),("Music",["com.apple.android.music"]),("Learning",["org.khanacademy.android"])],
+        "optional":[
+            ("No extras",[]),
+            ("Music",["com.apple.android.music"]),
+            ("Spotify & Audio",["com.spotify.music","com.apple.android.music"]),
+            ("Learning & Reading",["org.khanacademy.android","com.google.android.apps.classroom","com.google.android.keep"]),
+            ("Browser & Maps",["com.android.chrome","com.sec.android.app.sbrowser","com.google.android.apps.maps"]),
+        ],
         "calendars":[("Hidden",{}),("Family agenda",{"Family":["read",True]})],
         "settings":[("Basic",BASIC),("Independent",list(CONTROLS)),("Locked",[])],
     }

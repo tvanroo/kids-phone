@@ -438,6 +438,31 @@ class KioskSupervisor internal constructor(
         "Kiosk allowlist applied"
     }
 
+    internal fun releaseForEndedSubscription(): String = synchronized(monitor) {
+        if (c.owner()) {
+            runCatching { NetworkPolicy(c).releaseForEndedSubscription() }
+            runCatching { KioskGuards(c).restore() }
+            runCatching { AppBlocks(c).apply(emptySet()) }
+            runCatching { c.protectRequired(null) }
+            runCatching { clearSystemHomePreferred() }
+            runCatching { dpm.clearPackagePersistentPreferredActivities(admin, launcherPkg) }
+            runCatching { dpm.setLockTaskPackages(admin, emptyArray()) }
+            runCatching {
+                prefs.edit()
+                    .remove(ENABLED).remove(SYSTEM_HOME).remove(REMOVED)
+                    .remove(APPROVED).remove(PREPARED_ASK).remove(EXACT)
+                    .remove(LOST).remove(BLOCK_FAILED).remove(GUARD_FAILED).remove(FAILED)
+                    .commit()
+            }
+            runCatching { cancel() }
+            runCatching { cancelBudget() }
+            runCatching { cancelPeriod() }
+            runCatching { watchVpn(null) }
+        }
+        prefs.edit().putBoolean("subscriptionEnded", true).apply()
+        "Subscription ended · kiosk restrictions released."
+    }
+
     internal fun acknowledgeInterruption() = synchronized(monitor) {
         check(c.owner() && c.active())
         if(prefs.contains(LOST)) check(prefs.edit().remove(LOST).commit())
@@ -476,9 +501,9 @@ class KioskSupervisor internal constructor(
             val clearParentTask=!parent && (forceHome || !prefs.contains("guardBaseline") ||
                 am.lockTaskModeState!=ActivityManager.LOCK_TASK_MODE_LOCKED)
             val cleared=!clearParentTask || runCatching {
-                val root=ComponentName(c,Main::class.java)
+                val parentRoots=setOf(Main::class.java.name, "app.familyphone.ParentConsoleActivity")
                 for(task in c.getSystemService(ActivityManager::class.java).appTasks){
-                    if(task.taskInfo?.baseActivity==root) task.finishAndRemoveTask()
+                    if(task.taskInfo?.baseActivity?.className in parentRoots) task.finishAndRemoveTask()
                 }
                 true
             }.getOrDefault(false)
