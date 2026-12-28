@@ -512,6 +512,15 @@ class KioskSupervisor internal constructor(
 
     fun configure(enable: Boolean): String = synchronized(monitor) {
         check(c.owner() && c.active())
+        configureInternal(enable, auditReason = "manual parent release")
+    }
+
+    internal fun configureFromRemote(enable: Boolean): String = synchronized(monitor) {
+        check(c.owner())
+        configureInternal(enable, auditReason = "remote parent release")
+    }
+
+    private fun configureInternal(enable: Boolean, auditReason: String): String {
         if (!enable) {
             check(KioskGuards(c).restore())
             check(AppBlocks(c).apply(emptySet()))
@@ -525,10 +534,10 @@ class KioskSupervisor internal constructor(
             cancelBudget()
             cancelPeriod()
             watchVpn(null)
-            c.recordAuditEvent("kiosk_released", "manual parent release", captureLocation = true)
-            return@synchronized "Kiosk restrictions released. Check the default home app."
+            c.recordAuditEvent("kiosk_released", auditReason, captureLocation = true)
+            return "Kiosk restrictions released. Check the default home app."
         }
-        if(!dialerReady(false))return@synchronized "Check the default Phone app and outgoing call restrictions before preparing the kiosk."
+        if(!dialerReady(false))return "Check the default Phone app and outgoing call restrictions before preparing the kiosk."
         val selected = packages()
         val ask = c.askCandidates()
         val desired = base() + playStoreAllowlist() + systemHelpers(selected) +
@@ -551,7 +560,7 @@ class KioskSupervisor internal constructor(
             throw failure
         }
         reconcile(forceHome=true)
-        "Kiosk allowlist applied"
+        return "Kiosk allowlist applied"
     }
 
     internal fun releaseForEndedSubscription(): String = synchronized(monitor) {

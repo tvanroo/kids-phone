@@ -542,6 +542,74 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                     engine.admin("owner","directory",dict(**item, request=data["request"],
                         action="decline" if choice=="decline" else "save",family=choice=="family",groups=data.get("groups",[]),
                         expectedRevision=home["revision"]))
+                elif op == "deviceCommand":
+                    require(actor in parents)
+                    import base64
+                    import hashlib
+                    child_name = data.get("child")
+                    dev_id = data.get("device")
+                    cmd_kind = data.get("command")
+                    require(child_name in home["children"] and isinstance(dev_id, str))
+                    record = home["devices"].get(dev_id)
+                    require(record and record.get("confirmed") and not record.get("rollbackDetected") and record["child"] == child_name)
+                    require(cmd_kind in ("lock_kids_mode", "unlock_parent_mode", "set_recovery_pin", "release_kiosk", "remove_device_owner"))
+                    cmds = [
+                        c for c in (record.get("pendingCommands") or [])
+                        if not (c.get("expiresAt") and c["expiresAt"] <= now)
+                    ]
+                    if cmd_kind == "lock_kids_mode":
+                        cmds = [c for c in cmds if c.get("kind") not in ("lock_kids_mode", "unlock_parent_mode", "release_kiosk")]
+                        home["requests"] = {
+                            k: v for k, v in home.get("requests", {}).items()
+                            if not (v.get("device") == dev_id and v.get("kind") == "unlock")
+                        }
+                        cmds.append({"id": "cmd-" + secrets.token_hex(8), "kind": "lock_kids_mode", "at": now})
+                    elif cmd_kind == "unlock_parent_mode":
+                        mins = data.get("minutes", 15)
+                        require(type(mins) is int and 1 <= mins <= 120)
+                        cmds = [c for c in cmds if c.get("kind") not in ("lock_kids_mode", "unlock_parent_mode")]
+                        cmds.append({
+                            "id": "cmd-" + secrets.token_hex(8),
+                            "kind": "unlock_parent_mode",
+                            "minutes": mins,
+                            "expiresAt": now + mins * 60,
+                            "at": now,
+                        })
+                        phones.ingest_audit_events(home, dev_id, child_name, [
+                            {"id": "ru-" + secrets.token_hex(8), "at": now, "event": "online_unlock_approved", "detail": f"{mins}m approved by {actor}"}
+                        ])
+                    elif cmd_kind == "set_recovery_pin":
+                        is_pw = bool(data.get("isPassword", False))
+                        val = data.get("value")
+                        require(isinstance(val, str))
+                        if is_pw:
+                            require(4 <= len(val) <= 64 and any(ch.isalpha() for ch in val) and all(ord(ch) >= 32 and not (0xD800 <= ord(ch) <= 0xDFFF) for ch in val))
+                        else:
+                            require(4 <= len(val) <= 16 and all("0" <= ch <= "9" for ch in val))
+                        salt_hex = secrets.token_hex(16)
+                        dk = hashlib.pbkdf2_hmac("sha256", val.encode("utf-8"), salt_hex.encode("utf-8"), 600_000, dklen=32)
+                        verifier_b64 = base64.b64encode(dk).decode("ascii")
+                        cmds = [c for c in cmds if c.get("kind") != "set_recovery_pin"]
+                        cmds.append({
+                            "id": "cmd-" + secrets.token_hex(8),
+                            "kind": "set_recovery_pin",
+                            "salt": salt_hex,
+                            "verifier": verifier_b64,
+                            "isPassword": is_pw,
+                            "at": now,
+                        })
+                        record["pinKind"] = "password" if is_pw else "pin"
+                        phones.ingest_audit_events(home, dev_id, child_name, [
+                            {"id": "rp-" + secrets.token_hex(8), "at": now, "event": "recovery_pin_updated", "detail": f"updated by {actor}"}
+                        ])
+                    elif cmd_kind == "release_kiosk":
+                        cmds = [c for c in cmds if c.get("kind") not in ("lock_kids_mode", "release_kiosk")]
+                        cmds.append({"id": "cmd-" + secrets.token_hex(8), "kind": "release_kiosk", "at": now})
+                    elif cmd_kind == "remove_device_owner":
+                        cmds = [c for c in cmds if c.get("kind") != "remove_device_owner"]
+                        cmds.append({"id": "cmd-" + secrets.token_hex(8), "kind": "remove_device_owner", "at": now})
+                    record["pendingCommands"] = cmds[-12:]
+                    home["revision"] += 1
                 elif op == "saveWeeklyPolicies":
                     child_name = data.get("child")
                     require(child_name in home["children"])

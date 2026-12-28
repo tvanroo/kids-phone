@@ -144,6 +144,9 @@ internal fun Context.catchUpFromListener() {
 class AgentApplication:Application(){
     override fun onCreate(){
         super.onCreate()
+        // KioskBase runs in ":kiosk" for lock-task stack isolation. Never start background
+        // sync listeners or cache agent SharedPreferences inside secondary processes.
+        if (getProcessName() != packageName) return
         // Android keeps the periodic job when this process is absent.
         runCatching { ReconnectSync(this).start() }
     }

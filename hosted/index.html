@@ -195,6 +195,17 @@
           </div>
         </form>
       </div>
+
+      <div id="phoneHealthPage" hidden>
+        <div class="policyPageForm">
+          <div class="sheetTopBar policyPageBar">
+            <button type="button" class="quiet smallBtn" id="closePhoneHealth">‹ Back</button>
+            <h2 id="phoneHealthTitle">Phone Health</h2>
+            <span id="phoneHealthPill" class="pill mutedPill">Not paired</span>
+          </div>
+          <div id="phoneHealthBody" class="sheetStack"></div>
+        </div>
+      </div>
     </section>
 
     <section id="requests" hidden>
@@ -404,14 +415,24 @@
   </main>
 </section>
 
-<dialog id="phoneHealthDialog" aria-labelledby="phoneHealthTitle">
+<dialog id="deviceActionDialog" aria-labelledby="deviceActionTitle"><form id="deviceActionForm" class="cleanForm">
   <div class="sheetTopBar">
-    <button type="button" class="quiet smallBtn" id="closePhoneHealth">‹ Close</button>
-    <h2 id="phoneHealthTitle">Phone Health</h2>
-    <span id="phoneHealthPill" class="pill mutedPill">Not paired</span>
+    <button type="button" class="quiet smallBtn" id="cancelDeviceAction">Cancel</button>
+    <h2 id="deviceActionTitle">Confirm Action</h2>
+    <button type="submit" class="pillBtn smallBtn" id="submitDeviceAction">Save</button>
   </div>
-  <div id="phoneHealthBody" class="sheetStack"></div>
-</dialog>
+  <p id="deviceActionDesc" class="mutedSmall"></p>
+  <div id="devicePinFields" hidden>
+    <div class="segmented mtSm mbSm" id="devicePinKindSeg" role="radiogroup" aria-label="Unlock secret type">
+      <button type="button" data-pin-kind="pin" aria-pressed="true">4–16 Digit PIN</button>
+      <button type="button" data-pin-kind="password" aria-pressed="false">Password</button>
+    </div>
+    <label><span id="deviceNewSecretLabel">New PIN (4–16 digits)</span><input id="deviceNewSecret" type="password" autocomplete="new-password" maxlength="64"></label>
+    <label><span id="deviceConfirmSecretLabel">Confirm PIN</span><input id="deviceConfirmSecret" type="password" autocomplete="new-password" maxlength="64"></label>
+  </div>
+  <label class="mtSm">Your account passphrase<input id="deviceActionPhrase" type="password" required minlength="8" maxlength="256" autocomplete="current-password"></label>
+  <p id="deviceActionError" class="inlineError" role="alert"></p>
+</form></dialog>
 
 <dialog id="homePreviewDialog" aria-labelledby="homePreviewTitle">
   <div class="sheetTopBar">

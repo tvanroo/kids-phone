@@ -287,8 +287,14 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                 current = transact(con,tenant,{"op":"read"},now)
                 require(data["period"] == current["plan"]["id"])
             require(op != "tick")
-            require(role == "owner" or op == "read" or role == "parent" and op in ("child","editChild","contact","editContact","removeContact","review","rules","network","parentContact","country","preferences","assign","policy","period","groups","addGroup","listing","parentAccess","withdrawAccess","scheduleDecision","requestDecision","saveWeeklyPolicies"))
-            if op == "parentAccess" and data.get("approve") is True:
+            require(role == "owner" or op == "read" or role == "parent" and op in ("child","editChild","contact","editContact","removeContact","review","rules","network","parentContact","country","preferences","assign","policy","period","groups","addGroup","listing","parentAccess","withdrawAccess","scheduleDecision","requestDecision","quarantineDecision","saveWeeklyPolicies","deviceCommand"))
+            if op == "deviceCommand" and data.get("command") == "remove_device_owner":
+                require(role == "owner")
+            needs_phrase = (
+                (op == "parentAccess" and data.get("approve") is True)
+                or (op == "deviceCommand" and data.get("command") in ("unlock_parent_mode", "set_recovery_pin", "release_kiosk", "remove_device_owner"))
+            )
+            if needs_phrase:
                 con.execute("DELETE FROM failures WHERE at<=?", (now-300,))
                 require(con.execute("SELECT count(*) FROM failures WHERE name=?", (name,)).fetchone()[0] < 5)
                 salt, verifier = con.execute("SELECT salt,verifier FROM parents WHERE name=?", (name,)).fetchone()

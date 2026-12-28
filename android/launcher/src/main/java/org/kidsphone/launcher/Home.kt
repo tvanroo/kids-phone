@@ -89,12 +89,21 @@ class Home : ComponentActivity() {
             dark = appearance.getBoolean("dark", false)
             appearanceLoaded = true
         }
-        state = if (unlocked) snapshot(
-            foreground = hasWindowFocus() &&
-                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
-                getSystemService(android.os.PowerManager::class.java).isInteractive &&
-                !getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
-        ) else Snapshot()
+        if (unlocked) {
+            val fresh = snapshotOrNull(
+                foreground = hasWindowFocus() &&
+                    lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                    getSystemService(android.os.PowerManager::class.java).isInteractive &&
+                    !getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+            )
+            if (fresh != null) {
+                state = fresh
+            } else if (!state.parent || android.os.SystemClock.elapsedRealtime() >= state.parentDeadline) {
+                state = Snapshot()
+            }
+        } else {
+            state = Snapshot()
+        }
         val allowed = getSystemService(DevicePolicyManager::class.java).isLockTaskPermitted(packageName)
         val locked = getSystemService(android.app.ActivityManager::class.java).lockTaskModeState ==
             android.app.ActivityManager.LOCK_TASK_MODE_LOCKED
@@ -125,6 +134,9 @@ class Home : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refresh()
+        if (getSystemService(android.os.UserManager::class.java).isUserUnlocked) {
+            Thread { runCatching { callAgent("syncIfStale", null, null) } }.start()
+        }
     }
 
     private var homeFocused by mutableStateOf(false)

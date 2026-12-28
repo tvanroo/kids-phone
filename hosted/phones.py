@@ -47,6 +47,7 @@ ALLOWED_AUDIT_EVENTS = frozenset((
     "offline_unlock_success",
     "offline_unlock_failed",
     "online_unlock_approved",
+    "recovery_pin_updated",
     "kiosk_released",
     "kiosk_interrupted",
     "device_owner_removed",
@@ -162,6 +163,14 @@ def sync(db, device, proof, body, now):
             model = clean_device_model(body.get("deviceModel"))
             if model:
                 state["home"]["devices"][device]["model"] = model
+        if "pinKind" in body and device in state["home"]["devices"]:
+            pk = body.get("pinKind")
+            if pk in ("pin", "password"):
+                state["home"]["devices"][device]["pinKind"] = pk
+        if "activePolicyName" in body and device in state["home"]["devices"]:
+            ap = clean_device_model(body.get("activePolicyName"))
+            if ap:
+                state["home"]["devices"][device]["activePolicy"] = ap
         if "policy" in reply:
             record = state["home"]["devices"][device]
             child = record["child"]
@@ -183,6 +192,21 @@ def sync(db, device, proof, body, now):
                 acked = ingest_audit_events(state["home"], device, child, body["auditEvents"])
                 if acked:
                     reply["ackedAuditIds"] = acked
+            acked_cmds = body.get("ackedDeviceCommands")
+            if isinstance(acked_cmds, list) and acked_cmds:
+                ack_set = {str(x) for x in acked_cmds[:30] if isinstance(x, str) and len(x) <= 64}
+                if ack_set:
+                    existing_cmds = list(record.get("pendingCommands") or [])
+                    record["pendingCommands"] = [c for c in existing_cmds if c.get("id") not in ack_set]
+                    reply["clearedDeviceCommands"] = sorted(ack_set)
+            active_cmds = [
+                c for c in (record.get("pendingCommands") or [])
+                if not (c.get("expiresAt") and c["expiresAt"] <= now)
+            ]
+            if active_cmds != (record.get("pendingCommands") or []):
+                record["pendingCommands"] = active_cmds
+            if active_cmds:
+                reply["deviceCommands"] = active_cmds
             pending_uninstalls = record.pop("pendingUninstalls", None)
             if pending_uninstalls:
                 reply["uninstallPackages"] = list(pending_uninstalls)
@@ -332,6 +356,27 @@ def summary(home, now):
         )
         if record["confirmed"]:
             result[device]["network"]=network_status(home,record,now)
+            result[device]["isOwner"] = report.get("owner") is True
+            result[device]["inParentMode"] = report.get("parent") is True
+            result[device]["managedKiosk"] = report.get("managed") is True
+            result[device]["lockInterrupted"] = report.get("lockInterrupted") is True
+            result[device]["pinKind"] = record.get("pinKind") or "pin"
+            result[device]["activePolicy"] = record.get("activePolicy") or ""
+            pending_labels = []
+            cmd_labels = {
+                "set_recovery_pin": "New Parent Unlock PIN queued for next check-in",
+                "unlock_parent_mode": "Parent Mode unlock queued for next check-in",
+                "lock_kids_mode": "Lock into Kids Mode queued for next check-in",
+                "release_kiosk": "Kiosk pause queued for next check-in",
+                "remove_device_owner": "Protection removal queued for next check-in",
+            }
+            for cmd in (record.get("pendingCommands") or []):
+                if cmd.get("expiresAt") and cmd["expiresAt"] <= now:
+                    continue
+                lbl = cmd_labels.get(cmd.get("kind"))
+                if lbl and lbl not in pending_labels:
+                    pending_labels.append(lbl)
+            result[device]["pendingActions"] = pending_labels
             if not record.get("rollbackDetected"):
                 result[device]["installedApps"]=dict(record.get("installedApps") or {})
                 result[device]["quarantinedApps"]=dict(record.get("quarantinedApps") or {})

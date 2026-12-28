@@ -20,9 +20,8 @@ data class Snapshot(
     val incomingCallsHidden: Boolean = false
 )
 
-fun Context.snapshot(foreground: Boolean = false): Snapshot = runCatching {
-    // Keep Home alive if the agent process exits mid-read. A failed read yields
-    // the restricted empty snapshot below. Acquire a fresh client on each read.
+fun Context.snapshotOrNull(foreground: Boolean = false): Snapshot? = runCatching {
+    // Keep Home alive if the agent process exits mid-read. Acquire a fresh client on each read.
     val b = requireNotNull(callAgent("read", if (foreground) "foreground" else null, null))
     Snapshot(
         b.getBoolean("parent"),
@@ -35,7 +34,9 @@ fun Context.snapshot(foreground: Boolean = false): Snapshot = runCatching {
         b.getString("usageCheckpoint"),
         b.getBoolean("incomingCallsHidden")
     )
-}.getOrDefault(Snapshot())
+}.getOrNull()
+
+fun Context.snapshot(foreground: Boolean = false): Snapshot = snapshotOrNull(foreground) ?: Snapshot()
 
 // The signature permission protects the Agent from callers. Verify the other
 // direction as well, including when the two packages are installed separately.

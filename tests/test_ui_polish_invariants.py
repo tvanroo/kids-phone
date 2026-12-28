@@ -163,9 +163,101 @@ def test_policy_editor_never_uses_tiny_modal_or_embedded_webview():
     ).read_text(encoding="utf-8")
     assert 'id="policyEditorPage"' in html
     assert 'id="policyEditorDialog"' not in html
+    assert 'id="phoneHealthPage"' in html
+    assert 'id="phoneHealthDialog"' not in html
     wp_grid_match = re.search(r"\.wpAppGrid\s*\{([^}]*)\}", css)
     assert wp_grid_match, "Missing .wpAppGrid rule in hosted/style.css"
     assert "max-height" not in wp_grid_match.group(1), wp_grid_match.group(1)
     assert "EmbeddedWebConsole" not in console_kt
     assert "android.webkit.WebView" not in console_kt
+
+
+def test_kiosk_secondary_process_guard_and_remote_device_commands(tmp_path):
+    import base64
+    import hashlib
+
+    auto_sync = (
+        ROOT / "android" / "agent" / "src" / "main" / "java" / "org" / "kidsphone" / "agent" / "AutomaticSync.kt"
+    ).read_text(encoding="utf-8")
+    assert "getProcessName() != packageName" in auto_sync
+
+    db = tmp_path / "remote_cmds.sqlite"
+    initialize(db)
+    now = 1800000000
+    phrase = secrets.token_urlsafe(18)
+    state, key = dispatch(db, "", {"op": "register", "name": "parentcmd", "phrase": phrase}, now, [ORIGIN])
+    state, _ = dispatch(
+        db,
+        key,
+        {"op": "child", "period": state["plan"]["id"], "revision": state["revision"], "name": "Olive", "profile": "Teens"},
+        now,
+        [ORIGIN],
+    )
+    with patch("segno.make") as encode:
+        state, _ = dispatch(
+            db,
+            key,
+            {"op": "pair", "period": state["plan"]["id"], "revision": state["revision"], "child": "Olive"},
+            now,
+            [ORIGIN],
+        )
+        ticket = json.loads(encode.call_args.args[0])["ticket"]
+    dev, proof = secrets.token_hex(16), secrets.token_hex(32)
+    pending = sync(db, dev, proof, {"ticket": ticket, "deviceModel": "Galaxy S22+"}, now)
+    state, _ = dispatch(
+        db,
+        key,
+        {"op": "confirm", "period": state["plan"]["id"], "revision": state["revision"], "device": dev, "confirmation": pending["confirmation"]},
+        now,
+        [ORIGIN],
+    )
+
+    # Remote PIN change derives exact PBKDF2-HMAC-SHA256 verifier and never stores plaintext PIN
+    state, _ = dispatch(
+        db,
+        key,
+        {
+            "op": "deviceCommand",
+            "period": state["plan"]["id"],
+            "revision": state["revision"],
+            "child": "Olive",
+            "device": dev,
+            "command": "set_recovery_pin",
+            "isPassword": False,
+            "value": "739182",
+            "phrase": phrase,
+        },
+        now,
+        [ORIGIN],
+    )
+    assert "New Parent Unlock PIN queued for next check-in" in state["phones"][dev]["pendingActions"]
+
+    # Remote Lock into Kids Mode requires no passphrase friction and queues cleanly
+    state, _ = dispatch(
+        db,
+        key,
+        {
+            "op": "deviceCommand",
+            "period": state["plan"]["id"],
+            "revision": state["revision"],
+            "child": "Olive",
+            "device": dev,
+            "command": "lock_kids_mode",
+        },
+        now,
+        [ORIGIN],
+    )
+    reply = sync(db, dev, proof, {}, now)
+    cmds = reply["deviceCommands"]
+    assert [c["kind"] for c in cmds] == ["set_recovery_pin", "lock_kids_mode"]
+    pin_cmd = cmds[0]
+    expected_b64 = base64.b64encode(
+        hashlib.pbkdf2_hmac("sha256", b"739182", pin_cmd["salt"].encode("utf-8"), 600_000, dklen=32)
+    ).decode("ascii")
+    assert pin_cmd["verifier"] == expected_b64
+
+    # Acknowledging clears pendingActions
+    sync(db, dev, proof, {"ackedDeviceCommands": [c["id"] for c in cmds]}, now)
+    state, _ = dispatch(db, key, {"op": "read"}, now, [ORIGIN])
+    assert state["phones"][dev]["pendingActions"] == []
 

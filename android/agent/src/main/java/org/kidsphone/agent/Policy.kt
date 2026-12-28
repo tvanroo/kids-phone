@@ -320,6 +320,13 @@ class PolicyProvider:ContentProvider(){
             }
             return Bundle().apply { putBoolean("queued",true) }
         }
+        if(method=="syncIfStale"){
+            val last=c.prefs().getLong("lastPolicySyncAt",0L)
+            if(c.prefs().contains("policy") && System.currentTimeMillis()-last>15_000L){
+                Thread { runCatching { c.sync() } }.start()
+            }
+            return Bundle().apply { putBoolean("ok",true) }
+        }
         check(method=="read")
         return Bundle().apply {
             val start=c.prefs().getLong("start",0)
@@ -456,11 +463,101 @@ internal fun Context.accountExchange(start:Long, command:JSONObject?):JSONObject
     requireNotNull(result)
 }
 
+private fun Context.applyRemoteDeviceCommands(commands: JSONArray?): Boolean {
+    if (commands == null || commands.length() == 0) return false
+    val pref = prefs()
+    val executed = pref.getStringSet("executedDeviceCommands", emptySet()).orEmpty().toMutableList()
+    val pendingAck = pref.getStringSet("ackedDeviceCommands", emptySet()).orEmpty().toMutableSet()
+    var ranAny = false
+    for (i in 0 until commands.length()) {
+        val cmd = commands.optJSONObject(i) ?: continue
+        val cmdId = cmd.optString("id")
+        val kind = cmd.optString("kind")
+        if (cmdId.isBlank() || kind.isBlank()) continue
+        if (cmdId in executed) {
+            pendingAck += cmdId
+            continue
+        }
+        when (kind) {
+            "set_recovery_pin" -> {
+                val salt = cmd.optString("salt")
+                val verifier = cmd.optString("verifier")
+                val isPw = cmd.optBoolean("isPassword", false)
+                if (salt.length == 32 && verifier.isNotBlank()) {
+                    pref.edit()
+                        .putString("salt", salt)
+                        .putString("verifier", verifier)
+                        .putBoolean("recoveryPassword", isPw)
+                        .remove("fails").remove("retryElapsed").remove("retryBoot")
+                        .commit()
+                    recordAuditEvent("recovery_pin_updated", if (isPw) "password updated" else "PIN updated")
+                }
+            }
+            "unlock_parent_mode" -> {
+                val expiresAt = cmd.optLong("expiresAt", 0L)
+                val nowSec = System.currentTimeMillis() / 1000L
+                if (expiresAt > nowSec) {
+                    val mins = ((expiresAt - nowSec + 59L) / 60L).toInt().coerceIn(1, 120)
+                    session(mins)
+                    recordAuditEvent("online_unlock_approved", "$mins min remote unlock")
+                }
+            }
+            "lock_kids_mode" -> {
+                if (owner()) {
+                    bootstrapDeviceOwnerGrants()
+                    val p = policy()
+                    val dns = p.optString("dns")
+                    val vpn = p.optString("vpn")
+                    if (dns.isNotEmpty() && !pref.contains("networkChange")) {
+                        runCatching { NetworkPolicy(this).apply(dns, vpn) }
+                    }
+                    pref.edit().remove("lockTaskLost").commit()
+                    if (!pref.getBoolean("managedKiosk", false)) {
+                        runCatching { KioskSupervisor(this).configureFromRemote(true) }
+                    }
+                }
+                if (active()) {
+                    recordAuditEvent("parent_mode_ended", "locked into kids mode")
+                    session(0)
+                } else if (owner()) {
+                    KioskSupervisor(this).reconcile(forceHome = true)
+                }
+            }
+            "release_kiosk" -> {
+                if (owner()) {
+                    runCatching { KioskSupervisor(this).configureFromRemote(false) }
+                }
+            }
+            "remove_device_owner" -> {
+                if (owner()) {
+                    recordAuditEvent("device_owner_removed", "remote owner release", captureLocation = true)
+                    runCatching { NetworkPolicy(this).release() }
+                    runCatching { KioskSupervisor(this).configureFromRemote(false) }
+                    runCatching {
+                        @Suppress("DEPRECATION")
+                        getSystemService(DevicePolicyManager::class.java).clearDeviceOwnerApp(packageName)
+                    }
+                }
+            }
+        }
+        executed += cmdId
+        pendingAck += cmdId
+        ranAny = true
+    }
+    val trimmedExecuted = executed.takeLast(40).toSet()
+    pref.edit()
+        .putStringSet("executedDeviceCommands", trimmedExecuted)
+        .putStringSet("ackedDeviceCommands", pendingAck)
+        .commit()
+    return ranAny
+}
+
 private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:String?=null, renew:Boolean=false, platform:String?=null,schedule:String?=null,app:String?=null,install:String?=null,
                              restoreStart:Long?=null,accountCommand:JSONObject?=null,
                              accountReply:((JSONObject)->Unit)?=null,
                              parentReply:((String,Int,Long)->Unit)?=null,
-                             parentAppRule:Pair<String,String>?=null):String {
+                             parentAppRule:Pair<String,String>?=null,
+                             isCommandFollowUp:Boolean=false):String {
     require(listOfNotNull(qr,request,extra,claim,platform,schedule,app,install,restoreStart,parentAppRule).size<=1)
     if(extra!=null && (extra!=timeRequest() || active())) return "Time request expired"
     val pref=prefs()
@@ -564,6 +661,16 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
         if(it.has("checks") && message.toString().toByteArray().size>16384)it.remove("checks")
     }
     if((regular || parentAppRule!=null) && pref.contains("policy")) {
+        if (pref.contains("verifier")) {
+            message.put("pinKind", if (pref.getBoolean("recoveryPassword", false)) "password" else "pin")
+        }
+        observedPolicy.optString("activePolicyName").takeIf { it.isNotBlank() }?.let {
+            message.put("activePolicyName", it)
+        }
+        val ackedCmds = pref.getStringSet("ackedDeviceCommands", emptySet()).orEmpty()
+        if (ackedCmds.isNotEmpty()) {
+            message.put("ackedDeviceCommands", JSONArray(ackedCmds.toList()))
+        }
         val quarantined=quarantinedAppsMap()
         if(quarantined.length()>0) message.put("quarantinedApps", quarantined)
         val audits=pendingAuditEvents()
@@ -653,6 +760,16 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             }
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"),data,started)
             ackAuditEvents(data.optJSONArray("ackedAuditIds"))
+            data.optJSONArray("clearedDeviceCommands")?.let { cleared ->
+                val done = mutableSetOf<String>()
+                for (k in 0 until cleared.length()) cleared.optString(k).takeIf { it.isNotBlank() }?.let { done += it }
+                if (done.isNotEmpty()) {
+                    val rem = pref.getStringSet("ackedDeviceCommands", emptySet()).orEmpty() - done
+                    if (rem.isEmpty()) pref.edit().remove("ackedDeviceCommands").commit()
+                    else pref.edit().putStringSet("ackedDeviceCommands", rem).commit()
+                }
+            }
+            val ranRemoteCmd = applyRemoteDeviceCommands(data.optJSONArray("deviceCommands"))
             pruneQuarantinedApps(policy())
             handlePendingUninstalls(data.optJSONArray("uninstallPackages"))
             if(regular){
@@ -669,6 +786,9 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             updateSchedule(data,started)
             updateApp(data,started)
             KioskSupervisor(this).reconcile()
+            if (ranRemoteCmd && !isCommandFollowUp && regular) {
+                runCatching { exchange(null, null, null, isCommandFollowUp = true) }
+            }
             if(platform!=null)return if(data.optString("platformClaimed")==platform) "Platform claimed" else "Approval unavailable"
             if(claim!=null)return if(data.optString("apkClaimed")==claim) "Approval claimed" else "Approval unavailable"
             val d=data.optJSONObject("decision")

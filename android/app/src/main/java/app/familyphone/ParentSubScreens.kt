@@ -1,10 +1,14 @@
 package app.familyphone
 
 import android.app.TimePickerDialog
+import android.app.admin.DevicePolicyManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.Image
@@ -68,6 +72,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -75,6 +80,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
+import org.kidsphone.agent.KioskSupervisor
+import org.kidsphone.agent.NetworkPolicy
+import org.kidsphone.agent.alarmSettings as agentAlarmSettings
+import org.kidsphone.agent.enableFullProtection as agentEnableFullProtection
+import org.kidsphone.agent.ensureKioskEnabled as agentEnsureKioskEnabled
+import org.kidsphone.agent.owner as agentOwner
+import org.kidsphone.agent.policy as agentPolicy
+import org.kidsphone.agent.prefs as agentPrefs
+import org.kidsphone.agent.recordAuditEvent as agentRecordAuditEvent
+import org.kidsphone.agent.requiredPermissionsReady as agentRequiredPermissionsReady
+import org.kidsphone.agent.validRecovery as agentValidRecovery
 
 internal val BLOCKED_STORE_PKGS = setOf(
     "com.android.vending",
@@ -1455,4 +1471,1012 @@ internal fun NativeDnsSafetyDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
+}
+
+@Composable
+internal fun NavPhoneDeviceIcon(tint: Color, modifier: Modifier = Modifier.size(22.dp)) {
+    ComposeCanvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.24f, h * 0.10f),
+            size = Size(w * 0.52f, h * 0.80f),
+            cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
+            style = stroke,
+        )
+        drawCircle(color = tint, radius = w * 0.045f, center = Offset(w * 0.50f, h * 0.78f))
+    }
+}
+
+/* Unified Full-Screen Phone Health & Controls (combines "This Phone" + "Phone Health" for all parent devices) */
+@Composable
+internal fun NativePhoneHealthScreen(
+    child: String,
+    pillText: String,
+    pillKind: String,
+    busy: Boolean,
+    isOwner: Boolean,
+    canEdit: Boolean,
+    isChildParentMode: Boolean,
+    localDeviceId: String?,
+    childPhones: List<Pair<String, JSONObject>>,
+    deviceLabels: Map<String, String>,
+    dnsSummary: String,
+    qrBitmap: Bitmap?,
+    qrSecondsLeft: Long,
+    onBack: () -> Unit,
+    onConfirmCode: (deviceId: String, code: String) -> Unit,
+    onPairThisPhone: () -> Unit,
+    onShowPairingQr: () -> Unit,
+    onOpenDnsSettings: () -> Unit,
+    onOpenHomePreview: () -> Unit,
+    onRequestLocalPhonePerm: () -> Unit,
+    onLocalStatusUpdated: (String) -> Unit,
+    onLockThisPhoneNow: () -> Unit,
+    onRefreshAndSync: (isLocalDevice: Boolean) -> Unit,
+    onRemoteCommand: (deviceId: String, command: String, extra: JSONObject) -> Unit,
+    onDisconnectDevice: (deviceId: String) -> Unit,
+) {
+    val ctx = LocalContext.current
+    var localTick by remember { mutableStateOf(0) }
+    var confirmCode by remember { mutableStateOf("") }
+    var pinDialogDevice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var phraseConfirmAction by remember {
+        mutableStateOf<Triple<String, String, (String) -> Unit>?>(null)
+    }
+
+    val isPairedToThisChild = isChildParentMode && localDeviceId != null && childPhones.any { it.first == localDeviceId }
+
+    @Composable
+    fun HealthPill(text: String, kind: String) {
+        val (bg, fg) = when (kind) {
+            "ok" -> Color(0xFFDCFCE7) to Color(0xFF14532D)
+            "warn" -> Color(0xFFFEF3C7) to Color(0xFF78350F)
+            "info" -> Color(0xFFE0F2F0) to Color(0xFF004541)
+            else -> Color(0xFFE3ECE9) to Color(0xFF52615E)
+        }
+        Surface(color = bg, shape = RoundedCornerShape(999.dp)) {
+            Text(
+                text,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = fg,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        CleanTopSheetBar(
+            backLabel = "‹ Back",
+            title = "$child · Phone Health",
+            onBack = onBack,
+            trailing = { HealthPill(pillText, pillKind) },
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            localTick // re-read local flags when mutated
+
+            childPhones.forEach { (deviceId, info) ->
+                val isThisPhone = isChildParentMode && deviceId == localDeviceId
+                val friendlyName = deviceLabels[deviceId] ?: "$child’s Android Phone"
+                val confirmed = info.optBoolean("confirmed", false)
+
+                if (!confirmed) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Surface(color = Color(0xFFE0F2F0), shape = RoundedCornerShape(10.dp), modifier = Modifier.size(38.dp)) {
+                                    Box(contentAlignment = Alignment.Center) { NavPhoneDeviceIcon(Color(0xFF004541)) }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(friendlyName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text("Awaiting 8-digit confirmation code", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                HealthPill("Confirm Code", "warn")
+                            }
+                            if (isOwner) {
+                                val submit = {
+                                    val digits = confirmCode.filter(Char::isDigit)
+                                    if (!busy && digits.length == 8) {
+                                        confirmCode = ""
+                                        onConfirmCode(deviceId, digits)
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = confirmCode,
+                                    onValueChange = { confirmCode = it },
+                                    label = { Text("8-digit code shown on phone") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Button(
+                                    enabled = !busy && confirmCode.filter(Char::isDigit).length == 8,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = submit,
+                                ) { Text("Confirm Phone", maxLines = 1, softWrap = false) }
+                                TextButton(
+                                    enabled = !busy,
+                                    onClick = { onDisconnectDevice(deviceId) },
+                                ) { Text("Cancel Pairing", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) }
+                            }
+                        }
+                    }
+                    return@forEach
+                }
+
+                // Resolve live state (direct OS read when holding this phone, synced cloud report when remote!)
+                val aPrefs = remember(isThisPhone) { if (isThisPhone) ctx.agentPrefs() else null }
+                val effectiveIsOwner = if (isThisPhone) {
+                    runCatching { ctx.agentOwner() }.getOrDefault(false)
+                } else {
+                    info.optBoolean("isOwner", info.optString("network") != "ordinary")
+                }
+                val effectiveInParent = if (isThisPhone) true else info.optBoolean("inParentMode", info.optString("status") == "Parent mode")
+                val effectiveManagedKiosk = if (isThisPhone) {
+                    aPrefs?.getBoolean("managedKiosk", false) == true
+                } else {
+                    info.optBoolean("managedKiosk", info.optString("status").lowercase().contains("locked kiosk"))
+                }
+                val effectiveLockLost = if (isThisPhone) {
+                    aPrefs?.getBoolean("lockTaskLost", false) == true
+                } else {
+                    info.optBoolean("lockInterrupted", false)
+                }
+                val effectiveCallsOk = if (isThisPhone) {
+                    runCatching { ctx.agentRequiredPermissionsReady() }.getOrDefault(true)
+                } else {
+                    info.optString("settingsReceipt") == "current" &&
+                        info.optBoolean("dialerReady", false) &&
+                        info.optBoolean("phoneStateAccess", true)
+                }
+                val effectiveAlarmsOk = if (isThisPhone) {
+                    effectiveIsOwner && runCatching { KioskSupervisor(ctx).exactAccess() }.getOrDefault(true)
+                } else {
+                    info.optString("settingsReceipt") == "current" && info.optBoolean("timerAccess", true)
+                }
+                val effectiveDnsOk = if (isThisPhone) {
+                    val pol = runCatching { ctx.agentPolicy() }.getOrNull()
+                    pol == null || pol.optString("dns").isEmpty() ||
+                        (aPrefs?.contains("networkChange") == true &&
+                            runCatching { NetworkPolicy(ctx).setupIntact() }.getOrDefault(false))
+                } else {
+                    info.optString("network") == "matched"
+                }
+                val effectivePinIsPw = if (isThisPhone) {
+                    aPrefs?.getBoolean("recoveryPassword", false) == true
+                } else {
+                    info.optString("pinKind") == "password"
+                }
+                val lastSec = if (isThisPhone) {
+                    (aPrefs?.getLong("lastPolicySyncAt", 0L) ?: 0L) / 1000L
+                } else {
+                    info.optLong("last", 0L)
+                }
+                val syncTimeText = if (lastSec > 0L) {
+                    "Last synced " + java.text.DateFormat.getDateTimeInstance(
+                        java.text.DateFormat.SHORT,
+                        java.text.DateFormat.SHORT,
+                    ).format(java.util.Date(lastSec * 1000L))
+                } else "Waiting for first sync"
+                val activePol = if (isThisPhone) {
+                    runCatching { ctx.agentPolicy().optString("activePolicyName") }.getOrNull().orEmpty()
+                } else {
+                    info.optString("activePolicy")
+                }
+                val subLine = listOf(syncTimeText, activePol.takeIf { it.isNotBlank() }?.let { "$it policy" }).filterNotNull().joinToString(" · ")
+
+                val pendingArr = info.optJSONArray("pendingActions")
+                val pendingActions = buildList {
+                    if (pendingArr != null) {
+                        for (k in 0 until pendingArr.length()) {
+                            pendingArr.optString(k).takeIf { it.isNotBlank() }?.let { add(it) }
+                        }
+                    }
+                }
+
+                val kioskFullyReady = effectiveIsOwner && effectiveManagedKiosk && !effectiveLockLost
+                val needsProtection = !effectiveIsOwner || !kioskFullyReady || !effectiveCallsOk || !effectiveDnsOk
+                var googlePromptDone by remember(deviceId) {
+                    mutableStateOf(aPrefs?.getBoolean("googleAccountPromptDone", false) ?: true)
+                }
+                var showAdvanced by remember(deviceId) { mutableStateOf(false) }
+                var confirmDisconnect by remember(deviceId) { mutableStateOf(false) }
+
+                // Card 1: Device Hero & Primary Action Card
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, Color(0xFF115E59).copy(alpha = 0.35f)),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Surface(color = Color(0xFFE0F2F0), shape = RoundedCornerShape(10.dp), modifier = Modifier.size(40.dp)) {
+                                Box(contentAlignment = Alignment.Center) { NavPhoneDeviceIcon(Color(0xFF004541)) }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        friendlyName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (isThisPhone) {
+                                        HealthPill("This phone", "info")
+                                    }
+                                }
+                                Text(
+                                    subLine,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        if (!isThisPhone && pendingActions.isNotEmpty()) {
+                            Surface(
+                                color = Color(0xFFE0F2F0),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    pendingActions.forEach { msg ->
+                                        Text(
+                                            "• $msg",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color(0xFF004541),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!effectiveIsOwner) {
+                            // Ordinary install -> Durable Kiosk Lock Setup (on-device OR remote!)
+                            Surface(
+                                color = Color(0xFFFEF3C7),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        "Enable Durable Kiosk Lock",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF78350F),
+                                    )
+                                    if (isThisPhone) {
+                                        val devEnabled = runCatching {
+                                            Settings.Global.getInt(ctx.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+                                        }.getOrDefault(false)
+                                        val usbEnabled = runCatching {
+                                            Settings.Global.getInt(ctx.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
+                                        }.getOrDefault(false)
+                                        Text(
+                                            "1. Turn on USB Debugging, 2. Pause Google account for 60s, 3. Plug into Chrome or Edge at familyphone.app/setup.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFF78350F),
+                                        )
+                                        if (!devEnabled) {
+                                            OutlinedButton(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                onClick = {
+                                                    runCatching { ctx.startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) }
+                                                        .onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) } }
+                                                },
+                                            ) { Text("Open About Phone", maxLines = 1, softWrap = false) }
+                                        } else if (!usbEnabled) {
+                                            OutlinedButton(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                onClick = {
+                                                    runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+                                                        .onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) } }
+                                                },
+                                            ) { Text("Open Developer Options", maxLines = 1, softWrap = false) }
+                                        }
+                                        OutlinedButton(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onClick = {
+                                                aPrefs?.edit()?.putBoolean("googleAccountPromptDone", false)?.apply()
+                                                googlePromptDone = false
+                                                runCatching { ctx.startActivity(Intent(Settings.ACTION_SYNC_SETTINGS)) }
+                                                    .onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) } }
+                                            },
+                                        ) { Text("Open Account Settings", maxLines = 1, softWrap = false) }
+                                        Button(
+                                            enabled = !busy,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onClick = {
+                                                localTick++
+                                                if (ctx.agentOwner()) {
+                                                    Thread {
+                                                        val msg = runCatching { ctx.agentEnableFullProtection() }
+                                                            .getOrDefault("Durable Kiosk Lock enabled.")
+                                                        onLocalStatusUpdated(msg)
+                                                    }.start()
+                                                } else {
+                                                    onLocalStatusUpdated("Plug into a computer at familyphone.app/setup to activate Kiosk Lock, then tap Check Status.")
+                                                }
+                                            },
+                                        ) { Text("Check Kiosk Status", maxLines = 1, softWrap = false) }
+                                    } else {
+                                        Text(
+                                            "Plug $friendlyName into a computer and open familyphone.app/setup in Chrome or Edge for 1-click Durable Kiosk Lock.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFF78350F),
+                                        )
+                                        OutlinedButton(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onClick = {
+                                                val sms = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).apply {
+                                                    putExtra("sms_body", "Open in Chrome or Edge on a computer with $friendlyName plugged in via USB: https://familyphone.app/setup")
+                                                }
+                                                runCatching { ctx.startActivity(sms) }
+                                            },
+                                        ) { Text("Text Computer Setup Link", maxLines = 1, softWrap = false) }
+                                    }
+                                }
+                            }
+                        } else {
+                            if (isThisPhone && !googlePromptDone) {
+                                Surface(
+                                    color = Color(0xFFE0F2F0),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            "Google account paused during setup?",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFF004541),
+                                        )
+                                        OutlinedButton(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onClick = {
+                                                aPrefs?.edit()?.putBoolean("googleAccountPromptDone", true)?.apply()
+                                                googlePromptDone = true
+                                                val addG = Intent(Settings.ACTION_ADD_ACCOUNT).putExtra(Settings.EXTRA_ACCOUNT_TYPES, arrayOf("com.google"))
+                                                runCatching { ctx.startActivity(addG) }
+                                                    .recoverCatching { ctx.startActivity(Intent(Settings.ACTION_SYNC_SETTINGS)) }
+                                            },
+                                        ) { Text("Sign In to Google Account", maxLines = 1, softWrap = false) }
+                                        TextButton(
+                                            onClick = {
+                                                aPrefs?.edit()?.putBoolean("googleAccountPromptDone", true)?.apply()
+                                                googlePromptDone = true
+                                            },
+                                        ) { Text("Already signed in · Dismiss", maxLines = 1, softWrap = false) }
+                                    }
+                                }
+                            }
+
+                            if (canEdit) {
+                                when {
+                                    needsProtection -> {
+                                        Button(
+                                            enabled = !busy,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                                            onClick = {
+                                                if (isThisPhone) {
+                                                    Thread {
+                                                        runCatching { KioskSupervisor(ctx).acknowledgeInterruption() }
+                                                        val msg = runCatching { ctx.agentEnableFullProtection() }
+                                                            .getOrDefault("Phone protections enabled.")
+                                                        localTick++
+                                                        onLocalStatusUpdated(msg)
+                                                    }.start()
+                                                } else {
+                                                    onRemoteCommand(deviceId, "lock_kids_mode", JSONObject())
+                                                }
+                                            },
+                                        ) { Text("Enable Full Protection", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
+                                    }
+                                    effectiveInParent -> {
+                                        Button(
+                                            enabled = !busy,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                                            onClick = {
+                                                if (isThisPhone) {
+                                                    onLockThisPhoneNow()
+                                                } else {
+                                                    onRemoteCommand(deviceId, "lock_kids_mode", JSONObject())
+                                                }
+                                            },
+                                        ) { Text("Lock Back into Kids Mode", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
+                                    }
+                                    else -> {
+                                        OutlinedButton(
+                                            enabled = !busy,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                                            onClick = {
+                                                phraseConfirmAction = Triple(
+                                                    "Unlock Parent Mode on $friendlyName?",
+                                                    "Grants 15 minutes of Parent Mode on $friendlyName as soon as it checks in.",
+                                                ) { phrase ->
+                                                    onRemoteCommand(
+                                                        deviceId,
+                                                        "unlock_parent_mode",
+                                                        JSONObject().put("minutes", 15).put("phrase", phrase),
+                                                    )
+                                                }
+                                            },
+                                        ) { Text("Unlock Parent Mode (15 min)", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Card 2: 4-Row Health Checklist (Actionable locally & remotely)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Health Checklist", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+
+                        // Row 1: Durable Kiosk Lock
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Durable Kiosk Lock", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                            when {
+                                kioskFullyReady && !effectiveInParent -> HealthPill("✓ Locked", "ok")
+                                kioskFullyReady && effectiveInParent -> HealthPill("Parent Mode", "info")
+                                effectiveIsOwner && canEdit -> {
+                                    OutlinedButton(
+                                        enabled = !busy,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        onClick = {
+                                            if (isThisPhone) {
+                                                runCatching { KioskSupervisor(ctx).acknowledgeInterruption() }
+                                                runCatching { ctx.agentEnsureKioskEnabled() }
+                                                localTick++
+                                                onLocalStatusUpdated("Kiosk lock prepared.")
+                                            } else {
+                                                onRemoteCommand(deviceId, "lock_kids_mode", JSONObject())
+                                            }
+                                        },
+                                    ) { Text("Lock", maxLines = 1, softWrap = false) }
+                                }
+                                else -> HealthPill("Setup Needed", "warn")
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+
+                        // Row 2: Schedules & Alarms
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Schedules & Alarms", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                            if (effectiveAlarmsOk) {
+                                HealthPill("✓ Ready", "ok")
+                            } else if (isThisPhone) {
+                                OutlinedButton(
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    onClick = {
+                                        runCatching {
+                                            ctx.agentAlarmSettings()?.let { ctx.startActivity(it) }
+                                        }
+                                    },
+                                ) { Text("Allow Alarms", maxLines = 1, softWrap = false) }
+                            } else {
+                                HealthPill("Allow on Phone", "warn")
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+
+                        // Row 3: Calls & Voicemail
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Calls & Voicemail", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                            if (effectiveCallsOk) {
+                                HealthPill("✓ Ready", "ok")
+                            } else if (isThisPhone) {
+                                OutlinedButton(
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    onClick = onRequestLocalPhonePerm,
+                                ) { Text("Allow", maxLines = 1, softWrap = false) }
+                            } else {
+                                HealthPill("Check Phone", "warn")
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+
+                        // Row 4: Web & DNS Safety
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = canEdit) { onOpenDnsSettings() },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("Web & DNS Safety", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(
+                                    dnsSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (effectiveDnsOk) {
+                                HealthPill("✓ Active", "ok")
+                            } else if (isThisPhone && effectiveIsOwner) {
+                                OutlinedButton(
+                                    enabled = !busy,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    onClick = {
+                                        Thread {
+                                            val pol = ctx.agentPolicy()
+                                            val d = pol.optString("dns")
+                                            if (d.isNotEmpty()) {
+                                                val res = runCatching { NetworkPolicy(ctx).apply(d, pol.optString("vpn")) }
+                                                    .getOrDefault("Updated DNS.")
+                                                localTick++
+                                                onLocalStatusUpdated(res)
+                                            }
+                                        }.start()
+                                    },
+                                ) { Text("Turn On", maxLines = 1, softWrap = false) }
+                            } else {
+                                Text(
+                                    "Change ›",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Card 3: Universal Phone Controls (works from ANY parent phone, child phone, or web!)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column {
+                        if (canEdit) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { pinDialogDevice = deviceId to effectivePinIsPw }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Parent Unlock PIN", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        if (effectivePinIsPw) "Offline password configured" else "Offline PIN configured",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text("Change ›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Policy Sync", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                Text(syncTimeText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            OutlinedButton(
+                                enabled = !busy,
+                                shape = RoundedCornerShape(999.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                onClick = { onRefreshAndSync(isThisPhone) },
+                            ) { Text(if (isThisPhone) "Sync Now" else "Refresh", maxLines = 1, softWrap = false) }
+                        }
+
+                        if (isThisPhone) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        runCatching { ctx.startActivity(Intent(Settings.ACTION_SYNC_SETTINGS)) }
+                                            .onFailure {
+                                                val addG = Intent(Settings.ACTION_ADD_ACCOUNT).putExtra(Settings.EXTRA_ACCOUNT_TYPES, arrayOf("com.google"))
+                                                runCatching { ctx.startActivity(addG) }
+                                            }
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Google & Device Accounts", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                    Text("Sign in or manage Google Play accounts", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text("Manage ›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenHomePreview() }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Home Screen Preview", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                Text("Check visible apps for $child", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("Preview ›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+
+                // Tucked Advanced & Unpair Footer for this device
+                if (canEdit) {
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        TextButton(onClick = { showAdvanced = !showAdvanced; confirmDisconnect = false }) {
+                            Text(
+                                if (showAdvanced) "Advanced & Unpair ⌃" else "Advanced & Unpair ⌄",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                    if (showAdvanced) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (isThisPhone) {
+                                    OutlinedButton(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
+                                            ctx.startActivity(Intent().setClassName(ctx.packageName, "org.kidsphone.launcher.Home"))
+                                        },
+                                    ) { Text("Preview Kids Launcher Unlocked", maxLines = 1, softWrap = false) }
+                                }
+
+                                if (effectiveIsOwner) {
+                                    OutlinedButton(
+                                        enabled = !busy,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
+                                            if (isThisPhone) {
+                                                val msg = runCatching { KioskSupervisor(ctx).configure(false) }
+                                                    .getOrDefault("Kiosk paused.")
+                                                localTick++
+                                                onLocalStatusUpdated(msg)
+                                            } else {
+                                                phraseConfirmAction = Triple(
+                                                    "Pause Kiosk Lock on $friendlyName?",
+                                                    "Releases kiosk lockdown on $friendlyName on its next check-in until you re-enable protection.",
+                                                ) { phrase ->
+                                                    onRemoteCommand(deviceId, "release_kiosk", JSONObject().put("phrase", phrase))
+                                                }
+                                            }
+                                        },
+                                    ) { Text("Temporarily Pause Kiosk Lock", maxLines = 1, softWrap = false) }
+                                }
+
+                                if (isOwner && effectiveIsOwner) {
+                                    OutlinedButton(
+                                        enabled = !busy,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                                        onClick = {
+                                            phraseConfirmAction = Triple(
+                                                "Remove Protection from $friendlyName?",
+                                                "Releases all kiosk and DNS protections so Family Phone can be uninstalled from $friendlyName.",
+                                            ) { phrase ->
+                                                if (isThisPhone) {
+                                                    Thread {
+                                                        ctx.agentRecordAuditEvent("device_owner_removed", "manual parent removal", captureLocation = true)
+                                                        runCatching { NetworkPolicy(ctx).release() }
+                                                        runCatching { KioskSupervisor(ctx).configure(false) }
+                                                        runCatching {
+                                                            @Suppress("DEPRECATION")
+                                                            ctx.getSystemService(DevicePolicyManager::class.java).clearDeviceOwnerApp(ctx.packageName)
+                                                        }
+                                                        localTick++
+                                                        onLocalStatusUpdated("Protection removed. Family Phone can now be uninstalled.")
+                                                    }.start()
+                                                } else {
+                                                    onRemoteCommand(deviceId, "remove_device_owner", JSONObject().put("phrase", phrase))
+                                                }
+                                            }
+                                        },
+                                    ) { Text("Remove Protection (Allow Uninstall)", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) }
+                                }
+
+                                if (isOwner) {
+                                    if (!confirmDisconnect) {
+                                        TextButton(
+                                            enabled = !busy,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onClick = { confirmDisconnect = true },
+                                        ) { Text("Disconnect Phone from $child", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) }
+                                    } else {
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(
+                                                enabled = !busy,
+                                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                                modifier = Modifier.weight(1f),
+                                                onClick = {
+                                                    confirmDisconnect = false
+                                                    onDisconnectDevice(deviceId)
+                                                },
+                                            ) { Text("Confirm Disconnect", maxLines = 1, softWrap = false) }
+                                            OutlinedButton(
+                                                modifier = Modifier.weight(1f),
+                                                onClick = { confirmDisconnect = false },
+                                            ) { Text("Cancel", maxLines = 1, softWrap = false) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Card 4: Pair a Phone (1-tap Pair This Phone when holding unpaired child device, or Pairing QR)
+            if (isOwner) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            if (childPhones.isEmpty()) "Pair $child’s Phone" else "Add Another Phone",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            if (isChildParentMode && !isPairedToThisChild) {
+                                "Holding $child’s phone right now? Link it in one tap — no QR code needed."
+                            } else {
+                                "Install Family Phone on the child’s device and sign in to pair in one tap, or scan a pairing QR code below."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (isChildParentMode && !isPairedToThisChild) {
+                            Button(
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = onPairThisPhone,
+                            ) { Text("Pair This Phone to $child", maxLines = 1, softWrap = false) }
+                        }
+                        if (qrBitmap != null) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    if (qrSecondsLeft > 0) "QR expires in ${qrSecondsLeft / 60}:${(qrSecondsLeft % 60).toString().padStart(2, '0')}"
+                                    else "QR expired — tap below for a new QR",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (qrSecondsLeft > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                )
+                                Image(bitmap = qrBitmap.asImageBitmap(), contentDescription = "Pairing QR", modifier = Modifier.size(190.dp))
+                            }
+                        }
+                        OutlinedButton(
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = onShowPairingQr,
+                        ) {
+                            Text(
+                                if (childPhones.isNotEmpty()) "Pair Another Phone (QR)" else "Show Pairing QR Code",
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+
+    // Universal Set / Reset Offline Parent Unlock PIN Dialog
+    pinDialogDevice?.let { (targetDeviceId, currentIsPw) ->
+        var usePw by remember { mutableStateOf(currentIsPw) }
+        var newSecret by remember { mutableStateOf("") }
+        var confirmSecret by remember { mutableStateOf("") }
+        var accountPhrase by remember { mutableStateOf("") }
+        val validNew = agentValidRecovery(newSecret, usePw) && newSecret == confirmSecret
+        val readyToSave = !busy && validNew && accountPhrase.length >= 8
+        val submitPinChange = {
+            if (readyToSave) {
+                val payload = JSONObject()
+                    .put("isPassword", usePw)
+                    .put("value", newSecret)
+                    .put("phrase", accountPhrase)
+                pinDialogDevice = null
+                onRemoteCommand(targetDeviceId, "set_recovery_pin", payload)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { pinDialogDevice = null },
+            title = { Text("Set Parent Unlock PIN") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "Updates the offline Parent Mode unlock ${if (usePw) "password" else "PIN"} for ${deviceLabels[targetDeviceId] ?: "$child’s phone"}.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(false to "4–16 Digit PIN", true to "Password").forEach { (pwOpt, lbl) ->
+                            val sel = usePw == pwOpt
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (sel) MaterialTheme.colorScheme.primary else Color(0xFFEFF4F2),
+                                border = BorderStroke(1.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
+                                modifier = Modifier.weight(1f).clickable {
+                                    usePw = pwOpt
+                                    newSecret = ""
+                                    confirmSecret = ""
+                                },
+                            ) {
+                                Text(
+                                    lbl,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (sel) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = newSecret,
+                        onValueChange = { newSecret = it },
+                        label = { Text(if (usePw) "New password" else "New PIN (4–16 digits)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (usePw) KeyboardType.Password else KeyboardType.NumberPassword,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Next,
+                        ),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = confirmSecret,
+                        onValueChange = { confirmSecret = it },
+                        label = { Text(if (usePw) "Confirm password" else "Confirm PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (usePw) KeyboardType.Password else KeyboardType.NumberPassword,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Next,
+                        ),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = accountPhrase,
+                        onValueChange = { accountPhrase = it },
+                        label = { Text("Your account passphrase") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { submitPinChange() }),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(enabled = readyToSave, onClick = submitPinChange) { Text("Save", maxLines = 1, softWrap = false) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pinDialogDevice = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    // Passphrase Confirmation Dialog for Sensitive Remote Actions
+    phraseConfirmAction?.let { (dlgTitle, dlgBody, onConfirmed) ->
+        var phrase by remember { mutableStateOf("") }
+        val submit = {
+            if (!busy && phrase.length >= 8) {
+                val p = phrase
+                phraseConfirmAction = null
+                onConfirmed(p)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { phraseConfirmAction = null },
+            title = { Text(dlgTitle) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(dlgBody, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = phrase,
+                        onValueChange = { phrase = it },
+                        label = { Text("Your account passphrase") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(enabled = !busy && phrase.length >= 8, onClick = submit) { Text("Confirm", maxLines = 1, softWrap = false) }
+            },
+            dismissButton = {
+                TextButton(onClick = { phraseConfirmAction = null }) { Text("Cancel") }
+            },
+        )
+    }
 }

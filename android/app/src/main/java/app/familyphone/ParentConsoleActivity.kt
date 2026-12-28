@@ -82,10 +82,12 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import org.kidsphone.agent.KioskSupervisor
+import org.kidsphone.agent.NetworkPolicy
 import org.kidsphone.agent.active
 import org.kidsphone.agent.ensureKioskEnabled
 import org.kidsphone.agent.owner
 import org.kidsphone.agent.pairingCode
+import org.kidsphone.agent.policy as agentPolicy
 import org.kidsphone.agent.prefs as agentPrefs
 import org.kidsphone.agent.session as agentSession
 import org.kidsphone.agent.sync as agentSync
@@ -109,6 +111,7 @@ class ParentConsoleActivity : ComponentActivity() {
     private var banner by mutableStateOf("")
     private var selectedTab by mutableIntStateOf(0)
     private var detailChild by mutableStateOf<String?>(null)
+    private var phoneHealthChild by mutableStateOf<String?>(null)
     private var editingPolicyTarget by mutableStateOf<Pair<String, WeeklyPolicyModel?>?>(null)
     private var pendingInviteCode by mutableStateOf<String?>(null)
     private var billingStatus by mutableStateOf("")
@@ -118,6 +121,14 @@ class ParentConsoleActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { /* optional grant */ }
+
+    private val localPhoneStatePermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        if (childParentMode) {
+            io.execute { runCatching { agentSync() }; refreshState(silent = true) }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -188,7 +199,8 @@ class ParentConsoleActivity : ComponentActivity() {
                             if (childParentMode) {
                                 ChildParentModeBar(
                                     remainingSec = childRemainingSec,
-                                    onThisPhone = {
+                                    pairedChildName = agentPrefs().getString("childName", null)?.takeIf { it.isNotBlank() },
+                                    onOfflineTools = {
                                         startActivity(
                                             Intent().setClassName(packageName, "org.kidsphone.agent.Main")
                                                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -276,6 +288,7 @@ class ParentConsoleActivity : ComponentActivity() {
         val tab = intent.getIntExtra(ParentNotifications.EXTRA_TAB, -1)
         if (tab in 0..2) {
             editingPolicyTarget = null
+            phoneHealthChild = null
             detailChild = null
             selectedTab = tab
         }
@@ -314,7 +327,8 @@ class ParentConsoleActivity : ComponentActivity() {
     @Composable
     private fun ChildParentModeBar(
         remainingSec: Long,
-        onThisPhone: () -> Unit,
+        pairedChildName: String? = null,
+        onOfflineTools: (() -> Unit)? = null,
         onLockKidsMode: () -> Unit,
     ) {
         val mins = remainingSec / 60L
@@ -330,7 +344,7 @@ class ParentConsoleActivity : ComponentActivity() {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "Parent Mode",
+                        if (!pairedChildName.isNullOrBlank()) "Parent Mode · $pairedChildName’s phone" else "Parent Mode",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -346,27 +360,29 @@ class ParentConsoleActivity : ComponentActivity() {
                         softWrap = false,
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = Color.White,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                    modifier = Modifier.clickable(onClick = onThisPhone),
-                ) {
-                    Text(
-                        "This Phone",
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+                if (onOfflineTools != null) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.White,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                        modifier = Modifier.clickable(onClick = onOfflineTools),
+                    ) {
+                        Text(
+                            "Offline Setup",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
                 Button(
                     shape = RoundedCornerShape(999.dp),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     onClick = onLockKidsMode,
-                ) { Text("Kids Mode", maxLines = 1, softWrap = false) }
+                ) { Text("Lock Kids Mode", maxLines = 1, softWrap = false) }
             }
         }
     }
@@ -461,11 +477,23 @@ class ParentConsoleActivity : ComponentActivity() {
             if (state == null) 0 else ParentApi.parsePendingRequests(state).size
         }
 
-        BackHandler(enabled = editingPolicyTarget != null || detailChild != null) {
-            if (editingPolicyTarget != null) {
-                editingPolicyTarget = null
-            } else {
-                detailChild = null
+        val pairedThisPhoneChild = remember(state, childParentMode) {
+            if (!childParentMode) null
+            else {
+                val localId = agentPrefs().getString("id", null)
+                val fromState = if (localId != null) {
+                    state?.optJSONObject("phones")?.optJSONObject(localId)?.optString("child")
+                } else null
+                fromState?.takeIf { it.isNotBlank() }
+                    ?: agentPrefs().getString("childName", null)?.takeIf { it.isNotBlank() }
+            }
+        }
+
+        BackHandler(enabled = editingPolicyTarget != null || phoneHealthChild != null || detailChild != null) {
+            when {
+                editingPolicyTarget != null -> editingPolicyTarget = null
+                phoneHealthChild != null -> phoneHealthChild = null
+                else -> detailChild = null
             }
         }
 
@@ -474,27 +502,19 @@ class ParentConsoleActivity : ComponentActivity() {
                 if (childParentMode) {
                     ChildParentModeBar(
                         remainingSec = childRemainingSec,
-                        onThisPhone = {
-                            val allowShots = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
-                                intent.getBooleanExtra("allowDebugScreenshots", false)
-                            startActivity(
-                                Intent().setClassName(packageName, "org.kidsphone.agent.Main")
-                                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                    .putExtra(EXTRA_DEVICE_CONTROLS, true)
-                                    .putExtra("allowDebugScreenshots", allowShots),
-                            )
-                        },
+                        pairedChildName = pairedThisPhoneChild,
+                        onOfflineTools = null,
                         onLockKidsMode = { exitChildParentMode(lockNow = true) },
                     )
                 }
             },
             bottomBar = {
-                if (editingPolicyTarget == null) {
+                if (editingPolicyTarget == null && phoneHealthChild == null) {
                     NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                         val kidsSelected = selectedTab == 0
                         NavigationBarItem(
                             selected = kidsSelected,
-                            onClick = { editingPolicyTarget = null; detailChild = null; selectedTab = 0 },
+                            onClick = { editingPolicyTarget = null; phoneHealthChild = null; detailChild = null; selectedTab = 0 },
                             icon = {
                                 NavShieldIcon(
                                     tint = if (kidsSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -505,7 +525,7 @@ class ParentConsoleActivity : ComponentActivity() {
                         val reqSelected = selectedTab == 1
                         NavigationBarItem(
                             selected = reqSelected,
-                            onClick = { editingPolicyTarget = null; detailChild = null; selectedTab = 1 },
+                            onClick = { editingPolicyTarget = null; phoneHealthChild = null; detailChild = null; selectedTab = 1 },
                             icon = {
                                 BadgedBox(
                                     badge = {
@@ -526,7 +546,7 @@ class ParentConsoleActivity : ComponentActivity() {
                         val setSelected = selectedTab == 2
                         NavigationBarItem(
                             selected = setSelected,
-                            onClick = { editingPolicyTarget = null; detailChild = null; selectedTab = 2 },
+                            onClick = { editingPolicyTarget = null; phoneHealthChild = null; detailChild = null; selectedTab = 2 },
                             icon = {
                                 NavSlidersIcon(
                                     tint = if (setSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -581,6 +601,7 @@ class ParentConsoleActivity : ComponentActivity() {
                 "offline_unlock_success" to "Parent Mode unlocked (Offline PIN)",
                 "offline_unlock_failed" to "Failed Parent PIN attempt",
                 "online_unlock_approved" to "Parent Mode approved remotely",
+                "recovery_pin_updated" to "Parent Unlock PIN updated",
                 "kiosk_released" to "Kiosk lock released",
                 "kiosk_interrupted" to "Kiosk lock interrupted",
                 "device_owner_removed" to "Device Owner protection removed",
@@ -865,12 +886,10 @@ class ParentConsoleActivity : ComponentActivity() {
         var showAddChild by remember { mutableStateOf(false) }
         var newChildName by remember { mutableStateOf("") }
         var newChildProfile by remember { mutableStateOf("Older Kids") }
-        var phoneHealthChild by remember { mutableStateOf<String?>(null) }
         var previewChild by remember { mutableStateOf<String?>(null) }
         var previewPolicyId by remember { mutableStateOf<String?>(null) }
         var editChildTarget by remember { mutableStateOf<String?>(null) }
         var dnsChildTarget by remember { mutableStateOf<String?>(null) }
-        var confirmCode by remember { mutableStateOf("") }
         var replaceTargetChild by remember { mutableStateOf<String?>(null) }
         val thisDeviceId = remember(stateJson, childParentMode) {
             if (childParentMode) agentPrefs().getString("id", null) else null
@@ -895,11 +914,14 @@ class ParentConsoleActivity : ComponentActivity() {
             }
         }
 
-        // Keep detailChild valid if deleted/renamed
-        LaunchedEffect(childNames, detailChild) {
+        // Keep detailChild / phoneHealthChild valid if deleted/renamed
+        LaunchedEffect(childNames, detailChild, phoneHealthChild) {
             if (detailChild != null && detailChild !in childNames) {
                 detailChild = null
                 editingPolicyTarget = null
+            }
+            if (phoneHealthChild != null && phoneHealthChild !in childNames) {
+                phoneHealthChild = null
             }
         }
 
@@ -923,7 +945,8 @@ class ParentConsoleActivity : ComponentActivity() {
             }
         }
 
-        // Full-Screen Native Policy Editor (Screen 3 — NO tiny modal!)
+        // Unified Full-Screen Phone Health & Controls (combines "This Phone" + "Phone Health"!)
+        val activeHealthChild = phoneHealthChild
         val activePolicyEdit = editingPolicyTarget
         if (activePolicyEdit != null && state != null) {
             val targetChild = activePolicyEdit.first
@@ -972,9 +995,125 @@ class ParentConsoleActivity : ComponentActivity() {
             return
         }
 
-        // Native Child Detail Screen (Screen 2 Left — NO WebView!)
-        val activeDetailChild = detailChild
-        if (activeDetailChild != null && state != null && activeDetailChild in childNames) {
+        // Unified Full-Screen Phone Health & Controls (combines "This Phone" + "Phone Health")
+        if (activeHealthChild != null && state != null && activeHealthChild in childNames) {
+            val childPhones = buildList {
+                phonesObj?.keys()?.forEach { id ->
+                    val row = phonesObj.optJSONObject(id) ?: return@forEach
+                    if (row.optString("child") == activeHealthChild) add(id to row)
+                }
+            }
+            val (pillText, pillKind) = childPillStatus(activeHealthChild)
+            val childRule = rulesObj?.optJSONObject(activeHealthChild)
+            val dns = childRule?.optString("dns").orEmpty()
+            val vpn = childRule?.optString("vpn").orEmpty()
+            val dnsDesc = when (dns) {
+                "", "family.cloudflare-dns.com" -> "Cloudflare Families (Malware & adult blocked)"
+                "security.cloudflare-dns.com" -> "Cloudflare Security (Malware blocked)"
+                "one.one.one.one" -> "Standard DNS (No content filter)"
+                else -> "Custom DNS · $dns"
+            } + if (vpn.isNotBlank()) " · VPN" else ""
+            val actionObj = state.optJSONObject("action")
+            val actionQr = if (actionObj?.optString("child") == activeHealthChild) actionObj.optString("qr", "") else ""
+            val qrExpiresAt = actionObj?.optLong("expiresAt", 0L) ?: 0L
+            val qrBitmap = remember(actionQr) { decodeDataUriBitmap(actionQr) }
+
+            NativePhoneHealthScreen(
+                child = activeHealthChild,
+                pillText = pillText,
+                pillKind = pillKind,
+                busy = busy,
+                isOwner = isOwner,
+                canEdit = canEdit,
+                isChildParentMode = childParentMode,
+                localDeviceId = thisDeviceId,
+                childPhones = childPhones,
+                deviceLabels = deviceLabels,
+                dnsSummary = dnsDesc,
+                qrBitmap = qrBitmap,
+                qrSecondsLeft = (qrExpiresAt - nowSec).coerceAtLeast(0L),
+                onBack = { phoneHealthChild = null },
+                onConfirmCode = { devId, digits ->
+                    runAsync {
+                        applyState(
+                            api.call("confirm", state, JSONObject().put("device", devId).put("confirmation", digits)),
+                            "Phone paired.",
+                        )
+                    }
+                },
+                onPairThisPhone = {
+                    if (agentPrefs().contains("hosts")) {
+                        replaceTargetChild = activeHealthChild
+                    } else {
+                        pairThisPhone(state, activeHealthChild)
+                    }
+                },
+                onShowPairingQr = {
+                    runAsync {
+                        applyState(api.call("pair", state, JSONObject().put("child", activeHealthChild)), "Pairing QR ready.")
+                    }
+                },
+                onOpenDnsSettings = { dnsChildTarget = activeHealthChild },
+                onOpenHomePreview = {
+                    previewPolicyId = null
+                    previewChild = activeHealthChild
+                },
+                onRequestLocalPhonePerm = {
+                    localPhoneStatePermission.launch(Manifest.permission.READ_PHONE_STATE)
+                },
+                onLocalStatusUpdated = { msg ->
+                    runOnUiThread { banner = msg }
+                    io.execute {
+                        runCatching { agentSync() }
+                        refreshState(silent = true)
+                    }
+                },
+                onLockThisPhoneNow = { exitChildParentMode(lockNow = true) },
+                onRefreshAndSync = { isLocal ->
+                    runAsync {
+                        if (isLocal) runCatching { agentSync() }
+                        applyState(api.read(), if (isLocal) "Synced this phone." else "Refreshed phone status.")
+                    }
+                },
+                onRemoteCommand = { devId, cmd, extraFields ->
+                    runAsync {
+                        val payload = JSONObject()
+                            .put("child", activeHealthChild)
+                            .put("device", devId)
+                            .put("command", cmd)
+                        for (k in extraFields.keys()) payload.put(k, extraFields.get(k))
+                        val res = api.call("deviceCommand", state, payload)
+                        val isLocal = childParentMode && devId == thisDeviceId
+                        if (isLocal) {
+                            runCatching { agentSync() }
+                            val refreshed = runCatching { api.read() }.getOrDefault(res)
+                            val okMsg = when (cmd) {
+                                "set_recovery_pin" -> "Updated Parent Unlock PIN on this phone."
+                                "lock_kids_mode" -> "Protection enabled on this phone."
+                                else -> "Applied on this phone."
+                            }
+                            applyState(refreshed, okMsg)
+                        } else {
+                            val okMsg = when (cmd) {
+                                "set_recovery_pin" -> "New Parent Unlock PIN saved (applies on phone’s next check-in)."
+                                "unlock_parent_mode" -> "15-minute Parent Mode unlock queued for phone."
+                                "lock_kids_mode" -> "Lock into Kids Mode queued for phone."
+                                "release_kiosk" -> "Kiosk pause queued for phone."
+                                "remove_device_owner" -> "Protection removal queued for phone."
+                                else -> "Command sent."
+                            }
+                            applyState(res, okMsg)
+                        }
+                    }
+                },
+                onDisconnectDevice = { devId ->
+                    runAsync {
+                        applyState(api.call("revoke", state, JSONObject().put("device", devId)), "Disconnected phone.")
+                    }
+                },
+            )
+        } else if (detailChild != null && state != null && detailChild in childNames) {
+            val activeDetailChild = detailChild!!
             val profile = childrenObj?.optJSONObject(activeDetailChild)?.optString("profile").orEmpty()
             val (pillText, pillKind) = childPillStatus(activeDetailChild)
             val policies = remember(state, activeDetailChild) { parseWeeklyPolicies(state, activeDetailChild) }
@@ -1052,6 +1191,22 @@ class ParentConsoleActivity : ComponentActivity() {
                     }
                 }
 
+                if (childParentMode && thisDeviceId == null && childNames.isNotEmpty() && isOwner) {
+                    Surface(
+                        color = Color(0xFFE0F2F0),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            "This phone isn’t linked yet — tap Pair Phone on a child below to pair it in one tap.",
+                            modifier = Modifier.padding(12.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF004541),
+                        )
+                    }
+                }
+
                 if (childNames.isEmpty()) {
                     InfoCard(
                         title = "Add your first child",
@@ -1097,6 +1252,7 @@ class ParentConsoleActivity : ComponentActivity() {
                             }
                         }.sortedBy { it.second.lowercase() }
 
+                        val isThisChildDevice = childParentMode && thisDeviceId != null && childPhones.any { it.first == thisDeviceId }
                         val childPending = pendingItems.filter { it.child == child }
                         val childQuarantined = childPending.count { it.kind == "quarantine" }
 
@@ -1125,14 +1281,23 @@ class ParentConsoleActivity : ComponentActivity() {
                                             )
                                         }
                                     }
-                                    Text(
-                                        "$child · $profile",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.weight(1f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "$child · $profile",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (isThisChildDevice) {
+                                            Text(
+                                                "This phone",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
                                     ConsoleStatusPill(pillText, pillKind)
                                 }
 
@@ -1463,215 +1628,21 @@ class ParentConsoleActivity : ComponentActivity() {
                             extra.put("dns", dns).put("vpn", vpn)
                         }
                         val res = api.call("network", state, extra)
-                        if (childParentMode) runCatching { agentSync() }
+                        if (childParentMode) {
+                            runCatching { agentSync() }
+                            val pol = runCatching { agentPolicy() }.getOrNull()
+                            val nextDns = pol?.optString("dns").orEmpty()
+                            if (owner()) {
+                                if (nextDns.isNotEmpty()) {
+                                    runCatching { NetworkPolicy(this@ParentConsoleActivity).apply(nextDns, pol?.optString("vpn").orEmpty()) }
+                                } else {
+                                    runCatching { NetworkPolicy(this@ParentConsoleActivity).release() }
+                                }
+                                runCatching { agentSync() }
+                            }
+                        }
                         applyState(res, "Updated Web Safety for $targetChild.")
                     }
-                },
-            )
-        }
-
-        // Native Phone Health & Pairing Sheet (Screen 1 Right)
-        phoneHealthChild?.let { targetChild ->
-            val childPhones = buildList {
-                phonesObj?.keys()?.forEach { id ->
-                    val row = phonesObj.optJSONObject(id) ?: return@forEach
-                    if (row.optString("child") == targetChild) add(id to row)
-                }
-            }
-            val isPairedToThisChild = childParentMode && thisDeviceId != null && childPhones.any { it.first == thisDeviceId }
-            val actionObj = state?.optJSONObject("action")
-            val actionQr = if (actionObj?.optString("child") == targetChild) actionObj.optString("qr", "") else ""
-            val qrExpiresAt = actionObj?.optLong("expiresAt", 0L) ?: 0L
-            val qrBitmap = remember(actionQr) { decodeDataUriBitmap(actionQr) }
-
-            AlertDialog(
-                onDismissRequest = { phoneHealthChild = null },
-                title = { Text("$targetChild · Phone Health") },
-                text = {
-                    Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        childPhones.forEach { (id, info) ->
-                            val confirmed = info.optBoolean("confirmed")
-                            val statusText = info.optString("status")
-                            val friendlyName = (deviceLabels[id] ?: "$targetChild’s Android Phone") +
-                                if (id == thisDeviceId) " · This phone" else ""
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFFFAFCFB),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(friendlyName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    if (!confirmed) {
-                                        val submitCode: () -> Unit = {
-                                            val digits = confirmCode.filter(Char::isDigit)
-                                            if (!busy && digits.length == 8 && state != null) {
-                                                confirmCode = ""
-                                                runAsync {
-                                                    applyState(
-                                                        api.call("confirm", state, JSONObject().put("device", id).put("confirmation", digits)),
-                                                        "Phone paired.",
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        OutlinedTextField(
-                                            value = confirmCode,
-                                            onValueChange = { confirmCode = it },
-                                            label = { Text("8-digit code on phone") },
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                                            keyboardActions = KeyboardActions(onDone = { submitCode() }),
-                                            singleLine = true,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                        Button(
-                                            enabled = !busy && confirmCode.filter(Char::isDigit).length == 8,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            onClick = submitCode,
-                                        ) { Text("Confirm Phone", maxLines = 1, softWrap = false) }
-                                    } else {
-                                        val kioskOk = statusText.lowercase().contains("locked kiosk")
-                                        val inParent = statusText == "Parent mode"
-                                        val callsOk = info.optString("settingsReceipt") == "current" &&
-                                            info.optBoolean("dialerReady", false) &&
-                                            info.optBoolean("phoneStateAccess", true)
-                                        val netOk = info.optString("network") == "matched"
-                                        val kioskBadge = when {
-                                            kioskOk -> "✓ Locked"
-                                            inParent -> "Parent Mode"
-                                            else -> "Setup Needed"
-                                        }
-                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                            Text("Durable Kiosk Lock", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                            ConsoleStatusPill(kioskBadge, if (kioskOk) "ok" else "warn")
-                                        }
-                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                            Text("Calls & Voicemail", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                            ConsoleStatusPill(if (callsOk) "✓ Ready" else "Check Phone", if (callsOk) "ok" else "warn")
-                                        }
-                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                            Text("Web Safety (DNS)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                            ConsoleStatusPill(if (netOk) "✓ Strict DNS" else "Setup Needed", if (netOk) "ok" else "warn")
-                                        }
-                                    }
-                                    if (isOwner) {
-                                        var showDisconnect by remember(id) { mutableStateOf(false) }
-                                        var confirmDisconnect by remember(id) { mutableStateOf(false) }
-                                        TextButton(
-                                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                                            onClick = {
-                                                showDisconnect = !showDisconnect
-                                                confirmDisconnect = false
-                                            },
-                                        ) {
-                                            Text(
-                                                if (showDisconnect) "Replace or disconnect ⌃" else "Replace or disconnect ⌄",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                            )
-                                        }
-                                        if (showDisconnect) {
-                                            if (!confirmDisconnect) {
-                                                OutlinedButton(
-                                                    enabled = !busy && state != null,
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                                                    onClick = { confirmDisconnect = true },
-                                                ) {
-                                                    Text(
-                                                        "Disconnect Phone",
-                                                        color = MaterialTheme.colorScheme.error,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                    )
-                                                }
-                                            } else {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                ) {
-                                                    Button(
-                                                        enabled = !busy && state != null,
-                                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                                                        modifier = Modifier.weight(1f),
-                                                        onClick = {
-                                                            confirmDisconnect = false
-                                                            if (state != null) {
-                                                                runAsync {
-                                                                    applyState(api.call("revoke", state, JSONObject().put("device", id)), "Disconnected phone.")
-                                                                }
-                                                            }
-                                                        },
-                                                    ) { Text("Confirm", maxLines = 1, softWrap = false) }
-                                                    OutlinedButton(
-                                                        modifier = Modifier.weight(1f),
-                                                        onClick = { confirmDisconnect = false },
-                                                    ) { Text("Cancel", maxLines = 1, softWrap = false) }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (childParentMode && !isPairedToThisChild && state != null && isOwner) {
-                            Button(
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    phoneHealthChild = null
-                                    if (agentPrefs().contains("hosts")) {
-                                        replaceTargetChild = targetChild
-                                    } else {
-                                        pairThisPhone(state, targetChild)
-                                    }
-                                },
-                            ) { Text("Pair This Phone", maxLines = 1, softWrap = false) }
-                        }
-
-                        if (qrBitmap != null) {
-                            val left = (qrExpiresAt - nowSec).coerceAtLeast(0L)
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    if (left > 0) "QR expires in ${left / 60}:${(left % 60).toString().padStart(2, '0')}"
-                                    else "QR expired — tap below for a new QR",
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                                Image(bitmap = qrBitmap.asImageBitmap(), contentDescription = "Pairing QR", modifier = Modifier.size(190.dp))
-                            }
-                        }
-
-                        if (state != null && isOwner) {
-                            OutlinedButton(
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    runAsync {
-                                        applyState(api.call("pair", state, JSONObject().put("child", targetChild)), "Pairing QR ready.")
-                                    }
-                                },
-                            ) {
-                                Text(
-                                    if (childPhones.isNotEmpty()) "Pair Another Phone (QR)" else "Show Pairing QR Code",
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = { phoneHealthChild = null }) { Text("Done") }
                 },
             )
         }
@@ -2546,7 +2517,7 @@ private fun AuthScreen(
                 Text(
                     if (isChildPhone) {
                         if (isChildPaired) {
-                            "Sign in to manage policies, schedules, and requests — or tap This Phone above for local device controls."
+                            "Sign in to manage policies, schedules, and Phone Health — or tap Offline Setup above."
                         } else {
                             "Sign in with your parent account to pair this phone in one tap — no QR code needed."
                         }

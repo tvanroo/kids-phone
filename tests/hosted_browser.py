@@ -239,15 +239,15 @@ def run(browser, server, width):
         confirmation = sync(server.db, device, proof, {"ticket": ticket, "deviceModel": "Galaxy S22+"}, server.clock())["confirmation"]
         owner("confirm", device=device, confirmation=confirmation, **binding)
 
-        # Refresh & open Phone Health sheet — verify friendly model name and zero hex IDs
+        # Refresh & open full-page Phone Health & Controls — verify friendly model name and remote PIN reset
         page.locator('[data-tab="requests"]').click()
         click("Refresh")
         page.locator('[data-tab="family"]').click()
         click("Phone Health")
-        health_dlg = page.locator("#phoneHealthDialog")
-        expect(health_dlg).to_be_visible()
-        expect(health_dlg).to_contain_text("Demo’s Galaxy S22+")
-        assert device[-6:] not in (health_dlg.text_content() or "")
+        health_page = page.locator("#phoneHealthPage")
+        expect(health_page).to_be_visible()
+        expect(health_page).to_contain_text("Demo’s Galaxy S22+")
+        assert device[-6:] not in (health_page.text_content() or "")
 
         report = dict(owner=True, revision=owner("read")["revision"])
         locked = dict(
@@ -268,21 +268,41 @@ def run(browser, server, width):
             networkJournal=True,
             networkSetupMatches=True,
         )
-        sync(server.db, device, proof, dict(status=locked, deviceModel="Galaxy S22+"), server.clock())
-        expect(health_dlg).to_contain_text("✓ Locked", timeout=13000)
-        expect(health_dlg).to_contain_text("✓ Ready")
-        expect(health_dlg).to_contain_text("✓ Strict DNS")
+        sync(server.db, device, proof, dict(status=locked, deviceModel="Galaxy S22+", activePolicyName="Everyday", pinKind="pin"), server.clock())
+        expect(health_page).to_contain_text("✓ Locked", timeout=13000)
+        expect(health_page).to_contain_text("✓ Ready")
+        expect(health_page).to_contain_text("✓ Strict DNS")
+        expect(health_page).to_contain_text("Parent Unlock PIN")
+        expect(health_page).to_contain_text("Unlock Parent Mode (15 min)")
+
+        # Remotely set a new Offline Parent Unlock PIN right from Phone Health
+        health_page.locator(".healthControlRow").filter(has_text="Parent Unlock PIN").get_by_role("button", name="Change ›", exact=True).click()
+        expect(page.locator("#deviceActionDialog")).to_be_visible()
+        page.locator("#deviceNewSecret").fill("246810")
+        page.locator("#deviceConfirmSecret").fill("246810")
+        page.locator("#deviceActionPhrase").fill(phrase)
+        click("Save PIN")
+        expect(page.locator("#deviceActionDialog")).to_be_hidden()
+        expect(health_page).to_contain_text("New Parent Unlock PIN queued for next check-in")
+
+        # Verify phone sync receives PBKDF2 verifier (zero plaintext) and ack clears pending notice
+        cmd_reply = sync(server.db, device, proof, dict(status=dict(locked, revision=owner("read")["revision"])), server.clock())
+        assert len(cmd_reply.get("deviceCommands") or []) == 1
+        pin_cmd = cmd_reply["deviceCommands"][0]
+        assert pin_cmd["kind"] == "set_recovery_pin" and "246810" not in json.dumps(pin_cmd)
+        sync(server.db, device, proof, dict(status=dict(locked, revision=owner("read")["revision"]), ackedDeviceCommands=[pin_cmd["id"]]), server.clock())
+        expect(health_page).not_to_contain_text("queued for next check-in", timeout=13000)
 
         # Stale report & offline recovery while Phone Health is open
         server.clock = lambda: start + 900
-        expect(health_dlg).to_contain_text("Waiting for a recent report", timeout=13000)
+        expect(health_page).to_contain_text("Waiting for a recent report", timeout=13000)
         server.clock = lambda: start
-        sync(server.db, device, proof, dict(status=locked), server.clock())
-        expect(health_dlg).to_contain_text("✓ Locked", timeout=13000)
+        sync(server.db, device, proof, dict(status=dict(locked, revision=owner("read")["revision"])), server.clock())
+        expect(health_page).to_contain_text("✓ Locked", timeout=13000)
         context.set_offline(True)
-        expect(health_dlg).to_contain_text("Phone status unavailable while offline.", timeout=13000)
+        expect(health_page).to_contain_text("Phone status unavailable while offline.", timeout=13000)
         context.set_offline(False)
-        expect(health_dlg).to_contain_text("✓ Locked", timeout=13000)
+        expect(health_page).to_contain_text("✓ Locked", timeout=13000)
         page.locator("#closePhoneHealth").click()
         expect(page.locator("#people")).to_contain_text("Protected")
 
@@ -320,7 +340,7 @@ def run(browser, server, width):
         click("Refresh")
         click("Review Parent Access")
         page.locator("#unlockMinutes").fill("3")
-        page.get_by_label("Your account passphrase").fill(phrase)
+        page.locator("#unlockPhrase").fill(phrase)
         fits()
         click("Allow Parent Mode")
         expect(page.locator("#pending")).to_contain_text("Parent Mode approved (3 min)")
