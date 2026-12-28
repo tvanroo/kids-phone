@@ -39,6 +39,26 @@ class ParentApiTest {
         )
         assertEquals("Sam wants parent mode", formatRequestTitle(unlockItem))
         assertEquals("Phone 112233 · 45s left", formatRequestSubtitle(unlockItem, nowEpochSec = 1000L))
+        assertEquals(
+            "Sam's Galaxy S22+ · 45s left",
+            formatRequestSubtitle(unlockItem, nowEpochSec = 1000L, deviceNames = mapOf("999999112233" to "Sam's Galaxy S22+")),
+        )
+
+        val qItem = PendingRequestItem(
+            id = "q1",
+            child = "Olive",
+            device = "012345abcdef",
+            kind = "quarantine",
+            state = "pending",
+            until = 5000L,
+            pkg = "com.kiloo.subwaysurf",
+            label = "Subway Surfers",
+        )
+        assertEquals("Olive downloaded Subway Surfers", formatRequestTitle(qItem))
+        assertEquals(
+            "Paused & hidden on Olive's Galaxy S22+ until you decide.",
+            formatRequestSubtitle(qItem, nowEpochSec = 1000L, deviceNames = mapOf("012345abcdef" to "Olive's Galaxy S22+")),
+        )
     }
 
     @Test

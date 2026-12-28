@@ -208,7 +208,46 @@ fun Context.policy():JSONObject {
 
 // Only for preparing the local kiosk. Temporary periods cannot revoke
 // Everyday preparation. Active access still uses policy() on each check.
-internal fun Context.preparationPolicy()=rawPolicy().projectStudio(cachedStudio(),now=null)
+internal fun Context.preparationPolicy(): JSONObject {
+    val projected = rawPolicy().projectStudio(cachedStudio(), now = null)
+    val rawWeekly = prefs().getString("weeklyPolicies", null)
+    if (!rawWeekly.isNullOrBlank()) {
+        runCatching { JSONArray(rawWeekly) }.getOrNull()?.let { arr ->
+            val scheduled = linkedSetOf<String>()
+            val existing = projected.optJSONArray("scheduledApps")
+            if (existing != null) {
+                for (i in 0 until existing.length()) {
+                    existing.optString(i).takeIf { it.isNotBlank() }?.let { scheduled.add(it) }
+                }
+            }
+            for (i in 0 until arr.length()) {
+                val apps = arr.optJSONObject(i)?.optJSONArray("apps") ?: continue
+                for (j in 0 until apps.length()) {
+                    apps.optString(j).takeIf { it.isNotBlank() }?.let { scheduled.add(it) }
+                }
+            }
+            if (scheduled.isNotEmpty()) {
+                projected.put("scheduledApps", JSONArray(scheduled.toList()))
+            }
+        }
+    }
+    return projected
+}
+
+internal fun Context.friendlyDeviceModel(): String {
+    val custom = runCatching {
+        Settings.Global.getString(contentResolver, "device_name")
+    }.getOrNull()?.trim().orEmpty()
+    if (custom.isNotBlank() && custom.length <= 48) return custom
+    val mfg = Build.MANUFACTURER.orEmpty().trim()
+    val model = Build.MODEL.orEmpty().trim()
+    val combined = when {
+        model.isBlank() -> mfg
+        mfg.isBlank() || model.startsWith(mfg, ignoreCase = true) -> model
+        else -> "${mfg.replaceFirstChar { it.uppercase() }} $model"
+    }.trim()
+    return combined.take(48)
+}
 
 fun randomHex(bytes:Int)=ByteArray(bytes).also { SecureRandom().nextBytes(it) }.joinToString(""){"%02x".format(it)}
 
@@ -430,6 +469,11 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     // Confirmation and installation claims accept only their own field and status.
     val regular=!renew && platform==null && claim==null && restoreStart==null
     val message=JSONObject()
+    if(regular || qr!=null) {
+        runCatching { friendlyDeviceModel() }.getOrNull()?.takeIf { it.isNotBlank() }?.let {
+            message.put("deviceModel", it)
+        }
+    }
     if(regular && qr==null)studioReport()?.let { message.put("studioStatus",it) }
     if(restoreStart!=null)message.put("restoreCode",true)
     if(renew)message.put("renewConfirmation",true)
@@ -603,6 +647,9 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             }
             data.optString("timeFormat").takeIf { it in setOf("12h", "24h") }?.let { fmt ->
                 pref.edit().putString("timeFormat", fmt).apply()
+            }
+            data.optString("childName").takeIf { it.isNotBlank() }?.let { childName ->
+                pref.edit().putString("childName", childName).apply()
             }
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"),data,started)
             ackAuditEvents(data.optJSONArray("ackedAuditIds"))

@@ -143,7 +143,7 @@ def child(con, tenant, state, data):
                 entry["child"] = name
             move(entry["memberships"], old, name)
         move(home.get("studio",{}).get("assignments",{}), old, name)
-        for field in ("children", "approvalPeriods", "rewardRules", "textPlans"):
+        for field in ("children", "approvalPeriods", "rewardRules", "textPlans", "weeklyPolicies", "playStoreModes"):
             move(home.get(field, {}), old, name)
         if deleting:
             save(home, "child:"+old, None)

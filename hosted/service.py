@@ -497,6 +497,13 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                         apps[pkg] = "allow"
                         overrides = {**child["overrides"], "apps": apps}
                         engine.admin("owner", "child", dict(name=child_name, profile=child["profile"], overrides=overrides))
+                        weekly = dict(home.get("weeklyPolicies") or {})
+                        pols = [dict(p, apps=list(p.get("apps") or [])) for p in (weekly.get(child_name) or default_weekly_policies(apps))]
+                        for pol in pols:
+                            if pol.get("isDefault") and pkg not in pol["apps"] and len(pol["apps"]) < 80:
+                                pol["apps"].append(pkg)
+                        weekly[child_name] = pols
+                        home["weeklyPolicies"] = weekly
                         phones.ingest_audit_events(home, dev_id, child_name, [
                             {"id": "qa-" + secrets.token_hex(8), "at": now, "event": "quarantine_approved", "detail": f"{pkg} approved by {actor}"}
                         ])

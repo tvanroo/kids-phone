@@ -258,6 +258,9 @@
   const launchAppBtn = el("usbLaunchAppBtn");
   const checkAgainBtn = el("usbCheckAgainBtn");
   const unsupportedBox = el("usbUnsupported");
+  const mobileNotice = el("usbMobileNotice");
+  const copyLinkBtn = el("usbCopyLinkBtn");
+  const isMobileBrowser = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
 
   let client = null;
   let pollTimer = null;
@@ -401,6 +404,22 @@
       setStatus("Android blocked enrollment. Check the details below and click Check again.", "warn");
       showDetails(result.trim() || "No error details returned by Android.");
     }
+  }
+
+  if (isMobileBrowser) {
+    connectBtn.hidden = true;
+    if (mobileNotice) mobileNotice.hidden = false;
+    if (copyLinkBtn) {
+      copyLinkBtn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText("https://familyphone.app/setup");
+          copyLinkBtn.textContent = "Copied https://familyphone.app/setup";
+        } catch (_) {
+          copyLinkBtn.textContent = "https://familyphone.app/setup";
+        }
+      };
+    }
+    return;
   }
 
   if (!navigator.usb) {

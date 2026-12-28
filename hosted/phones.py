@@ -71,6 +71,14 @@ def clean_quarantined_apps(raw):
     return out
 
 
+def clean_device_model(raw):
+    if not isinstance(raw, str):
+        return ""
+    cleaned = re.sub(r"[\x00-\x1f\x7f]+", " ", raw)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned[:48]
+
+
 def ingest_audit_events(home, device, child, raw_events):
     acked = []
     if not isinstance(raw_events, list):
@@ -150,9 +158,14 @@ def sync(db, device, proof, body, now):
                     and secrets.compare_digest(digest(proof),record["keyHash"]))
             return {"changed":body["contactWait"] != stamp()}
         reply = engine.phone(device, proof, body, parent_group=False, report_at=now)
+        if "deviceModel" in body and device in state["home"]["devices"]:
+            model = clean_device_model(body.get("deviceModel"))
+            if model:
+                state["home"]["devices"][device]["model"] = model
         if "policy" in reply:
             record = state["home"]["devices"][device]
             child = record["child"]
+            reply["childName"] = child
             mode = (state["home"].get("playStoreModes") or {}).get(child, "quarantine")
             reply["playStoreMode"] = mode if mode in ("blocked", "quarantine") else "quarantine"
             time_fmt = (state["home"].get("preferences") or {}).get("timeFormat", "12h")
@@ -310,7 +323,13 @@ def summary(home, now):
             label = "Phone reported a locked kiosk"
         else:
             label = "Kiosk safeguards unconfirmed"
-        result[device] = dict(child=record["child"],confirmed=record["confirmed"],status=label)
+        result[device] = dict(
+            child=record["child"],
+            confirmed=record["confirmed"],
+            status=label,
+            model=record.get("model") or "",
+            last=record.get("last", 0) if record["confirmed"] else 0,
+        )
         if record["confirmed"]:
             result[device]["network"]=network_status(home,record,now)
             if not record.get("rollbackDetected"):

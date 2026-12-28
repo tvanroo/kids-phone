@@ -165,6 +165,12 @@ def test_server_health_static_origin_auth_and_sync(tmp_path):
             assert body["user"] == "parent.one"
             assert body["role"] == "owner"
 
+            # Welcome portal link email was sent on registration; clear before testing recovery.
+            assert len(sent) == 1
+            assert sent[0][0] == "parent.one@example.org"
+            assert "web console link" in sent[0][1].lower()
+            sent.clear()
+
             # Unknown email returns generic success and sends no mail.
             unknown = await client.post(
                 "/api",

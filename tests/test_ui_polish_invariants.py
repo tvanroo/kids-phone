@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ORIGIN = "https://familyphone.app"
 
 
-def test_phone_sync_propagates_household_time_format(tmp_path):
+def test_phone_sync_propagates_household_time_format_and_friendly_model(tmp_path):
     db = tmp_path / "polish.sqlite"
     initialize(db)
     now = 1800000000
@@ -34,7 +34,7 @@ def test_phone_sync_propagates_household_time_format(tmp_path):
         )
         ticket = json.loads(encode.call_args.args[0])["ticket"]
     dev, proof = secrets.token_hex(16), secrets.token_hex(32)
-    pending = sync(db, dev, proof, {"ticket": ticket}, now)
+    pending = sync(db, dev, proof, {"ticket": ticket, "deviceModel": "Galaxy S22+"}, now)
     state, _ = dispatch(
         db,
         key,
@@ -48,9 +48,30 @@ def test_phone_sync_propagates_household_time_format(tmp_path):
         now,
         [ORIGIN],
     )
+    assert state["phones"][dev]["model"] == "Galaxy S22+"
 
-    reply_default = sync(db, dev, proof, {}, now)
+    reply_default = sync(db, dev, proof, {"quarantinedApps": {"org.example.game": "Puzzle Quest"}}, now)
     assert reply_default.get("timeFormat") == "12h"
+    assert reply_default.get("childName") == "Olive"
+
+    state, _ = dispatch(db, key, {"op": "read"}, now, [ORIGIN])
+    state, _ = dispatch(
+        db,
+        key,
+        {
+            "op": "quarantineDecision",
+            "period": state["plan"]["id"],
+            "revision": state["revision"],
+            "child": "Olive",
+            "device": dev,
+            "package": "org.example.game",
+            "decision": "approve",
+        },
+        now,
+        [ORIGIN],
+    )
+    everyday = next(p for p in state["weeklyPolicies"]["Olive"] if p["isDefault"])
+    assert "org.example.game" in everyday["apps"]
 
     dispatch(
         db,
@@ -74,7 +95,6 @@ def test_all_android_textfields_define_ime_action():
         for kt in sorted(base.rglob("*.kt")):
             text = kt.read_text(encoding="utf-8")
             for match in re.finditer(r"\bOutlinedTextField\s*\(", text):
-                # Inspect balanced parentheses of the OutlinedTextField(...) call.
                 idx = match.end()
                 depth = 1
                 while idx < len(text) and depth > 0:
@@ -92,7 +112,7 @@ def test_all_android_textfields_define_ime_action():
 
 
 def test_web_js_has_no_unformatted_start_end_time_concatenations():
-    raw_range_re = re.compile(r"\b(?:item|p|rule|win)\.start\s*\+\s*[\"']\s*[–-]")
+    raw_range_re = re.compile(r"\b(?:item|p|rule|win|w)\.start\s*\+\s*[\"']\s*[–-]")
     offenders = []
     for rel in ("hosted/app.js", "hosted/studio.js"):
         text = (ROOT / rel).read_text(encoding="utf-8")
@@ -100,6 +120,22 @@ def test_web_js_has_no_unformatted_start_end_time_concatenations():
             line_no = text[: m.start()].count("\n") + 1
             offenders.append(f"{rel}:{line_no}: {m.group(0)}")
     assert not offenders, f"Raw 24h time range bypassing formatClock: {offenders}"
+
+
+def test_web_console_uses_unified_three_tab_navigation():
+    html = (ROOT / "hosted" / "index.html").read_text(encoding="utf-8")
+    tabs = re.findall(r'data-tab="([^"]+)"', html)
+    assert tabs == ["family", "requests", "settings"], f"Expected 3 unified tabs, got: {tabs}"
+
+
+def test_no_raw_hex_device_suffixes_in_parent_surfaces():
+    app_js = (ROOT / "hosted" / "app.js").read_text(encoding="utf-8")
+    assert "device.slice(-6)" not in app_js
+    assert "id.slice(-6)" not in app_js
+    console_kt = (
+        ROOT / "android" / "app" / "src" / "main" / "java" / "app" / "familyphone" / "ParentConsoleActivity.kt"
+    ).read_text(encoding="utf-8")
+    assert "takeLast(6)" not in console_kt
 
 
 def test_no_unguarded_legacy_agent_name_in_unified_surfaces():
@@ -113,7 +149,6 @@ def test_no_unguarded_legacy_agent_name_in_unified_surfaces():
         text = (ROOT / rel).read_text(encoding="utf-8")
         for idx, line in enumerate(text.splitlines(), 1):
             if "Family Phone Agent" in line and "isUnifiedApp" not in line and "else" not in line:
-                # Allow lines immediately following an `if (isUnifiedApp())` branch.
                 prev = text.splitlines()[max(0, idx - 4) : idx]
                 if not any("isUnifiedApp" in p for p in prev):
                     offenders.append(f"{rel}:{idx}: {line.strip()}")

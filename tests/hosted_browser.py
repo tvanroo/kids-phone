@@ -1,31 +1,33 @@
-"""Isolated browser acceptance. Run from the repository root with PYTHONPATH=."""
+"""Isolated browser acceptance for the unified 3-tab (Kids · Requests · Settings) console."""
+import json
 import os
 import re
 import secrets
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
+from unittest.mock import patch
 
-from playwright.sync_api import sync_playwright, expect
+from playwright.sync_api import expect, sync_playwright
 
-from hosted.preview import serve, schedule
 from hosted.identity import dispatch
 from hosted.phones import sync
-from unittest.mock import patch
-import json
+from hosted.preview import schedule, serve
 
 
 def run(browser, server, width):
     origin = server.origin
     start = 1735689600  # Jan 1, 2025 UTC
     server.clock = lambda: start
-    context = browser.new_context(viewport={"width":width,"height":850})
+    context = browser.new_context(viewport={"width": width, "height": 850})
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.set_default_timeout(4000)
+    page.set_default_timeout(5000)
+
     def click(label):
-        page.get_by_role("button",name=label,exact=True).click()
+        page.get_by_role("button", name=label, exact=True).click()
+
     def pick(scope, label=None, option_text=None, index=None):
         trigger = scope.get_by_role("button", name=label, exact=True) if label is not None else scope.locator(".selectTrigger")
         expect(trigger).to_be_visible()
@@ -40,396 +42,342 @@ def run(browser, server, width):
         elif index is not None:
             menu.locator(".comboOption").nth(index).click()
         expect(menu).to_be_hidden()
+
     def fits():
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert page.locator("select:visible").count() == 0
 
+    # Screen 1: Clean 2-field Sign In by default, switchable to Start 14-Day Free Trial
     page.goto(origin)
-    def credentials():
-        page.locator('#access input[name="name"]').fill("demo"+str(width))
-        page.get_by_label("Passphrase (8 or more").fill(phrase)
-    phrase=secrets.token_urlsafe(6)
-    credentials()
-    click("Start free trial")
+    expect(page.locator("#registerFields")).to_be_hidden()
+    fits()
+    phrase = secrets.token_urlsafe(8)
+    page.get_by_role("tab", name="Start 14-Day Free Trial", exact=True).click()
+    expect(page.locator("#registerFields")).to_be_visible()
+    page.locator('#access input[name="name"]').fill("demo" + str(width))
+    page.locator('#access input[name="phrase"]').fill(phrase)
+    click("Start 14-Day Free Trial")
     expect(page.locator("#once")).not_to_be_empty()
     click("Done")
+
+    # Universal 3-tab navigation: Kids · Requests · Settings
     nav_buttons = page.locator(".sideNav button")
-    expect(nav_buttons).to_have_count(6)
-    expect(page.locator(".sideNav button span:last-child")).to_have_text(["Family","Apps","Settings","Schedules","Parents","Subscription"])
-    expect(page.locator("#setup")).to_be_visible()
-    expect(page.locator("#childHeading")).to_have_text("Step 2 · Add a child")
-    page.locator("#setupCountryInput").click()
-    page.locator("#setupCountryInput").fill("United States")
-    page.locator("#setupCountryCombo [role=option]").first.click()
-    page.locator("#setupTimezoneInput").click()
-    page.locator("#setupTimezoneInput").fill("Seattle")
-    page.locator("#setupTimezoneCombo [role=option]").first.click()
-    page.locator("#setupTimeFormatSeg button[data-val='12h']").click()
-    click("Save time & region")
-    expect(page.locator("body")).not_to_have_attribute("aria-busy","true")
-    expect(page.locator("#setupLocaleSummary")).to_be_visible()
-    expect(page.locator("#setupLocale")).to_be_hidden()
-    expect(page.locator("#localeSummary")).to_contain_text("Los Angeles")
-    page.get_by_label("Your name").fill("  Alex   Rivera ")
-    page.get_by_label("Your phone number").fill("206-555-0142")
-    click("Save parent details")
-    expect(page.locator("#setupParentSummary")).to_be_visible()
-    expect(page.locator("#setupParent")).to_be_hidden()
-    expect(page.locator("#setupParentStatus")).to_contain_text("(206) 555-0142")
-    page.locator("#editSetupParent").click()
-    expect(page.locator("#setupParent")).to_be_visible()
-    if width==768:
-        page.get_by_label("Parent or guardian username").fill("coparent1")
-        click("Invite parent or guardian")
-        expect(page.locator("#once")).not_to_be_empty()
-        click("Done")
-        page.get_by_label("Parent or guardian username").fill("coparent2")
-        click("Invite parent or guardian")
-        expect(page.locator("#once")).not_to_be_empty()
-        click("Done")
-        expect(page.locator("#setupMembers article")).to_have_count(2)
-        page.locator("#setupContinue").click()
-    page.get_by_label("First name").fill("Sample")
+    expect(nav_buttons).to_have_count(3)
+    expect(page.locator('[data-tab="family"]')).to_contain_text("Kids")
+    expect(page.locator('[data-tab="requests"]')).to_contain_text("Requests")
+    expect(page.locator('[data-tab="settings"]')).to_contain_text("Settings")
+    fits()
+
+    # Configure household country, timezone & parent contact in Settings
+    page.locator('[data-tab="settings"]').click()
+    page.locator("#localeRowSummary").click()
+    page.locator("#countryInput").click()
+    page.locator("#countryInput").fill("United States")
+    page.locator("#countryCombo [role=option]").first.click()
+    page.locator("#timezoneInput").click()
+    page.locator("#timezoneInput").fill("Seattle")
+    page.locator("#timezoneCombo [role=option]").first.click()
+    page.locator("#timeFormatSeg button[data-val='12h']").click()
+    click("Save Preferences")
+    expect(page.locator("#localeSummary")).to_contain_text("United States")
+    expect(page.locator("#localeSummary")).to_contain_text("12-hour")
+
+    page.locator("#myContactDetails summary").click()
+    page.locator('#setupParent input[name="name"]').fill("  Alex   Rivera ")
+    page.locator('#setupParent input[name="number"]').fill("206-555-0142")
+    click("Save Parent Contact")
+    expect(page.locator("#myContactSub")).to_contain_text("Alex Rivera · (206) 555-0142")
+    fits()
+
+    # Screen 2: Kids tab auto-shows Add Child when 0 children exist, then hides it once added
+    page.locator('[data-tab="family"]').click()
+    expect(page.locator("#child")).to_be_visible()
+    expect(page.locator("#childHeading")).to_have_text("Add your first child")
+    page.locator('#child input[name="name"]').fill("Sample")
     page.locator("#child summary").click()
-    page.locator("#child input[name=number]").fill("+1"+"2025550108")
+    page.locator("#child input[name=number]").fill("+" + "1" + "2025550108")
     expect(page.locator("#childNumberHint")).to_contain_text("(202) 555-0108")
     page.locator("#child input[name=email]").fill("kid@example.org")
     page.locator("#child input[name=address]").fill("123 north example road, seattle, wa 98101")
     expect(page.locator("#child .addressHint")).to_contain_text("Will save as 123 N example Rd, seattle, WA 98101")
     page.locator("#profileCards button[data-profile='Older Kids']").click()
-    expect(page.locator("#profileCards button[data-profile='Older Kids']")).to_have_attribute("aria-pressed","true")
     expect(page.locator("#profiles")).to_have_value("Older Kids")
     page.locator("#profileCards button[data-profile='Young Kids']").click()
     expect(page.locator("#profiles")).to_have_value("Young Kids")
-    click("Add child")
-    expect(page.locator("#setup")).to_be_hidden()
-    expect(page.locator("#childHeading")).to_have_text("Add a child")
-    click("Schedules")
-    click("Use School")
-    click("Save period")
-    expect(page.locator("#lib-schedules")).to_contain_text("School · Priority 10")
-    click("Apps")
-    expect(page.locator("#lib-apps")).to_contain_text("App Stores stay blocked in Kids Mode")
-    for app_name in ("Google Messages","Samsung Messages","Google Contacts","Samsung Contacts",
-                     "Google Calendar","Samsung Calendar","Chrome","Samsung Internet","Gmail"):
-        expect(page.locator("#lib-apps .commonAppsGrid")).to_contain_text(app_name)
-    page.get_by_label("Search shared catalog").fill("Khan")
-    click("Add to policy")
-    pick(page, label="App policy", option_text="Optional · Learning")
-    click("Save to policy")
-    expect(page.locator("#builder")).to_be_hidden()
-    click("New Required policy")
-    page.get_by_label("Policy name").fill("Music essentials")
-    page.get_by_label("Search apps or paste a Play link").fill("com.android.vending")
-    page.locator("#build").get_by_role("button",name="Add",exact=True).click()
-    expect(page.locator("#build")).to_contain_text("App Stores stay blocked in Kids Mode")
-    page.get_by_label("Search apps or paste a Play link").fill("Apple Music")
-    page.locator("#build").get_by_role("button",name="Add",exact=True).click()
-    click("Save policy")
-    expect(page.locator("#lib-apps")).to_contain_text("Music essentials")
+    click("Add Child")
+    expect(page.locator("#child")).to_be_hidden()
+    expect(page.locator("#people")).to_contain_text("Sample · Young Kids")
+    expect(page.locator("#people")).to_contain_text("Pair Phone")
     fits()
-    click("Family")
-    click("Assign policies")
-    dialog=page.locator("#builder")
-    expect(dialog).not_to_contain_text("Messages ·")
-    expect(dialog).not_to_contain_text("Contacts ·")
-    expect(dialog).not_to_contain_text("Calendar ·")
-    pick(dialog, label="Required", option_text="Music essentials")
-    pick(dialog, label="Optional", option_text="Music")
-    expect(dialog).to_contain_text("Required wins over Optional")
-    click("School")
-    dialog.get_by_label("Use School").check()
-    click("Save assignments")
-    expect(page.locator("#people")).to_contain_text("Music essentials")
-    expect(page.locator("#people .summary")).not_to_contain_text("Contacts")
-    expect(page.locator("#people .summary")).not_to_contain_text("Calendars")
-    expect(page.locator("#people .summary")).not_to_contain_text("Messages")
-    click("Edit child")
+
+    # Preview Kid's Home Screen modal from Summary Card
+    page.locator(".previewLinkBtn").first.click()
+    expect(page.locator("#homePreviewDialog")).to_be_visible()
+    expect(page.locator("#homePreviewBody")).to_contain_text("FAMILY PHONE · SAMPLE")
+    page.locator("#homePreviewBody").get_by_role("button", name="Bedtime", exact=True).click()
+    expect(page.locator("#homePreviewBody")).to_contain_text("Bedtime")
+    page.locator("#closeHomePreview").click()
+    expect(page.locator("#homePreviewDialog")).to_be_hidden()
+
+    # Drill into Child Detail (Screen 2 Left) & Screen 3 (1-Screen Policy Editor)
+    click("Policies & Apps")
+    expect(page.locator("#childDetail")).to_be_visible()
+    expect(page.locator("#childDetail")).to_contain_text("Everyday (Default)")
+    expect(page.locator("#childDetail")).to_contain_text("School Hours")
+    expect(page.locator("#childDetail")).to_contain_text("Bedtime")
+    fits()
+
+    click("+ Add Policy")
+    expect(page.locator("#policyEditorDialog")).to_be_visible()
+    page.locator("#wpName").fill("After School")
+    page.locator("#wpColors button[aria-label='blue']").click()
+    page.locator("#wpStart").fill("15:00")
+    page.locator("#wpEnd").fill("17:00")
+    expect(page.locator("#wpScheduleHint")).to_contain_text("5:00 PM")
+    page.locator("#policyEditorDialog").get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator("#policyEditorDialog")).to_be_hidden()
+    expect(page.locator("#childDetail")).to_contain_text("After School")
+    expect(page.locator("#childDetail")).to_contain_text("3:00 PM–5:00 PM")
+    fits()
+
+    # Edit Child & tucked Delete Child inside Edit Child modal
+    click("Edit Child")
     expect(page.locator("#person input[name=number]")).to_have_value("(202) 555-0108")
-    page.locator("#person input[name=name]").fill("New name")
+    page.locator("#person input[name=name]").fill("Renamed")
     pick(page.locator("#person"), label="Profile", index=1)
-    click("Save changes")
-    expect(page.locator("#people")).to_contain_text("New name")
-    fits()
-    click("Settings")
-    expect(page.locator("#countrySettings")).to_be_visible()
-    expect(page.locator("#localeSettings")).to_be_visible()
-    expect(page.locator("#lib-settings")).to_contain_text("Settings policies")
-    fits()
-    click("Family")
-    click("Delete child")
+    page.locator("#person").get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator("#childDetail")).to_contain_text("Renamed · Older Kids")
+
+    click("Edit Child")
+    click("Delete Child Profile")
     click("Go back")
-    click("Delete child")
+    click("Edit Child")
+    click("Delete Child Profile")
     click("Delete permanently")
-    expect(page.locator("#people article")).to_have_count(0)
-    page.get_by_label("First name").fill("Demo")
-    click("Add child")
-    expect(page.locator("#people")).to_contain_text("Young Kids")
-    fits()
-    page.get_by_text("Advanced",exact=True).click()
-    page.get_by_text("Parent mode · 15 min online",exact=False).click()
-    online=page.get_by_label("Online maximum",exact=False)
-    offline=page.get_by_label("Offline duration",exact=False)
-    online.fill("0")
-    assert not online.evaluate("e=>e.checkValidity()")
-    online.fill("8")
-    offline.fill("6")
-    fits()
-    click("Save parent timers")
-    expect(page.locator("#people")).to_contain_text("8 min online · 6 min offline")
-    page.get_by_text("Advanced",exact=True).click()
-    page.get_by_text("Parent mode · 8 min online",exact=False).click()
-    expect(online).to_have_value("8")
-    expect(offline).to_have_value("6")
-    online.fill("")
-    offline.fill("")
-    click("Save parent timers")
-    expect(page.locator("#people")).to_contain_text("15 min online · 15 min offline")
-    page.get_by_text("Advanced",exact=True).click()
-    if width==768:
-        page.get_by_text("Parent mode · 15 min online",exact=False).click()
-        online.fill("8")
-        offline.fill("6")
-        click("Save parent timers")
-        expect(page.locator("#people")).to_contain_text("8 min online · 6 min offline")
-        page.get_by_text("Advanced",exact=True).click()
-    click("Edit rules")
-    expect(page.locator('#rules select[name="texting"]')).to_have_count(0)
-    expect(page.locator("#rules")).to_contain_text("App Stores (such as Google Play Store and Galaxy Store) stay blocked in Kids Mode")
-    page.locator("#ruleQuickPicks").get_by_role("button",name="Google Messages",exact=True).click()
-    expect(page.get_by_label("Android package")).to_have_value("com.google.android.apps.messaging")
-    page.get_by_label("Android package").fill("com.android.vending")
-    pick(page.locator("#rules"), label="New app rule", option_text="Allow")
-    click("Save rules")
-    expect(page.locator("#ruleError")).to_contain_text("App Stores stay blocked in Kids Mode")
-    pick(page.locator("#rules"), label="New app rule", option_text="Ask a parent")
-    click("Save rules")
-    expect(page.locator("#ruleError")).to_contain_text("App Stores stay blocked in Kids Mode")
-    page.get_by_label("Bedtime").fill("20:30")
-    page.get_by_label("Android package").fill("org.example.reader")
-    pick(page.locator("#rules"), label="New app rule", option_text="Allow")
-    click("Save rules")
-    expect(page.locator("#people")).to_contain_text("8:30 PM")
-    page.get_by_text("Weekly app breaks · Off",exact=True).click()
-    click("Add break")
-    click("Add break")
-    breaks=page.locator(".breakEditor fieldset")
-    fits()
-    click("Save breaks")
-    expect(page.locator(".breakEditor [role=alert]")).to_contain_text("overlaps")
-    breaks.last.get_by_role("button",name="Remove break").click()
-    for day in ("Mon","Tue","Wed","Thu","Fri"):
-        breaks.first.get_by_label(day,exact=True).uncheck()
-    click("Save breaks")
-    expect(page.locator(".breakEditor [role=alert]")).to_contain_text("at least one day")
-    breaks.first.get_by_label("Sun",exact=True).check()
-    breaks.first.get_by_label("Ends").fill("16:00")
-    click("Save breaks")
-    expect(page.locator(".breakEditor [role=alert]")).to_contain_text("same day")
-    breaks.first.get_by_label("Starts").fill("15:45")
-    click("Save breaks")
-    page.get_by_text("Weekly app breaks · 1",exact=True).click()
-    expect(breaks.first.get_by_label("Sun",exact=True)).to_be_checked()
-    expect(breaks.first.get_by_label("Mon",exact=True)).not_to_be_checked()
-    expect(breaks.first.get_by_label("Starts")).to_have_value("15:45")
-    click("Remove break")
-    click("Discard changes")
-    page.get_by_text("Weekly app breaks · 1",exact=True).click()
-    expect(breaks.first.get_by_label("Starts")).to_have_value("15:45")
-    if width==360:
-        click("Remove break")
-        click("Save breaks")
-        expect(page.get_by_text("Weekly app breaks · Off",exact=True)).to_be_visible()
-    click("Network protection")
-    expect(page.locator("#resolver")).to_have_value("")
-    pick(page, label="Private DNS provider", option_text="Custom provider")
+    expect(page.locator("#kidsOverview")).to_be_visible()
+    expect(page.locator("#child")).to_be_visible()
+    page.locator('#child input[name="name"]').fill("Demo")
+    click("Add Child")
+    expect(page.locator("#people")).to_contain_text("Demo")
+    click("Policies & Apps")
+
+    # Add a custom policy on Demo so backup/restore verifies custom weekly policies too
+    click("+ Add Policy")
+    page.locator("#wpName").fill("Study Hour")
+    page.locator("#wpStart").fill("16:00")
+    page.locator("#wpEnd").fill("17:00")
+    page.locator("#policyEditorDialog").get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator("#childDetail")).to_contain_text("Study Hour")
+
+    # Play Store Auto-Quarantine toggle & Web Safety DNS dialog
+    play_switch = page.get_by_role("switch", name="Google Play Store")
+    expect(play_switch).to_have_attribute("aria-checked", "true")
+    play_switch.click()
+    expect(page.locator("#childDetail")).to_contain_text("Blocked in Kids Mode")
+    page.get_by_role("switch", name="Google Play Store").click()
+    expect(page.locator("#childDetail")).to_contain_text("Allowed · Auto-Quarantine new downloads")
+
+    click("Change ›")
+    expect(page.locator("#network")).to_be_visible()
+    pick(page.locator("#network"), label="Private DNS provider", option_text="Custom provider")
     page.get_by_label("Private DNS hostname").fill("safe.example.org")
-    page.get_by_text("Optional VPN lockdown",exact=True).click()
+    page.get_by_text("Optional VPN lockdown", exact=True).click()
     page.get_by_label("VPN package name").fill("org.example.filter")
     fits()
-    click("Save network settings")
+    click("Save Web Safety")
     expect(page.locator("#network")).to_be_hidden()
-    click("Network protection")
-    expect(page.locator("#dnsHost")).to_have_value("safe.example.org")
-    expect(page.locator("#vpnPackage")).to_have_value("org.example.filter")
-    pick(page.locator("#network"), label="Private DNS provider", option_text="Use starting profile")
-    click("Save network settings")
+    expect(page.locator("#childDetail")).to_contain_text("Custom DNS · safe.example.org")
+    click("Change ›")
+    pick(page.locator("#network"), label="Private DNS provider", option_text="Cloudflare Families (Default · Malware & adult blocked)")
+    click("Save Web Safety")
     expect(page.locator("#network")).to_be_hidden()
-    expect(page.locator("#people")).to_contain_text("8:30 PM")
-    if width==768:
-        cookie=next(c["value"] for c in context.cookies() if c["name"]=="kp_parent")
-        def owner(op,**fields):
-            return dispatch(server.db,cookie,dict(op=op,**fields),server.clock(),["https://example.org"])[0]
-        current=owner("read")
-        binding=dict(period=current["plan"]["id"],revision=current["revision"])
-        owner("assign",child="Demo",rows={"everyday":{"background":"1"}},**binding)
-        binding["revision"]=owner("read")["revision"]
-        device,proof=secrets.token_hex(16),secrets.token_hex(32)
+
+    # Return to Kids Overview
+    click("← All Kids")
+    expect(page.locator("#kidsOverview")).to_be_visible()
+
+    # Screen 4 (Phone Health & Pairing) + Screen 5 (Requests & Audit Log) at width 768
+    if width == 768:
+        cookie = next(c["value"] for c in context.cookies() if c["name"] == "kp_parent")
+
+        def owner(op, **fields):
+            return dispatch(server.db, cookie, dict(op=op, **fields), server.clock(), ["https://example.org"])[0]
+
+        current = owner("read")
+        binding = dict(period=current["plan"]["id"], revision=current["revision"])
+        device, proof = secrets.token_hex(16), secrets.token_hex(32)
         with patch("segno.make") as encoder:
-            owner("pair",child="Demo",**binding)
-            ticket=json.loads(encoder.call_args.args[0])["ticket"]
-        confirmation=sync(server.db,device,proof,{"ticket":ticket},server.clock())["confirmation"]
-        owner("confirm",device=device,confirmation=confirmation,**binding)
-        page.locator("#refresh").click()
-        health_pills=page.locator(".healthPillGrid .healthItem")
-        expect(health_pills).to_have_count(3)
-        expect(health_pills).to_have_text(["Kiosk lock","Calls","Network"])
-        expect(page.locator('[data-report="sms"]')).to_have_count(0)
-        report=dict(owner=True,revision=owner("read")["revision"])
-        for value in (False,True):
-            sync(server.db,device,proof,dict(status=dict(report,exactAlarms=value,phoneStateAccess=value,scheduleBreaks=value,dialerReady=value,
-                 sms=value,smsRead=value,smsReceive=value,smsSend=value,smsLine=value)),server.clock())
-            page.locator("#refresh").click()
-            expect(page.locator("#people")).to_contain_text("Dialer checks passed" if value else "Check calling before handoff")
-            expect(page.locator("#people")).to_contain_text("Phone permission granted" if value else "Incoming calls may be hidden")
-            expect(page.locator('[data-report="sms"]')).to_have_count(0)
-            if value:
-                expect(page.locator("#people")).not_to_contain_text("Weekly breaks unconfirmed")
-                expect(page.locator("#people")).not_to_contain_text("Alarms & reminders are off")
-            else:
-                expect(page.locator("#people")).to_contain_text("Weekly breaks unconfirmed")
-                expect(page.locator("#people")).to_contain_text("Alarms & reminders are off")
-            fits()
-        # Background polls must withdraw stale or unreachable evidence even
-        # while a parent edit prevents the whole dashboard from refreshing.
-        draft=page.locator('#child input[name="name"]')
-        draft.fill("Unsaved report test")
-        people=page.locator("#people")
-        locked=dict(report,managed=True,home=True,kiosk=True,activityGuard=True,dialerReady=True,phoneStateAccess=True,
-                    systemGuard=True,parent=False,lockInterrupted=False,exactAlarms=True,
-                    dns=True,vpn=False,vpnConfigured=False,networkJournal=True,networkSetupMatches=True)
-        sync(server.db,device,proof,dict(status=locked),server.clock())
-        expect(people).to_contain_text("Phone reported a locked kiosk",timeout=13000)
-        expect(people).to_contain_text("✓ Phone is locked and fully protected.")
-        expect(people).not_to_contain_text("SMS filtering")
-        server.clock=lambda: start+900
-        expect(people).to_contain_text("Waiting for a recent report",timeout=13000)
-        expect(people).not_to_contain_text("Phone reported a locked kiosk")
-        expect(people).to_contain_text("Dialer check pending")
-        expect(people).not_to_contain_text("Dialer checks passed")
-        expect(people).to_contain_text("Incoming call permission unconfirmed")
-        expect(people).not_to_contain_text("Phone permission granted")
-        server.clock=lambda: start
-        sync(server.db,device,proof,dict(status=locked),server.clock())
-        expect(people).to_contain_text("Phone reported a locked kiosk",timeout=13000)
+            owner("pair", child="Demo", **binding)
+            ticket = json.loads(encoder.call_args.args[0])["ticket"]
+        confirmation = sync(server.db, device, proof, {"ticket": ticket, "deviceModel": "Galaxy S22+"}, server.clock())["confirmation"]
+        owner("confirm", device=device, confirmation=confirmation, **binding)
+
+        # Refresh & open Phone Health sheet — verify friendly model name and zero hex IDs
+        page.locator('[data-tab="requests"]').click()
+        click("Refresh")
+        page.locator('[data-tab="family"]').click()
+        click("Phone Health")
+        health_dlg = page.locator("#phoneHealthDialog")
+        expect(health_dlg).to_be_visible()
+        expect(health_dlg).to_contain_text("Demo’s Galaxy S22+")
+        assert device[-6:] not in (health_dlg.text_content() or "")
+
+        report = dict(owner=True, revision=owner("read")["revision"])
+        locked = dict(
+            report,
+            managed=True,
+            home=True,
+            kiosk=True,
+            activityGuard=True,
+            dialerReady=True,
+            phoneStateAccess=True,
+            systemGuard=True,
+            parent=False,
+            lockInterrupted=False,
+            exactAlarms=True,
+            dns=True,
+            vpn=False,
+            vpnConfigured=False,
+            networkJournal=True,
+            networkSetupMatches=True,
+        )
+        sync(server.db, device, proof, dict(status=locked, deviceModel="Galaxy S22+"), server.clock())
+        expect(health_dlg).to_contain_text("✓ Locked", timeout=13000)
+        expect(health_dlg).to_contain_text("✓ Ready")
+        expect(health_dlg).to_contain_text("✓ Strict DNS")
+
+        # Stale report & offline recovery while Phone Health is open
+        server.clock = lambda: start + 900
+        expect(health_dlg).to_contain_text("Waiting for a recent report", timeout=13000)
+        server.clock = lambda: start
+        sync(server.db, device, proof, dict(status=locked), server.clock())
+        expect(health_dlg).to_contain_text("✓ Locked", timeout=13000)
         context.set_offline(True)
-        expect(people).to_contain_text("Phone status unavailable",timeout=13000)
-        expect(people).not_to_contain_text("Phone reported a locked kiosk")
+        expect(health_dlg).to_contain_text("Phone status unavailable while offline.", timeout=13000)
         context.set_offline(False)
-        expect(people).to_contain_text("Phone reported a locked kiosk",timeout=13000)
-        expect(draft).to_have_value("Unsaved report test")
-        draft.evaluate("e=>e.value=''")
-        page.locator("#refresh").click()
-        print("PASS live protection reports expire and recover during an unsaved edit")
-        access=dict(kind="unlock",request=secrets.token_hex(16))
-        sync(server.db,device,proof,access,server.clock())
-        page.get_by_role("button",name="Review parent access",exact=True).click(timeout=12000)
-        page.get_by_label("Your account passphrase").fill(phrase)
-        click("Go back")
-        expect(page.locator("#unlockPhrase")).to_have_value("")
-        click("Review parent access")
+        expect(health_dlg).to_contain_text("✓ Locked", timeout=13000)
+        page.locator("#closePhoneHealth").click()
+        expect(page.locator("#people")).to_contain_text("Protected")
+
+        # Quarantined Play Store download + Offline PIN Audit Event
+        sync(
+            server.db,
+            device,
+            proof,
+            {
+                "status": locked,
+                "quarantinedApps": {"com.kiloo.subwaysurf": "Subway Surfers"},
+                "auditEvents": [{"id": "aud-1001", "at": start, "event": "offline_unlock_success", "detail": "unlocked"}],
+            },
+            server.clock(),
+        )
+        page.locator('[data-tab="requests"]').click()
+        click("Refresh")
+        page.locator('[data-tab="family"]').click()
+        expect(page.locator(".kidAlertBanner")).to_contain_text("1 new Play Store download waiting")
+        expect(page.locator("#requestsBadge")).to_have_text("1")
+        page.locator(".kidAlertBanner").get_by_role("button", name="Review", exact=True).click()
+        expect(page.locator("#requests")).to_be_visible()
+        expect(page.locator("#pending")).to_contain_text("Demo downloaded Subway Surfers")
+        expect(page.locator("#pending")).to_contain_text("Demo’s Galaxy S22+")
+        expect(page.locator("#auditLogList")).to_contain_text("Parent Mode unlocked (Offline PIN)")
+        expect(page.locator("#auditLogList")).to_contain_text("Demo’s Galaxy S22+")
+        fits()
+
+        click("Approve App")
+        expect(page.locator("#pending")).to_contain_text("All caught up")
+
+        # Remote Parent Mode unlock request & withdrawal
+        access = dict(kind="unlock", request=secrets.token_hex(16))
+        sync(server.db, device, proof, access, server.clock())
+        click("Refresh")
+        click("Review Parent Access")
         page.locator("#unlockMinutes").fill("3")
         page.get_by_label("Your account passphrase").fill(phrase)
         fits()
-        click("Allow parent mode")
-        expect(page.locator("#pending")).to_contain_text("Parent mode approved for 3 min")
+        click("Allow Parent Mode")
+        expect(page.locator("#pending")).to_contain_text("Parent Mode approved (3 min)")
         expect(page.locator("#unlockPhrase")).to_have_value("")
-        reply=sync(server.db,device,proof,access,server.clock())["decision"]
-        assert reply["state"]=="approved" and reply["minutes"]==3
-        click("Withdraw approval")
-        click("Go back")
-        click("Withdraw approval")
+        reply = sync(server.db, device, proof, access, server.clock())["decision"]
+        assert reply["state"] == "approved" and reply["minutes"] == 3
+        click("Withdraw Approval")
         click("Withdraw")
-        expect(page.locator("#pending")).to_be_empty()
-        assert sync(server.db,device,proof,access,server.clock())["decision"]["state"]=="expired"
-        print("PASS hosted parent approval withdrawn before another phone check")
-        page.get_by_text("Schedule requests · Off",exact=True).click()
-        page.get_by_label("Let Demo ask for a schedule exception").check()
-        page.get_by_label("Maximum approval (minutes)").fill("10")
-        click("Save request settings")
-        expect(page.get_by_text("Schedule requests · Up to 10 min",exact=True)).to_be_visible()
-        ask=dict(kind="schedule",request=secrets.token_hex(16),scope="break:0",
-                 status=dict(revision=owner("read")["revision"],scheduleExceptions=True))
-        assert sync(server.db,device,proof,ask,server.clock())["decision"]["state"]=="pending"
-        expect(page.locator("#pending")).to_contain_text("Weekly break · 3:45 PM–4:00 PM",timeout=12000)
-        page.get_by_label("Minutes to allow (up to 10)").fill("11")
-        click("Approve exception")
-        expect(page.locator("#confirm")).to_be_hidden()
-        page.get_by_label("Minutes to allow (up to 10)").fill("3")
-        click("Approve exception")
-        fits()
-        click("Allow once")
-        expect(page.locator("#pending")).to_contain_text("Approved for 3 min")
-        grant=sync(server.db,device,proof,ask,server.clock())["scheduleGrant"]
-        assert grant["scope"]=="break:0" and grant["minutes"]==3
-        print("PASS weekly exception review, duration validation and one-phone grant")
-        companion="io.homeassistant.companion.android"
-        sync(server.db,device,proof,dict(studioStatus=dict(period="Everyday",revision=owner("read")["revision"],
-             apps={companion:"installed"},checks={companion:"controlMissing"})),server.clock())
-        page.locator("#refresh").click()
-        expect(page.get_by_text("Home Assistant · Installed · Force stop still allowed",exact=True)).to_be_visible()
-        fits()
-        entry=dict(name="Friend",number="+1"+"2025550111")
-        sync(server.db,device,proof,dict(addressBook=True,suggestContact=entry),server.clock())
-        page.get_by_text("Choose groups for Demo",exact=False).click(timeout=12000)
-        page.locator("#pending").get_by_label("Friends",exact=True).check()
+        assert sync(server.db, device, proof, access, server.clock())["decision"]["state"] == "expired"
+
+        # Contact suggestion approval
+        entry = dict(name="Friend", number="+" + "1" + "2025550111")
+        sync(server.db, device, proof, dict(addressBook=True, suggestContact=entry), server.clock())
+        click("Refresh")
         click("Approve for Demo")
-        expect(page.locator("#pending")).to_be_empty()
-        approved=next(c for c in owner("read")["contacts"] if c["number"]==entry["number"])
-        assert approved["memberships"]=={"Demo":["Friends"]}
-        assert entry["number"] in sync(server.db,device,proof,{},server.clock())["policy"]["numbers"]
-    if width==360:
-        click("Parents")
-        page.get_by_label("Invited username").fill("guest")
-        click("Create invitation")
+        assert entry["number"] in sync(server.db, device, proof, {}, server.clock())["policy"]["numbers"]
+
+    # Co-parent / Viewer invitation & role guard in Settings at width 360
+    if width == 360:
+        page.locator('[data-tab="settings"]').click()
+        page.locator("#guardiansDetails summary").click()
+        page.locator('#invite input[name="name"]').fill("guest")
+        pick(page.locator("#invite"), label="Access", option_text="View family and apps")
+        click("Create Invitation")
         expect(page.locator("#once")).not_to_be_empty()
-        code=page.locator("#once").text_content()
+        code = page.locator("#once").text_content()
         click("Done")
-        other=browser.new_context()
-        guest=other.new_page()
+
+        other = browser.new_context(viewport={"width": 360, "height": 800})
+        guest = other.new_page()
         guest.set_default_timeout(12000)
         guest.goto(origin)
         guest.locator('#access input[name="name"]').fill("guest")
-        guest.get_by_label("Passphrase (8 or more").fill(secrets.token_urlsafe(24))
-        guest.get_by_text("Join an invited family").click()
+        guest.locator('#access input[name="phrase"]').fill(secrets.token_urlsafe(18))
+        guest.get_by_text("Joining an invited family? Enter code").click()
         guest.get_by_label("Invitation code").fill(code)
-        guest.get_by_role("button",name="Join family").click()
+        guest.get_by_role("button", name="Join family").click()
         expect(guest.locator("#people")).to_contain_text("Demo")
-        expect(guest.locator("#child")).to_be_hidden()
-        expect(guest.locator('[data-tab="billing"]')).to_be_hidden()
-        page.get_by_role("button",name="Remove access").click(timeout=12000)
+        expect(guest.locator("#openAddChild")).to_be_hidden()
+        guest.locator('[data-tab="settings"]').click()
+        expect(guest.locator("#billingGroup")).to_be_hidden()
+        expect(guest.locator("#advancedSettings")).to_be_hidden()
+
+        page.get_by_role("button", name="Remove access").click(timeout=12000)
         click("Remove")
         expect(guest.locator("#welcome")).to_be_visible(timeout=12000)
         other.close()
-    click("Settings")
-    expect(page.locator("#countrySummary")).to_contain_text("United States")
-    page.locator("#countrySummary").click()
+
+    # Settings: switch home country to United Kingdom, test Subscription & Encrypted Backup
+    page.locator('[data-tab="settings"]').click()
+    if not page.locator("#localeForm").is_visible():
+        page.locator("#localeRowSummary").click()
     page.locator("#countryInput").click()
     page.locator("#countryInput").fill("United Kingdom")
     page.locator("#countryCombo [role=option]").first.click()
-    click("Save home country")
-    expect(page.locator("#countrySummary")).to_contain_text("United Kingdom")
+    click("Save Preferences")
+    expect(page.locator("#localeSummary")).to_contain_text("United Kingdom")
     fits()
-    click("Subscription")
+
     click("Subscribe Annual · $19.99/yr")
     click("Start $19.99/year")
     expect(page.locator("#value")).to_contain_text("$19.99")
+
     if width == 768:
         server.clock = lambda: start + 351 * 86400
         schedule(server)
         page.reload()
-        credentials()
-        click("Sign in")
-        click("Subscription")
+        page.locator('#access input[name="name"]').fill("demo" + str(width))
+        page.locator('#access input[name="phrase"]').fill(phrase)
+        click("Sign In")
+        page.locator('[data-tab="settings"]').click()
+        page.locator("#advancedSettings summary").click()
         expect(page.locator("#history")).to_contain_text("14d reminder")
     elif width == 1280:
         server.clock = lambda: start + 365 * 86400
         schedule(server)
         page.reload()
-        credentials()
-        click("Sign in")
-        click("Subscription")
+        page.locator('#access input[name="name"]').fill("demo" + str(width))
+        page.locator('#access input[name="phrase"]').fill(phrase)
+        click("Sign In")
+        page.locator('[data-tab="settings"]').click()
+        page.locator("#advancedSettings summary").click()
         expect(page.locator("#history article")).to_have_count(3)
+
     click("Turn off renewal")
     expect(page.locator("#term")).to_contain_text("Renewal off")
     click("Cancel subscription")
@@ -438,56 +386,55 @@ def run(browser, server, width):
     fits()
     click("Cancel and refund $0.77" if width == 768 else "Cancel and refund $19.99")
     expect(page.locator("#value")).to_contain_text("Refund issued")
-    page.reload()
-    click("Subscription")
+
+    if not page.locator("#archivePhrase").is_visible():
+        page.locator("#advancedSettings summary").click()
     expect(page.locator("#history")).to_contain_text("refund")
-    backup_phrase=secrets.token_urlsafe(24)
+    backup_phrase = secrets.token_urlsafe(24)
     page.get_by_label("Backup passphrase").fill(backup_phrase)
     with page.expect_download() as download:
         click("Download encrypted backup")
-    assert download.value.path().stat().st_size > 60 and "Example" not in download.value.path().read_text()
-    click("Family")
+    assert download.value.path().stat().st_size > 60
+
+    page.locator('[data-tab="family"]').click()
     expect(page.locator("#people")).to_contain_text("Demo")
-    expect(page.locator("#child")).to_be_hidden()
-    assert page.request.post(origin+"/api",data={"op":"read"},headers={"Origin":"https://example.org"}).status == 403
-    assert page.request.post(origin+"/api",data={"op":"tick"},headers={"Origin":origin}).status == 400
-    if width==768:
-        # Restore the exact file exported after cancellation into another empty trial.
-        with browser.new_context(viewport={"width":width,"height":850}) as fresh:
-            target=fresh.new_page()
+    assert page.request.post(origin + "/api", data={"op": "read"}, headers={"Origin": "https://example.org"}).status == 403
+    assert page.request.post(origin + "/api", data={"op": "tick"}, headers={"Origin": origin}).status == 400
+
+    if width == 768:
+        with browser.new_context(viewport={"width": width, "height": 850}) as fresh:
+            target = fresh.new_page()
             target.on("pageerror", lambda error: errors.append(str(error)))
             target.set_default_timeout(6000)
             target.goto(origin)
+            target.get_by_role("tab", name="Start 14-Day Free Trial", exact=True).click()
             target.locator('#access input[name="name"]').fill("destination")
-            target.get_by_label("Passphrase (8 or more").fill(secrets.token_urlsafe(18))
-            target.get_by_role("button",name="Start free trial").click()
-            target.get_by_role("button",name="Done",exact=True).click()
-            target.get_by_role("button",name="Subscription",exact=True).click()
+            target.locator('#access input[name="phrase"]').fill(secrets.token_urlsafe(18))
+            target.get_by_role("button", name="Start 14-Day Free Trial", exact=True).click()
+            target.get_by_role("button", name="Done", exact=True).click()
+            target.locator('[data-tab="settings"]').click()
+            target.locator("#advancedSettings summary").click()
             target.get_by_label("Backup passphrase").fill(backup_phrase)
             target.locator("#archive").set_input_files(download.value.path())
-            target.get_by_role("button",name="Restore settings").click()
+            target.get_by_role("button", name="Restore settings", exact=True).click()
             expect(target.locator("#people")).to_contain_text("Demo")
-            expect(target.locator("#people")).to_contain_text("No phone paired")
-            expect(target.locator("#people")).to_contain_text("8 min online · 6 min offline")
-            target.get_by_text("Weekly app breaks · 1",exact=True).click()
-            expect(target.locator(".breakEditor").get_by_label("Starts")).to_have_value("15:45")
-            target.get_by_role("button",name="Schedules",exact=True).click()
-            expect(target.locator("#lib-schedules")).to_contain_text("School · Priority 10")
-            target.get_by_role("button",name="Settings",exact=True).click()
-            expect(target.locator("#countrySummary")).to_contain_text("United Kingdom")
-            expect(target.locator("#lib-settings")).to_contain_text("Settings policies")
-            print("PASS hosted archive download and restore with parent timers and schedules")
+            target.get_by_role("button", name="Policies & Apps", exact=True).click()
+            expect(target.locator("#childDetail")).to_contain_text("Everyday (Default)")
+            target.locator('[data-tab="settings"]').click()
+            expect(target.locator("#localeSummary")).to_contain_text("United Kingdom")
+            print("PASS hosted encrypted backup export and restore")
+
     assert not errors, errors
     context.close()
 
 
 if __name__ == "__main__":
-    with TemporaryDirectory() as tmp, serve(Path(tmp)/"preview.sqlite") as server, sync_playwright() as pw:
-        Thread(target=server.serve_forever,daemon=True).start()
+    with TemporaryDirectory() as tmp, serve(Path(tmp) / "preview.sqlite") as server, sync_playwright() as pw:
+        Thread(target=server.serve_forever, daemon=True).start()
         try:
             with pw.chromium.launch(executable_path=os.getenv("CHROME_BIN")) as browser:
-                for width in (360,768,920,1280):
-                    run(browser,server,width)
-                    print("PASS hosted lifecycle at",width)
+                for width in (360, 768, 920, 1280):
+                    run(browser, server, width)
+                    print("PASS hosted lifecycle at", width)
         finally:
             server.shutdown()

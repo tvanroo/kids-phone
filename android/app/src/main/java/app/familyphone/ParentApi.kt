@@ -34,15 +34,23 @@ internal fun formatRequestTitle(item: PendingRequestItem, catalog: Map<String, S
         "schedule" -> "${item.child} asks for a schedule exception"
         "app" -> "${item.child} asks to open ${label ?: "an app"}"
         "install" -> "${item.child} asks to install ${label ?: "an app"}"
-        "quarantine" -> "Quarantined download: ${label ?: "new app"}"
+        "quarantine" -> "${item.child} downloaded ${label ?: "a new app"}"
         else -> "Request from ${item.child}"
     }
 }
 
-internal fun formatRequestSubtitle(item: PendingRequestItem, nowEpochSec: Long): String {
+internal fun formatRequestSubtitle(
+    item: PendingRequestItem,
+    nowEpochSec: Long,
+    deviceNames: Map<String, String> = emptyMap(),
+): String {
+    val friendlyPhone = deviceNames[item.device]?.takeIf { it.isNotBlank() }
+    if (item.kind == "quarantine") {
+        val target = friendlyPhone ?: "${item.child}'s phone"
+        return "Paused & hidden on $target until you decide."
+    }
     val parts = mutableListOf<String>()
-    val suffix = item.device.takeLast(6)
-    parts += "Phone $suffix"
+    parts += friendlyPhone ?: "Phone ${item.device.takeLast(6)}"
     if (item.minutes != null && item.minutes > 0) parts += "Up to ${item.minutes} min"
     if (!item.scope.isNullOrBlank()) parts += item.scope
     val leftSec = (item.until - nowEpochSec).coerceAtLeast(0)
@@ -192,6 +200,25 @@ internal class ParentApi(private val ctx: Context) {
                 for (child in byChild.keys()) {
                     val apps = byChild.optJSONObject(child) ?: continue
                     for (pkg in apps.keys()) out[pkg] = apps.optString(pkg, pkg)
+                }
+            }
+            return out
+        }
+
+        fun parseDeviceLabels(state: JSONObject): Map<String, String> {
+            val phones = state.optJSONObject("phones") ?: return emptyMap()
+            val out = mutableMapOf<String, String>()
+            val unnamedCounts = mutableMapOf<String, Int>()
+            for (id in phones.keys().asSequence().toList().sorted()) {
+                val row = phones.optJSONObject(id) ?: continue
+                val child = row.optString("child").ifBlank { "Child" }
+                val model = row.optString("model").trim()
+                if (model.isNotBlank()) {
+                    out[id] = if (model.startsWith(child, ignoreCase = true)) model else "$child's $model"
+                } else {
+                    val idx = (unnamedCounts[child] ?: 0) + 1
+                    unnamedCounts[child] = idx
+                    out[id] = if (idx == 1) "$child's Android Phone" else "$child's Android Phone #$idx"
                 }
             }
             return out
