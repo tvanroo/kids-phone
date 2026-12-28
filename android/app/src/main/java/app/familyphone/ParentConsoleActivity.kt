@@ -20,13 +20,17 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -63,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -162,21 +167,27 @@ class ParentConsoleActivity : ComponentActivity() {
                             delay(1000L)
                         }
                     }
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        if (childParentMode) {
-                            ChildParentModeBar(
-                                remainingSec = childRemainingSec,
-                                onThisPhone = {
-                                    startActivity(
-                                        Intent().setClassName(packageName, "org.kidsphone.agent.Main")
-                                            .putExtra(EXTRA_DEVICE_CONTROLS, true),
-                                    )
-                                },
-                                onLockKidsMode = { exitChildParentMode(lockNow = true) },
-                            )
-                        }
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            if (!signedIn) {
+                    if (!signedIn) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            if (childParentMode) {
+                                ChildParentModeBar(
+                                    remainingSec = childRemainingSec,
+                                    onThisPhone = {
+                                        startActivity(
+                                            Intent().setClassName(packageName, "org.kidsphone.agent.Main")
+                                                .putExtra(EXTRA_DEVICE_CONTROLS, true),
+                                        )
+                                    },
+                                    onLockKidsMode = { exitChildParentMode(lockNow = true) },
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .then(if (!childParentMode) Modifier.statusBarsPadding() else Modifier)
+                                    .navigationBarsPadding(),
+                            ) {
                                 AuthScreen(
                                     busy = busy,
                                     banner = banner,
@@ -212,23 +223,23 @@ class ParentConsoleActivity : ComponentActivity() {
                                         finish()
                                     },
                                 )
-                            } else {
-                                LaunchedEffect(signedIn) {
-                                    while (signedIn) {
-                                        delay(15_000L)
-                                        nowSec = System.currentTimeMillis() / 1000L
-                                        if (!busy) refreshState(silent = true)
-                                    }
-                                }
-                                LaunchedEffect(stateJson) {
-                                    while (true) {
-                                        delay(1000L)
-                                        nowSec = System.currentTimeMillis() / 1000L
-                                    }
-                                }
-                                ConsoleScaffold()
                             }
                         }
+                    } else {
+                        LaunchedEffect(signedIn) {
+                            while (signedIn) {
+                                delay(15_000L)
+                                nowSec = System.currentTimeMillis() / 1000L
+                                if (!busy) refreshState(silent = true)
+                            }
+                        }
+                        LaunchedEffect(stateJson) {
+                            while (true) {
+                                delay(1000L)
+                                nowSec = System.currentTimeMillis() / 1000L
+                            }
+                        }
+                        ConsoleScaffold(childRemainingSec = childRemainingSec)
                     }
                 }
             }
@@ -301,7 +312,10 @@ class ParentConsoleActivity : ComponentActivity() {
         val secs = remainingSec % 60L
         Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -311,15 +325,25 @@ class ParentConsoleActivity : ComponentActivity() {
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         "${mins}:${secs.toString().padStart(2, '0')} remaining",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
-                OutlinedButton(onClick = onThisPhone) { Text("This phone") }
-                Button(onClick = onLockKidsMode) { Text("Kids Mode") }
+                OutlinedButton(
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    onClick = onThisPhone,
+                ) { Text("This phone", maxLines = 1, softWrap = false) }
+                Button(
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    onClick = onLockKidsMode,
+                ) { Text("Kids Mode", maxLines = 1, softWrap = false) }
             }
         }
     }
@@ -386,37 +410,58 @@ class ParentConsoleActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun ConsoleScaffold() {
+    private fun ConsoleScaffold(childRemainingSec: Long = 0L) {
         val state = stateJson
         val pendingCount = remember(state) {
             if (state == null) 0 else ParentApi.parsePendingRequests(state).size
         }
         Scaffold(
+            topBar = {
+                if (childParentMode) {
+                    ChildParentModeBar(
+                        remainingSec = childRemainingSec,
+                        onThisPhone = {
+                            startActivity(
+                                Intent().setClassName(packageName, "org.kidsphone.agent.Main")
+                                    .putExtra(EXTRA_DEVICE_CONTROLS, true),
+                            )
+                        },
+                        onLockKidsMode = { exitChildParentMode(lockNow = true) },
+                    )
+                }
+            },
             bottomBar = {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     NavigationBarItem(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        icon = { Text(if (pendingCount > 0) "●" else "○") },
-                        label = { Text(if (pendingCount > 0) "Requests ($pendingCount)" else "Requests") },
+                        icon = { Text(if (pendingCount > 0) "●" else "○", fontSize = 18.sp) },
+                        label = {
+                            Text(
+                                if (pendingCount > 0) "Requests ($pendingCount)" else "Requests",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                     )
                     NavigationBarItem(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        icon = { Text("⌂") },
-                        label = { Text("Family") },
+                        icon = { Text("⌂", fontSize = 18.sp) },
+                        label = { Text("Family", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     )
                     NavigationBarItem(
                         selected = selectedTab == 2,
                         onClick = { selectedTab = 2 },
-                        icon = { Text("⊞") },
-                        label = { Text("Console") },
+                        icon = { Text("⊞", fontSize = 18.sp) },
+                        label = { Text("Console", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     )
                     NavigationBarItem(
                         selected = selectedTab == 3,
                         onClick = { selectedTab = 3 },
-                        icon = { Text("◇") },
-                        label = { Text("Plan") },
+                        icon = { Text("◇", fontSize = 18.sp) },
+                        label = { Text("Plan", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     )
                 }
             },
@@ -708,6 +753,7 @@ class ParentConsoleActivity : ComponentActivity() {
                                 if (childParentMode && !isPairedToThisChild) {
                                     Button(
                                         enabled = !busy,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                         onClick = {
                                             if (agentPrefs().contains("hosts")) {
                                                 replaceTargetChild = child
@@ -715,16 +761,17 @@ class ParentConsoleActivity : ComponentActivity() {
                                                 pairThisPhone(state, child)
                                             }
                                         },
-                                    ) { Text("Pair this phone") }
+                                    ) { Text("Pair this phone", maxLines = 1, softWrap = false) }
                                 }
                                 OutlinedButton(
                                     enabled = !busy,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                     onClick = {
                                         runAsync {
                                             applyState(api.call("pair", state, JSONObject().put("child", child)), "Pairing QR ready.")
                                         }
                                     },
-                                ) { Text(if (childParentMode) "Pair another phone" else "Pair phone") }
+                                ) { Text(if (childParentMode) "Pair another phone" else "Pair phone", maxLines = 1, softWrap = false) }
                             }
                             childPhones.forEach { (id, info) ->
                                 val confirmed = info.optBoolean("confirmed")
@@ -879,7 +926,7 @@ class ParentConsoleActivity : ComponentActivity() {
                             val dev = agentPrefs().getString("id", "").orEmpty()
                             "$origin/?client=child_parent&device=$dev"
                         } else {
-                            "$origin/"
+                            "$origin/?client=android_parent"
                         },
                     )
                 }

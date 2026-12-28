@@ -2,7 +2,9 @@
 const el = id => document.getElementById(id);
 const urlParams = new URLSearchParams(location.search);
 const isChildParentEmbedded = urlParams.get("client") === "child_parent";
+const isEmbeddedApp = isChildParentEmbedded || urlParams.get("client") === "android_parent";
 const embeddedDeviceId = urlParams.get("device") || "";
+if(isEmbeddedApp && document.body) document.body.classList.add("embeddedApp");
 const phone=phoneTools();
 const regions=new Intl.DisplayNames(["en"],{type:"region"});
 const regionLabel=code=>regions.of(code)+" (+"+phone.getCountryCallingCode(code)+")";

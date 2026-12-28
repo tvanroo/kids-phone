@@ -719,6 +719,23 @@ dialog h2{margin-bottom:14px}
   .inlineInviteForm{grid-template-columns:1fr}
   .profileCards{grid-template-columns:1fr}
 }
+/* Embedded Android WebView mode */
+.embeddedApp .sidebarTop,.embeddedApp .sidebarFooter{display:none}
+.embeddedApp .sidebar{padding:8px 12px;gap:0}
+.embeddedApp .sideNav{
+  flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;
+  scrollbar-width:none;gap:6px;padding-bottom:2px;
+}
+.embeddedApp .sideNav::-webkit-scrollbar{display:none}
+.embeddedApp .sideNav button{
+  flex:none;padding:7px 12px;border-radius:var(--radius-pill);
+  border:1px solid var(--border);background:var(--surface-low);
+}
+.embeddedApp .sideNav button[aria-current="true"]{
+  border-color:var(--primary);background:var(--primary-tint);
+}
+.embeddedApp .workspaceMain{padding:14px 12px 28px}
+
 @media(max-width:600px){
   .fieldGrid2{grid-template-columns:1fr}
   .healthPillGrid{grid-template-columns:1fr}
@@ -726,4 +743,11 @@ dialog h2{margin-bottom:14px}
   .welcomeCard{padding:22px 18px}
   .panelCard,.stepCard,article{padding:16px}
   .childHeader,.childHealthPanel,.childPolicyPanel{padding:14px 16px}
+  button{white-space:normal;height:auto;min-height:38px;padding:8px 12px;text-align:center}
+  .summary>div{flex-wrap:wrap;gap:4px 12px}
+  .installedAppRow{flex-wrap:wrap}
+  .pairCodeRow input{max-width:100%}
+  dialog{padding:18px 16px;width:min(96%,520px)}
+  .sectionHeader{margin-bottom:14px;gap:10px}
+  h1{font-size:22px}
 }
