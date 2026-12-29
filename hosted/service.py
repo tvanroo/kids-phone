@@ -3,7 +3,7 @@ from calendar import isleap
 from datetime import datetime, timezone
 import json
 import re
-from . import phones, family, studio
+from . import phones, family, locations, studio
 import secrets
 import sqlite3
 from contextlib import closing
@@ -314,6 +314,22 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
         action = {"archive":seal(home,data["archivePhrase"])}
     elif op == "read":
         pass
+    elif op == "locationHistory":
+        hours = data.get("hours")
+        if type(hours) is int and 1 <= hours <= 2160:
+            start_at = now - hours * 3600
+            end_at = now + 60
+        else:
+            start_at = data.get("startAt", now - 24 * 3600)
+            end_at = data.get("endAt", now + 60)
+            require(type(start_at) is int and type(end_at) is int and 0 <= start_at <= end_at)
+        action = {
+            "locationHistory": {
+                "startAt": start_at,
+                "endAt": end_at,
+                "tracks": locations.query_history(con, tenant, home, start_at, end_at),
+            }
+        }
     else:
         require(plan and data["period"] == plan["id"])
         if op == "subscribe":
@@ -552,7 +568,7 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                     require(child_name in home["children"] and isinstance(dev_id, str))
                     record = home["devices"].get(dev_id)
                     require(record and record.get("confirmed") and not record.get("rollbackDetected") and record["child"] == child_name)
-                    require(cmd_kind in ("lock_kids_mode", "unlock_parent_mode", "set_recovery_pin", "release_kiosk", "remove_device_owner"))
+                    require(cmd_kind in ("lock_kids_mode", "unlock_parent_mode", "set_recovery_pin", "release_kiosk", "remove_device_owner", "locate_now"))
                     cmds = [
                         c for c in (record.get("pendingCommands") or [])
                         if not (c.get("expiresAt") and c["expiresAt"] <= now)
@@ -608,29 +624,200 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                     elif cmd_kind == "remove_device_owner":
                         cmds = [c for c in cmds if c.get("kind") != "remove_device_owner"]
                         cmds.append({"id": "cmd-" + secrets.token_hex(8), "kind": "remove_device_owner", "at": now})
+                    elif cmd_kind == "locate_now":
+                        cmds = [c for c in cmds if c.get("kind") != "locate_now"]
+                        cmds.append({"id": "cmd-" + secrets.token_hex(8), "kind": "locate_now", "at": now, "expiresAt": now + 900})
                     record["pendingCommands"] = cmds[-12:]
                     home["revision"] += 1
+                elif op == "locateNow":
+                    require(actor in parents)
+                    target_child = data.get("child")
+                    if target_child is not None:
+                        require(target_child in home["children"])
+                    queued = 0
+                    for dev_id, record in home["devices"].items():
+                        if not record.get("confirmed") or record.get("rollbackDetected"):
+                            continue
+                        if target_child is not None and record.get("child") != target_child:
+                            continue
+                        cmds = [
+                            c for c in (record.get("pendingCommands") or [])
+                            if not (c.get("expiresAt") and c["expiresAt"] <= now) and c.get("kind") != "locate_now"
+                        ]
+                        cmds.append({"id": "cmd-" + secrets.token_hex(8), "kind": "locate_now", "at": now, "expiresAt": now + 900})
+                        record["pendingCommands"] = cmds[-12:]
+                        queued += 1
+                    if queued > 0:
+                        home["revision"] += 1
+                    action = {"locatedDevices": queued}
                 elif op == "saveWeeklyPolicies":
+                    import copy as _copy
                     child_name = data.get("child")
                     require(child_name in home["children"])
                     cleaned = validate_weekly_policies(data.get("policies"))
                     weekly = dict(home.get("weeklyPolicies") or {})
                     weekly[child_name] = cleaned
+
+                    def _sync_default_apps(c_name, pol_list):
+                        def_pol = next(p for p in pol_list if p["isDefault"])
+                        c_rec = home["children"][c_name]
+                        ovr = dict(c_rec.get("overrides") or {})
+                        ex_apps = dict(ovr.get("apps") or home["profiles"][c_rec["profile"]].get("apps", {}))
+                        def_set = set(def_pol["apps"])
+                        n_apps = {pkg: "allow" for pkg in def_set}
+                        for pkg, mode in ex_apps.items():
+                            if pkg not in n_apps and mode in ("ask", "install"):
+                                n_apps[pkg] = mode
+                        ovr["apps"] = n_apps
+                        c_rec["overrides"] = ovr
+
+                    _sync_default_apps(child_name, cleaned)
+
+                    also_apply = data.get("alsoApplyTo")
+                    if isinstance(also_apply, list) and also_apply:
+                        edited_id = data.get("editedPolicyId")
+                        deleted_name = str(data.get("deletedPolicyName") or "").strip().casefold()
+                        edited_pol = (
+                            next((p for p in cleaned if p["id"] == edited_id), None)
+                            if isinstance(edited_id, str) and edited_id
+                            else None
+                        )
+                        for sib in also_apply[:20]:
+                            require(isinstance(sib, str) and sib in home["children"])
+                            if sib == child_name:
+                                continue
+                            if edited_pol is not None:
+                                sib_cur = _copy.deepcopy(
+                                    weekly.get(sib)
+                                    or default_weekly_policies(
+                                        home["children"][sib].get("overrides", {}).get(
+                                            "apps",
+                                            home["profiles"][home["children"][sib]["profile"]]["apps"],
+                                        )
+                                    )
+                                )
+                                matched_idx = next(
+                                    (
+                                        idx for idx, sp in enumerate(sib_cur)
+                                        if (edited_pol["isDefault"] and sp.get("isDefault"))
+                                        or (not edited_pol["isDefault"] and not sp.get("isDefault") and (
+                                            sp.get("id") == edited_pol["id"]
+                                            or sp.get("name", "").casefold() == edited_pol["name"].casefold()
+                                        ))
+                                    ),
+                                    None,
+                                )
+                                cloned = _copy.deepcopy(edited_pol)
+                                if matched_idx is not None:
+                                    cloned["id"] = sib_cur[matched_idx]["id"]
+                                    cloned["isDefault"] = bool(sib_cur[matched_idx].get("isDefault"))
+                                    if cloned["isDefault"]:
+                                        cloned["windows"] = []
+                                    sib_cur[matched_idx] = cloned
+                                elif not cloned["isDefault"] and len(sib_cur) < 12:
+                                    sib_cur.append(cloned)
+                                weekly[sib] = validate_weekly_policies(sib_cur)
+                            elif deleted_name:
+                                sib_cur = _copy.deepcopy(weekly.get(sib) or [])
+                                if sib_cur:
+                                    filtered = [
+                                        sp for sp in sib_cur
+                                        if sp.get("isDefault") or sp.get("name", "").casefold() != deleted_name
+                                    ]
+                                    if len(filtered) != len(sib_cur):
+                                        weekly[sib] = validate_weekly_policies(filtered)
+                            else:
+                                weekly[sib] = _copy.deepcopy(cleaned)
+                            if sib in weekly:
+                                _sync_default_apps(sib, weekly[sib])
+
                     home["weeklyPolicies"] = weekly
-                    default_pol = next(p for p in cleaned if p["isDefault"])
-                    child_rec = home["children"][child_name]
-                    overrides = dict(child_rec.get("overrides") or {})
-                    existing_apps = dict(overrides.get("apps") or home["profiles"][child_rec["profile"]].get("apps", {}))
-                    default_set = set(default_pol["apps"])
-                    new_apps = {pkg: "allow" for pkg in default_set}
-                    for pkg, mode in existing_apps.items():
-                        if pkg not in new_apps and mode in ("ask", "install"):
-                            new_apps[pkg] = mode
-                    overrides["apps"] = new_apps
-                    child_rec["overrides"] = overrides
+                    home["revision"] += 1
+                elif op == "copyChildSettings":
+                    import copy as _copy
+                    src = data.get("sourceChild")
+                    targets = data.get("targetChildren")
+                    require(src in home["children"] and isinstance(targets, list) and 1 <= len(targets) <= 20)
+                    inc_policies = bool(data.get("includePolicies", True))
+                    inc_apps = bool(data.get("includeApps", inc_policies))
+                    has_safety_alias = "includeSafety" in data
+                    inc_safety = bool(data.get("includeSafety", True))
+                    inc_network = inc_safety if has_safety_alias else bool(data.get("includeNetwork", True))
+                    inc_play = inc_safety if has_safety_alias else bool(data.get("includePlayStore", True))
+                    require(inc_policies or inc_apps or inc_network or inc_play)
+                    src_rec = home["children"][src]
+                    src_prof = home["profiles"][src_rec["profile"]]
+                    src_ovr = dict(src_rec.get("overrides") or {})
+                    src_apps = dict(src_ovr.get("apps") or src_prof.get("apps", {}))
+                    weekly = dict(home.get("weeklyPolicies") or {})
+                    src_weekly = weekly.get(src) or default_weekly_policies(src_apps)
+                    src_def_apps = list(next(p for p in src_weekly if p["isDefault"])["apps"])
+                    ps_modes = dict(home.get("playStoreModes") or {})
+                    src_ps = ps_modes.get(src, "quarantine")
+                    for tgt in targets:
+                        require(isinstance(tgt, str) and tgt in home["children"] and tgt != src)
+                        tgt_rec = home["children"][tgt]
+                        tgt_ovr = dict(tgt_rec.get("overrides") or {})
+                        if inc_policies:
+                            cloned_pols = _copy.deepcopy(src_weekly)
+                            if not inc_apps:
+                                tgt_cur = weekly.get(tgt) or default_weekly_policies(
+                                    tgt_ovr.get("apps") or home["profiles"][tgt_rec["profile"]].get("apps", {})
+                                )
+                                tgt_def_apps = list(next(p for p in tgt_cur if p["isDefault"])["apps"])
+                                for cp in cloned_pols:
+                                    if cp["isDefault"]:
+                                        cp["apps"] = tgt_def_apps
+                            weekly[tgt] = cloned_pols
+                            def_pol = next(p for p in weekly[tgt] if p["isDefault"])
+                            tgt_ovr["apps"] = {pkg: "allow" for pkg in def_pol["apps"]}
+                        elif inc_apps:
+                            tgt_cur = _copy.deepcopy(
+                                weekly.get(tgt) or default_weekly_policies(
+                                    tgt_ovr.get("apps") or home["profiles"][tgt_rec["profile"]].get("apps", {})
+                                )
+                            )
+                            for cp in tgt_cur:
+                                if cp["isDefault"]:
+                                    cp["apps"] = list(src_def_apps)
+                            weekly[tgt] = tgt_cur
+                            tgt_ovr["apps"] = {pkg: "allow" for pkg in src_def_apps}
+                        if inc_network:
+                            for nf in ("dns", "vpn"):
+                                if nf in src_ovr:
+                                    tgt_ovr[nf] = src_ovr[nf]
+                                elif src_prof.get(nf):
+                                    tgt_ovr[nf] = src_prof[nf]
+                                else:
+                                    tgt_ovr.pop(nf, None)
+                        if inc_play:
+                            ps_modes[tgt] = src_ps
+                        tgt_rec["overrides"] = tgt_ovr
+                    home["weeklyPolicies"] = weekly
+                    home["playStoreModes"] = ps_modes
                     home["revision"] += 1
                 elif op in ("child","editChild","deleteChild"):
+                    import copy as _copy
                     family.child(con, tenant, state, data)
+                    copy_from = data.get("copyFrom")
+                    if op == "child" and isinstance(copy_from, str) and copy_from in home["children"]:
+                        created_name = next(
+                            (k for k in home["children"] if k.casefold() == str(data.get("name", "")).strip().casefold()),
+                            None,
+                        )
+                        if created_name and created_name != copy_from:
+                            src_rec = home["children"][copy_from]
+                            src_prof = home["profiles"][src_rec["profile"]]
+                            src_ovr = dict(src_rec.get("overrides") or {})
+                            src_apps = dict(src_ovr.get("apps") or src_prof.get("apps", {}))
+                            weekly = dict(home.get("weeklyPolicies") or {})
+                            weekly[created_name] = _copy.deepcopy(weekly.get(copy_from) or default_weekly_policies(src_apps))
+                            home["weeklyPolicies"] = weekly
+                            ps_modes = dict(home.get("playStoreModes") or {})
+                            ps_modes[created_name] = ps_modes.get(copy_from, "quarantine")
+                            home["playStoreModes"] = ps_modes
+                            home["children"][created_name]["overrides"] = _copy.deepcopy(src_ovr)
+                            home["revision"] += 1
                 elif op in ("editSaved","removeSaved"):
                     key = "saved:"+data["saved"]
                     require(key in home.get("cards",{}))
@@ -652,7 +839,7 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                     engine.admin("owner","directory",dict(action="country",country=data["suggestedCountry"],
                                                           expectedRevision=home["revision"]))
     state["plan"] = plan
-    if removed or op not in ("read","export"):
+    if removed or op not in ("read","export","locationHistory"):
         con.execute("INSERT OR REPLACE INTO homes VALUES(?,?)", (tenant, json.dumps(state)))
     events = con.execute("SELECT event,cents,at FROM journal WHERE tenant=? ORDER BY rowid", (tenant,)).fetchall()
     rules = {child:{field:values.get("overrides",{}).get(field,home["profiles"][values["profile"]][field])
@@ -679,8 +866,9 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
         child: (home.get("weeklyPolicies") or {}).get(child) or default_weekly_policies(rules[child]["apps"])
         for child in home["children"]
     }
+    latest_locations = locations.latest_by_child(con, tenant, home)
     return dict(scheduleRequests=exceptions,pendingRequests=pending_reqs,unlocks=pending,unlockApprovals=approvals,studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
-                installedApps=installed_apps, auditLog=audit_log, weeklyPolicies=weekly_policies,
+                installedApps=installed_apps, auditLog=audit_log, weeklyPolicies=weekly_policies, latestLocations=latest_locations,
                 controls=studio.CONTROLS,groups=studio.book(home)["groups"],canRestore=can_restore, familyCards=family.roster(home, parents), rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
                 suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
                 price=ANNUAL, annualPrice=ANNUAL, monthlyPrice=MONTHLY, trialDays=TRIAL_DAYS, profiles=PRESETS, events=events, revision=home["revision"],

@@ -35,8 +35,8 @@ function setAuthMode(mode) {
   el("authLead").textContent = isReg
     ? "Start with 14 days free. No card required. Unlimited kids phones."
     : "Manage your family’s phones, schedules, and requests.";
-  el("accessNameLabel").textContent = isReg ? "Parent username" : "Username, email, or mobile number";
-  el("access").elements.name.placeholder = isReg ? "alex.rivera" : "alex.rivera, email, or phone";
+  el("accessNameLabel").textContent = isReg ? "Email, mobile number, or username" : "Username, email, or mobile number";
+  el("access").elements.name.placeholder = isReg ? "parent@example.com, phone, or username" : "alex.rivera, email, or phone";
   el("registerFields").hidden = !isReg;
   el("signInExtras").hidden = isReg;
   el("trialPriceNote").hidden = !isReg;
@@ -705,8 +705,24 @@ function syncInviteRole() {
 function inviteFields(form) {
   const role = form.elements.role.value;
   const nameInput = form.elements.name;
-  nameInput.value = nameInput.value.trim().toLowerCase();
-  const base = { name: nameInput.value, role };
+  const raw = nameInput.value.trim();
+  if (!raw) return null;
+  const base = { role };
+  if (raw.includes("@")) {
+    base.email = raw.toLowerCase();
+  } else if (!/^[a-z0-9][a-z0-9._-]{2,39}$/i.test(raw)) {
+    const parsed = phone.parsePhoneNumberFromString(raw, { defaultCountry: homeCountry, extract: false });
+    if (!parsed?.isPossible()) {
+      nameInput.setCustomValidity("Enter an email address, valid phone number, or 3+ character username.");
+      nameInput.reportValidity();
+      nameInput.setCustomValidity("");
+      return null;
+    }
+    base.number = parsed.number;
+  } else {
+    nameInput.value = raw.toLowerCase();
+    base.name = nameInput.value;
+  }
   if (role === "viewer") return base;
   const fields = contactFields(form);
   if (!fields) return null;
@@ -768,7 +784,7 @@ for (const form of ["child", "person", "setupParent", "invite"].map(el).filter(B
 }
 el("invite").elements.role.addEventListener("change", syncInviteRole);
 el("invite").elements.name.addEventListener("blur", () => {
-  el("invite").elements.name.value = el("invite").elements.name.value.trim().toLowerCase();
+  el("invite").elements.name.value = el("invite").elements.name.value.trim();
 });
 syncInviteRole();
 
@@ -883,7 +899,7 @@ async function refreshIfChanged() {
     ]));
     const changed = pairings(next) !== pairings(state) ||
       ["familyCards", "revision", "available", "members", "suggestions", "unlocks", "unlockApprovals",
-        "scheduleRequests", "pendingRequests", "weeklyPolicies", "auditLog", "plan", "linkStatus"]
+        "scheduleRequests", "pendingRequests", "weeklyPolicies", "auditLog", "plan", "linkStatus", "latestLocations"]
         .some(field => JSON.stringify(next[field]) !== JSON.stringify(state[field]));
     el("activity").textContent = "";
     const checkedIn = activePair && Object.entries(next.phones).some(([id, d]) =>
@@ -899,6 +915,7 @@ async function refreshIfChanged() {
     if (!changed) return;
     const awaitingScan = !!activePair && Date.now() < activePair.expiresAt * 1000;
     const modalBlocking = el("unlock").open || el("network").open || el("deviceActionDialog").open ||
+      (el("copySettingsDialog") && el("copySettingsDialog").open) ||
       policyEditorActive || !el("policyEditorPage").hidden ||
       el("editor").open || el("confirm").open || !el("notice").hidden || el("linkCode").textContent || awaitingScan ||
       (!el("phoneHealthPage").hidden && el("phoneHealthPage").querySelector("input:focus"));
@@ -918,13 +935,16 @@ setInterval(refreshIfChanged, 5000);
 document.addEventListener("visibilitychange", refreshIfChanged);
 window.addEventListener("pageshow", refreshIfChanged);
 
-let currentTab = initialTabParam === "settings" ? "settings" : initialTabParam === "requests" ? "requests" : "family";
+let currentTab = ["settings", "requests", "map"].includes(initialTabParam) ? initialTabParam : "family";
 function tab(name) {
   currentTab = name;
   for (const button of document.querySelectorAll("[data-tab]")) {
     const selected = button.dataset.tab === name;
     el(button.dataset.tab).hidden = !selected;
     button.setAttribute("aria-current", String(selected));
+  }
+  if (name === "map") {
+    window.FamilyMap?.onTabShown();
   }
 }
 for (const button of document.querySelectorAll("[data-tab]")) {
@@ -1147,11 +1167,32 @@ function openPolicyEditor(s, child, existingPol) {
   el("wpEnd").oninput = updateScheduleHint;
   updateScheduleHint();
 
+  const otherKids = Object.keys(s.children || {}).filter(k => k !== child);
+  const alsoSet = new Set();
+  const alsoWrap = el("wpAlsoApplyWrap");
+  const alsoHost = el("wpAlsoApplyList");
+  if (alsoWrap && alsoHost) {
+    alsoWrap.hidden = otherKids.length === 0;
+    alsoHost.replaceChildren();
+    for (const sib of otherKids) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "siblingPickPill";
+      btn.textContent = sib;
+      btn.onclick = () => {
+        if (alsoSet.has(sib)) alsoSet.delete(sib); else alsoSet.add(sib);
+        btn.classList.toggle("isOn", alsoSet.has(sib));
+      };
+      alsoHost.append(btn);
+    }
+  }
+
   const delBtn = el("wpDeleteBtn");
   delBtn.hidden = isNew || !!draft.isDefault;
   delBtn.onclick = async () => {
     const next = list.filter(p => p.id !== draft.id);
-    if (await send("saveWeeklyPolicies", { child, policies: next })) closePolicyEditor();
+    const extra = alsoSet.size ? { alsoApplyTo: [...alsoSet], deletedPolicyName: draft.name } : {};
+    if (await send("saveWeeklyPolicies", { child, policies: next, ...extra })) closePolicyEditor();
   };
   el("wpCancelBtn").onclick = () => closePolicyEditor();
   el("policyEditorForm").onsubmit = async e => {
@@ -1171,7 +1212,8 @@ function openPolicyEditor(s, child, existingPol) {
       if (nextPol.windows[0].start === nextPol.windows[0].end) { el("wpError").textContent = "Start and end times must differ."; return; }
     }
     const next = isNew ? [...list, nextPol] : list.map(p => p.id === draft.id ? nextPol : p);
-    if (await send("saveWeeklyPolicies", { child, policies: next })) closePolicyEditor();
+    const extra = alsoSet.size ? { alsoApplyTo: [...alsoSet], editedPolicyId: nextPol.id } : {};
+    if (await send("saveWeeklyPolicies", { child, policies: next, ...extra })) closePolicyEditor();
   };
 
   el("kidsOverview").hidden = true;
@@ -2050,12 +2092,27 @@ function renderKidsSection(s, kids) {
   el("kidsOverview").hidden = showDetail;
   el("childDetail").hidden = !showDetail;
 
-  // Add Child form visibility
+  // Add Child form visibility & sibling settings copy option
   el("openAddChild").hidden = !edit;
   const showChildForm = edit && (kids.length === 0 || addChildOpen);
   el("child").hidden = !showChildForm;
   el("cancelAddChild").hidden = kids.length === 0;
   el("childHeading").textContent = kids.length === 0 ? "Add your first child" : "Add a child";
+  const copyWrap = el("copyFromWrap");
+  const copySel = el("copyFromChild");
+  if (copyWrap && copySel) {
+    copyWrap.hidden = kids.length === 0;
+    const prevVal = copySel.value;
+    copySel.replaceChildren(
+      ...kids.map((k, idx) => new Option("Copy schedule, apps & web safety from " + k + (idx === 0 ? " (Recommended)" : ""), k)),
+      new Option("Start fresh from selected age profile preset", "")
+    );
+    if (prevVal && [...copySel.options].some(o => o.value === prevVal)) {
+      copySel.value = prevVal;
+    } else if (kids.length > 0) {
+      copySel.value = kids[0];
+    }
+  }
 
   if (showDetail) {
     renderChildDetail(s, selectedChild, edit, owner);
@@ -2140,6 +2197,101 @@ function renderKidsSection(s, kids) {
   }
 }
 
+function childPolicySignature(s, child) {
+  const pols = (s.weeklyPolicies?.[child] || []).map(p => ({
+    name: (p.name || "").toLowerCase(),
+    isDefault: !!p.isDefault,
+    apps: [...(p.apps || [])].sort(),
+    windows: (p.windows || []).map(w => ({ days: [...(w.days || [])].sort(), start: w.start, end: w.end }))
+  })).sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name));
+  const r = s.rules?.[child] || {};
+  return JSON.stringify({ pols, dns: r.dns || "", vpn: r.vpn || "", ps: r.playStoreMode || "quarantine" });
+}
+
+function summarizeChildDiff(s, child, otherKids) {
+  const sig = childPolicySignature(s, child);
+  const matching = otherKids.filter(k => childPolicySignature(s, k) === sig);
+  if (matching.length === otherKids.length) {
+    return { matchesAll: true, text: "Matches " + matching.join(", ") + " · identical schedule, apps & safety" };
+  }
+  if (matching.length > 0) {
+    const custom = otherKids.filter(k => !matching.includes(k));
+    return { matchesAll: false, text: "Matches " + matching.join(", ") + " · differs from " + custom.join(", ") };
+  }
+  const ref = otherKids[0];
+  const diffs = [];
+  const aDef = (s.weeklyPolicies?.[child] || []).find(p => p.isDefault);
+  const bDef = (s.weeklyPolicies?.[ref] || []).find(p => p.isDefault);
+  if (aDef && bDef) {
+    const aSet = new Set(aDef.apps || []), bSet = new Set(bDef.apps || []);
+    const delta = [...aSet].filter(x => !bSet.has(x)).length + [...bSet].filter(x => !aSet.has(x)).length;
+    if (delta > 0) diffs.push(delta + " app" + (delta === 1 ? "" : "s"));
+  }
+  if (childRoutineSummary(s, child).bedtimeFormatted !== childRoutineSummary(s, ref).bedtimeFormatted) {
+    diffs.push("Bedtime");
+  }
+  if ((s.rules?.[child]?.dns || "") !== (s.rules?.[ref]?.dns || "")) {
+    diffs.push("Web Safety");
+  }
+  const suffix = diffs.length ? " (" + diffs.join(", ") + " vs " + ref + ")" : "";
+  return { matchesAll: false, text: "Individual settings for " + child + suffix };
+}
+
+function openCopySettingsModal(s, sourceChild) {
+  const dlg = el("copySettingsDialog");
+  if (!dlg) return;
+  const others = Object.keys(s.children || {}).filter(k => k !== sourceChild);
+  if (!others.length) return;
+  el("copySettingsTitle").textContent = "Copy " + sourceChild + "’s Settings";
+  el("copySettingsDesc").textContent = "Apply " + sourceChild + "’s setup to siblings in one step. You can still customize any child individually afterward.";
+  el("copySettingsError").textContent = "";
+  const selected = new Set(others);
+  const listHost = el("copyTargetKidsList");
+  listHost.replaceChildren();
+  for (const sib of others) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "siblingPickPill isOn";
+    btn.textContent = sib;
+    btn.onclick = () => {
+      if (selected.has(sib)) selected.delete(sib); else selected.add(sib);
+      btn.classList.toggle("isOn", selected.has(sib));
+    };
+    listHost.append(btn);
+  }
+  el("copyIncPolicies").checked = true;
+  el("copyIncNetwork").checked = true;
+  el("copyIncPlayStore").checked = true;
+  el("cancelCopySettings").onclick = () => dlg.close();
+  el("copySettingsForm").onsubmit = async e => {
+    e.preventDefault();
+    el("copySettingsError").textContent = "";
+    if (!selected.size) {
+      el("copySettingsError").textContent = "Select at least one child.";
+      return;
+    }
+    const includePolicies = el("copyIncPolicies").checked;
+    const includeNetwork = el("copyIncNetwork").checked;
+    const includePlayStore = el("copyIncPlayStore").checked;
+    if (!includePolicies && !includeNetwork && !includePlayStore) {
+      el("copySettingsError").textContent = "Choose at least one setting group to copy.";
+      return;
+    }
+    if (await send("copyChildSettings", {
+      sourceChild,
+      targetChildren: [...selected],
+      includePolicies,
+      includeNetwork,
+      includePlayStore
+    })) {
+      dlg.close();
+    } else {
+      el("copySettingsError").textContent = el("error").textContent || "Could not copy settings.";
+    }
+  };
+  dlg.showModal();
+}
+
 function renderChildDetail(s, child, edit, owner) {
   const host = el("childDetail");
   host.replaceChildren();
@@ -2162,6 +2314,20 @@ function renderChildDetail(s, child, edit, owner) {
   control(actions, pState.kind === "unpaired" ? "Pair Phone" : "Phone Health", () => openPhoneHealth(s, child), "quiet smallBtn");
   if (edit) control(actions, "Edit Child", () => editPerson("child:" + child), "quiet smallBtn");
   if (edit) control(actions, "+ Add Policy", () => openPolicyEditor(s, child, null), "pillBtn smallBtn");
+
+  const otherKids = Object.keys(s.children || {}).filter(k => k !== child);
+  if (otherKids.length > 0) {
+    const diff = summarizeChildDiff(s, child, otherKids);
+    const sharedBar = append(host, "div", "");
+    sharedBar.className = "sharedSettingsBar";
+    const copyCol = append(sharedBar, "div", "");
+    copyCol.className = "sharedSettingsCopy";
+    append(copyCol, "strong", diff.matchesAll ? "Shared Family Settings" : "Individual Child Settings");
+    append(copyCol, "span", diff.text).className = "mutedSmall";
+    if (edit) {
+      control(sharedBar, "Copy to Siblings…", () => openCopySettingsModal(s, child), "quiet smallBtn");
+    }
+  }
 
   // Card 1: Policies & 7-Day Visual Weekly Schedule
   renderWeeklyPolicies(host, s, child, edit);
@@ -2236,25 +2402,68 @@ function render(s) {
   const savedEmail = s.accountEmail || "";
   const savedPhone = s.accountPhone || "";
   el("signInMethodsSub").textContent = [s.user, savedEmail, savedPhone ? displayNumber(savedPhone) : ""].filter(Boolean).join(" · ");
-  el("recoveryEmailSummary").textContent = savedEmail
-    ? "Reset email verified ✓ (" + savedEmail + ")"
-    : "Add a recovery email above so you can reset your passphrase anytime";
-  if (el("recoveryEmailInput") && document.activeElement !== el("recoveryEmailInput") && savedEmail) {
+  el("recoveryEmailSummary").textContent = savedEmail && savedPhone
+    ? "Email & mobile sign-in ready ✓ (" + savedEmail + " · " + displayNumber(savedPhone) + ")"
+    : savedEmail
+      ? "Reset email ready ✓ (" + savedEmail + ") · add your mobile number above to sign in by phone too"
+      : savedPhone
+        ? "Mobile sign-in ready ✓ (" + displayNumber(savedPhone) + ") · add a recovery email above for passphrase resets"
+        : "Add your email address and mobile number above to sign in or reset your passphrase anytime";
+  if (el("recoveryEmailInput") && document.activeElement !== el("recoveryEmailInput")) {
     el("recoveryEmailInput").value = savedEmail;
+  }
+  if (el("recoveryPhoneInput") && document.activeElement !== el("recoveryPhoneInput")) {
+    el("recoveryPhoneInput").value = savedPhone ? displayNumber(savedPhone) : "";
   }
   el("textPortalLink").href = "sms:" + savedPhone + "?body=" + encodeURIComponent("Family Phone web console: " + location.origin + "/");
 
   // Notices (1-use invitation or legacy recovery code)
-  el("notice").hidden = !(s.recovery || s.invitation);
-  el("once").textContent = s.recovery || s.invitation || "";
-  el("instructions").textContent = s.invitation
-    ? "Share this one-use invitation code privately with the invited parent (expires in 24 hours):"
+  const hasInviteCode = Boolean(s.invitation);
+  const invCode = s.invitation || "";
+  const invMeta = s.inviteMeta || {};
+  el("notice").hidden = !(s.recovery || hasInviteCode);
+  el("once").textContent = s.recovery || invCode;
+  el("instructions").textContent = hasInviteCode
+    ? (invMeta.email
+      ? "Invitation ready for " + invMeta.email + " (expires in 24 hours). Share this direct join link or one-use code:"
+      : invMeta.phone
+        ? "Invitation ready for " + displayNumber(invMeta.phone) + " (expires in 24 hours). Tap Text Invite Link or share this code:"
+        : "Share this one-use invitation link or code privately with the invited parent (expires in 24 hours):")
     : "Save your one-use recovery code now:";
+  const copyLinkBtn = el("copyInviteLink");
+  const textLinkAnchor = el("textInviteLink");
+  if (copyLinkBtn) {
+    copyLinkBtn.hidden = !hasInviteCode;
+    if (hasInviteCode) {
+      const joinLink = location.origin + "/?invite=" + encodeURIComponent(invCode);
+      copyLinkBtn.textContent = "Copy Invite Link";
+      copyLinkBtn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(joinLink);
+          copyLinkBtn.textContent = "Copied Link ✓";
+        } catch {
+          copyLinkBtn.textContent = joinLink;
+        }
+      };
+    }
+  }
+  if (textLinkAnchor) {
+    textLinkAnchor.hidden = !hasInviteCode;
+    if (hasInviteCode) {
+      const joinLink = location.origin + "/?invite=" + encodeURIComponent(invCode);
+      const smsTarget = invMeta.phone || "";
+      textLinkAnchor.href = "sms:" + smsTarget + "?body=" + encodeURIComponent(
+        "Join our Family Phone household (sign in with your email or phone — no username needed): " + joinLink
+      );
+    }
+  }
   delete s.recovery;
   delete s.invitation;
+  delete s.inviteMeta;
 
   // Family & Guardians group
   const membersList = s.members || [];
+  const memberDetails = s.memberDetails || {};
   el("guardiansSub").textContent = membersList.length + " guardian" + (membersList.length === 1 ? "" : "s");
   el("invitePillBadge").hidden = !owner;
   el("invite").hidden = !owner;
@@ -2262,10 +2471,12 @@ function render(s) {
   for (const [name, role, expires] of membersList) {
     const row = document.createElement("article");
     const card = s.familyCards?.["parent:" + name];
+    const mInfo = memberDetails[name] || {};
     const details = [
       name + " · " + role,
-      card && card.name && card.name !== name ? card.name : "",
-      card?.number ? displayNumber(card.number) : "",
+      (card && card.name && card.name !== name) ? card.name : (mInfo.fullName || ""),
+      mInfo.email || card?.email || "",
+      (card?.number ? displayNumber(card.number) : (mInfo.phone ? displayNumber(mInfo.phone) : "")),
       expires ? "invitation pending" : ""
     ].filter(Boolean).join(" · ");
     append(row, "div", details);
@@ -2285,50 +2496,74 @@ function render(s) {
     el("members").append(row);
   }
 
-  // Own parent contact
+  // Own parent contact (Name + Phone + Email)
   const ownCard = s.familyCards?.["parent:" + s.user];
   el("myContactDetails").hidden = !edit;
-  el("myContactSub").textContent = ownCard?.number
-    ? ownCard.name + " · " + displayNumber(ownCard.number)
-    : "Add your name & phone number for your child’s dialer";
-  if (ownCard && !el("setupParent").contains(document.activeElement) && !dirty) {
-    el("setupParent").elements.name.value = ownCard.name || "";
-    el("setupParent").elements.number.value = displayNumber(ownCard.number || "");
+  const ownSummaryParts = [
+    ownCard?.name || "",
+    ownCard?.number ? displayNumber(ownCard.number) : "",
+    ownCard?.email || savedEmail
+  ].filter(Boolean);
+  el("myContactSub").textContent = ownSummaryParts.length >= 2
+    ? ownSummaryParts.join(" · ")
+    : "Add your name, phone number & email for your child’s contacts";
+  if (!el("setupParent").contains(document.activeElement) && !dirty) {
+    el("setupParent").elements.name.value = ownCard?.name || "";
+    el("setupParent").elements.number.value = displayNumber(ownCard?.number || savedPhone);
+    if (el("setupParent").elements.email) {
+      el("setupParent").elements.email.value = ownCard?.email || savedEmail;
+    }
   }
 
   // Plan & Subscription group
   const trial = p.kind === "trial";
   const end = date(p.end);
+  const planOwner = s.planOwner || s.user;
   const renewPrice = p.amount || (p.interval === "monthly" ? (s.monthlyPrice || 299) : (s.annualPrice || s.price));
   const summary = !owner
-    ? (s.available ? "Family access active" : "Cloud access ended")
+    ? (s.available
+      ? (s.planLicensed ? "Licensed · Managed by " + planOwner : "Free Trial · Managed by " + planOwner)
+      : "Plan ended · Managed by " + planOwner)
     : !s.available
-      ? "Plan ended · you can still export your family backup"
+      ? "Plan ended · subscribe or restore purchase to resume"
       : trial
         ? "14-day free trial · ends " + end
         : (p.renew ? "Renews for " + money(renewPrice) + (p.interval === "monthly" ? "/mo" : "/yr") + " on " : "Renewal off · access ends ") + end;
   el("status").textContent = summary;
   el("term").textContent = summary;
   el("billingGroup").hidden = !owner || isEmbeddedApp;
+  if (el("licensedPlanGroup")) {
+    el("licensedPlanGroup").hidden = owner;
+    if (!owner) {
+      el("licensedPlanBadge").textContent = !s.available ? "Ended" : s.planLicensed ? "Licensed" : "Free Trial";
+      el("licensedPlanBadge").className = "pill " + (!s.available ? "mutedPill" : "ok");
+      el("licensedPlanTerm").textContent = s.available
+        ? ("Licensed account: " + planOwner)
+        : ("Plan inactive · Licensed account: " + planOwner);
+      el("licensedPlanOwnerNote").textContent =
+        "This household is licensed under " + planOwner + ". Sign in as " + planOwner + " to manage subscription or payment details.";
+    }
+  }
   el("advancedSettings").hidden = !owner;
 
   if (owner) {
     const isPlay = p.source === "google_play";
-    el("planBadge").textContent = !s.available ? "Ended" : trial ? "Free Trial" : "Active";
+    el("planBadge").textContent = !s.available ? "Ended" : trial ? "Free Trial" : "Licensed";
     el("planBadge").className = "pill " + (!s.available ? "mutedPill" : "ok");
     el("deleteFamily").hidden = s.available && !trial;
-    el("subscribeMonthly").hidden = !trial;
-    el("subscribe").hidden = !trial;
+    el("subscribeMonthly").hidden = !(trial || !s.available);
+    el("subscribe").hidden = !(trial || !s.available);
+    if (el("restorePlayWeb")) el("restorePlayWeb").hidden = !(trial || !s.available);
     el("stop").hidden = isPlay || !s.available || !p.renew;
     el("cancel").hidden = isPlay || !s.available || trial;
     el("value").textContent = isPlay
-      ? "Managed in Google Play · access continues through " + end + ". Refunds follow Google Play’s refund policy."
+      ? "Licensed via Google Play (" + planOwner + ") · access continues through " + end + ". Refunds follow Google Play’s refund policy."
       : p.cancelled !== null
         ? "Refund issued · " + money(p.returned)
         : trial
-          ? "No card on file · Unlimited kids phones (fair use)."
+          ? "No card on file · Unlimited kids phones · Subscribe below or tap Restore Purchase if you subscribed in Google Play."
           : s.available
-            ? "Access continues through " + end + " when renewal is turned off. Immediate cancel quote · " + money(s.quote)
+            ? "Licensed account: " + planOwner + " · Access continues through " + end + " when renewal is turned off. Immediate cancel quote · " + money(s.quote)
             : "";
 
     el("integrations").hidden = !owner;
@@ -2363,6 +2598,7 @@ function render(s) {
   const kids = Object.keys(s.children || {});
   renderRequestsAndAudit(s);
   renderKidsSection(s, kids);
+  window.FamilyMap?.update(s, { sendFn: send, formatDateTime: dateTime });
   if (el("homePreviewDialog").open && homePreviewChild) drawHomePreview(s);
 }
 
@@ -2417,6 +2653,13 @@ function confirmAction(title, detail, label, action) {
 }
 el("no").onclick = () => el("confirm").close();
 
+let inviteParam = urlParams.get("invite") || "";
+if (inviteParam) {
+  history.replaceState(null, "", location.pathname);
+  setAuthMode("login");
+  if (el("joinBox")) el("joinBox").open = true;
+  if (el("access")?.elements?.code) el("access").elements.code.value = inviteParam;
+}
 let resetToken = urlParams.get("reset") || "";
 if (resetToken) {
   history.replaceState(null, "", location.pathname);
@@ -2472,10 +2715,24 @@ el("forgotSend").onclick = async () => {
 el("recoveryEmailForm").onsubmit = async e => {
   e.preventDefault();
   const email = el("recoveryEmailInput").value.trim();
+  const rawPhone = el("recoveryPhoneInput") ? el("recoveryPhoneInput").value.trim() : "";
   const status = el("recoveryEmailStatus");
   status.textContent = "";
-  if (await send("setEmail", { email })) {
-    status.textContent = "Saved recovery email.";
+  let cleanPh = rawPhone;
+  if (rawPhone) {
+    const parsed = phone.parsePhoneNumberFromString(rawPhone, { defaultCountry: homeCountry, extract: false });
+    if (!parsed?.isPossible()) {
+      status.textContent = "Check the mobile number and area code.";
+      return;
+    }
+    cleanPh = parsed.number;
+  }
+  if (!email && !cleanPh) {
+    status.textContent = "Enter an email address or mobile number.";
+    return;
+  }
+  if (await send("setAccountContact", { email, phone: cleanPh })) {
+    status.textContent = "Saved sign-in & recovery contact.";
   }
 };
 
@@ -2487,8 +2744,6 @@ el("access").onsubmit = async e => {
   const fields = Object.fromEntries(new FormData(el("access")));
   if (action === "login") {
     fields.identifier = fields.name;
-  } else {
-    fields.name = fields.name.toLowerCase();
   }
   if (await send(action, fields)) el("access").reset();
 };
@@ -2511,6 +2766,8 @@ el("child").onsubmit = async e => {
   e.preventDefault();
   const fields = contactFields(e.target);
   if (fields) {
+    const copyFrom = el("copyFromChild")?.value || "";
+    if (copyFrom) fields.copyFrom = copyFrom;
     addChildOpen = false;
     if (await send("child", fields)) el("child").reset();
   }
@@ -2545,6 +2802,21 @@ el("subscribe").onclick = () => confirmAction(
   "Start $19.99/year",
   () => send("subscribe", { interval: "annual", accept: true })
 );
+if (el("restorePlayWeb")) {
+  el("restorePlayWeb").onclick = async () => {
+    await send("read");
+    if (state?.planLicensed) {
+      el("activity").textContent = "Active subscription verified (" + (state.planOwner || state.user) + ").";
+    } else {
+      confirmAction(
+        "Restore Google Play Purchase",
+        "If you subscribed through Google Play, open the Family Phone app on your Android phone (signed in as " + (state?.user || "your parent account") + ") and tap Settings → Restore Purchase to link your Play Store receipt immediately.",
+        "Got it",
+        () => {}
+      );
+    }
+  };
+}
 el("stop").onclick = () => send("stop_renewal");
 el("cancel").onclick = async () => {
   if (!await send("read") || !state.available) return;

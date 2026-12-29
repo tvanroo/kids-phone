@@ -149,6 +149,7 @@ class AgentApplication:Application(){
         if (getProcessName() != packageName) return
         // Android keeps the periodic job when this process is absent.
         runCatching { ReconnectSync(this).start() }
+        runCatching { ensurePassiveLocationRegistered(this) }
     }
 }
 

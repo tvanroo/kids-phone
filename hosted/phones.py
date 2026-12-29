@@ -8,6 +8,7 @@ import time
 
 from custom_components.kids_phone.policy import Household, digest, require
 from custom_components.kids_phone.studio import recent_report
+from . import locations
 
 
 def routes(con):
@@ -179,6 +180,19 @@ def sync(db, device, proof, body, now):
             record = state["home"]["devices"][device]
             child = record["child"]
             reply["childName"] = child
+            if "locationPoints" in body:
+                acked_loc_at = locations.ingest_points(con, tenant, child, device, body.get("locationPoints"), now)
+                if acked_loc_at > 0:
+                    reply["ackedLocationAt"] = acked_loc_at
+            owner_row = con.execute(
+                "SELECT name, email FROM parents WHERE tenant=? AND role='owner' LIMIT 1",
+                (tenant,),
+            ).fetchone()
+            if owner_row:
+                oname, oemail = owner_row[0], owner_row[1] or ""
+                reply["planOwner"] = f"{oname} ({oemail})" if oemail and oemail != oname else oname
+            if state.get("plan"):
+                reply["planKind"] = state["plan"].get("kind", "trial")
             mode = (state["home"].get("playStoreModes") or {}).get(child, "quarantine")
             reply["playStoreMode"] = mode if mode in ("blocked", "quarantine") else "quarantine"
             time_fmt = (state["home"].get("preferences") or {}).get("timeFormat", "12h")
@@ -374,6 +388,7 @@ def summary(home, now):
                 "lock_kids_mode": "Lock into Kids Mode queued for next check-in",
                 "release_kiosk": "Kiosk pause queued for next check-in",
                 "remove_device_owner": "Protection removal queued for next check-in",
+                "locate_now": "Live GPS check queued",
             }
             for cmd in (record.get("pendingCommands") or []):
                 if cmd.get("expiresAt") and cmd["expiresAt"] <= now:

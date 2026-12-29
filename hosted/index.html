@@ -8,7 +8,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/favicon.svg">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<link rel="stylesheet" href="style.css"><script defer src="phone.js"></script><script defer src="studio.js"></script><script defer src="app.js"></script></head>
+<link rel="stylesheet" href="style.css"><script defer src="phone.js"></script><script defer src="studio.js"></script><script defer src="map.js"></script><script defer src="app.js"></script></head>
 <body>
 <header id="welcomeHeader" class="topBrand">
   <div class="brandLockup"><span class="brandMark" aria-hidden="true"></span><div><strong>Family Phone</strong><span class="brandSub">familyphone.app</span></div></div>
@@ -44,7 +44,7 @@
           <p id="forgotStatus" class="mutedSmall" role="status"></p>
         </details>
         <details id="joinBox" class="subDisclosure"><summary>Joining an invited family? Enter code</summary>
-          <p class="muted">Enter your invited username and a new passphrase above, then paste your one-use invitation code.</p>
+          <p class="muted">Enter your email, mobile number, or a chosen username and passphrase above, then paste your one-use invitation code.</p>
           <label>Invitation code<input name="code" autocomplete="off"></label>
           <div class="btnRow">
             <button type="submit" value="join" class="quiet">Join family</button>
@@ -80,6 +80,10 @@
           <span class="navIcon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
           <span>Kids</span>
         </button>
+        <button type="button" data-tab="map">
+          <span class="navIcon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></span>
+          <span>Map</span>
+        </button>
         <button type="button" data-tab="requests">
           <span class="navIcon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></span>
           <span>Requests</span>
@@ -101,7 +105,11 @@
     <article id="notice" class="noticeCard" hidden>
       <p id="instructions"></p>
       <code id="once" class="onceCode"></code>
-      <div class="btnRow"><button type="button" id="hide">Done</button></div>
+      <div class="btnRow">
+        <button type="button" id="copyInviteLink" class="quiet smallBtn" hidden>Copy Invite Link</button>
+        <a id="textInviteLink" class="pill actionPill navPill" href="#" hidden>Text Invite Link</a>
+        <button type="button" id="hide">Done</button>
+      </div>
     </article>
 
     <section id="family">
@@ -132,6 +140,9 @@
           <div class="fieldGrid2">
             <label>First name<input name="name" required maxlength="64" placeholder="Olive"></label>
             <label>Starting profile<select name="profile" id="profiles"></select></label>
+          </div>
+          <div id="copyFromWrap" class="fieldGroup" hidden>
+            <label>Copy schedules &amp; settings from existing child<select id="copyFromChild" name="copyFrom"></select></label>
           </div>
           <div id="profileCards" class="profileCards" role="group" aria-label="Age profile presets"></div>
           <details class="subDisclosure">
@@ -190,6 +201,11 @@
             </div>
             <div id="wpAppsGrid" class="wpAppGrid mtMd"></div>
           </div>
+          <div id="wpAlsoApplyWrap" class="panelCard" hidden>
+            <strong>Also update this policy for</strong>
+            <p class="mutedSmall mtSm">Keep unchecked to edit only this child, or select siblings to apply the same policy together.</p>
+            <div id="wpAlsoApplyList" class="weeklyPolicyPills mtSm"></div>
+          </div>
           <div class="sheetDeleteRow">
             <button type="button" class="danger quiet smallBtn" id="wpDeleteBtn" hidden>Delete Policy</button>
           </div>
@@ -204,6 +220,60 @@
             <span id="phoneHealthPill" class="pill mutedPill">Not paired</span>
           </div>
           <div id="phoneHealthBody" class="sheetStack"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="map" hidden>
+      <div class="sectionHeader">
+        <div>
+          <h1>Family Map</h1>
+          <p class="muted">Live GPS location for all kids and timeline scrub replay of past movements.</p>
+        </div>
+        <div class="headerActions">
+          <span id="mapModePill" class="pill ok">Live GPS</span>
+          <button type="button" id="mapLocateNowBtn" class="pillBtn smallBtn">Locate Now</button>
+        </div>
+      </div>
+
+      <div class="mapShellCard">
+        <div class="mapToolbar">
+          <div class="segmented mapRangeSeg" role="group" aria-label="History window">
+            <button type="button" data-map-hours="6" aria-pressed="false">6h</button>
+            <button type="button" data-map-hours="24" aria-pressed="true">24h</button>
+            <button type="button" data-map-hours="168" aria-pressed="false">7d</button>
+            <button type="button" data-map-hours="720" aria-pressed="false">30d</button>
+          </div>
+          <div class="btnRow">
+            <button type="button" id="mapFitBtn" class="quiet smallBtn">Fit All</button>
+            <button type="button" id="mapZoomOut" class="quiet smallBtn" aria-label="Zoom out">−</button>
+            <button type="button" id="mapZoomIn" class="quiet smallBtn" aria-label="Zoom in">+</button>
+          </div>
+        </div>
+
+        <div class="mapCanvasWrap">
+          <canvas id="familyMapCanvas" aria-label="Family GPS map"></canvas>
+          <div id="mapEmptyOverlay" class="mapEmptyOverlay" hidden>
+            <strong>Waiting for first GPS check-in</strong>
+            <p class="mutedSmall">Paired child phones report GPS locations automatically and buffer movements offline.</p>
+            <button type="button" id="mapEmptyLocateBtn" class="smallBtn mtSm">Request Live GPS Now</button>
+          </div>
+        </div>
+
+        <div class="mapScrubBar">
+          <div class="mapScrubTop">
+            <div class="btnRow">
+              <button type="button" id="mapPlayPauseBtn" class="smallBtn mapPlayBtn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                <span>Replay</span>
+              </button>
+              <button type="button" id="mapSpeedBtn" class="quiet smallBtn">1×</button>
+            </div>
+            <span id="mapScrubTimestamp" class="mapTimestamp">Now · Live locations</span>
+            <button type="button" id="mapGoLiveBtn" class="quiet smallBtn" disabled>Live</button>
+          </div>
+          <input id="mapScrubSlider" type="range" min="0" max="1000" value="1000" class="mapSlider" aria-label="Scrub historical timeline">
+          <div id="mapKidsLegend" class="mapKidsLegend"></div>
         </div>
       </div>
     </section>
@@ -237,15 +307,18 @@
         <details id="accountMethodsDetails" class="settingsRowDetails">
           <summary class="settingsRow">
             <div>
-              <strong>Sign-In Methods</strong>
+              <strong>Sign-In &amp; Recovery</strong>
               <span id="signInMethodsSub" class="rowSub">Username, email &amp; mobile number</span>
             </div>
-            <span class="rowChevron" aria-hidden="true">›</span>
+            <span class="pill actionPill">Edit</span>
           </summary>
           <div class="settingsRowBody">
             <form id="recoveryEmailForm" class="cleanForm">
-              <label>Recovery email<input id="recoveryEmailInput" name="email" type="email" required maxlength="254" autocomplete="email" placeholder="parent@example.com"></label>
-              <div class="btnRow"><button type="submit" class="smallBtn">Save Recovery Email</button></div>
+              <div class="fieldGrid2">
+                <label>Recovery &amp; sign-in email<input id="recoveryEmailInput" name="email" type="email" maxlength="254" autocomplete="email" placeholder="parent@example.com"></label>
+                <label>Sign-in mobile number<input id="recoveryPhoneInput" name="phone" type="tel" maxlength="32" autocomplete="tel" placeholder="206-555-0142"></label>
+              </div>
+              <div class="btnRow"><button type="submit" class="smallBtn">Save Sign-In &amp; Recovery</button></div>
               <p id="recoveryEmailStatus" class="mutedSmall" role="status"></p>
             </form>
           </div>
@@ -253,7 +326,7 @@
         <div class="settingsRow staticRow">
           <div>
             <strong>Passphrase &amp; Recovery</strong>
-            <span id="recoveryEmailSummary" class="rowSub">Add an email address to reset your passphrase anytime</span>
+            <span id="recoveryEmailSummary" class="rowSub">Add an email address and mobile number to sign in or reset your passphrase anytime</span>
           </div>
         </div>
         <div class="settingsRow staticRow">
@@ -286,13 +359,14 @@
             <div id="members" class="memberList"></div>
             <form id="invite" class="cleanForm mtMd">
               <h3>Invite another parent or guardian</h3>
+              <p class="mutedSmall">Invite by email address or mobile number — they don’t need an existing Family Phone username.</p>
               <div class="fieldGrid2 mtSm">
-                <label>Invited username<input name="name" required maxlength="40" minlength="3" placeholder="jordan.rivera"></label>
+                <label>Email or mobile number<input name="name" required maxlength="254" placeholder="parent@example.com or 206-555-0142"></label>
                 <label>Access<select name="role"><option value="parent">Manage children, apps and parent mode</option><option value="viewer">View family and apps</option></select></label>
               </div>
               <div class="fieldGrid2" id="inviteContactFields">
                 <label>Full name (optional)<input name="fullName" maxlength="64" placeholder="Jordan Rivera"></label>
-                <label>Phone number (optional)<input name="number" type="tel" maxlength="32" placeholder="206-555-0142"></label>
+                <label>Phone for child’s dialer (optional)<input name="number" type="tel" maxlength="32" placeholder="206-555-0142"></label>
               </div>
               <p id="inviteViewerNote" class="mutedSmall" hidden>Viewer accounts don’t sync a parent phone contact.</p>
               <div class="btnRow"><button type="submit" class="smallBtn">Create Invitation</button></div>
@@ -304,7 +378,7 @@
           <summary class="settingsRow">
             <div>
               <strong>Your Parent Contact</strong>
-              <span id="myContactSub" class="rowSub">Add your name &amp; phone number for your child’s dialer</span>
+              <span id="myContactSub" class="rowSub">Add your name, phone number &amp; email for your child’s contacts</span>
             </div>
             <span class="rowChevron" aria-hidden="true">›</span>
           </summary>
@@ -314,6 +388,7 @@
                 <label>Your name<input name="name" maxlength="64" required placeholder="Alex Rivera"></label>
                 <label>Your phone number<input name="number" type="tel" maxlength="32" placeholder="206-555-0142"></label>
               </div>
+              <label>Your email address<input name="email" type="email" maxlength="254" autocomplete="email" placeholder="parent@example.com"></label>
               <div class="btnRow"><button type="submit" class="smallBtn">Save Parent Contact</button></div>
             </form>
           </div>
@@ -370,9 +445,26 @@
             <div class="btnRow mtMd">
               <button type="button" id="subscribeMonthly">Subscribe Monthly · $2.99/mo</button>
               <button type="button" id="subscribe" class="quiet">Subscribe Annual · $19.99/yr</button>
+              <button type="button" id="restorePlayWeb" class="quiet">Restore Purchase</button>
               <button type="button" class="quiet" id="stop">Turn off renewal</button>
               <button type="button" class="quiet" id="cancel">Cancel subscription</button>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="licensedPlanGroup" hidden>
+        <h2 class="groupLabel">Subscription</h2>
+        <div class="settingsGroupCard">
+          <div class="settingsCardBody">
+            <div class="settingsSplitRow">
+              <div>
+                <strong>Family Plan · Unlimited Kids Phones</strong>
+                <p id="licensedPlanTerm" class="rowSub">Licensed household plan</p>
+              </div>
+              <span id="licensedPlanBadge" class="pill ok">Licensed</span>
+            </div>
+            <p id="licensedPlanOwnerNote" class="mutedSmall mtSm"></p>
           </div>
         </div>
       </div>
@@ -486,6 +578,28 @@
   <label>Minutes<input id="unlockMinutes" type="number" min="1" step="1" required></label>
   <label>Your account passphrase<input id="unlockPhrase" type="password" required minlength="8" maxlength="256" autocomplete="current-password"></label>
   <div class="btnRow"><button type="submit">Allow Parent Mode</button><button type="button" class="quiet" id="cancelUnlock">Go back</button></div>
+</form></dialog>
+
+<dialog id="copySettingsDialog" aria-labelledby="copySettingsTitle"><form id="copySettingsForm" class="cleanForm">
+  <div class="sheetTopBar">
+    <button type="button" class="quiet smallBtn" id="cancelCopySettings">Cancel</button>
+    <h2 id="copySettingsTitle">Share Settings</h2>
+    <button type="submit" class="pillBtn smallBtn">Apply</button>
+  </div>
+  <p id="copySettingsDesc" class="mutedSmall"></p>
+  <div class="fieldGroup">
+    <label>Apply to children</label>
+    <div id="copyTargetKidsList" class="weeklyPolicyPills mtSm"></div>
+  </div>
+  <div class="fieldGroup">
+    <label>Settings to copy</label>
+    <div class="sheetStack mtSm">
+      <label class="inlineCheckRow"><input type="checkbox" id="copyIncPolicies" checked><span>Weekly Schedule &amp; Approved Apps</span></label>
+      <label class="inlineCheckRow"><input type="checkbox" id="copyIncNetwork" checked><span>Web &amp; DNS Safety</span></label>
+      <label class="inlineCheckRow"><input type="checkbox" id="copyIncPlayStore" checked><span>Google Play Store Auto-Quarantine</span></label>
+    </div>
+  </div>
+  <p id="copySettingsError" class="inlineError" role="alert"></p>
 </form></dialog>
 
 <dialog id="confirm"><h2 id="title"></h2><p id="detail" class="muted"></p><div class="btnRow"><button type="button" id="yes"></button><button type="button" class="quiet" id="no">Go back</button></div></dialog>

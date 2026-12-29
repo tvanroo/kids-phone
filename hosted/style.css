@@ -665,13 +665,16 @@ dialog::backdrop{background:rgba(12,21,20,.45);backdrop-filter:blur(2px)}
 
 /* Mobile Responsive Bottom Tab Bar */
 @media(max-width:860px){
+  body:not(.embeddedSingleView) .appTopBar{
+    background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none;
+  }
   .appTopInner{padding:10px 16px}
   body:not(.embeddedSingleView) .sideNav{
     position:fixed;left:0;right:0;bottom:0;z-index:50;
     background:rgba(255,255,255,.96);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
     border-top:1px solid var(--border);
     padding:6px 8px calc(8px + env(safe-area-inset-bottom));
-    display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;
     box-shadow:0 -4px 16px rgba(20,29,28,.05);
   }
   body:not(.embeddedSingleView) .sideNav button{
@@ -709,4 +712,164 @@ dialog::backdrop{background:rgba(12,21,20,.45);backdrop-filter:blur(2px)}
     padding:18px 16px calc(22px + env(safe-area-inset-bottom));
   }
   h1{font-size:23px}
+}
+
+/* Family GPS Map & Timeline Scrubber */
+.mapShellCard {
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #d3dedc);
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.mapToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(0, 69, 65, 0.09);
+}
+.mapRangeSeg {
+  max-width: 240px;
+}
+.mapCanvasWrap {
+  position: relative;
+  width: 100%;
+  height: min(56vh, 460px);
+  min-height: 300px;
+  background: #e8efed;
+  touch-action: none;
+}
+#familyMapCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+#familyMapCanvas:active {
+  cursor: grabbing;
+}
+.mapEmptyOverlay {
+  position: absolute;
+  inset: 16px;
+  margin: auto;
+  max-width: 340px;
+  height: fit-content;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(0, 69, 65, 0.16);
+  border-radius: 16px;
+  padding: 18px;
+  text-align: center;
+  box-shadow: 0 10px 28px rgba(15, 29, 28, 0.12);
+}
+.mapScrubBar {
+  padding: 14px 16px;
+  border-top: 1px solid rgba(0, 69, 65, 0.09);
+  background: #f9fbfa;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mapScrubTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mapPlayBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mapTimestamp {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #141d1c;
+  font-variant-numeric: tabular-nums;
+}
+.mapSlider {
+  width: 100%;
+  accent-color: #004541;
+  cursor: pointer;
+  margin: 2px 0;
+}
+.mapKidsLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mapKidChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.81rem;
+  font-weight: 600;
+  background: #ffffff;
+  color: #1e2d2b;
+  border: 1px solid #cbd7d5;
+  font-variant-numeric: tabular-nums;
+}
+.mapKidChip.isActive {
+  background: #e0f2f0;
+  border-color: #004541;
+  color: #004541;
+}
+.mapKidDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* Shared Family Settings Banner & Check Rows */
+.sharedSettingsBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 13px 16px;
+  border-radius: 16px;
+  background: #f3f8f7;
+  border: 1px solid rgba(0, 69, 65, 0.16);
+  margin-bottom: 14px;
+}
+.sharedSettingsCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  flex: 1;
+}
+.inlineCheckRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.inlineCheckRow input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #004541;
+}
+.siblingPickPill {
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  background: #eff4f2;
+  color: #364946;
+  border: 1px solid #cbd7d5;
+}
+.siblingPickPill.isOn {
+  background: #004541;
+  color: #ffffff;
+  border-color: #004541;
 }

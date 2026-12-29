@@ -40,13 +40,15 @@ class Preview(BaseHTTPRequestHandler):
         return item.value if item else ""
 
     def do_GET(self):
+        from urllib.parse import urlsplit
         if self.server.phone_only or not self.valid():
             return self.send_error(403)
-        if self.path == "/":
+        clean_path = urlsplit(self.path).path
+        if clean_path == "/":
             return self.send((ROOT / "index.html").read_bytes(), "text/html")
-        if self.path in ("/app.js", "/studio.js", "/phone.js", "/style.css"):
-            return self.send((ROOT / self.path[1:]).read_bytes(),
-                             "text/javascript" if self.path.endswith(".js") else "text/css")
+        if clean_path in ("/app.js", "/map.js", "/studio.js", "/phone.js", "/webusb-setup.js", "/style.css"):
+            return self.send((ROOT / clean_path[1:]).read_bytes(),
+                             "text/javascript" if clean_path.endswith(".js") else "text/css")
         self.send_error(404)
 
     def do_POST(self):

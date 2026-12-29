@@ -7,7 +7,7 @@ import secrets
 import sqlite3
 
 from custom_components.kids_phone.policy import require
-from . import catalog, cfes
+from . import catalog, cfes, locations
 from .service import transact, DAY
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -50,7 +50,10 @@ def initialize(db):
             email TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '');
         CREATE TABLE IF NOT EXISTS sessions (id BLOB PRIMARY KEY, name TEXT, expires INTEGER);
         CREATE TABLE IF NOT EXISTS invites (
-            id BLOB PRIMARY KEY, tenant TEXT, name TEXT, role TEXT, expires INTEGER, UNIQUE(tenant,name));
+            id BLOB PRIMARY KEY, tenant TEXT, name TEXT, role TEXT, expires INTEGER,
+            email TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '',
+            full_name TEXT NOT NULL DEFAULT '', open_name INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(tenant,name));
         CREATE TABLE IF NOT EXISTS failures (name TEXT, at INTEGER);
         CREATE TABLE IF NOT EXISTS recovery_tokens (
             id BLOB PRIMARY KEY, name TEXT, expires INTEGER);
@@ -60,6 +63,16 @@ def initialize(db):
             con.execute("ALTER TABLE parents ADD COLUMN email TEXT NOT NULL DEFAULT ''")
         if "phone" not in cols:
             con.execute("ALTER TABLE parents ADD COLUMN phone TEXT NOT NULL DEFAULT ''")
+        inv_cols = {row[1] for row in con.execute("PRAGMA table_info(invites)")}
+        if "email" not in inv_cols:
+            con.execute("ALTER TABLE invites ADD COLUMN email TEXT NOT NULL DEFAULT ''")
+        if "phone" not in inv_cols:
+            con.execute("ALTER TABLE invites ADD COLUMN phone TEXT NOT NULL DEFAULT ''")
+        if "full_name" not in inv_cols:
+            con.execute("ALTER TABLE invites ADD COLUMN full_name TEXT NOT NULL DEFAULT ''")
+        if "open_name" not in inv_cols:
+            con.execute("ALTER TABLE invites ADD COLUMN open_name INTEGER NOT NULL DEFAULT 0")
+        locations.ensure_table(con)
         con.commit()
 
 
@@ -78,12 +91,33 @@ def username(data):
     return name
 
 
+def _allocate_handle(con, seed: str) -> str:
+    slug = re.sub(r"[^a-z0-9._-]+", ".", (seed or "").lower()).strip("._-")
+    if not slug or not slug[0].isalnum():
+        slug = "parent." + (slug or "member")
+    if len(slug) < 3:
+        slug = (slug + ".member")[:24]
+    base = slug[:34].rstrip("._-")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{2,39}", base):
+        base = "parent.member"
+    candidate = base
+    suffix = 2
+    while (
+        con.execute("SELECT 1 FROM parents WHERE name=?", (candidate,)).fetchone()
+        or con.execute("SELECT 1 FROM invites WHERE name=?", (candidate,)).fetchone()
+    ):
+        candidate = f"{base[:34]}.{suffix}"
+        suffix += 1
+    return candidate
+
+
 def identify(con, data, now):
     op = data["op"]
     con.execute("DELETE FROM failures WHERE at<=?", (now-300,))
     recovery = None
     email = ""
     phone = ""
+    migrated_invite_name = None
     if op == "login":
         raw_id = str(data.get("identifier") or data.get("name") or "").strip()
         require(0 < len(raw_id) <= 254)
@@ -119,25 +153,50 @@ def identify(con, data, now):
             raise ValueError("Invalid account")
         tenant, role, email, phone = row[1], row[2], row[6], row[7]
     elif op in ("register", "join"):
-        name = username(data)
+        raw_identifier = str(data.get("name") or data.get("identifier") or "").strip()
+        email = clean_email(data.get("email", ""))
+        phone = clean_phone(data.get("phone", ""))
+        if "@" in raw_identifier:
+            parsed_email = clean_email(raw_identifier)
+            email = email or parsed_email
+            name = _allocate_handle(con, parsed_email.split("@", 1)[0])
+        elif raw_identifier and not re.fullmatch(r"[a-z0-9][a-z0-9._-]{2,39}", raw_identifier.lower()):
+            parsed_phone = clean_phone(raw_identifier)
+            phone = phone or parsed_phone
+            name = _allocate_handle(con, "parent." + re.sub(r"\D", "", parsed_phone)[-4:])
+        elif not raw_identifier and op == "join":
+            seed = email.split("@", 1)[0] if email else ("parent." + re.sub(r"\D", "", phone)[-4:] if phone else "parent")
+            name = _allocate_handle(con, seed)
+        else:
+            name = username({"name": raw_identifier})
         require(con.execute("SELECT count(*) FROM failures WHERE name=?", (name,)).fetchone()[0] < 5)
         row = con.execute(
             "SELECT name FROM parents WHERE name=?", (name,)
         ).fetchone()
         require(not row)
-        email = clean_email(data.get("email", ""))
-        phone = clean_phone(data.get("phone", ""))
+        if op == "join":
+            inv_row = con.execute(
+                "SELECT tenant, role, name, email, phone, open_name FROM invites WHERE id=? AND expires>?",
+                (digest(data["code"]), now),
+            ).fetchone()
+            require(inv_row)
+            tenant, role, inv_target, inv_email, inv_phone, open_name = inv_row
+            if not open_name:
+                require(inv_target == name)
+            else:
+                if inv_email and not email:
+                    email = inv_email
+                if inv_phone and not phone:
+                    phone = inv_phone
+                if inv_target != name:
+                    migrated_invite_name = inv_target
+            con.execute("DELETE FROM invites WHERE id=?", (digest(data["code"]),))
+        else:
+            tenant, role = secrets.token_hex(24), "owner"
         if email:
             require(not con.execute("SELECT 1 FROM parents WHERE email=?", (email,)).fetchone())
         if phone:
             require(not con.execute("SELECT 1 FROM parents WHERE phone=?", (phone,)).fetchone())
-        if op == "join":
-            invite = con.execute("DELETE FROM invites WHERE id=? AND name=? AND expires>? RETURNING tenant,role",
-                                 (digest(data["code"]), name, now)).fetchone()
-            require(invite)
-            tenant, role = invite
-        else:
-            tenant, role = secrets.token_hex(24), "owner"
         salt = secrets.token_bytes(16)
         recovery_secret = secrets.token_urlsafe(32)
         if not email:
@@ -169,13 +228,15 @@ def identify(con, data, now):
     con.execute("DELETE FROM failures WHERE name=?", (name,))
     key = secrets.token_urlsafe(32)
     con.execute("INSERT INTO sessions VALUES(?,?,?)", (digest(key), name, now+12*3600))
-    return name, tenant, role, key, recovery, email, phone
+    return name, tenant, role, key, recovery, email, phone, migrated_invite_name
 
 
 def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None):
     op = data["op"]
     pending_mail = None
     welcome_mail = None
+    invite_mail = None
+    invite_meta = None
     with closing(sqlite3.connect(db,isolation_level=None)) as con:
         con.execute("BEGIN IMMEDIATE")
         con.execute("DELETE FROM sessions WHERE expires<=?",(now,))
@@ -219,7 +280,16 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                 pending_mail = (target_email, subject, text)
             con.commit()
         elif op in ("register","join","login","recover"):
-            name,tenant,role,key,recovery,account_email,account_phone = identify(con,data,now)
+            name,tenant,role,key,recovery,account_email,account_phone,migrated_inv = identify(con,data,now)
+            if migrated_inv and migrated_inv != name:
+                home_row = con.execute("SELECT state FROM homes WHERE tenant=?", (tenant,)).fetchone()
+                if home_row:
+                    import json as _json
+                    st = _json.loads(home_row[0])
+                    cards = st.get("home", {}).get("cards", {})
+                    if "parent:" + migrated_inv in cards and "parent:" + name not in cards:
+                        cards["parent:" + name] = cards.pop("parent:" + migrated_inv)
+                        con.execute("INSERT OR REPLACE INTO homes VALUES(?,?)", (tenant, _json.dumps(st)))
             if op == "register" and account_email and hosts:
                 portal_url = f"{hosts[0].rstrip('/')}/"
                 welcome_mail = (
@@ -283,11 +353,42 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                 con.execute("UPDATE parents SET phone=? WHERE name=?", (account_phone, name))
                 op = "read"
                 data = {"op": "read"}
+            elif op == "setAccountContact":
+                next_email = account_email
+                next_phone = account_phone
+                if "email" in data:
+                    raw_e = str(data.get("email") or "").strip()
+                    next_email = clean_email(raw_e) if raw_e else ""
+                    if next_email:
+                        require(not con.execute("SELECT 1 FROM parents WHERE email=? AND name!=?", (next_email, name)).fetchone())
+                if "phone" in data:
+                    raw_p = str(data.get("phone") or "").strip()
+                    next_phone = clean_phone(raw_p) if raw_p else ""
+                    if next_phone:
+                        require(not con.execute("SELECT 1 FROM parents WHERE phone=? AND name!=?", (next_phone, name)).fetchone())
+                require(bool(next_email or next_phone))
+                con.execute("UPDATE parents SET email=?, phone=? WHERE name=?", (next_email, next_phone, name))
+                account_email, account_phone = next_email, next_phone
+                op = "read"
+                data = {"op": "read"}
             if op in ("invite","remove","link","unlink","export") and "period" in data:
                 current = transact(con,tenant,{"op":"read"},now)
                 require(data["period"] == current["plan"]["id"])
             require(op != "tick")
-            require(role == "owner" or op == "read" or role == "parent" and op in ("child","editChild","contact","editContact","removeContact","review","rules","network","parentContact","country","preferences","assign","policy","period","groups","addGroup","listing","parentAccess","withdrawAccess","scheduleDecision","requestDecision","quarantineDecision","saveWeeklyPolicies","deviceCommand"))
+            require(
+                role == "owner"
+                or op in ("read", "locationHistory")
+                or (
+                    role == "parent"
+                    and op in (
+                        "child","editChild","contact","editContact","removeContact","review","rules",
+                        "network","parentContact","country","preferences","assign","policy","period",
+                        "groups","addGroup","listing","parentAccess","withdrawAccess","scheduleDecision",
+                        "requestDecision","quarantineDecision","saveWeeklyPolicies","deviceCommand",
+                        "locateNow","copyChildSettings",
+                    )
+                )
+            )
             if op == "deviceCommand" and data.get("command") == "remove_device_owner":
                 require(role == "owner")
             needs_phrase = (
@@ -305,14 +406,23 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                 data = {k:v for k,v in data.items() if k != "phrase"}
             if op == "parentContact":
                 require(role == "owner" or data["parent"] == name)
-                if data.get("parent") == name and data.get("number"):
-                    try:
-                        normalized = clean_phone(data["number"])
-                    except ValueError:
-                        normalized = ""
-                    if normalized and not con.execute("SELECT 1 FROM parents WHERE phone=? AND name!=?", (normalized, name)).fetchone():
-                        con.execute("UPDATE parents SET phone=? WHERE name=?", (normalized, name))
-                        account_phone = normalized
+                if data.get("parent") == name:
+                    if data.get("number"):
+                        try:
+                            normalized = clean_phone(data["number"])
+                        except ValueError:
+                            normalized = ""
+                        if normalized and not con.execute("SELECT 1 FROM parents WHERE phone=? AND name!=?", (normalized, name)).fetchone():
+                            con.execute("UPDATE parents SET phone=? WHERE name=?", (normalized, name))
+                            account_phone = normalized
+                    if data.get("email"):
+                        try:
+                            norm_email = clean_email(data["email"])
+                        except ValueError:
+                            norm_email = ""
+                        if norm_email and not con.execute("SELECT 1 FROM parents WHERE email=? AND name!=?", (norm_email, name)).fetchone():
+                            con.execute("UPDATE parents SET email=? WHERE name=?", (norm_email, name))
+                            account_email = norm_email
             removed = None
             if op == "erase":
                 # A paid household must finish cancellation before closing the account.
@@ -326,7 +436,7 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                 con.execute("DELETE FROM sessions WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
                 con.execute("DELETE FROM failures WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
                 con.execute("DELETE FROM recovery_tokens WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
-                for table in ("invites","links","routes","parents","homes"):
+                for table in ("invites","links","routes","location_points","parents","homes"):
                     con.execute(f"DELETE FROM {table} WHERE tenant=?",(tenant,))
                 con.commit()
                 return {"signedOut":True}, ""
@@ -334,15 +444,49 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                 data = {"op":"read"}
             invite_parent = None
             if op in ("invite","remove"):
-                target = username(data)
-                require(name != target)
                 if op == "invite":
                     invite_role = data["role"]
                     require(invite_role in ("parent","viewer"))
-                    require(not con.execute("SELECT 1 FROM parents WHERE name=?", (target,)).fetchone())
-                    full_name = str(data.get("fullName", "")).strip()
-                    phone_number = str(data.get("number", "")).strip()
-                    if invite_role == "parent" and (full_name or phone_number):
+                    raw_name = str(data.get("name") or "").strip()
+                    inv_email = clean_email(data.get("email", ""))
+                    raw_phone = str(data.get("number") or data.get("phone") or "").strip()
+                    full_name = str(data.get("fullName") or "").strip()[:64]
+                    if "@" in raw_name and not inv_email:
+                        inv_email = clean_email(raw_name)
+                        raw_name = ""
+                    elif raw_name and not re.fullmatch(r"[a-z0-9][a-z0-9._-]{2,39}", raw_name.lower()):
+                        parsed_ph = clean_phone(raw_name)
+                        if not raw_phone:
+                            raw_phone = parsed_ph
+                        raw_name = ""
+                    require(bool(raw_name or inv_email or raw_phone))
+                    inv_phone = ""
+                    if raw_phone:
+                        try:
+                            inv_phone = clean_phone(raw_phone)
+                        except ValueError:
+                            if not raw_name and not inv_email:
+                                raise
+                    if inv_email:
+                        require(not con.execute("SELECT 1 FROM parents WHERE email=?", (inv_email,)).fetchone())
+                    if inv_phone:
+                        require(not con.execute("SELECT 1 FROM parents WHERE phone=?", (inv_phone,)).fetchone())
+                    if raw_name:
+                        target = username({"name": raw_name})
+                        require(name != target)
+                        require(not con.execute("SELECT 1 FROM parents WHERE name=?", (target,)).fetchone())
+                        open_name = 1 if (inv_email or inv_phone) else 0
+                    else:
+                        seed = (
+                            inv_email.split("@", 1)[0]
+                            if inv_email
+                            else (full_name or ("parent." + re.sub(r"\D", "", inv_phone)[-4:]))
+                        )
+                        target = _allocate_handle(con, seed)
+                        require(name != target)
+                        open_name = 1
+                    phone_for_card = raw_phone or inv_phone
+                    if invite_role == "parent" and (full_name or phone_for_card or inv_email):
                         current = transact(con, tenant, {"op": "read"}, now)
                         require(current["available"])
                         contact_data = dict(
@@ -350,9 +494,9 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                             period=current["plan"]["id"],
                             revision=current["revision"],
                             parent=target,
-                            name=full_name or target,
-                            number=phone_number,
-                            email=data.get("email", ""),
+                            name=full_name or inv_email or inv_phone or target,
+                            number=phone_for_card,
+                            email=inv_email,
                             address=data.get("address", ""),
                         )
                         if data.get("suggestedCountry"):
@@ -362,9 +506,25 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                     else:
                         data = {"op":"read"}
                     invitation = secrets.token_urlsafe(32)
-                    con.execute("INSERT OR REPLACE INTO invites VALUES(?,?,?,?,?)",
-                                (digest(invitation),tenant,target,invite_role,now+DAY))
+                    con.execute(
+                        "INSERT OR REPLACE INTO invites (id,tenant,name,role,expires,email,phone,full_name,open_name) "
+                        "VALUES (?,?,?,?,?,?,?,?,?)",
+                        (digest(invitation), tenant, target, invite_role, now + DAY, inv_email, inv_phone, full_name, open_name),
+                    )
+                    invite_meta = {"email": inv_email, "phone": inv_phone, "fullName": full_name, "target": target}
+                    if inv_email and hosts:
+                        join_url = f"{hosts[0].rstrip('/')}/?invite={invitation}"
+                        role_desc = "co-parent" if invite_role == "parent" else "family viewer"
+                        invite_mail = (
+                            inv_email,
+                            f"{name} invited you to Family Phone",
+                            f"You’ve been invited to join {name}’s Family Phone household as a {role_desc}.\n\n"
+                            f"Tap to accept and choose your passphrase (no username required — sign in with your email or phone):\n{join_url}\n\n"
+                            f"One-use invitation code (expires in 24 hours): {invitation}\n",
+                        )
                 else:
+                    target = username(data)
+                    require(name != target)
                     removed_invite = con.execute("DELETE FROM invites WHERE tenant=? AND name=?",(tenant,target)).rowcount
                     removed_parent = con.execute("DELETE FROM parents WHERE name=? AND tenant=? AND role!='owner'",
                                                  (target,tenant)).rowcount
@@ -387,9 +547,28 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                     con.execute("INSERT INTO public_apps VALUES(?,?)",(pkg,catalog.verify(pkg)))
                 data={"op":"read"}
             result = transact(con,tenant,data,now,hosts,parents=tx_parents,removed=removed,actor=name,play_verifier=play_verifier)
+            owner_row = con.execute(
+                "SELECT name, email FROM parents WHERE tenant=? AND role='owner' LIMIT 1",
+                (tenant,),
+            ).fetchone()
+            owner_display = name
+            if owner_row:
+                oname, oemail = owner_row[0], owner_row[1] or ""
+                owner_display = f"{oname} ({oemail})" if oemail and oemail != oname else oname
+            full_plan = dict(result.get("plan") or {})
             result["catalog"]={**result["catalog"],**dict(con.execute("SELECT package,title FROM public_apps"))}
-            result.update(user=name,role=role,accountEmail=account_email,accountPhone=account_phone,
-                          emailRecovery=bool(mailer is not None or cfes.configured()))
+            result.update(
+                user=name,
+                role=role,
+                accountEmail=account_email,
+                accountPhone=account_phone,
+                emailRecovery=bool(mailer is not None or cfes.configured()),
+                planOwner=owner_display,
+                planKind=full_plan.get("kind", "trial"),
+                planLicensed=bool(result.get("available") and full_plan.get("kind") != "trial"),
+                planSource=full_plan.get("source", ""),
+                planEnd=full_plan.get("end", 0),
+            )
             if role=="viewer":
                 result.pop("suggestions",None)
                 for child,rule in result["rules"].items():
@@ -400,6 +579,8 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                 result["recovery"] = recovery
             if invitation:
                 result["invitation"] = invitation
+                if invite_meta:
+                    result["inviteMeta"] = invite_meta
             if role == "owner":
                 from .link import link
                 if op=="link":
@@ -410,18 +591,29 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                 result["members"] = con.execute(
                     "SELECT name,role,0 FROM parents WHERE tenant=? UNION ALL "
                     "SELECT name,role,expires FROM invites WHERE tenant=?", (tenant,tenant)).fetchall()
+                member_details = {}
+                for p_name, p_email, p_phone in con.execute(
+                    "SELECT name, email, phone FROM parents WHERE tenant=?", (tenant,)
+                ).fetchall():
+                    member_details[p_name] = {"email": p_email, "phone": p_phone, "fullName": ""}
+                for i_name, i_email, i_phone, i_full in con.execute(
+                    "SELECT name, email, phone, full_name FROM invites WHERE tenant=?", (tenant,)
+                ).fetchall():
+                    member_details[i_name] = {"email": i_email, "phone": i_phone, "fullName": i_full}
+                result["memberDetails"] = member_details
             else:
                 for field in ("events","quote","price"):
                     result.pop(field)
                 result["plan"] = {"id":result["plan"]["id"]}
             con.commit()
-            if welcome_mail is not None:
-                sender = mailer if mailer is not None else (cfes.send_email if cfes.configured() else None)
-                if sender is not None:
-                    try:
-                        sender(*welcome_mail)
-                    except Exception as exc:
-                        logging.warning("Welcome email failed (%s)", type(exc).__name__)
+            for outbound in (welcome_mail, invite_mail):
+                if outbound is not None:
+                    sender = mailer if mailer is not None else (cfes.send_email if cfes.configured() else None)
+                    if sender is not None:
+                        try:
+                            sender(*outbound)
+                        except Exception as exc:
+                            logging.warning("Outbound email failed (%s)", type(exc).__name__)
             return result,key
     if pending_mail is not None:
         sender = mailer if mailer is not None else (cfes.send_email if cfes.configured() else None)

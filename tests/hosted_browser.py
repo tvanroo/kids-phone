@@ -60,10 +60,11 @@ def run(browser, server, width):
     expect(page.locator("#once")).not_to_be_empty()
     click("Done")
 
-    # Universal 3-tab navigation: Kids · Requests · Settings
+    # Universal 4-tab navigation: Kids · Map · Requests · Settings
     nav_buttons = page.locator(".sideNav button")
-    expect(nav_buttons).to_have_count(3)
+    expect(nav_buttons).to_have_count(4)
     expect(page.locator('[data-tab="family"]')).to_contain_text("Kids")
+    expect(page.locator('[data-tab="map"]')).to_contain_text("Map")
     expect(page.locator('[data-tab="requests"]')).to_contain_text("Requests")
     expect(page.locator('[data-tab="settings"]')).to_contain_text("Settings")
     fits()
@@ -82,11 +83,18 @@ def run(browser, server, width):
     expect(page.locator("#localeSummary")).to_contain_text("United States")
     expect(page.locator("#localeSummary")).to_contain_text("12-hour")
 
+    page.locator("#accountMethodsDetails summary").click()
+    page.locator("#recoveryEmailInput").fill(f"owner{width}@example.com")
+    page.locator("#recoveryPhoneInput").fill(f"206-555-{width:04d}"[:12])
+    click("Save Sign-In & Recovery")
+    expect(page.locator("#signInMethodsSub")).to_contain_text(f"owner{width}@example.com")
+
     page.locator("#myContactDetails summary").click()
     page.locator('#setupParent input[name="name"]').fill("  Alex   Rivera ")
     page.locator('#setupParent input[name="number"]').fill("206-555-0142")
+    page.locator('#setupParent input[name="email"]').fill("alex@example.com")
     click("Save Parent Contact")
-    expect(page.locator("#myContactSub")).to_contain_text("Alex Rivera · (206) 555-0142")
+    expect(page.locator("#myContactSub")).to_contain_text("Alex Rivera · (206) 555-0142 · alex@example.com")
     fits()
 
     # Screen 2: Kids tab auto-shows Add Child when 0 children exist, then hides it once added
@@ -306,6 +314,32 @@ def run(browser, server, width):
         page.locator("#closePhoneHealth").click()
         expect(page.locator("#people")).to_contain_text("Protected")
 
+        # Live Family Map + Historical Video-Scrub Timeline Replay
+        sync(
+            server.db,
+            device,
+            proof,
+            {
+                "status": dict(locked, revision=owner("read")["revision"]),
+                "locationPoints": [
+                    {"at": start - 900, "lat": 47.6062, "lon": -122.3321, "acc": 10, "speed": 1.2, "battery": 91},
+                    {"at": start - 300, "lat": 47.6120, "lon": -122.3390, "acc": 8, "speed": 2.4, "battery": 89},
+                    {"at": start - 30, "lat": 47.6165, "lon": -122.3450, "acc": 7, "speed": 0.0, "battery": 88},
+                ],
+            },
+            server.clock(),
+        )
+        page.locator('[data-tab="map"]').click()
+        expect(page.locator("#map")).to_be_visible()
+        expect(page.locator("#mapKidsLegend")).to_contain_text("Demo", timeout=10000)
+        expect(page.locator("#mapModePill")).to_have_text("Live GPS")
+        page.locator("#mapScrubSlider").fill("350")
+        page.locator("#mapScrubSlider").dispatch_event("input")
+        expect(page.locator("#mapModePill")).to_have_text("Timeline Replay")
+        page.locator("#mapGoLiveBtn").click()
+        expect(page.locator("#mapModePill")).to_have_text("Live GPS")
+        fits()
+
         # Quarantined Play Store download + Offline PIN Audit Event
         sync(
             server.db,
@@ -358,30 +392,45 @@ def run(browser, server, width):
         click("Approve for Demo")
         assert entry["number"] in sync(server.db, device, proof, {}, server.clock())["policy"]["numbers"]
 
-    # Co-parent / Viewer invitation & role guard in Settings at width 360
+    # Multi-child shared settings & email-based co-parent invitation + licensed plan display at width 360
     if width == 360:
+        page.locator('[data-tab="family"]').click()
+        click("+ Add Child")
+        expect(page.locator("#copyFromWrap")).to_be_visible()
+        page.locator('#child input[name="name"]').fill("Maya")
+        click("Add Child")
+        expect(page.locator("#people")).to_contain_text("Maya")
+        page.locator(".kidSummaryCard").filter(has_text="Maya").get_by_role("button", name="Policies & Apps", exact=True).click()
+        expect(page.locator("#childDetail")).to_contain_text("Matches Demo · identical schedule, apps & safety")
+        expect(page.locator("#childDetail")).to_contain_text("Study Hour")
+        fits()
+        click("← All Kids")
+
         page.locator('[data-tab="settings"]').click()
+        expect(page.locator("#restorePlayWeb")).to_be_visible()
         page.locator("#guardiansDetails summary").click()
-        page.locator('#invite input[name="name"]').fill("guest")
+        page.locator('#invite input[name="name"]').fill("viewer@example.org")
         pick(page.locator("#invite"), label="Access", option_text="View family and apps")
         click("Create Invitation")
         expect(page.locator("#once")).not_to_be_empty()
-        code = page.locator("#once").text_content()
+        code_text = page.locator("#once").text_content() or ""
+        m = re.search(r"([A-Za-z0-9_-]{16,})", code_text.replace("https://familyphone.app/?invite=", " "))
+        code = m.group(1) if m else code_text.strip()
         click("Done")
 
         other = browser.new_context(viewport={"width": 360, "height": 800})
         guest = other.new_page()
         guest.set_default_timeout(12000)
-        guest.goto(origin)
-        guest.locator('#access input[name="name"]').fill("guest")
+        guest.goto(origin + "/?invite=" + code)
+        guest.locator('#access input[name="name"]').fill("viewer@example.org")
         guest.locator('#access input[name="phrase"]').fill(secrets.token_urlsafe(18))
-        guest.get_by_text("Joining an invited family? Enter code").click()
-        guest.get_by_label("Invitation code").fill(code)
         guest.get_by_role("button", name="Join family").click()
         expect(guest.locator("#people")).to_contain_text("Demo")
         expect(guest.locator("#openAddChild")).to_be_hidden()
         guest.locator('[data-tab="settings"]').click()
         expect(guest.locator("#billingGroup")).to_be_hidden()
+        expect(guest.locator("#licensedPlanGroup")).to_be_visible()
+        expect(guest.locator("#licensedPlanOwnerNote")).to_contain_text("demo360")
         expect(guest.locator("#advancedSettings")).to_be_hidden()
 
         page.get_by_role("button", name="Remove access").click(timeout=12000)

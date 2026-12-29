@@ -80,11 +80,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import org.json.JSONArray
 import org.json.JSONObject
 import org.kidsphone.agent.KioskGuards
 import org.kidsphone.agent.KioskSupervisor
 import org.kidsphone.agent.NetworkPolicy
 import org.kidsphone.agent.active
+import org.kidsphone.agent.captureAndQueueLocation
 import org.kidsphone.agent.ensureKioskEnabled
 import org.kidsphone.agent.owner
 import org.kidsphone.agent.pairingCode
@@ -117,6 +119,8 @@ class ParentConsoleActivity : ComponentActivity() {
     private var phoneHealthChild by mutableStateOf<String?>(null)
     private var editingPolicyTarget by mutableStateOf<Pair<String, WeeklyPolicyModel?>?>(null)
     private var pendingInviteCode by mutableStateOf<String?>(null)
+    private var pendingInvitePhone by mutableStateOf("")
+    private var pendingInviteEmail by mutableStateOf("")
     private var promptPinBeforeLock by mutableStateOf(false)
     private var billingStatus by mutableStateOf("")
     private var billingReady by mutableStateOf(false)
@@ -153,7 +157,7 @@ class ParentConsoleActivity : ComponentActivity() {
         }
         api = ParentApi(this)
         signedIn = ParentPrefs.session(this) != null
-        selectedTab = intent.getIntExtra(ParentNotifications.EXTRA_TAB, 0).coerceIn(0, 2)
+        selectedTab = intent.getIntExtra(ParentNotifications.EXTRA_TAB, 0).coerceIn(0, 3)
         ParentNotifications.ensureChannel(this)
 
         billing = PlayBillingManager(
@@ -245,6 +249,13 @@ class ParentConsoleActivity : ComponentActivity() {
                                             onSignedIn()
                                         }
                                     },
+                                    onJoin = { user, pass, inviteCode ->
+                                        runAsync {
+                                            val res = api.join(user, pass, inviteCode)
+                                            applyState(res, "Joined family household.")
+                                            onSignedIn()
+                                        }
+                                    },
                                     onForgot = { id ->
                                         runAsync {
                                             api.requestRecovery(id)
@@ -299,7 +310,7 @@ class ParentConsoleActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val tab = intent.getIntExtra(ParentNotifications.EXTRA_TAB, -1)
-        if (tab in 0..2) {
+        if (tab in 0..3) {
             editingPolicyTarget = null
             phoneHealthChild = null
             detailChild = null
@@ -438,9 +449,14 @@ class ParentConsoleActivity : ComponentActivity() {
         }
         ParentNotifications.notifyNewRequests(this, res)
         val invite = res.optString("invitation", "").takeIf { it.isNotBlank() }
+        val invMeta = res.optJSONObject("inviteMeta")
         runOnUiThread {
             stateJson = res
-            if (invite != null) pendingInviteCode = invite
+            if (invite != null) {
+                pendingInviteCode = invite
+                pendingInvitePhone = invMeta?.optString("phone").orEmpty()
+                pendingInviteEmail = invMeta?.optString("email").orEmpty()
+            }
             if (okMessage.isNotBlank()) banner = okMessage
         }
     }
@@ -543,10 +559,21 @@ class ParentConsoleActivity : ComponentActivity() {
                             },
                             label = { Text("Kids", maxLines = 1, softWrap = false) },
                         )
-                        val reqSelected = selectedTab == 1
+                        val mapSelected = selectedTab == 1
+                        NavigationBarItem(
+                            selected = mapSelected,
+                            onClick = { editingPolicyTarget = null; phoneHealthChild = null; detailChild = null; selectedTab = 1 },
+                            icon = {
+                                NavMapPinIcon(
+                                    tint = if (mapSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                            label = { Text("Map", maxLines = 1, softWrap = false) },
+                        )
+                        val reqSelected = selectedTab == 2
                         NavigationBarItem(
                             selected = reqSelected,
-                            onClick = { editingPolicyTarget = null; phoneHealthChild = null; detailChild = null; selectedTab = 1 },
+                            onClick = { editingPolicyTarget = null; phoneHealthChild = null; detailChild = null; selectedTab = 2 },
                             icon = {
                                 BadgedBox(
                                     badge = {
@@ -564,10 +591,10 @@ class ParentConsoleActivity : ComponentActivity() {
                             },
                             label = { Text("Requests", maxLines = 1, softWrap = false) },
                         )
-                        val setSelected = selectedTab == 2
+                        val setSelected = selectedTab == 3
                         NavigationBarItem(
                             selected = setSelected,
-                            onClick = { editingPolicyTarget = null; phoneHealthChild = null; detailChild = null; selectedTab = 2 },
+                            onClick = { editingPolicyTarget = null; phoneHealthChild = null; detailChild = null; selectedTab = 3 },
                             icon = {
                                 NavSlidersIcon(
                                     tint = if (setSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -602,7 +629,32 @@ class ParentConsoleActivity : ComponentActivity() {
                 }
                 when (selectedTab) {
                     0 -> FamilyTab(state)
-                    1 -> RequestsTab(state)
+                    1 -> NativeFamilyMapTab(
+                        state = state,
+                        busy = busy,
+                        canEdit = state?.optBoolean("available", false) == true && state.optString("role") != "viewer",
+                        onFetchHistory = { hrs ->
+                            api.call("locationHistory", state, JSONObject().put("hours", hrs))
+                        },
+                        onLocateNow = { targetChild ->
+                            runAsync {
+                                val extra = JSONObject()
+                                if (!targetChild.isNullOrBlank()) extra.put("child", targetChild)
+                                val res = api.call("locateNow", state, extra)
+                                if (childParentMode) {
+                                    val hostCtx = this@ParentConsoleActivity
+                                    runCatching { hostCtx.captureAndQueueLocation(forceFresh = true) }
+                                    runCatching { agentSync() }
+                                }
+                                val refreshed = if (childParentMode) runCatching { api.read() }.getOrDefault(res) else res
+                                applyState(
+                                    refreshed,
+                                    if (childParentMode) "Updated GPS location from this phone." else "Live GPS check-in requested.",
+                                )
+                            }
+                        },
+                    )
+                    2 -> RequestsTab(state)
                     else -> SettingsTab(state)
                 }
             }
@@ -981,8 +1033,9 @@ class ParentConsoleActivity : ComponentActivity() {
                 busy = busy,
                 installedMap = installedMap,
                 catalog = catalog,
+                otherChildren = childNames.filter { it != targetChild },
                 onCancel = { editingPolicyTarget = null },
-                onSave = { updated ->
+                onSave = { updated, alsoSiblings ->
                     val nextList = if (existingPol == null) {
                         allPolicies + updated
                     } else {
@@ -992,19 +1045,28 @@ class ParentConsoleActivity : ComponentActivity() {
                         val extra = JSONObject()
                             .put("child", targetChild)
                             .put("policies", serializeWeeklyPolicies(nextList))
+                        if (alsoSiblings.isNotEmpty()) {
+                            extra.put("alsoApplyTo", JSONArray(alsoSiblings))
+                            extra.put("editedPolicyId", updated.id)
+                        }
                         val res = api.call("saveWeeklyPolicies", state, extra)
                         runOnUiThread { editingPolicyTarget = null }
                         if (childParentMode) runCatching { agentSync() }
-                        applyState(res, "Saved ${updated.name}.")
+                        val sibMsg = if (alsoSiblings.isEmpty()) "" else " (+ ${alsoSiblings.joinToString(", ")})"
+                        applyState(res, "Saved ${updated.name}$sibMsg.")
                     }
                 },
                 onDelete = if (existingPol != null && !existingPol.isDefault) {
-                    {
+                    { alsoSiblings ->
                         val nextList = allPolicies.filter { it.id != existingPol.id }
                         runAsync {
                             val extra = JSONObject()
                                 .put("child", targetChild)
                                 .put("policies", serializeWeeklyPolicies(nextList))
+                            if (alsoSiblings.isNotEmpty()) {
+                                extra.put("alsoApplyTo", JSONArray(alsoSiblings))
+                                extra.put("deletedPolicyName", existingPol.name)
+                            }
                             val res = api.call("saveWeeklyPolicies", state, extra)
                             runOnUiThread { editingPolicyTarget = null }
                             if (childParentMode) runCatching { agentSync() }
@@ -1150,6 +1212,43 @@ class ParentConsoleActivity : ComponentActivity() {
                 else -> "Custom DNS · $dns"
             } + if (vpn.isNotBlank()) " · VPN" else ""
 
+            val siblings = remember(childNames, activeDetailChild) { childNames.filter { it != activeDetailChild } }
+            val (sharedTitle, sharedBody) = remember(state, activeDetailChild, siblings) {
+                if (siblings.isEmpty()) {
+                    "" to ""
+                } else {
+                    fun childFingerprint(c: String): Triple<String, Set<String>, String> {
+                        val pols = parseWeeklyPolicies(state, c)
+                        val schedSig = pols.sortedBy { it.name.lowercase() }.joinToString("|") { p ->
+                            val winSig = p.windows.joinToString(";") { w ->
+                                "${w.days.sorted().joinToString(",")}:${w.start}-${w.end}"
+                            }
+                            "${p.name.lowercase()}:${p.isDefault}:$winSig"
+                        }
+                        val defaultApps = (pols.firstOrNull { it.isDefault } ?: pols.firstOrNull())?.apps.orEmpty().toSet()
+                        val r = rulesObj?.optJSONObject(c)
+                        val safetySig = "${r?.optString("dns").orEmpty()}|${r?.optString("vpn").orEmpty()}|${r?.optString("playStoreMode", "quarantine")}"
+                        return Triple(schedSig, defaultApps, safetySig)
+                    }
+                    val mine = childFingerprint(activeDetailChild)
+                    val matching = mutableListOf<String>()
+                    val differing = mutableListOf<String>()
+                    for (sib in siblings) {
+                        val theirs = childFingerprint(sib)
+                        val diffs = mutableListOf<String>()
+                        if (mine.first != theirs.first) diffs += "schedule"
+                        if (mine.second != theirs.second) diffs += "apps"
+                        if (mine.third != theirs.third) diffs += "web safety"
+                        if (diffs.isEmpty()) matching += sib else differing += "$sib (${diffs.joinToString(", ")})"
+                    }
+                    if (differing.isEmpty()) {
+                        "Shared Family Settings" to "Matches ${matching.joinToString(", ")}. Edits here apply only to $activeDetailChild unless you copy them."
+                    } else {
+                        "Individual Child Settings" to "Customized for $activeDetailChild · differs from ${differing.joinToString("; ")}."
+                    }
+                }
+            }
+
             NativeChildDetailScreen(
                 child = activeDetailChild,
                 profile = profile,
@@ -1163,6 +1262,24 @@ class ParentConsoleActivity : ComponentActivity() {
                 catalog = catalog,
                 playStoreQuarantine = playQuarantine,
                 dnsSummary = dnsDesc,
+                otherChildren = siblings,
+                sharedSummaryTitle = sharedTitle,
+                sharedSummaryBody = sharedBody,
+                onCopySettingsToSiblings = if (canEdit && siblings.isNotEmpty()) {
+                    { targets, incPolicies, incApps, incSafety ->
+                        runAsync {
+                            val extra = JSONObject()
+                                .put("sourceChild", activeDetailChild)
+                                .put("targetChildren", JSONArray(targets))
+                                .put("includePolicies", incPolicies)
+                                .put("includeApps", incApps)
+                                .put("includeSafety", incSafety)
+                            val res = api.call("copyChildSettings", state, extra)
+                            if (childParentMode) runCatching { agentSync() }
+                            applyState(res, "Copied $activeDetailChild’s settings to ${targets.joinToString(", ")}.")
+                        }
+                    }
+                } else null,
                 onBack = { detailChild = null },
                 onOpenPhoneHealth = { phoneHealthChild = activeDetailChild },
                 onOpenEditChild = { editChildTarget = activeDetailChild },
@@ -1400,7 +1517,7 @@ class ParentConsoleActivity : ComponentActivity() {
                                             Button(
                                                 shape = RoundedCornerShape(999.dp),
                                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                                onClick = { selectedTab = 1 },
+                                                onClick = { selectedTab = ParentNotifications.TAB_REQUESTS },
                                             ) { Text("Review", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) }
                                         }
                                     }
@@ -1756,14 +1873,18 @@ class ParentConsoleActivity : ComponentActivity() {
         }
 
         if (showAddChild) {
+            var newChildCopyFrom by remember(childNames) { mutableStateOf(childNames.firstOrNull().orEmpty()) }
             val submitChild: () -> Unit = {
                 val name = newChildName.trim()
                 if (!busy && name.isNotBlank()) {
                     showAddChild = false
+                    val copySrc = newChildCopyFrom
                     runAsync {
+                        val payload = JSONObject().put("name", name).put("profile", newChildProfile)
+                        if (copySrc.isNotBlank()) payload.put("copyFrom", copySrc)
                         applyState(
-                            api.call("child", state, JSONObject().put("name", name).put("profile", newChildProfile)),
-                            "Added $name.",
+                            api.call("child", state, payload),
+                            if (copySrc.isNotBlank()) "Added $name with $copySrc’s settings." else "Added $name.",
                         )
                     }
                 }
@@ -1782,35 +1903,93 @@ class ParentConsoleActivity : ComponentActivity() {
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Text("Starting Profile", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            profilesList.forEach { p ->
-                                val selected = newChildProfile == p
+                        if (childNames.isNotEmpty()) {
+                            Text("Settings Template", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                childNames.forEach { sib ->
+                                    val selected = newChildCopyFrom == sib
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (selected) MaterialTheme.colorScheme.primary else Color(0xFFEFF4F2),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                        ),
+                                        modifier = Modifier.clickable { newChildCopyFrom = sib },
+                                    ) {
+                                        Text(
+                                            "Copy $sib",
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                                val ageSelected = newChildCopyFrom.isBlank()
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
-                                    color = if (selected) MaterialTheme.colorScheme.primary else Color(0xFFEFF4F2),
+                                    color = if (ageSelected) MaterialTheme.colorScheme.primary else Color(0xFFEFF4F2),
                                     border = BorderStroke(
                                         1.dp,
-                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                        if (ageSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                                     ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { newChildProfile = p },
+                                    modifier = Modifier.clickable { newChildCopyFrom = "" },
                                 ) {
                                     Text(
-                                        p,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                        "Age Preset",
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center,
+                                        color = if (ageSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
+                                }
+                            }
+                        }
+                        if (newChildCopyFrom.isNotBlank()) {
+                            Text(
+                                "Copies $newChildCopyFrom’s schedule, approved apps, and web safety — you can still customize ${newChildName.trim().ifBlank { "this child" }} individually anytime.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            Text("Starting Profile", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                profilesList.forEach { p ->
+                                    val selected = newChildProfile == p
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (selected) MaterialTheme.colorScheme.primary else Color(0xFFEFF4F2),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable { newChildProfile = p },
+                                    ) {
+                                        Text(
+                                            p,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1852,6 +2031,9 @@ class ParentConsoleActivity : ComponentActivity() {
         val ownCard = state?.optJSONObject("familyCards")?.optJSONObject("parent:$user")
         val ownName = ownCard?.optString("name").orEmpty()
         val ownNumber = ownCard?.optString("number").orEmpty()
+        val ownEmail = ownCard?.optString("email").orEmpty().ifBlank { email }
+        val planOwner = state?.optString("planOwner").orEmpty().ifBlank { user }
+        val memberDetailsArr = state?.optJSONArray("memberDetails")
 
         var showEmailDialog by remember { mutableStateOf(false) }
         var showGuardiansDialog by remember { mutableStateOf(false) }
@@ -1881,9 +2063,9 @@ class ParentConsoleActivity : ComponentActivity() {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Sign-In & Recovery Email", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                            Text("Sign-In & Recovery", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                             Text(
-                                listOf(user, email, formatDisplayPhone(phone)).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Add recovery email" },
+                                listOf(user, email, formatDisplayPhone(phone)).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Add email & mobile phone" },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -2009,7 +2191,7 @@ class ParentConsoleActivity : ComponentActivity() {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Your Parent Contact", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                             Text(
-                                if (ownNumber.isNotBlank()) "$ownName · ${formatDisplayPhone(ownNumber)}" else "Add name & phone for child’s dialer",
+                                listOf(ownName, formatDisplayPhone(ownNumber), ownEmail).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Add name, phone & email for child’s contacts" },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -2043,8 +2225,9 @@ class ParentConsoleActivity : ComponentActivity() {
             }
 
             // Group 3: Subscription
-            if (isOwner) {
-                Text("Subscription", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Subscription", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val showLicensedSummary = !isOwner || (childParentMode && available && kind != "trial")
+            if (showLicensedSummary) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
@@ -2064,7 +2247,73 @@ class ParentConsoleActivity : ComponentActivity() {
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            ConsoleStatusPill(if (!available) "Ended" else if (kind == "trial") "Free Trial" else "Active", if (available) "ok" else "muted")
+                            val licPill = when {
+                                !available -> "Ended"
+                                kind == "trial" -> "Free Trial"
+                                else -> "Licensed"
+                            }
+                            ConsoleStatusPill(licPill, if (available) "ok" else "muted")
+                        }
+                        Text(
+                            when {
+                                !available -> "This family plan has ended."
+                                kind == "trial" -> formatPlanHeadline(kind, interval, end, renew, available)
+                                else -> "Licensed household plan · Active for all family phones."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Surface(
+                            color = Color(0xFFEFF4F2),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    "Licensed account: $planOwner",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    "Handle subscription and payment settings through $planOwner.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (isOwner && plan?.optString("source") == "google_play") {
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                onClick = {
+                                    val url = "https://play.google.com/store/account/subscriptions?sku=$PLAY_SUBSCRIPTION_PRODUCT_ID&package=app.familyphone"
+                                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                },
+                            ) { Text("Manage in Google Play", maxLines = 1, softWrap = false) }
+                        }
+                    }
+                }
+            } else {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                "Family Plan · Unlimited Phones",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            ConsoleStatusPill(if (!available) "Ended" else if (kind == "trial") "Free Trial" else "Licensed", if (available) "ok" else "muted")
                         }
                         Text(
                             if (plan == null) "Loading plan status…"
@@ -2072,91 +2321,148 @@ class ParentConsoleActivity : ComponentActivity() {
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         val isGooglePlayActive = available && kind != "trial" && plan?.optString("source") == "google_play"
-                        if (childParentMode && !billingReady && !isGooglePlayActive) {
-                            Text(
-                                "Manage your Family Plan from the Family Phone app on your parent phone or at familyphone.app.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
-                            if (billingStatus.isNotBlank()) {
-                                Text(billingStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                            }
-                            if (isGooglePlayActive) {
-                                Button(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp),
-                                    onClick = {
-                                        val url = "https://play.google.com/store/account/subscriptions?sku=$PLAY_SUBSCRIPTION_PRODUCT_ID&package=app.familyphone"
-                                        runCatching {
-                                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                        }.onFailure {
-                                            banner = "Open Google Play → Payments & subscriptions to manage your plan."
-                                        }
-                                    },
-                                ) { Text("Manage in Google Play", maxLines = 1, softWrap = false) }
+                        if (billingStatus.isNotBlank()) {
+                            Text(billingStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        }
+                        val triggerSubscribe: (String) -> Unit = { basePlanId ->
+                            if (billingReady) {
+                                billing.launchSubscription(this@ParentConsoleActivity, basePlanId)
                             } else {
-                                Button(
-                                    enabled = !busy && billingReady,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp),
-                                    onClick = { billing.launchSubscription(this@ParentConsoleActivity, PLAY_BASE_PLAN_MONTHLY) },
-                                ) { Text("Monthly · \$2.99/mo", maxLines = 1, softWrap = false) }
-                                OutlinedButton(
-                                    enabled = !busy && billingReady,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp),
-                                    onClick = { billing.launchSubscription(this@ParentConsoleActivity, PLAY_BASE_PLAN_ANNUAL) },
-                                ) { Text("Annual · \$19.99/yr (Save 44%)", maxLines = 1, softWrap = false) }
+                                billing.connect { ready, msg ->
+                                    runOnUiThread {
+                                        billingReady = ready
+                                        billingStatus = msg
+                                        if (ready) {
+                                            billing.launchSubscription(this@ParentConsoleActivity, basePlanId)
+                                        } else {
+                                            runCatching {
+                                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://familyphone.app/")))
+                                            }.onFailure {
+                                                banner = "Sign into Google Play on your parent phone or visit familyphone.app to subscribe."
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                            OutlinedButton(
-                                enabled = !busy && billingReady,
+                        }
+                        if (isGooglePlayActive) {
+                            Button(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp),
-                                onClick = { billing.restorePurchases(userInitiated = true) },
-                            ) { Text("Restore Purchase", maxLines = 1, softWrap = false) }
-                            Text(
-                                "14-day free trial for new subscribers, then \$2.99/month or \$19.99/year. Auto-renews until canceled in Google Play; access continues through the end of your billing period. Refunds follow Google Play's refund policy.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                                onClick = {
+                                    val url = "https://play.google.com/store/account/subscriptions?sku=$PLAY_SUBSCRIPTION_PRODUCT_ID&package=app.familyphone"
+                                    runCatching {
+                                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                    }.onFailure {
+                                        banner = "Open Google Play → Payments & subscriptions to manage your plan."
+                                    }
+                                },
+                            ) { Text("Manage in Google Play", maxLines = 1, softWrap = false) }
+                        } else {
+                            Button(
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                onClick = { triggerSubscribe(PLAY_BASE_PLAN_MONTHLY) },
+                            ) { Text("Subscribe Monthly · \$2.99/mo", maxLines = 1, softWrap = false) }
+                            OutlinedButton(
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                onClick = { triggerSubscribe(PLAY_BASE_PLAN_ANNUAL) },
+                            ) { Text("Subscribe Annual · \$19.99/yr (Save 44%)", maxLines = 1, softWrap = false) }
                         }
+                        OutlinedButton(
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            onClick = {
+                                if (billingReady) {
+                                    billing.restorePurchases(userInitiated = true)
+                                } else {
+                                    billing.connect { ready, msg ->
+                                        runOnUiThread {
+                                            billingReady = ready
+                                            billingStatus = msg
+                                            if (ready) {
+                                                billing.restorePurchases(userInitiated = true)
+                                            }
+                                        }
+                                    }
+                                }
+                                runAsync {
+                                    val refreshed = api.read()
+                                    val rk = refreshed.optJSONObject("plan")?.optString("kind")
+                                    val ok = if (refreshed.optBoolean("available") && rk != "trial") {
+                                        "Restored active Family Plan subscription."
+                                    } else if (!billingReady) {
+                                        "Checked account subscription status (sign into Google Play to restore Play Store purchases)."
+                                    } else ""
+                                    applyState(refreshed, ok)
+                                }
+                            },
+                        ) { Text("Restore Purchase", maxLines = 1, softWrap = false) }
+                        Text(
+                            "14-day free trial for new subscribers, then \$2.99/month or \$19.99/year. Auto-renews until canceled in Google Play; access continues through the end of your billing period. Refunds follow Google Play's refund policy.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
             Spacer(Modifier.height(8.dp))
         }
 
-        // Native Recovery Email Dialog
+        // Native Sign-In & Recovery (Email + Phone) Dialog
         if (showEmailDialog) {
             var nextEmail by remember { mutableStateOf(email) }
-            val saveMail: () -> Unit = {
-                if (!busy && nextEmail.trim().contains('@')) {
+            var nextPhone by remember { mutableStateOf(phone) }
+            val canSaveContact = nextEmail.trim().let { it.isEmpty() || it.contains('@') } &&
+                nextPhone.trim().let { it.isEmpty() || it.count(Char::isDigit) >= 7 } &&
+                (nextEmail.trim().isNotBlank() || nextPhone.trim().isNotBlank())
+            val saveContactInfo: () -> Unit = {
+                if (!busy && canSaveContact) {
                     showEmailDialog = false
                     runAsync {
-                        applyState(api.call("setEmail", state, JSONObject().put("email", nextEmail.trim())), "Saved recovery email.")
+                        val payload = JSONObject()
+                            .put("email", nextEmail.trim())
+                            .put("phone", nextPhone.trim())
+                        applyState(api.call("setAccountContact", state, payload), "Saved sign-in & recovery contact.")
                     }
                 }
             }
             AlertDialog(
                 onDismissRequest = { showEmailDialog = false },
-                title = { Text("Recovery Email") },
+                title = { Text("Sign-In & Recovery") },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Used for sign-in and 15-minute passphrase reset links.", style = MaterialTheme.typography.bodySmall)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "Sign in with your email, mobile number, or username. Email is also used for 15-minute passphrase reset links.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                         OutlinedTextField(
                             value = nextEmail,
                             onValueChange = { nextEmail = it },
                             label = { Text("Email address") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { saveMail() }),
+                            placeholder = { Text("parent@example.com") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = nextPhone,
+                            onValueChange = { nextPhone = it },
+                            label = { Text("Mobile phone") },
+                            placeholder = { Text("+1 206-555-0142") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { saveContactInfo() }),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 },
                 confirmButton = {
-                    Button(enabled = !busy && nextEmail.trim().contains('@'), onClick = saveMail) { Text("Save") }
+                    Button(enabled = !busy && canSaveContact, onClick = saveContactInfo) { Text("Save") }
                 },
                 dismissButton = {
                     TextButton(onClick = { showEmailDialog = false }) { Text("Cancel") }
@@ -2164,17 +2470,30 @@ class ParentConsoleActivity : ComponentActivity() {
             )
         }
 
-        // Native Parents & Co-Parents Dialog
+        // Native Parents & Co-Parents Dialog (Email & Phone Invites — no username expected!)
         if (showGuardiansDialog) {
-            var inviteUser by remember { mutableStateOf("") }
+            var inviteEmail by remember { mutableStateOf("") }
+            var invitePhone by remember { mutableStateOf("") }
+            var inviteFullName by remember { mutableStateOf("") }
             var inviteRole by remember { mutableStateOf("parent") }
+            val canSendInvite = inviteEmail.trim().contains('@') || invitePhone.trim().count(Char::isDigit) >= 7
             val sendInvite: () -> Unit = {
-                val clean = inviteUser.trim().lowercase()
-                if (!busy && clean.length >= 3) {
-                    inviteUser = ""
+                if (!busy && canSendInvite) {
+                    val em = inviteEmail.trim()
+                    val ph = invitePhone.trim()
+                    val fn = inviteFullName.trim()
+                    inviteEmail = ""
+                    invitePhone = ""
+                    inviteFullName = ""
                     runAsync {
-                        val res = api.call("invite", state, JSONObject().put("name", clean).put("role", inviteRole))
-                        applyState(res, "Invitation created for $clean.")
+                        val payload = JSONObject()
+                            .put("email", em)
+                            .put("phone", ph)
+                            .put("fullName", fn)
+                            .put("role", inviteRole)
+                        val targetLabel = fn.ifBlank { em.ifBlank { ph } }
+                        val res = api.call("invite", state, payload)
+                        applyState(res, "Invitation ready for $targetLabel.")
                     }
                 }
             }
@@ -2186,7 +2505,45 @@ class ParentConsoleActivity : ComponentActivity() {
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (membersArr != null) {
+                        val detailCount = memberDetailsArr?.length() ?: 0
+                        if (detailCount > 0 && memberDetailsArr != null) {
+                            for (i in 0 until detailCount) {
+                                val d = memberDetailsArr.optJSONObject(i) ?: continue
+                                val mKey = d.optString("name")
+                                val mRole = d.optString("role")
+                                val pending = !d.isNull("expiresAt") && d.optLong("expiresAt", 0L) > 0L
+                                val displayLabel = d.optString("fullName").takeIf { it.isNotBlank() } ?: mKey
+                                val contactLine = listOf(
+                                    mRole + if (pending) " · invite pending" else "",
+                                    d.optString("email"),
+                                    formatDisplayPhone(d.optString("phone")),
+                                ).filter { it.isNotBlank() }.joinToString(" · ")
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(displayLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            contactLine,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (isOwner && mRole != "owner") {
+                                        TextButton(
+                                            enabled = !busy,
+                                            onClick = {
+                                                runAsync {
+                                                    applyState(api.call("remove", state, JSONObject().put("name", mKey)), "Removed $displayLabel.")
+                                                }
+                                            },
+                                        ) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                                    }
+                                }
+                            }
+                        } else if (membersArr != null) {
                             for (i in 0 until membersArr.length()) {
                                 val row = membersArr.optJSONArray(i) ?: continue
                                 val mName = row.optString(0)
@@ -2221,10 +2578,33 @@ class ParentConsoleActivity : ComponentActivity() {
                         if (isOwner) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                             Text("Invite Co-Parent", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Invite by email and/or phone — they don’t need an existing Family Phone account.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             OutlinedTextField(
-                                value = inviteUser,
-                                onValueChange = { inviteUser = it },
-                                label = { Text("Invited username") },
+                                value = inviteEmail,
+                                onValueChange = { inviteEmail = it },
+                                label = { Text("Email address") },
+                                placeholder = { Text("parent@example.com") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = invitePhone,
+                                onValueChange = { invitePhone = it },
+                                label = { Text("Mobile phone") },
+                                placeholder = { Text("+1 206-555-0142") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = inviteFullName,
+                                onValueChange = { inviteFullName = it },
+                                label = { Text("Name (optional)") },
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(onDone = { sendInvite() }),
                                 singleLine = true,
@@ -2243,10 +2623,10 @@ class ParentConsoleActivity : ComponentActivity() {
                                 )
                             }
                             Button(
-                                enabled = !busy && inviteUser.trim().length >= 3,
+                                enabled = !busy && canSendInvite,
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = sendInvite,
-                            ) { Text("Create Invite Code", maxLines = 1, softWrap = false) }
+                            ) { Text("Send / Create Invite Link", maxLines = 1, softWrap = false) }
                         }
                     }
                 },
@@ -2256,36 +2636,64 @@ class ParentConsoleActivity : ComponentActivity() {
             )
         }
 
-        // One-Use Invitation Code Result Dialog
+        // One-Use Invitation Link & Code Result Dialog
         pendingInviteCode?.let { code ->
+            val inviteLink = "https://familyphone.app/?invite=$code"
             AlertDialog(
                 onDismissRequest = { pendingInviteCode = null },
-                title = { Text("One-Use Invitation Code") },
+                title = { Text("Co-Parent Invite Ready") },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Share this code privately with the invited parent (expires in 24 hours):", style = MaterialTheme.typography.bodySmall)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            if (pendingInviteEmail.isNotBlank()) {
+                                "Share this 24-hour invite link (also emailed if mail delivery is enabled). They can create their login with their email or phone:"
+                            } else {
+                                "Text or copy this 24-hour invite link — they can join straight from their phone or browser:"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(
-                                code,
-                                modifier = Modifier.padding(12.dp),
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    inviteLink,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    "Code: $code",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
                         }
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$pendingInvitePhone")).apply {
+                                    putExtra("sms_body", "Join our Family Phone household: $inviteLink (code: $code)")
+                                }
+                                runCatching { startActivity(smsIntent) }.onFailure {
+                                    val cb = getSystemService(ClipboardManager::class.java)
+                                    cb?.setPrimaryClip(ClipData.newPlainText("Family Phone Invite", inviteLink))
+                                    banner = "Invite link copied."
+                                }
+                            },
+                        ) { Text("Text Invite Link", maxLines = 1, softWrap = false) }
                     }
                 },
                 confirmButton = {
                     Button(onClick = {
                         val cb = getSystemService(ClipboardManager::class.java)
-                        cb?.setPrimaryClip(ClipData.newPlainText("Family Phone Invite", code))
+                        cb?.setPrimaryClip(ClipData.newPlainText("Family Phone Invite", inviteLink))
                         pendingInviteCode = null
-                        banner = "Invitation code copied."
-                    }) { Text("Copy Code", maxLines = 1, softWrap = false) }
+                        banner = "Invitation link copied."
+                    }) { Text("Copy Invite Link", maxLines = 1, softWrap = false) }
                 },
                 dismissButton = {
                     TextButton(onClick = { pendingInviteCode = null }) { Text("Done") }
@@ -2293,18 +2701,21 @@ class ParentConsoleActivity : ComponentActivity() {
             )
         }
 
-        // Native Your Parent Contact Dialog
+        // Native Your Parent Contact Dialog (Name + Phone + Email)
         if (showMyContactDialog) {
             var pName by remember { mutableStateOf(ownName) }
             var pNum by remember { mutableStateOf(ownNumber) }
+            var pEmail by remember { mutableStateOf(ownEmail) }
+            val emailValid = pEmail.trim().let { it.isEmpty() || it.contains('@') }
             val saveContact: () -> Unit = {
-                if (!busy && pName.trim().isNotBlank()) {
+                if (!busy && pName.trim().isNotBlank() && emailValid) {
                     showMyContactDialog = false
                     runAsync {
                         val extra = JSONObject()
                             .put("parent", user)
                             .put("name", pName.trim())
                             .put("number", pNum.trim())
+                            .put("email", pEmail.trim())
                         applyState(api.call("parentContact", state, extra), "Saved parent contact.")
                     }
                 }
@@ -2327,7 +2738,16 @@ class ParentConsoleActivity : ComponentActivity() {
                             value = pNum,
                             onValueChange = { pNum = it },
                             label = { Text("Phone (+1 206-555-0142)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = pEmail,
+                            onValueChange = { pEmail = it },
+                            label = { Text("Email address") },
+                            placeholder = { Text("parent@example.com") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { saveContact() }),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -2335,7 +2755,7 @@ class ParentConsoleActivity : ComponentActivity() {
                     }
                 },
                 confirmButton = {
-                    Button(enabled = !busy && pName.trim().isNotBlank(), onClick = saveContact) { Text("Save") }
+                    Button(enabled = !busy && pName.trim().isNotBlank() && emailValid, onClick = saveContact) { Text("Save") }
                 },
                 dismissButton = {
                     TextButton(onClick = { showMyContactDialog = false }) { Text("Cancel") }
@@ -2536,6 +2956,7 @@ private fun AuthScreen(
     defaultToSignIn: Boolean = true,
     onLogin: (String, String) -> Unit,
     onRegister: (String, String, String, String) -> Unit,
+    onJoin: (String, String, String) -> Unit,
     onForgot: (String) -> Unit,
     onSwitchToChild: () -> Unit,
 ) {
@@ -2543,6 +2964,8 @@ private fun AuthScreen(
     var phrase by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    var inviteCode by remember { mutableStateOf("") }
+    var joinMode by remember { mutableStateOf(false) }
     var createAccount by remember(isChildPhone, defaultToSignIn) {
         mutableStateOf(!isChildPhone && !defaultToSignIn)
     }
@@ -2622,17 +3045,31 @@ private fun AuthScreen(
                     }
                 }
                 val isRegistering = !isChildPhone && createAccount
+                val isJoining = !isRegistering && joinMode
                 val submitLogin: () -> Unit = {
                     if (!busy && username.trim().length >= 3 && phrase.length >= 8) onLogin(username, phrase)
                 }
                 val submitRegister: () -> Unit = {
                     if (!busy && username.trim().length >= 3 && phrase.length >= 8) onRegister(username, phrase, email, phone)
                 }
+                val submitJoin: () -> Unit = {
+                    if (!busy && username.trim().length >= 3 && phrase.length >= 8 && inviteCode.trim().length >= 6) {
+                        onJoin(username, phrase, inviteCode)
+                    }
+                }
                 Spacer(Modifier.height(16.dp))
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it },
-                    label = { Text(if (isRegistering) "Parent username" else "Username, email, or phone") },
+                    label = {
+                        Text(
+                            when {
+                                isRegistering -> "Email, mobile number, or username"
+                                isJoining -> "Your email or mobile number"
+                                else -> "Email, mobile number, or username"
+                            },
+                        )
+                    },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -2641,20 +3078,42 @@ private fun AuthScreen(
                 OutlinedTextField(
                     value = phrase,
                     onValueChange = { phrase = it },
-                    label = { Text("Passphrase (8+ characters)") },
+                    label = { Text(if (isJoining) "Create or enter passphrase (8+ chars)" else "Passphrase (8+ characters)") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Password,
                         autoCorrectEnabled = false,
-                        imeAction = if (isRegistering) ImeAction.Next else ImeAction.Done,
+                        imeAction = if (isRegistering || isJoining) ImeAction.Next else ImeAction.Done,
                     ),
                     keyboardActions = KeyboardActions(
-                        onDone = { if (!isRegistering) submitLogin() },
+                        onDone = { if (!isRegistering && !isJoining) submitLogin() },
                     ),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (isRegistering) {
+                if (isJoining) {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = inviteCode,
+                        onValueChange = { inviteCode = it },
+                        label = { Text("Invitation code") },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submitJoin() }),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Button(
+                        enabled = !busy && username.trim().length >= 3 && phrase.length >= 8 && inviteCode.trim().length >= 6,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        onClick = submitJoin,
+                    ) { Text("Join Family Household", maxLines = 1, softWrap = false) }
+                    TextButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { joinMode = false },
+                    ) { Text("Back to Sign In", maxLines = 1, softWrap = false) }
+                } else if (isRegistering) {
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = email,
@@ -2689,6 +3148,11 @@ private fun AuthScreen(
                         shape = RoundedCornerShape(12.dp),
                         onClick = submitLogin,
                     ) { Text("Sign In", maxLines = 1, softWrap = false) }
+                    TextButton(
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { joinMode = true },
+                    ) { Text("Have a co-parent invite code? Join family", maxLines = 1, softWrap = false) }
                     TextButton(
                         enabled = !busy && username.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),

@@ -26,7 +26,9 @@ RTDN = "/api/play/rtdn"
 HEADERS = {
     "Cache-Control": "private, no-store",
     "Content-Security-Policy": (
-        "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; "
+        "default-src 'self'; "
+        "img-src 'self' data: https://*.basemaps.cartocdn.com https://tile.openstreetmap.org; "
+        "frame-ancestors 'none'; "
         "base-uri 'none'; form-action 'none'; object-src 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
@@ -39,6 +41,7 @@ STATIC_FILES = {
     "/delete-account": ("delete-account.html", "text/html"),
     "/setup": ("setup.html", "text/html"),
     "/app.js": ("app.js", "text/javascript"),
+    "/map.js": ("map.js", "text/javascript"),
     "/studio.js": ("studio.js", "text/javascript"),
     "/phone.js": ("phone.js", "text/javascript"),
     "/webusb-setup.js": ("webusb-setup.js", "text/javascript"),

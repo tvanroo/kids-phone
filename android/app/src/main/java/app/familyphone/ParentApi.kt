@@ -169,6 +169,17 @@ internal class ParentApi(private val ctx: Context) {
     fun login(identifier: String, phrase: String): JSONObject =
         post(JSONObject().put("op", "login").put("identifier", identifier.trim()).put("phrase", phrase))
 
+    fun join(identifier: String, phrase: String, code: String): JSONObject {
+        val cleanId = identifier.trim()
+        val payload = JSONObject()
+            .put("op", "join")
+            .put("name", cleanId)
+            .put("phrase", phrase)
+            .put("code", code.trim())
+        if (cleanId.contains("@")) payload.put("email", cleanId)
+        return post(payload)
+    }
+
     fun requestRecovery(identifier: String): JSONObject =
         post(JSONObject().put("op", "requestRecovery").put("identifier", identifier.trim()))
 

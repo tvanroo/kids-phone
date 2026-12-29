@@ -476,6 +476,10 @@ internal fun NativeChildDetailScreen(
     catalog: Map<String, String>,
     playStoreQuarantine: Boolean,
     dnsSummary: String,
+    otherChildren: List<String> = emptyList(),
+    sharedSummaryTitle: String = "",
+    sharedSummaryBody: String = "",
+    onCopySettingsToSiblings: ((List<String>, Boolean, Boolean, Boolean) -> Unit)? = null,
     onBack: () -> Unit,
     onOpenPhoneHealth: () -> Unit,
     onOpenEditChild: () -> Unit,
@@ -500,6 +504,7 @@ internal fun NativeChildDetailScreen(
     val defaultVisibleCount = if (defaultPol != null) countVisibleApps(defaultPol) else 0
     val dayOrder = listOf(1, 2, 3, 4, 5, 6, 0) // Mon..Sun
     val dayHeaders = listOf("M", "T", "W", "T", "F", "S", "S")
+    var showCopyDialog by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         CleanTopSheetBar(
@@ -562,6 +567,41 @@ internal fun NativeChildDetailScreen(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         onClick = { onOpenPolicyEditor(null) },
                     ) { Text("+ Policy", maxLines = 1, softWrap = false) }
+                }
+            }
+
+            if (otherChildren.isNotEmpty() && sharedSummaryBody.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFFF3F8F7),
+                    border = BorderStroke(1.dp, Color(0xFF004541).copy(alpha = 0.18f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                sharedSummaryTitle.ifBlank { "Shared Family Settings" },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                sharedSummaryBody,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (canEdit && onCopySettingsToSiblings != null) {
+                            OutlinedButton(
+                                shape = RoundedCornerShape(999.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                onClick = { showCopyDialog = true },
+                            ) { Text("Copy to Kids…", maxLines = 1, softWrap = false) }
+                        }
+                    }
                 }
             }
 
@@ -830,6 +870,84 @@ internal fun NativeChildDetailScreen(
             }
         }
     }
+
+    if (showCopyDialog && otherChildren.isNotEmpty() && onCopySettingsToSiblings != null) {
+        var selectedSibs by remember(otherChildren) { mutableStateOf(otherChildren.toSet()) }
+        var incPols by remember { mutableStateOf(true) }
+        var incNet by remember { mutableStateOf(true) }
+        var incPlay by remember { mutableStateOf(true) }
+        @OptIn(ExperimentalLayoutApi::class)
+        AlertDialog(
+            onDismissRequest = { showCopyDialog = false },
+            title = { Text("Copy $child’s Settings") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Apply $child’s settings to siblings in one tap. You can still customize any child individually afterward.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text("Apply to children", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        otherChildren.forEach { sib ->
+                            val isOn = sib in selectedSibs
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isOn) MaterialTheme.colorScheme.primary else Color(0xFFEFF4F2),
+                                border = BorderStroke(1.dp, if (isOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
+                                modifier = Modifier.clickable {
+                                    selectedSibs = if (isOn) selectedSibs - sib else selectedSibs + sib
+                                },
+                            ) {
+                                Text(
+                                    sib,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isOn) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                    Text("Settings to copy", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    listOf(
+                        Triple("Weekly Schedule & Approved Apps", incPols) { v: Boolean -> incPols = v },
+                        Triple("Web & DNS Safety", incNet) { v: Boolean -> incNet = v },
+                        Triple("Google Play Store Auto-Quarantine", incPlay) { v: Boolean -> incPlay = v },
+                    ).forEach { (lbl, checked, setter) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { setter(!checked) }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(lbl, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            Switch(checked = checked, onCheckedChange = setter)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !busy && selectedSibs.isNotEmpty() && (incPols || incNet || incPlay),
+                    onClick = {
+                        showCopyDialog = false
+                        onCopySettingsToSiblings(selectedSibs.toList(), incPols, incNet, incPlay)
+                    },
+                ) { Text("Apply Settings", maxLines = 1, softWrap = false) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCopyDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 /* Screen 3: Full-Screen Native Policy Editor (ZERO tiny popup / ZERO nested scroll window!) */
@@ -841,9 +959,10 @@ internal fun NativePolicyEditorScreen(
     busy: Boolean,
     installedMap: Map<String, String>,
     catalog: Map<String, String>,
+    otherChildren: List<String> = emptyList(),
     onCancel: () -> Unit,
-    onSave: (WeeklyPolicyModel) -> Unit,
-    onDelete: (() -> Unit)?,
+    onSave: (WeeklyPolicyModel, List<String>) -> Unit,
+    onDelete: ((List<String>) -> Unit)?,
 ) {
     val ctx = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -869,6 +988,7 @@ internal fun NativePolicyEditorScreen(
     var appFilter by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
+    var alsoApplySiblings by remember(existing, child) { mutableStateOf(emptySet<String>()) }
 
     val allApps = remember(installedMap, catalog, existing) {
         val map = linkedMapOf<String, String>()
@@ -942,6 +1062,7 @@ internal fun NativePolicyEditorScreen(
                 apps = selectedApps.take(80),
                 windows = windows,
             ),
+            alsoApplySiblings.toList(),
         )
     }
 
@@ -1211,6 +1332,50 @@ internal fun NativePolicyEditorScreen(
                 }
             }
 
+            if (otherChildren.isNotEmpty()) {
+                @OptIn(ExperimentalLayoutApi::class)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Also update this policy for", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Leave unselected to change only $child, or tap siblings to apply this policy together.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            otherChildren.forEach { sib ->
+                                val isSel = sib in alsoApplySiblings
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (isSel) MaterialTheme.colorScheme.primary else Color(0xFFEFF4F2),
+                                    border = BorderStroke(1.dp, if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
+                                    modifier = Modifier.clickable {
+                                        alsoApplySiblings = if (isSel) alsoApplySiblings - sib else alsoApplySiblings + sib
+                                    },
+                                ) {
+                                    Text(
+                                        sib,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isSel) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (!isNew && !isDefault && onDelete != null) {
                 Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     TextButton(
@@ -1229,13 +1394,21 @@ internal fun NativePolicyEditorScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete ${existing?.name ?: "policy"}?") },
-            text = { Text("Removes this scheduled policy from $child’s weekly calendar.") },
+            text = {
+                Text(
+                    if (alsoApplySiblings.isEmpty()) {
+                        "Removes this scheduled policy from $child’s weekly calendar."
+                    } else {
+                        "Removes this scheduled policy from $child and ${alsoApplySiblings.joinToString(", ")}."
+                    },
+                )
+            },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     onClick = {
                         confirmDelete = false
-                        onDelete()
+                        onDelete(alsoApplySiblings.toList())
                     },
                 ) { Text("Delete") }
             },

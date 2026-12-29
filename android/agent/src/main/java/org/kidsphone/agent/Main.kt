@@ -52,6 +52,7 @@ internal fun Context.bootstrapDeviceOwnerGrants(): Int {
         add(android.Manifest.permission.CAMERA)
         add(android.Manifest.permission.ACCESS_COARSE_LOCATION)
         add(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        add(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         add(android.Manifest.permission.BLUETOOTH_CONNECT)
         if (Build.VERSION.SDK_INT >= 33) add(android.Manifest.permission.POST_NOTIFICATIONS)
     }
@@ -1601,6 +1602,17 @@ class Main:ComponentActivity(){
                                 Text("Last policy sync · "+date.format(java.util.Date(lastSync)),
                                     style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                            val pairedPlanKind=pref.getString("planKind","").orEmpty()
+                            val pairedPlanOwner=pref.getString("planOwner","").orEmpty()
+                            if(paired && pairedPlanOwner.isNotBlank()){
+                                Text(
+                                    if(pairedPlanKind=="purchase") "Licensed plan · Subscription & billing managed by $pairedPlanOwner"
+                                    else "Family trial · Managed by $pairedPlanOwner",
+                                    style=MaterialTheme.typography.bodySmall,
+                                    color=MaterialTheme.colorScheme.primary,
+                                    fontWeight=FontWeight.Medium,
+                                )
+                            }
                             if(pref.contains("hosts") && code==null && (paired || parent)) OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(42.dp),onClick={
                                 task { if(paired)sync() else syncSetup(start,enrollment) }
                             }){Text("Sync now")}
@@ -1682,6 +1694,17 @@ class Main:ComponentActivity(){
                                     java.text.DateFormat.SHORT,java.text.DateFormat.SHORT)
                                 Text("Last policy sync · "+date.format(java.util.Date(lastSync)),
                                     style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            val lockedPlanKind=pref.getString("planKind","").orEmpty()
+                            val lockedPlanOwner=pref.getString("planOwner","").orEmpty()
+                            if(lockedPlanOwner.isNotBlank()){
+                                Text(
+                                    if(lockedPlanKind=="purchase") "Licensed plan · Subscription & billing managed by $lockedPlanOwner"
+                                    else "Family trial · Managed by $lockedPlanOwner",
+                                    style=MaterialTheme.typography.bodySmall,
+                                    color=MaterialTheme.colorScheme.primary,
+                                    fontWeight=FontWeight.Medium,
+                                )
                             }
                             if(code==null) OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth(),onClick={
                                 task { sync() }
@@ -1838,16 +1861,11 @@ class Main:ComponentActivity(){
                                         Button(enabled=!busy,onClick={
                                             if(!active() || !owner()) return@Button
                                             confirmClearOwner=false
-                                            recordAuditEvent("device_owner_removed", "manual parent removal", captureLocation = true)
-                                            runCatching { NetworkPolicy(this@Main).release() }
-                                            runCatching { KioskSupervisor(this@Main).configure(false) }
-                                            runCatching {
-                                                @Suppress("DEPRECATION")
-                                                getSystemService(android.app.admin.DevicePolicyManager::class.java).clearDeviceOwnerApp(packageName)
-                                            }.onSuccess {
-                                                status="Device management removed. You can now uninstall this app."
-                                            }.onFailure {
-                                                status="Could not remove device owner automatically."
+                                            releaseAllDeviceOwnerProtections("manual parent removal")
+                                            status=if(!owner()){
+                                                "Device management removed. You can now uninstall this app."
+                                            } else {
+                                                "Could not remove device owner automatically."
                                             }
                                             version++
                                         }){Text("Confirm remove device owner")}

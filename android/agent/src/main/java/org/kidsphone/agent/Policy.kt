@@ -557,6 +557,9 @@ private fun Context.applyRemoteDeviceCommands(commands: JSONArray?): Boolean {
                     releaseAllDeviceOwnerProtections("remote owner release")
                 }
             }
+            "locate_now" -> {
+                runCatching { captureAndQueueLocation(forceFresh = true) }
+            }
         }
         executed += cmdId
         pendingAck += cmdId
@@ -694,6 +697,16 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
         if(quarantined.length()>0) message.put("quarantinedApps", quarantined)
         val audits=pendingAuditEvents()
         if(audits.length()>0) message.put("auditEvents", audits)
+        if (regular) {
+            runCatching { captureAndQueueLocation(forceFresh = false) }
+            val locBudget = (15200 - message.toString().toByteArray(Charsets.UTF_8).size).coerceAtMost(4000)
+            if (locBudget > 128) {
+                val locBatch = runCatching { pendingLocationBatch(maxPoints = 60, maxBytes = locBudget) }.getOrNull()
+                if (locBatch != null && locBatch.length() > 0) {
+                    message.put("locationPoints", locBatch)
+                }
+            }
+        }
         val budget=15200-message.toString().toByteArray(Charsets.UTF_8).size
         if(budget>256) {
             runCatching { buildInstalledAppsPayload(installedLaunchableApps(), budget) }
@@ -777,6 +790,16 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             data.optString("childName").takeIf { it.isNotBlank() }?.let { childName ->
                 pref.edit().putString("childName", childName).apply()
             }
+            data.optString("planOwner").takeIf { it.isNotBlank() }?.let { planOwner ->
+                pref.edit().putString("planOwner", planOwner).apply()
+            }
+            data.optString("planKind").takeIf { it.isNotBlank() }?.let { planKind ->
+                pref.edit().putString("planKind", planKind).apply()
+            }
+            val ackedLocAt = data.optLong("ackedLocationAt", 0L)
+            if (ackedLocAt > 0L) {
+                runCatching { acknowledgeLocationsUpTo(ackedLocAt) }
+            }
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"),data,started)
             ackAuditEvents(data.optJSONArray("ackedAuditIds"))
             data.optJSONArray("clearedDeviceCommands")?.let { cleared ->
@@ -805,7 +828,7 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             updateSchedule(data,started)
             updateApp(data,started)
             KioskSupervisor(this).reconcile()
-            if (ranRemoteCmd && !isCommandFollowUp && regular) {
+            if ((ranRemoteCmd || (ackedLocAt > 0L && hasMoreQueuedLocations())) && !isCommandFollowUp && regular) {
                 runCatching { exchange(null, null, null, isCommandFollowUp = true) }
             }
             if(platform!=null)return if(data.optString("platformClaimed")==platform) "Platform claimed" else "Approval unavailable"

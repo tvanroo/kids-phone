@@ -122,10 +122,10 @@ def test_web_js_has_no_unformatted_start_end_time_concatenations():
     assert not offenders, f"Raw 24h time range bypassing formatClock: {offenders}"
 
 
-def test_web_console_uses_unified_three_tab_navigation():
+def test_web_console_uses_unified_four_tab_navigation():
     html = (ROOT / "hosted" / "index.html").read_text(encoding="utf-8")
     tabs = re.findall(r'data-tab="([^"]+)"', html)
-    assert tabs == ["family", "requests", "settings"], f"Expected 3 unified tabs, got: {tabs}"
+    assert tabs == ["family", "map", "requests", "settings"], f"Expected 4 unified tabs, got: {tabs}"
 
 
 def test_no_raw_hex_device_suffixes_in_parent_surfaces():
@@ -296,5 +296,307 @@ def test_workflow_catch22_guards():
     sub_kt = (ROOT / "android/app/src/main/java/app/familyphone/ParentSubScreens.kt").read_text()
     assert "fun ensureAccountModifyAllowed(" in sub_kt
     assert "Add Google Account" in sub_kt
+
+
+def test_email_and_phone_invites_contact_sync_and_licensed_owner(tmp_path):
+    db = tmp_path / "invites_contacts.sqlite"
+    initialize(db)
+    now = 1800000000
+    owner_phrase = secrets.token_urlsafe(18)
+    state, owner_key = dispatch(
+        db,
+        "",
+        {"op": "register", "name": "owner@example.com", "phrase": owner_phrase},
+        now,
+        [ORIGIN],
+    )
+    owner_handle = state["user"]
+    assert state["accountEmail"] == "owner@example.com"
+    assert owner_handle in state["planOwner"] and "owner@example.com" in state["planOwner"]
+
+    # Update both email and phone via setAccountContact
+    test_phone = "206-555-0142"
+    state, _ = dispatch(
+        db,
+        owner_key,
+        {"op": "setAccountContact", "email": "primary@example.com", "phone": test_phone},
+        now,
+        [ORIGIN],
+    )
+    assert state["accountEmail"] == "primary@example.com"
+    assert "2065550142" in state["accountPhone"]
+
+    # Update Your Parent Contact with name, phone, and email
+    state, _ = dispatch(
+        db,
+        owner_key,
+        {
+            "op": "parentContact",
+            "period": state["plan"]["id"],
+            "revision": state["revision"],
+            "parent": owner_handle,
+            "name": "Toby Parent",
+            "number": test_phone,
+            "email": "contact@example.com",
+        },
+        now,
+        [ORIGIN],
+    )
+    own_card = state["familyCards"][f"parent:{owner_handle}"]
+    assert own_card["name"] == "Toby Parent"
+    assert own_card["email"] == "contact@example.com"
+    assert "2065550142" in own_card["number"]
+
+    # Invite co-parent by EMAIL only (no pre-existing Family Phone username!)
+    state, _ = dispatch(
+        db,
+        owner_key,
+        {
+            "op": "invite",
+            "email": "coparent@example.org",
+            "phone": "206-555-0188",
+            "fullName": "Jordan Rivera",
+            "role": "parent",
+        },
+        now,
+        [ORIGIN],
+    )
+    invite_code = state["invitation"]
+    assert invite_code
+    assert state["inviteMeta"]["email"] == "coparent@example.org"
+
+    # Co-parent joins directly using their email address (no username needed)
+    co_phrase = secrets.token_urlsafe(18)
+    co_state, co_key = dispatch(
+        db,
+        "",
+        {"op": "join", "code": invite_code, "name": "coparent@example.org", "phrase": co_phrase},
+        now + 5,
+        [ORIGIN],
+    )
+    co_handle = co_state["user"]
+    assert co_state["role"] == "parent"
+    assert owner_handle in co_state["planOwner"]
+    assert co_state["familyCards"][f"parent:{co_handle}"]["name"] == "Jordan Rivera"
+
+    # Owner subscribes -> co-parent and paired child phone both see licensed status + planOwner
+    owner_latest, _ = dispatch(db, owner_key, {"op": "read"}, now + 9, [ORIGIN])
+    state, _ = dispatch(
+        db,
+        owner_key,
+        {
+            "op": "subscribe",
+            "period": owner_latest["plan"]["id"],
+            "revision": owner_latest["revision"],
+            "interval": "annual",
+            "accept": True,
+        },
+        now + 10,
+        [ORIGIN],
+    )
+    assert state["planLicensed"] is True
+    co_read, _ = dispatch(db, co_key, {"op": "read"}, now + 11, [ORIGIN])
+    assert co_read["planLicensed"] is True
+    assert owner_handle in co_read["planOwner"] and "contact@example.com" in co_read["planOwner"]
+    assert co_read["planKind"] == "purchase"
+
+
+def test_durable_location_history_ingest_and_locate_now(tmp_path):
+    db = tmp_path / "locations.sqlite"
+    initialize(db)
+    now = 1800000000
+    state, key = dispatch(
+        db, "", {"op": "register", "name": "mapparent", "phrase": secrets.token_urlsafe(18)}, now, [ORIGIN]
+    )
+    state, _ = dispatch(
+        db,
+        key,
+        {"op": "child", "period": state["plan"]["id"], "revision": state["revision"], "name": "Olive", "profile": "Older Kids"},
+        now,
+        [ORIGIN],
+    )
+    with patch("segno.make") as encode:
+        state, _ = dispatch(
+            db,
+            key,
+            {"op": "pair", "period": state["plan"]["id"], "revision": state["revision"], "child": "Olive"},
+            now,
+            [ORIGIN],
+        )
+        ticket = json.loads(encode.call_args.args[0])["ticket"]
+    dev, proof = secrets.token_hex(16), secrets.token_hex(32)
+    pending = sync(db, dev, proof, {"ticket": ticket, "deviceModel": "Galaxy S22+"}, now)
+    state, _ = dispatch(
+        db,
+        key,
+        {"op": "confirm", "period": state["plan"]["id"], "revision": state["revision"], "device": dev, "confirmation": pending["confirmation"]},
+        now,
+        [ORIGIN],
+    )
+
+    pts = [
+        {"at": now - 1200, "lat": 47.6062, "lon": -122.3321, "acc": 12, "speed": 1.4, "battery": 92},
+        {"at": now - 600, "lat": 47.6105, "lon": -122.3380, "acc": 9, "speed": 3.2, "battery": 90},
+        {"at": now - 60, "lat": 47.6152, "lon": -122.3445, "acc": 8, "speed": 0.0, "battery": 89},
+    ]
+    reply = sync(db, dev, proof, {"locationPoints": pts}, now)
+    assert reply["ackedLocationAt"] == now - 60
+    assert reply["planOwner"] == "mapparent"
+
+    # Re-ingesting duplicate timestamp is idempotent
+    sync(db, dev, proof, {"locationPoints": [pts[-1]]}, now)
+
+    read_state, _ = dispatch(db, key, {"op": "read"}, now, [ORIGIN])
+    assert read_state["latestLocations"]["Olive"]["lat"] == 47.6152
+    assert read_state["latestLocations"]["Olive"]["battery"] == 89
+
+    hist_state, _ = dispatch(db, key, {"op": "locationHistory", "hours": 24}, now, [ORIGIN])
+    olive_track = hist_state["action"]["locationHistory"]["tracks"]["Olive"]
+    assert len(olive_track) == 3
+    assert [row[0] for row in olive_track] == [now - 1200, now - 600, now - 60]
+
+    # Locate Now queues immediate locate_now command for child phone
+    loc_state, _ = dispatch(
+        db,
+        key,
+        {"op": "locateNow", "period": read_state["plan"]["id"], "revision": read_state["revision"]},
+        now,
+        [ORIGIN],
+    )
+    assert loc_state["action"]["locatedDevices"] == 1
+    cmd_reply = sync(db, dev, proof, {}, now + 1)
+    assert any(c["kind"] == "locate_now" for c in cmd_reply.get("deviceCommands", []))
+
+
+def test_multi_child_copy_from_copy_settings_and_also_apply_to(tmp_path):
+    db = tmp_path / "multichild.sqlite"
+    initialize(db)
+    now = 1800000000
+    state, key = dispatch(
+        db, "", {"op": "register", "name": "multikid", "phrase": secrets.token_urlsafe(18)}, now, [ORIGIN]
+    )
+    state, _ = dispatch(
+        db,
+        key,
+        {"op": "child", "period": state["plan"]["id"], "revision": state["revision"], "name": "Olive", "profile": "Older Kids"},
+        now,
+        [ORIGIN],
+    )
+    # Customize Olive with a custom policy & custom DNS
+    olive_pols = list(state["weeklyPolicies"]["Olive"]) + [
+        {
+            "id": "pol-soccer",
+            "name": "Soccer Practice",
+            "color": "teal",
+            "isDefault": False,
+            "apps": ["com.google.android.deskclock"],
+            "windows": [{"days": [2, 4], "start": "16:00", "end": "18:00"}],
+        }
+    ]
+    state, _ = dispatch(
+        db,
+        key,
+        {
+            "op": "saveWeeklyPolicies",
+            "period": state["plan"]["id"],
+            "revision": state["revision"],
+            "child": "Olive",
+            "policies": olive_pols,
+        },
+        now,
+        [ORIGIN],
+    )
+    state, _ = dispatch(
+        db,
+        key,
+        {"op": "network", "period": state["plan"]["id"], "revision": state["revision"], "child": "Olive", "dns": "security.cloudflare-dns.com", "vpn": ""},
+        now,
+        [ORIGIN],
+    )
+
+    # Add Leo copying directly from Olive
+    state, _ = dispatch(
+        db,
+        key,
+        {
+            "op": "child",
+            "period": state["plan"]["id"],
+            "revision": state["revision"],
+            "name": "Leo",
+            "profile": "Young Kids",
+            "copyFrom": "Olive",
+        },
+        now,
+        [ORIGIN],
+    )
+    assert any(p["name"] == "Soccer Practice" for p in state["weeklyPolicies"]["Leo"])
+    assert state["rules"]["Leo"]["dns"] == "security.cloudflare-dns.com"
+
+    # Individual edit on Olive ONLY does not mutate Leo
+    olive_only = [
+        dict(p, windows=[{"days": [1, 3], "start": "15:30", "end": "17:30"}]) if p["name"] == "Soccer Practice" else p
+        for p in state["weeklyPolicies"]["Olive"]
+    ]
+    state, _ = dispatch(
+        db,
+        key,
+        {
+            "op": "saveWeeklyPolicies",
+            "period": state["plan"]["id"],
+            "revision": state["revision"],
+            "child": "Olive",
+            "policies": olive_only,
+        },
+        now,
+        [ORIGIN],
+    )
+    leo_soccer = next(p for p in state["weeklyPolicies"]["Leo"] if p["name"] == "Soccer Practice")
+    assert leo_soccer["windows"][0]["start"] == "16:00"
+
+    # Editing policy with alsoApplyTo=["Leo"] updates Leo's matching policy too
+    state, _ = dispatch(
+        db,
+        key,
+        {
+            "op": "saveWeeklyPolicies",
+            "period": state["plan"]["id"],
+            "revision": state["revision"],
+            "child": "Olive",
+            "policies": olive_only,
+            "alsoApplyTo": ["Leo"],
+            "editedPolicyId": "pol-soccer",
+        },
+        now,
+        [ORIGIN],
+    )
+    leo_soccer_synced = next(p for p in state["weeklyPolicies"]["Leo"] if p["name"] == "Soccer Practice")
+    assert leo_soccer_synced["windows"][0]["start"] == "15:30"
+
+    # Change Olive's DNS and copy settings to Leo via copyChildSettings
+    state, _ = dispatch(
+        db,
+        key,
+        {"op": "network", "period": state["plan"]["id"], "revision": state["revision"], "child": "Olive", "dns": "family.cloudflare-dns.com", "vpn": ""},
+        now,
+        [ORIGIN],
+    )
+    state, _ = dispatch(
+        db,
+        key,
+        {
+            "op": "copyChildSettings",
+            "period": state["plan"]["id"],
+            "revision": state["revision"],
+            "sourceChild": "Olive",
+            "targetChildren": ["Leo"],
+            "includePolicies": True,
+            "includeApps": True,
+            "includeSafety": True,
+        },
+        now,
+        [ORIGIN],
+    )
+    assert state["rules"]["Leo"]["dns"] == "family.cloudflare-dns.com"
+
 
 

@@ -4,7 +4,7 @@ import secrets
 
 from custom_components.kids_phone import directory
 from custom_components.kids_phone.policy import Household, label, require
-from . import phones
+from . import locations, phones
 
 _STREET_SUFFIXES = {
     "street": "St", "avenue": "Ave", "road": "Rd", "drive": "Dr",
@@ -75,6 +75,26 @@ def roster(home, parents):
             for key, name in people.items()}
 
 
+def _normalize_contact_number(raw: str, country: str = "") -> str:
+    s = raw.strip()
+    if not s:
+        return ""
+    if re.search(r"[A-Za-z]", s):
+        return s
+    if s.startswith("+"):
+        digits = re.sub(r"[\s().-]+", "", s[1:])
+        return "+" + digits
+    if re.fullmatch(r"[\d\s().-]+", s):
+        digits = re.sub(r"\D", "", s)
+        cc = (country or "US").upper()
+        if cc in ("US", "CA"):
+            if len(digits) == 10 and digits[0] in "23456789":
+                return "+1" + digits
+            if len(digits) == 11 and digits[0] == "1" and digits[1] in "23456789":
+                return "+" + digits
+    return s
+
+
 def save(home, key, data):
     cards = home.setdefault("cards", {})
     old = cards.pop(key, {})
@@ -90,8 +110,9 @@ def save(home, key, data):
         email = (raw_email.rsplit("@", 1)[0] + "@" + raw_email.rsplit("@", 1)[1].lower()) if "@" in raw_email else raw_email
         require(name and (not email or re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email)))
         address = normalize_address(directory.clean(data.get("address", ""), 160))
-        card = dict(name=name, email=email, address=address,
-                    number=directory.clean(data.get("number", ""), 32))
+        country = home.get("directory", {}).get("country") or ""
+        norm_number = _normalize_contact_number(directory.clean(data.get("number", ""), 32), country)
+        card = dict(name=name, email=email, address=address, number=norm_number)
         if card["number"]:
             card.update(directory.details(card))
             number = card["number"]
@@ -145,6 +166,7 @@ def child(con, tenant, state, data):
         move(home.get("studio",{}).get("assignments",{}), old, name)
         for field in ("children", "approvalPeriods", "rewardRules", "textPlans", "weeklyPolicies", "playStoreModes"):
             move(home.get(field, {}), old, name)
+        locations.rename_or_delete_child(con, tenant, old, None if deleting else name)
         if deleting:
             save(home, "child:"+old, None)
             return
