@@ -126,10 +126,12 @@ class KioskSupervisor internal constructor(
 
     private fun packages(): Set<String> {
         val policy=c.preparationPolicy()
-        val apps = policy.optJSONObject("apps") ?: return emptySet()
+        val apps = policy.optJSONObject("apps")
         val prepared=policy.optJSONArray("scheduledApps")
         val scheduled=if(prepared==null)emptySet() else (0 until prepared.length()).map { prepared.getString(it) }.toSet()
-        return apps.keys().asSequence().filter { (apps.optString(it)=="allow" || it in scheduled) && !c.parentOnly(it) }.toSet()
+        if (apps == null && scheduled.isEmpty()) return emptySet()
+        val baseAllowed = apps?.keys()?.asSequence()?.filter { apps.optString(it) == "allow" }?.toSet().orEmpty()
+        return (baseAllowed + scheduled).filter { !c.parentOnly(it) }.toSet()
     }
 
     private fun dialerReady(managed:Boolean):Boolean {
@@ -530,8 +532,10 @@ class KioskSupervisor internal constructor(
 
     private fun configureInternal(enable: Boolean, auditReason: String): String {
         if (!enable) {
+            val knownApps = prefs.getStringSet(APPROVED, emptySet()).orEmpty() +
+                prefs.getStringSet(REMOVED, emptySet()).orEmpty() + packages()
             check(KioskGuards(c).restore())
-            check(AppBlocks(c).apply(emptySet()))
+            check(AppBlocks(c).apply(emptySet(), knownApps))
             runCatching { c.clearAllQuarantineSuspensions() }
             c.protectRequired(null)
             clearSystemHomePreferred()
@@ -574,9 +578,11 @@ class KioskSupervisor internal constructor(
 
     internal fun releaseForEndedSubscription(): String = synchronized(monitor) {
         if (c.owner()) {
+            val knownApps = prefs.getStringSet(APPROVED, emptySet()).orEmpty() +
+                prefs.getStringSet(REMOVED, emptySet()).orEmpty() + packages()
             runCatching { NetworkPolicy(c).releaseForEndedSubscription() }
             runCatching { KioskGuards(c).restore() }
-            runCatching { AppBlocks(c).apply(emptySet()) }
+            runCatching { AppBlocks(c).apply(emptySet(), knownApps) }
             runCatching { c.clearAllQuarantineSuspensions() }
             runCatching { c.protectRequired(null) }
             runCatching { clearSystemHomePreferred() }
@@ -628,7 +634,7 @@ class KioskSupervisor internal constructor(
         if (!prefs.getBoolean(ENABLED,false)) {
             if (c.owner() && c.active()) {
                 runCatching { KioskGuards(c).ensureParentModeUnrestricted() }
-                runCatching { AppBlocks(c).apply(emptySet()) }
+                runCatching { AppBlocks(c).apply(emptySet(), packages()) }
                 runCatching { c.reconcileQuarantineSuspension(parentMode = true) }
             }
             return@synchronized
@@ -703,7 +709,8 @@ class KioskSupervisor internal constructor(
             }
             val blocked=if(c.active()) emptySet() else
                 paused + removed + rules.keys().asSequence().filter { rules.optString(it)=="block" }.toSet()
-            val complete=runCatching { AppBlocks(c).apply(blocked) }.getOrDefault(false)
+            val unblocked=if(c.active()) (retained + ask + old + previousRemoved) else desired
+            val complete=runCatching { AppBlocks(c).apply(blocked, unblocked) }.getOrDefault(false)
             prefs.edit().putBoolean(BLOCK_FAILED,!complete || !protectionsOk).apply()
             // Android removes withdrawn lock-task packages. Never foreground Home over a call
             // merely because an unrelated optional app exhausted its budget.

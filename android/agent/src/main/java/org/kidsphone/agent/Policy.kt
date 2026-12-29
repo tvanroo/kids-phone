@@ -322,10 +322,27 @@ class PolicyProvider:ContentProvider(){
         }
         if(method=="syncIfStale"){
             val last=c.prefs().getLong("lastPolicySyncAt",0L)
-            if(c.prefs().contains("policy") && System.currentTimeMillis()-last>15_000L){
+            if(c.prefs().contains("policy") && System.currentTimeMillis()-last>12_000L){
                 Thread { runCatching { c.sync() } }.start()
             }
             return Bundle().apply { putBoolean("ok",true) }
+        }
+        if(method=="forceSync"){
+            var msg="Not paired"
+            if(c.prefs().contains("policy")){
+                val nowMs=System.currentTimeMillis()
+                val lastForce=c.prefs().getLong("lastForceSyncAt",0L)
+                if(nowMs-lastForce>1500L){
+                    c.prefs().edit().putLong("lastForceSyncAt",nowMs).apply()
+                    msg=runCatching { c.sync() }.getOrDefault("Sync unavailable")
+                } else {
+                    msg="Up to date"
+                }
+            }
+            return Bundle().apply {
+                putBoolean("ok",true)
+                putString("message",msg)
+            }
         }
         check(method=="read")
         return Bundle().apply {
@@ -778,28 +795,38 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
                 return "Waiting for confirmation. Unlock parent mode for a replacement code."
             }
             if(message.optJSONObject("status")?.optBoolean("timeReward")!=true) data.remove("timeReward")
+            val metaEdit = pref.edit()
+            var hasMetaChanges = false
             data.optString("playStoreMode").takeIf { it in setOf("blocked","quarantine") }?.let { mode ->
-                pref.edit().putString("playStoreMode", mode).apply()
+                metaEdit.putString("playStoreMode", mode)
+                hasMetaChanges = true
             }
             data.optJSONArray("weeklyPolicies")?.let { wp ->
-                pref.edit().putString("weeklyPolicies", wp.toString()).apply()
+                metaEdit.putString("weeklyPolicies", wp.toString())
+                hasMetaChanges = true
             }
             data.optString("timeFormat").takeIf { it in setOf("12h", "24h") }?.let { fmt ->
-                pref.edit().putString("timeFormat", fmt).apply()
+                metaEdit.putString("timeFormat", fmt)
+                hasMetaChanges = true
             }
             data.optString("childName").takeIf { it.isNotBlank() }?.let { childName ->
-                pref.edit().putString("childName", childName).apply()
+                metaEdit.putString("childName", childName)
+                hasMetaChanges = true
             }
             data.optString("planOwner").takeIf { it.isNotBlank() }?.let { planOwner ->
-                pref.edit().putString("planOwner", planOwner).apply()
+                metaEdit.putString("planOwner", planOwner)
+                hasMetaChanges = true
             }
             data.optString("planKind").takeIf { it.isNotBlank() }?.let { planKind ->
-                pref.edit().putString("planKind", planKind).apply()
+                metaEdit.putString("planKind", planKind)
+                hasMetaChanges = true
             }
+            if (hasMetaChanges) metaEdit.commit()
             val ackedLocAt = data.optLong("ackedLocationAt", 0L)
             if (ackedLocAt > 0L) {
                 runCatching { acknowledgeLocationsUpTo(ackedLocAt) }
             }
+            pruneQuarantinedApps(policy())
             applyPolicy(data.getJSONObject("policy"),data.optJSONObject("boundary"),data,started)
             ackAuditEvents(data.optJSONArray("ackedAuditIds"))
             data.optJSONArray("clearedDeviceCommands")?.let { cleared ->

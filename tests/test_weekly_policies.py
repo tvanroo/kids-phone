@@ -110,3 +110,34 @@ def test_save_weekly_policies_and_phone_sync(tmp_path):
     reply = sync(db, dev, proof, {}, now)
     assert "weeklyPolicies" in reply
     assert [p["id"] for p in reply["weeklyPolicies"]] == ["everyday", "school", "bedtime", "weekend"]
+
+    # Adding an app to a non-default policy (e.g. School Hours currently in effect)
+    # must bump revision, invalidate contactWait stamp, and deliver the new app on sync.
+    initial_reply = sync(db, dev, proof, {"addressBook": True}, now)
+    before_stamp = initial_reply["contactStamp"]
+    before_rev = initial_reply["policy"]["revision"]
+    assert sync(db, dev, proof, {"contactWait": before_stamp}, now) == {"changed": False}
+
+    school_updated = [
+        dict(p, apps=list(p["apps"]) + ["solutions.tvr.cardbox"]) if p["id"] == "school" else dict(p)
+        for p in saved["weeklyPolicies"]["Sam"]
+    ]
+    saved2, _ = dispatch(
+        db,
+        key,
+        {
+            "op": "saveWeeklyPolicies",
+            "period": saved["plan"]["id"],
+            "revision": saved["revision"],
+            "child": "Sam",
+            "policies": school_updated,
+        },
+        now + 5,
+        [ORIGIN],
+    )
+    assert saved2["revision"] > before_rev
+    assert sync(db, dev, proof, {"contactWait": before_stamp}, now + 6) == {"changed": True}
+    after_reply = sync(db, dev, proof, {}, now + 6)
+    assert after_reply["policy"]["revision"] == saved2["revision"]
+    school_wire = next(p for p in after_reply["weeklyPolicies"] if p["id"] == "school")
+    assert "solutions.tvr.cardbox" in school_wire["apps"]

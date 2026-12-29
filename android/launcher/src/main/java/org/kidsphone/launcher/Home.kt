@@ -192,17 +192,36 @@ class Home : ComponentActivity() {
                 }
             }
             val scope = rememberCoroutineScope()
-            // A local period change can replace the assigned apps without a sync.
+            var syncingNow by remember { mutableStateOf(false) }
+            // Keep awake child Home screens synced promptly when a parent edits an active policy remotely.
+            LaunchedEffect(homeFocused, state.parent) {
+                while (homeFocused && !state.parent) {
+                    if (getSystemService(android.os.UserManager::class.java).isUserUnlocked) {
+                        withContext(Dispatchers.IO) {
+                            runCatching { callAgent("syncIfStale", null, null) }
+                        }
+                        refresh()
+                    }
+                    delay(15_000L)
+                }
+            }
+            // A local period change or remote schedule edit can replace the assigned apps.
             val policyRevision = state.settings.optLong("revision")
             val period = state.settings.optString("currentPeriod")
-            var available by remember(state.parent, policyRevision, period, homeFocused) {
+            val activeScheduleKey = state.settings.optString("activePolicyName")
+            val appsSignature = state.settings.optJSONObject("apps")?.toString().orEmpty()
+            var available by remember(state.parent, policyRevision, period, activeScheduleKey, appsSignature, homeFocused) {
                 mutableStateOf(emptySet<String>())
             }
-            var pause by remember(state.parent, policyRevision, period, homeFocused) { mutableStateOf<String?>(null) }
+            var pause by remember(state.parent, policyRevision, period, activeScheduleKey, appsSignature, homeFocused) {
+                mutableStateOf<String?>(null)
+            }
             LaunchedEffect(
                 state.parent,
                 policyRevision,
                 period,
+                activeScheduleKey,
+                appsSignature,
                 homeFocused,
                 state.settings.optString("localApp"),
                 state.settings.optString("localPause")
@@ -246,10 +265,10 @@ class Home : ComponentActivity() {
             }
             // Handler resolution can involve many package-manager calls. Keep it out of
             // the clock recomposition. A tap always checks the current state again.
-            var visible by remember(state.parent, state.owner, policyRevision, period, homeFocused) {
+            var visible by remember(state.parent, state.owner, policyRevision, period, activeScheduleKey, appsSignature, homeFocused) {
                 mutableStateOf(emptySet<String>())
             }
-            LaunchedEffect(state.parent, state.owner, policyRevision, period, homeFocused) {
+            LaunchedEffect(state.parent, state.owner, policyRevision, period, activeScheduleKey, appsSignature, homeFocused) {
                 while (homeFocused) {
                     if (hasWindowFocus()) {
                         visible = withContext(Dispatchers.IO) {
@@ -328,24 +347,56 @@ class Home : ComponentActivity() {
                                     letterSpacing = 1.2.sp
                                 )
                             }
-                            OutlinedButton(
-                                shape = RoundedCornerShape(50),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                onClick = {
-                                    runCatching {
-                                        startActivity(
-                                            agentIntent()
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (isUnifiedApp()) {
+                                    OutlinedButton(
+                                        enabled = !syncingNow,
+                                        shape = RoundedCornerShape(50),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        onClick = {
+                                            if (!syncingNow) {
+                                                syncingNow = true
+                                                scope.launch {
+                                                    try {
+                                                        withContext(Dispatchers.IO) {
+                                                            runCatching { callAgent("forceSync", null, null) }
+                                                        }
+                                                        refresh()
+                                                    } finally {
+                                                        syncingNow = false
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Text(
+                                            if (syncingNow) "Syncing…" else "Sync",
+                                            style = MaterialTheme.typography.labelLarge,
                                         )
-                                    }.onFailure {
-                                        notice = if (isUnifiedApp()) {
-                                            "Unable to open Parent access right now."
-                                        } else {
-                                            "Install Family Phone Agent to manage this phone"
-                                        }
                                     }
                                 }
-                            ) { Text("Parent access", style = MaterialTheme.typography.labelLarge) }
+                                OutlinedButton(
+                                    shape = RoundedCornerShape(50),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    onClick = {
+                                        runCatching {
+                                            startActivity(
+                                                agentIntent()
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                            )
+                                        }.onFailure {
+                                            notice = if (isUnifiedApp()) {
+                                                "Unable to open Parent access right now."
+                                            } else {
+                                                "Install Family Phone Agent to manage this phone"
+                                            }
+                                        }
+                                    }
+                                ) { Text("Parent access", style = MaterialTheme.typography.labelLarge) }
+                            }
                         }
                         Column(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -384,11 +435,13 @@ class Home : ComponentActivity() {
                                 )
                             }
                         }
-                        Button(
-                            onClick = { openPhone() },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().height(76.dp)
-                        ) { Text("Phone", fontSize = 19.sp, fontWeight = FontWeight.SemiBold) }
+                        if (!isUnifiedApp()) {
+                            Button(
+                                onClick = { openPhone() },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth().height(76.dp)
+                            ) { Text("Phone", fontSize = 19.sp, fontWeight = FontWeight.SemiBold) }
+                        }
                         val activePolicyLabel = state.settings.optString("activePolicyName")
                         if (!state.parent && pause == null && activePolicyLabel.isNotBlank() && activePolicyLabel != "Everyday") {
                             Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant) {

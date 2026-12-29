@@ -530,6 +530,9 @@ class ParentConsoleActivity : ComponentActivity() {
 
     private fun refreshState(silent: Boolean = false) {
         io.execute {
+            if (childParentMode && agentPrefs().contains("policy")) {
+                runCatching { agentSync() }
+            }
             runCatching { api.read() }
                 .onSuccess { applyState(it, "") }
                 .onFailure {

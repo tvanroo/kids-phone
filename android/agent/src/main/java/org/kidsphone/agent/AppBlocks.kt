@@ -1,5 +1,6 @@
 package org.kidsphone.agent
 
+import org.kidsphone.isUnifiedApp
 import org.kidsphone.launcherPackage
 
 import android.app.admin.DevicePolicyManager
@@ -49,13 +50,20 @@ internal class AppBlocks(private val c:Context) {
         true
     } catch (_:PackageManager.NameNotFoundException) { false }
 
-    fun apply(blocked:Set<String>):Boolean {
+    fun apply(blocked:Set<String>, unblocked:Set<String> = emptySet()):Boolean {
         val eligible=blocked.filterNot(c::protectedPackage).toSet()
         val before=owned()
-        // Never lift a pre-existing suspension imposed outside this agent.
-        val release=before-eligible
+        // In the unified app, lift any lingering Family Phone suspension on currently allowed apps
+        // (e.g. apps previously suspended by Play Store quarantine before joining an active schedule).
+        // Android scopes setPackagesSuspended per Device Owner admin, so external suspensions are untouched.
+        val extraRelease=if(c.isUnifiedApp()) {
+            unblocked.filter { it !in eligible && installed(it) && suspended(it) }.toSet()
+        } else emptySet()
+        val release=(before-eligible)+extraRelease
         val retained=before.intersect(eligible)
-        val acquire=eligible.filter { !suspended(it) }.toSet()
+        val acquire=eligible.filter {
+            !suspended(it) || (c.isUnifiedApp() && it !in before && installed(it))
+        }.toSet()
         if(acquire.isNotEmpty())save(before+acquire)
         val stillBlocked=if(release.isEmpty())emptySet() else {
             val rejected=dpm.setPackagesSuspended(admin,release.toTypedArray(),false).toSet()
@@ -63,7 +71,7 @@ internal class AppBlocks(private val c:Context) {
         }
         val refused=if(acquire.isEmpty())emptySet() else
             dpm.setPackagesSuspended(admin,acquire.toTypedArray(),true).toSet()
-        val updated=stillBlocked+retained+(acquire-refused)
+        val updated=(stillBlocked.intersect(before))+retained+(acquire-refused)
         if(updated!=before+acquire)save(updated)
         return stillBlocked.isEmpty() && refused.isEmpty() &&
             eligible.all { it in updated && suspended(it) } && eligible==blocked

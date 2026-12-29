@@ -75,6 +75,11 @@ internal fun Context.reconcileQuarantineSuspension(parentMode: Boolean) {
     if (parentMode) {
         runCatching { dpm.setPackagesSuspended(admin, candidates.toTypedArray(), false) }
     } else {
+        val toAllow = candidates.filter { apps?.optString(it) == "allow" }
+        if (toAllow.isNotEmpty()) {
+            runCatching { dpm.setPackagesSuspended(admin, toAllow.toTypedArray(), false) }
+            pruneQuarantinedApps(policy())
+        }
         val toSuspend = candidates.filter { apps?.optString(it) != "allow" }
         if (toSuspend.isNotEmpty()) {
             runCatching { dpm.setPackagesSuspended(admin, toSuspend.toTypedArray(), true) }
