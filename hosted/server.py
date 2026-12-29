@@ -183,6 +183,18 @@ def application(
                     charset="utf-8",
                     headers=HEADERS,
                 )
+            if path == "/demo.mp4":
+                demo_mp4 = active_apk_path.parent / "demo.mp4"
+                if not demo_mp4.is_file():
+                    raise web.HTTPNotFound()
+                return web.FileResponse(
+                    demo_mp4,
+                    headers={
+                        "Content-Type": "video/mp4",
+                        "Cache-Control": "public, max-age=300",
+                        "X-Content-Type-Options": "nosniff",
+                    },
+                )
             if path == provisioning.DOWNLOAD_PATH:
                 if not provisioning.apk_available(active_apk_path):
                     raise web.HTTPNotFound()
