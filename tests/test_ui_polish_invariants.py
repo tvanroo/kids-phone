@@ -20,7 +20,7 @@ def test_phone_sync_propagates_household_time_format_and_friendly_model(tmp_path
     state, _ = dispatch(
         db,
         key,
-        {"op": "child", "period": state["plan"]["id"], "revision": state["revision"], "name": "Olive", "profile": "Older Kids"},
+        {"op": "child", "period": state["plan"]["id"], "revision": state["revision"], "name": "Sam", "profile": "Older Kids"},
         now,
         [ORIGIN],
     )
@@ -28,7 +28,7 @@ def test_phone_sync_propagates_household_time_format_and_friendly_model(tmp_path
         state, _ = dispatch(
             db,
             key,
-            {"op": "pair", "period": state["plan"]["id"], "revision": state["revision"], "child": "Olive"},
+            {"op": "pair", "period": state["plan"]["id"], "revision": state["revision"], "child": "Sam"},
             now,
             [ORIGIN],
         )
@@ -52,7 +52,7 @@ def test_phone_sync_propagates_household_time_format_and_friendly_model(tmp_path
 
     reply_default = sync(db, dev, proof, {"quarantinedApps": {"org.example.game": "Puzzle Quest"}}, now)
     assert reply_default.get("timeFormat") == "12h"
-    assert reply_default.get("childName") == "Olive"
+    assert reply_default.get("childName") == "Sam"
 
     state, _ = dispatch(db, key, {"op": "read"}, now, [ORIGIN])
     state, _ = dispatch(
@@ -62,7 +62,7 @@ def test_phone_sync_propagates_household_time_format_and_friendly_model(tmp_path
             "op": "quarantineDecision",
             "period": state["plan"]["id"],
             "revision": state["revision"],
-            "child": "Olive",
+            "child": "Sam",
             "device": dev,
             "package": "org.example.game",
             "decision": "approve",
@@ -70,7 +70,7 @@ def test_phone_sync_propagates_household_time_format_and_friendly_model(tmp_path
         now,
         [ORIGIN],
     )
-    everyday = next(p for p in state["weeklyPolicies"]["Olive"] if p["isDefault"])
+    everyday = next(p for p in state["weeklyPolicies"]["Sam"] if p["isDefault"])
     assert "org.example.game" in everyday["apps"]
 
     dispatch(
@@ -189,7 +189,7 @@ def test_kiosk_secondary_process_guard_and_remote_device_commands(tmp_path):
     state, _ = dispatch(
         db,
         key,
-        {"op": "child", "period": state["plan"]["id"], "revision": state["revision"], "name": "Olive", "profile": "Teens"},
+        {"op": "child", "period": state["plan"]["id"], "revision": state["revision"], "name": "Sam", "profile": "Teens"},
         now,
         [ORIGIN],
     )
@@ -197,7 +197,7 @@ def test_kiosk_secondary_process_guard_and_remote_device_commands(tmp_path):
         state, _ = dispatch(
             db,
             key,
-            {"op": "pair", "period": state["plan"]["id"], "revision": state["revision"], "child": "Olive"},
+            {"op": "pair", "period": state["plan"]["id"], "revision": state["revision"], "child": "Sam"},
             now,
             [ORIGIN],
         )
@@ -220,7 +220,7 @@ def test_kiosk_secondary_process_guard_and_remote_device_commands(tmp_path):
             "op": "deviceCommand",
             "period": state["plan"]["id"],
             "revision": state["revision"],
-            "child": "Olive",
+            "child": "Sam",
             "device": dev,
             "command": "set_recovery_pin",
             "isPassword": False,
@@ -240,7 +240,7 @@ def test_kiosk_secondary_process_guard_and_remote_device_commands(tmp_path):
             "op": "deviceCommand",
             "period": state["plan"]["id"],
             "revision": state["revision"],
-            "child": "Olive",
+            "child": "Sam",
             "device": dev,
             "command": "lock_kids_mode",
         },
@@ -411,7 +411,7 @@ def test_durable_location_history_ingest_and_locate_now(tmp_path):
     state, _ = dispatch(
         db,
         key,
-        {"op": "child", "period": state["plan"]["id"], "revision": state["revision"], "name": "Olive", "profile": "Older Kids"},
+        {"op": "child", "period": state["plan"]["id"], "revision": state["revision"], "name": "Sam", "profile": "Older Kids"},
         now,
         [ORIGIN],
     )
@@ -419,7 +419,7 @@ def test_durable_location_history_ingest_and_locate_now(tmp_path):
         state, _ = dispatch(
             db,
             key,
-            {"op": "pair", "period": state["plan"]["id"], "revision": state["revision"], "child": "Olive"},
+            {"op": "pair", "period": state["plan"]["id"], "revision": state["revision"], "child": "Sam"},
             now,
             [ORIGIN],
         )
@@ -447,13 +447,13 @@ def test_durable_location_history_ingest_and_locate_now(tmp_path):
     sync(db, dev, proof, {"locationPoints": [pts[-1]]}, now)
 
     read_state, _ = dispatch(db, key, {"op": "read"}, now, [ORIGIN])
-    assert read_state["latestLocations"]["Olive"]["lat"] == 47.6152
-    assert read_state["latestLocations"]["Olive"]["battery"] == 89
+    assert read_state["latestLocations"]["Sam"]["lat"] == 47.6152
+    assert read_state["latestLocations"]["Sam"]["battery"] == 89
 
     hist_state, _ = dispatch(db, key, {"op": "locationHistory", "hours": 24}, now, [ORIGIN])
-    olive_track = hist_state["action"]["locationHistory"]["tracks"]["Olive"]
-    assert len(olive_track) == 3
-    assert [row[0] for row in olive_track] == [now - 1200, now - 600, now - 60]
+    sam_track = hist_state["action"]["locationHistory"]["tracks"]["Sam"]
+    assert len(sam_track) == 3
+    assert [row[0] for row in sam_track] == [now - 1200, now - 600, now - 60]
 
     # Locate Now queues immediate locate_now command for child phone
     loc_state, _ = dispatch(
@@ -478,12 +478,12 @@ def test_multi_child_copy_from_copy_settings_and_also_apply_to(tmp_path):
     state, _ = dispatch(
         db,
         key,
-        {"op": "child", "period": state["plan"]["id"], "revision": state["revision"], "name": "Olive", "profile": "Older Kids"},
+        {"op": "child", "period": state["plan"]["id"], "revision": state["revision"], "name": "Sam", "profile": "Older Kids"},
         now,
         [ORIGIN],
     )
-    # Customize Olive with a custom policy & custom DNS
-    olive_pols = list(state["weeklyPolicies"]["Olive"]) + [
+    # Customize Sam with a custom policy & custom DNS
+    sam_pols = list(state["weeklyPolicies"]["Sam"]) + [
         {
             "id": "pol-soccer",
             "name": "Soccer Practice",
@@ -500,8 +500,8 @@ def test_multi_child_copy_from_copy_settings_and_also_apply_to(tmp_path):
             "op": "saveWeeklyPolicies",
             "period": state["plan"]["id"],
             "revision": state["revision"],
-            "child": "Olive",
-            "policies": olive_pols,
+            "child": "Sam",
+            "policies": sam_pols,
         },
         now,
         [ORIGIN],
@@ -509,12 +509,12 @@ def test_multi_child_copy_from_copy_settings_and_also_apply_to(tmp_path):
     state, _ = dispatch(
         db,
         key,
-        {"op": "network", "period": state["plan"]["id"], "revision": state["revision"], "child": "Olive", "dns": "security.cloudflare-dns.com", "vpn": ""},
+        {"op": "network", "period": state["plan"]["id"], "revision": state["revision"], "child": "Sam", "dns": "security.cloudflare-dns.com", "vpn": ""},
         now,
         [ORIGIN],
     )
 
-    # Add Leo copying directly from Olive
+    # Add Mia copying directly from Sam
     state, _ = dispatch(
         db,
         key,
@@ -522,20 +522,20 @@ def test_multi_child_copy_from_copy_settings_and_also_apply_to(tmp_path):
             "op": "child",
             "period": state["plan"]["id"],
             "revision": state["revision"],
-            "name": "Leo",
+            "name": "Mia",
             "profile": "Young Kids",
-            "copyFrom": "Olive",
+            "copyFrom": "Sam",
         },
         now,
         [ORIGIN],
     )
-    assert any(p["name"] == "Soccer Practice" for p in state["weeklyPolicies"]["Leo"])
-    assert state["rules"]["Leo"]["dns"] == "security.cloudflare-dns.com"
+    assert any(p["name"] == "Soccer Practice" for p in state["weeklyPolicies"]["Mia"])
+    assert state["rules"]["Mia"]["dns"] == "security.cloudflare-dns.com"
 
-    # Individual edit on Olive ONLY does not mutate Leo
-    olive_only = [
+    # Individual edit on Sam ONLY does not mutate Mia
+    sam_only = [
         dict(p, windows=[{"days": [1, 3], "start": "15:30", "end": "17:30"}]) if p["name"] == "Soccer Practice" else p
-        for p in state["weeklyPolicies"]["Olive"]
+        for p in state["weeklyPolicies"]["Sam"]
     ]
     state, _ = dispatch(
         db,
@@ -544,16 +544,16 @@ def test_multi_child_copy_from_copy_settings_and_also_apply_to(tmp_path):
             "op": "saveWeeklyPolicies",
             "period": state["plan"]["id"],
             "revision": state["revision"],
-            "child": "Olive",
-            "policies": olive_only,
+            "child": "Sam",
+            "policies": sam_only,
         },
         now,
         [ORIGIN],
     )
-    leo_soccer = next(p for p in state["weeklyPolicies"]["Leo"] if p["name"] == "Soccer Practice")
-    assert leo_soccer["windows"][0]["start"] == "16:00"
+    mia_soccer = next(p for p in state["weeklyPolicies"]["Mia"] if p["name"] == "Soccer Practice")
+    assert mia_soccer["windows"][0]["start"] == "16:00"
 
-    # Editing policy with alsoApplyTo=["Leo"] updates Leo's matching policy too
+    # Editing policy with alsoApplyTo=["Mia"] updates Mia's matching policy too
     state, _ = dispatch(
         db,
         key,
@@ -561,22 +561,22 @@ def test_multi_child_copy_from_copy_settings_and_also_apply_to(tmp_path):
             "op": "saveWeeklyPolicies",
             "period": state["plan"]["id"],
             "revision": state["revision"],
-            "child": "Olive",
-            "policies": olive_only,
-            "alsoApplyTo": ["Leo"],
+            "child": "Sam",
+            "policies": sam_only,
+            "alsoApplyTo": ["Mia"],
             "editedPolicyId": "pol-soccer",
         },
         now,
         [ORIGIN],
     )
-    leo_soccer_synced = next(p for p in state["weeklyPolicies"]["Leo"] if p["name"] == "Soccer Practice")
-    assert leo_soccer_synced["windows"][0]["start"] == "15:30"
+    mia_soccer_synced = next(p for p in state["weeklyPolicies"]["Mia"] if p["name"] == "Soccer Practice")
+    assert mia_soccer_synced["windows"][0]["start"] == "15:30"
 
-    # Change Olive's DNS and copy settings to Leo via copyChildSettings
+    # Change Sam's DNS and copy settings to Mia via copyChildSettings
     state, _ = dispatch(
         db,
         key,
-        {"op": "network", "period": state["plan"]["id"], "revision": state["revision"], "child": "Olive", "dns": "family.cloudflare-dns.com", "vpn": ""},
+        {"op": "network", "period": state["plan"]["id"], "revision": state["revision"], "child": "Sam", "dns": "family.cloudflare-dns.com", "vpn": ""},
         now,
         [ORIGIN],
     )
@@ -587,8 +587,8 @@ def test_multi_child_copy_from_copy_settings_and_also_apply_to(tmp_path):
             "op": "copyChildSettings",
             "period": state["plan"]["id"],
             "revision": state["revision"],
-            "sourceChild": "Olive",
-            "targetChildren": ["Leo"],
+            "sourceChild": "Sam",
+            "targetChildren": ["Mia"],
             "includePolicies": True,
             "includeApps": True,
             "includeSafety": True,
@@ -596,14 +596,14 @@ def test_multi_child_copy_from_copy_settings_and_also_apply_to(tmp_path):
         now,
         [ORIGIN],
     )
-    assert state["rules"]["Leo"]["dns"] == "family.cloudflare-dns.com"
+    assert state["rules"]["Mia"]["dns"] == "family.cloudflare-dns.com"
 
 
 def test_landing_page_animated_map_scrub_and_privacy_disclosures():
     html = (ROOT / "hosted" / "index.html").read_text(encoding="utf-8")
     assert 'src="/family-map-scrub.svg"' in html
     svg = (ROOT / "hosted" / "family-map-scrub.svg").read_text(encoding="utf-8")
-    assert "<animateMotion" in svg and "oliveMotionPath" in svg and "leoMotionPath" in svg
+    assert "<animateMotion" in svg and "samMotionPath" in svg and "miaMotionPath" in svg
     server_py = (ROOT / "hosted" / "server.py").read_text(encoding="utf-8")
     assert '"/family-map-scrub.svg"' in server_py
     privacy_html = (ROOT / "hosted" / "privacy.html").read_text(encoding="utf-8")

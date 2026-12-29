@@ -47,14 +47,14 @@ def test_save_weekly_policies_and_phone_sync(tmp_path):
     state, _ = dispatch(
         db,
         key,
-        {"op": "child", "period": state["plan"]["id"], "revision": state["revision"], "name": "Olive", "profile": "Older Kids"},
+        {"op": "child", "period": state["plan"]["id"], "revision": state["revision"], "name": "Sam", "profile": "Older Kids"},
         now,
         [ORIGIN],
     )
-    assert [p["name"] for p in state["weeklyPolicies"]["Olive"]] == ["Everyday", "School Hours", "Bedtime"]
+    assert [p["name"] for p in state["weeklyPolicies"]["Sam"]] == ["Everyday", "School Hours", "Bedtime"]
 
     # Add a custom Weekend Fun policy and update Bedtime.
-    updated = list(state["weeklyPolicies"]["Olive"])
+    updated = list(state["weeklyPolicies"]["Sam"])
     updated[0] = dict(updated[0], apps=["com.samsung.android.dialer", "org.example.study"])
     updated.append(
         {
@@ -73,21 +73,21 @@ def test_save_weekly_policies_and_phone_sync(tmp_path):
             "op": "saveWeeklyPolicies",
             "period": state["plan"]["id"],
             "revision": state["revision"],
-            "child": "Olive",
+            "child": "Sam",
             "policies": updated,
         },
         now,
         [ORIGIN],
     )
-    assert [p["id"] for p in saved["weeklyPolicies"]["Olive"]] == ["everyday", "school", "bedtime", "weekend"]
-    assert saved["rules"]["Olive"]["apps"].get("org.example.study") == "allow"
+    assert [p["id"] for p in saved["weeklyPolicies"]["Sam"]] == ["everyday", "school", "bedtime", "weekend"]
+    assert saved["rules"]["Sam"]["apps"].get("org.example.study") == "allow"
 
     # Pair phone and confirm top-level weeklyPolicies is returned on sync.
     with patch("segno.make") as encode:
         saved, _ = dispatch(
             db,
             key,
-            {"op": "pair", "period": saved["plan"]["id"], "revision": saved["revision"], "child": "Olive"},
+            {"op": "pair", "period": saved["plan"]["id"], "revision": saved["revision"], "child": "Sam"},
             now,
             [ORIGIN],
         )

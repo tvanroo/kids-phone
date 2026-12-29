@@ -18,7 +18,7 @@ class ParentApiTest {
     fun formatRequestTitleAndSubtitleCoverAllKinds() {
         val appItem = PendingRequestItem(
             id = "req1",
-            child = "Olive",
+            child = "Sam",
             device = "012345abcdef",
             kind = "app",
             state = "pending",
@@ -26,7 +26,7 @@ class ParentApiTest {
             minutes = 15,
             pkg = "org.example.cardbox",
         )
-        assertEquals("Olive asks to open CardBox", formatRequestTitle(appItem, mapOf("org.example.cardbox" to "CardBox")))
+        assertEquals("Sam asks to open CardBox", formatRequestTitle(appItem, mapOf("org.example.cardbox" to "CardBox")))
         assertEquals("Phone abcdef · Up to 15 min · 2m left", formatRequestSubtitle(appItem, nowEpochSec = 1880L))
 
         val unlockItem = PendingRequestItem(
@@ -46,7 +46,7 @@ class ParentApiTest {
 
         val qItem = PendingRequestItem(
             id = "q1",
-            child = "Olive",
+            child = "Sam",
             device = "012345abcdef",
             kind = "quarantine",
             state = "pending",
@@ -54,10 +54,10 @@ class ParentApiTest {
             pkg = "com.kiloo.subwaysurf",
             label = "Subway Surfers",
         )
-        assertEquals("Olive downloaded Subway Surfers", formatRequestTitle(qItem))
+        assertEquals("Sam downloaded Subway Surfers", formatRequestTitle(qItem))
         assertEquals(
-            "Paused & hidden on Olive's Galaxy S22+ until you decide.",
-            formatRequestSubtitle(qItem, nowEpochSec = 1000L, deviceNames = mapOf("012345abcdef" to "Olive's Galaxy S22+")),
+            "Paused & hidden on Sam's Galaxy S22+ until you decide.",
+            formatRequestSubtitle(qItem, nowEpochSec = 1000L, deviceNames = mapOf("012345abcdef" to "Sam's Galaxy S22+")),
         )
     }
 

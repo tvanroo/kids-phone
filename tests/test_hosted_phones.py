@@ -617,9 +617,9 @@ def test_installed_apps_sync_and_parent_app_rule(tmp_path):
                                           **fields), now, ["https://example.org"])
         return state
 
-    admin("child", name="Olive", profile="Older Kids")
+    admin("child", name="Sam", profile="Older Kids")
     with patch("segno.make") as encode:
-        admin("pair", child="Olive")
+        admin("pair", child="Sam")
         ticket = json.loads(encode.call_args.args[0])["ticket"]
     device, proof = secrets.token_hex(16), secrets.token_hex(32)
     pending = sync(db, device, proof, dict(ticket=ticket), now)
@@ -639,7 +639,7 @@ def test_installed_apps_sync_and_parent_app_rule(tmp_path):
         installedApps=inventory,
     ), now)
     state = admin("read")
-    assert state["installedApps"]["Olive"] == {
+    assert state["installedApps"]["Sam"] == {
         "org.example.cardbox": "CardBox Demo",
         "org.example.reader": "Reader",
     }
@@ -678,7 +678,7 @@ def test_installed_apps_sync_and_parent_app_rule(tmp_path):
     assert reply["policy"]["revision"] == prev_rev + 1
     assert reply["policy"]["apps"]["org.example.cardbox"] == "allow"
     state = admin("read")
-    assert state["rules"]["Olive"]["apps"]["org.example.cardbox"] == "allow"
+    assert state["rules"]["Sam"]["apps"]["org.example.cardbox"] == "allow"
 
     # parentAppRule remove removes the rule and increments revision
     prev_rev = state["revision"]
@@ -689,7 +689,7 @@ def test_installed_apps_sync_and_parent_app_rule(tmp_path):
     assert reply["policy"]["revision"] == prev_rev + 1
     assert "org.example.cardbox" not in reply["policy"]["apps"]
     state = admin("read")
-    assert "org.example.cardbox" not in state["rules"]["Olive"]["apps"]
+    assert "org.example.cardbox" not in state["rules"]["Sam"]["apps"]
 
 
 def test_unified_pending_requests_and_decision(tmp_path):
@@ -800,17 +800,17 @@ def test_play_store_quarantine_and_audit_log(tmp_path):
                                       revision=state["revision"], **fields),
                         now, ["https://example.org"])[0]
 
-    state = admin("child", name="Maya", profile="Older Kids")
+    state = admin("child", name="Ben", profile="Older Kids")
     with patch("segno.make") as encode:
-        admin("pair", child="Maya")
+        admin("pair", child="Ben")
         ticket = json.loads(encode.call_args.args[0])["ticket"]
     device, proof = secrets.token_hex(16), secrets.token_hex(32)
     pending = sync(db, device, proof, dict(ticket=ticket), now)
     state = admin("confirm", device=device, confirmation=pending["confirmation"])
 
-    # Enable Play Store Auto-Quarantine for Maya.
-    state = admin("rules", child="Maya", changes={"playStoreMode": "quarantine"})
-    assert state["rules"]["Maya"]["playStoreMode"] == "quarantine"
+    # Enable Play Store Auto-Quarantine for Ben.
+    state = admin("rules", child="Ben", changes={"playStoreMode": "quarantine"})
+    assert state["rules"]["Ben"]["playStoreMode"] == "quarantine"
     reply = sync(db, device, proof, dict(
         status={"revision": state["revision"], "owner": True, "parent": False},
         quarantinedApps={"com.example.game": "Fun Game", "com.example.chat": "Chat App"},
@@ -830,11 +830,11 @@ def test_play_store_quarantine_and_audit_log(tmp_path):
     assert state["auditLog"][0]["lat"] == 47.606
 
     # Approve Fun Game and request uninstall of Chat App.
-    state = admin("quarantineDecision", child="Maya", device=device, package="com.example.game", decision="approve")
-    assert state["rules"]["Maya"]["apps"]["com.example.game"] == "allow"
+    state = admin("quarantineDecision", child="Ben", device=device, package="com.example.game", decision="approve")
+    assert state["rules"]["Ben"]["apps"]["com.example.game"] == "allow"
     assert "com.example.game" not in state["phones"][device]["quarantinedApps"]
 
-    state = admin("quarantineDecision", child="Maya", device=device, package="com.example.chat", decision="uninstall")
+    state = admin("quarantineDecision", child="Ben", device=device, package="com.example.chat", decision="uninstall")
     next_reply = sync(db, device, proof, {}, now)
     assert next_reply["uninstallPackages"] == ["com.example.chat"]
     assert "uninstallPackages" not in sync(db, device, proof, {}, now)
