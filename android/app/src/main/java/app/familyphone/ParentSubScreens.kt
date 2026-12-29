@@ -308,19 +308,63 @@ internal fun activePolicyAtHour(policies: List<WeeklyPolicyModel>, day: Int, hou
 internal fun cleanAppTitle(raw: String): String =
     raw.replace(Regex("\\s*\\((Google|Samsung)\\)$", RegexOption.IGNORE_CASE), "").trim().ifBlank { raw }
 
-internal fun loadLocalAppIconBitmap(ctx: Context, pkg: String): Bitmap? = runCatching {
-    val drawable = ctx.packageManager.getApplicationIcon(pkg)
+private val SYSTEM_ICON_ALIASES: List<Set<String>> = listOf(
+    setOf("com.google.android.dialer", "com.samsung.android.dialer", "com.android.dialer"),
+    setOf("com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.messaging"),
+    setOf("com.android.camera2", "com.google.android.GoogleCamera", "com.sec.android.app.camera", "org.lineageos.aperture"),
+    setOf("com.google.android.calculator", "com.sec.android.app.popupcalculator", "com.android.calculator2"),
+    setOf("com.google.android.deskclock", "com.sec.android.app.clockpackage", "com.android.deskclock"),
+    setOf("com.google.android.calendar", "com.samsung.android.calendar", "com.android.calendar"),
+    setOf("com.google.android.contacts", "com.samsung.android.app.contacts", "com.android.contacts"),
+    setOf("com.google.android.apps.photos", "com.sec.android.gallery3d", "com.android.gallery3d"),
+    setOf("com.google.android.apps.maps"),
+    setOf("com.android.vending"),
+    setOf("com.android.chrome", "com.sec.android.app.sbrowser"),
+)
+
+private fun drawableToBitmap(drawable: android.graphics.drawable.Drawable): Bitmap {
     if (drawable is BitmapDrawable && drawable.bitmap != null) {
-        return@runCatching drawable.bitmap
+        return drawable.bitmap
     }
-    val w = drawable.intrinsicWidth.coerceAtLeast(64).coerceAtMost(128)
-    val h = drawable.intrinsicHeight.coerceAtLeast(64).coerceAtMost(128)
+    val w = drawable.intrinsicWidth.coerceAtLeast(96).coerceAtMost(192)
+    val h = drawable.intrinsicHeight.coerceAtLeast(96).coerceAtMost(192)
     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
     drawable.setBounds(0, 0, canvas.width, canvas.height)
     drawable.draw(canvas)
-    bmp
-}.getOrNull()
+    return bmp
+}
+
+internal fun loadLocalAppIconBitmap(ctx: Context, pkg: String): Bitmap? {
+    val pm = ctx.packageManager
+    runCatching { return drawableToBitmap(pm.getApplicationIcon(pkg)) }
+    val aliasGroup = SYSTEM_ICON_ALIASES.firstOrNull { pkg in it }
+    if (aliasGroup != null) {
+        for (alt in aliasGroup) {
+            if (alt == pkg) continue
+            runCatching { return drawableToBitmap(pm.getApplicationIcon(alt)) }
+        }
+    }
+    val fallbackIntent = when {
+        pkg.contains("dialer") || pkg.contains("telecom") -> Intent(Intent.ACTION_DIAL)
+        pkg.contains("camera") -> Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+        pkg.contains("messaging") || pkg.contains("mms") -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING)
+        pkg.contains("calendar") -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)
+        pkg.contains("contacts") -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CONTACTS)
+        pkg.contains("photos") || pkg.contains("gallery") -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_GALLERY)
+        pkg.contains("calculator") -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALCULATOR)
+        pkg.contains("maps") -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MAPS)
+        else -> null
+    }
+    if (fallbackIntent != null) {
+        val resolved = runCatching { pm.resolveActivity(fallbackIntent, 0) }.getOrNull()
+        val actPkg = resolved?.activityInfo?.packageName
+        if (!actPkg.isNullOrBlank() && actPkg != "android" && actPkg != ctx.packageName) {
+            runCatching { return drawableToBitmap(pm.getApplicationIcon(actPkg)) }
+        }
+    }
+    return null
+}
 
 @Composable
 internal fun AppGlyphIcon(
@@ -340,19 +384,242 @@ internal fun AppGlyphIcon(
                 .clip(RoundedCornerShape(size * 0.26f)),
         )
     } else {
-        Surface(
-            modifier = Modifier.size(size),
-            shape = RoundedCornerShape(size * 0.26f),
-            color = if (highlighted) Color(0xFFE0F2F0) else Color(0xFFE4EAE8),
-            border = BorderStroke(1.dp, Color(0xFFD0DBD8)),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    label.take(1).uppercase(),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = (size.value * 0.40f).sp,
-                    color = if (highlighted) Color(0xFF004541) else Color(0xFF52615E),
+        RemoteBrandAppIcon(pkg = pkg, label = label, size = size, highlighted = highlighted)
+    }
+}
+
+@Composable
+private fun RemoteBrandAppIcon(
+    pkg: String,
+    label: String,
+    size: Dp,
+    highlighted: Boolean,
+) {
+    val key = "${pkg.lowercase()} ${label.lowercase()}"
+    val alpha = if (highlighted) 1f else 0.72f
+    ComposeCanvas(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.26f)),
+    ) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = Stroke(width = w * 0.085f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        when {
+            "dialer" in key || label.equals("Phone", ignoreCase = true) -> {
+                drawRect(Color(0xFF16A34A).copy(alpha = alpha))
+                val p = Path().apply {
+                    moveTo(w * 0.30f, h * 0.25f)
+                    lineTo(w * 0.41f, h * 0.25f)
+                    lineTo(w * 0.46f, h * 0.39f)
+                    lineTo(w * 0.39f, h * 0.45f)
+                    cubicTo(w * 0.43f, h * 0.54f, w * 0.48f, h * 0.59f, w * 0.56f, h * 0.62f)
+                    lineTo(w * 0.62f, h * 0.55f)
+                    lineTo(w * 0.75f, h * 0.60f)
+                    lineTo(w * 0.75f, h * 0.71f)
+                    cubicTo(w * 0.75f, h * 0.77f, w * 0.67f, h * 0.79f, w * 0.59f, h * 0.76f)
+                    cubicTo(w * 0.39f, h * 0.69f, w * 0.31f, h * 0.58f, w * 0.25f, h * 0.41f)
+                    cubicTo(w * 0.23f, h * 0.32f, w * 0.25f, h * 0.25f, w * 0.30f, h * 0.25f)
+                    close()
+                }
+                drawPath(p, Color.White)
+            }
+            "camera" in key -> {
+                drawRect(Color(0xFF1E293B).copy(alpha = alpha))
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset(w * 0.18f, h * 0.30f),
+                    size = Size(w * 0.64f, h * 0.46f),
+                    cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
                 )
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset(w * 0.36f, h * 0.22f),
+                    size = Size(w * 0.28f, h * 0.12f),
+                    cornerRadius = CornerRadius(w * 0.05f, w * 0.05f),
+                )
+                drawCircle(Color(0xFF0284C7), radius = w * 0.15f, center = Offset(w * 0.50f, h * 0.53f))
+                drawCircle(Color(0xFF38BDF8), radius = w * 0.07f, center = Offset(w * 0.50f, h * 0.53f))
+                drawCircle(Color(0xFFEF4444), radius = w * 0.032f, center = Offset(w * 0.71f, h * 0.38f))
+            }
+            "calculator" in key -> {
+                drawRect(Color(0xFF0F766E).copy(alpha = alpha))
+                drawRoundRect(
+                    color = Color(0xFFCCFBF1),
+                    topLeft = Offset(w * 0.20f, h * 0.18f),
+                    size = Size(w * 0.60f, h * 0.18f),
+                    cornerRadius = CornerRadius(w * 0.05f, w * 0.05f),
+                )
+                val btnPositions = listOf(
+                    Offset(0.28f, 0.50f) to Color.White,
+                    Offset(0.50f, 0.50f) to Color.White,
+                    Offset(0.72f, 0.50f) to Color(0xFFFBBF24),
+                    Offset(0.28f, 0.70f) to Color.White,
+                    Offset(0.50f, 0.70f) to Color.White,
+                    Offset(0.72f, 0.70f) to Color(0xFF34D399),
+                )
+                for ((pt, col) in btnPositions) {
+                    drawCircle(col, radius = w * 0.075f, center = Offset(w * pt.x, h * pt.y))
+                }
+            }
+            "spotify" in key || "music" in key -> {
+                drawRect(Color(0xFF1DB954).copy(alpha = alpha))
+                for ((idx, yFrac) in listOf(0.36f, 0.51f, 0.66f).withIndex()) {
+                    val inset = idx * 0.045f
+                    val arc = Path().apply {
+                        moveTo(w * (0.23f + inset), h * (yFrac + 0.02f))
+                        quadraticTo(w * 0.50f, h * (yFrac - 0.08f), w * (0.77f - inset), h * (yFrac + 0.05f))
+                    }
+                    drawPath(arc, Color(0xFF0A140E), style = Stroke(width = w * (0.085f - idx * 0.01f), cap = StrokeCap.Round))
+                }
+            }
+            "duolingo" in key -> {
+                drawRect(Color(0xFF58CC02).copy(alpha = alpha))
+                drawCircle(Color.White, radius = w * 0.14f, center = Offset(w * 0.35f, h * 0.45f))
+                drawCircle(Color.White, radius = w * 0.14f, center = Offset(w * 0.65f, h * 0.45f))
+                drawCircle(Color(0xFF1E293B), radius = w * 0.065f, center = Offset(w * 0.36f, h * 0.45f))
+                drawCircle(Color(0xFF1E293B), radius = w * 0.065f, center = Offset(w * 0.64f, h * 0.45f))
+                val beak = Path().apply {
+                    moveTo(w * 0.43f, h * 0.56f)
+                    lineTo(w * 0.57f, h * 0.56f)
+                    lineTo(w * 0.50f, h * 0.69f)
+                    close()
+                }
+                drawPath(beak, Color(0xFFFF9600))
+            }
+            "khan" in key -> {
+                drawRect(Color(0xFF14BF96).copy(alpha = alpha))
+                val leafL = Path().apply {
+                    moveTo(w * 0.50f, h * 0.75f)
+                    cubicTo(w * 0.22f, h * 0.66f, w * 0.20f, h * 0.34f, w * 0.47f, h * 0.30f)
+                    cubicTo(w * 0.49f, h * 0.48f, w * 0.49f, h * 0.60f, w * 0.50f, h * 0.75f)
+                    close()
+                }
+                val leafR = Path().apply {
+                    moveTo(w * 0.50f, h * 0.75f)
+                    cubicTo(w * 0.78f, h * 0.66f, w * 0.80f, h * 0.34f, w * 0.53f, h * 0.30f)
+                    cubicTo(w * 0.51f, h * 0.48f, w * 0.51f, h * 0.60f, w * 0.50f, h * 0.75f)
+                    close()
+                }
+                drawPath(leafL, Color.White)
+                drawPath(leafR, Color.White)
+                drawCircle(Color.White, radius = w * 0.08f, center = Offset(w * 0.50f, h * 0.24f))
+            }
+            "roblox" in key -> {
+                drawRect(Color(0xFF18181B).copy(alpha = alpha))
+                val outer = Path().apply {
+                    moveTo(w * 0.34f, h * 0.20f)
+                    lineTo(w * 0.80f, h * 0.34f)
+                    lineTo(w * 0.66f, h * 0.80f)
+                    lineTo(w * 0.20f, h * 0.66f)
+                    close()
+                }
+                drawPath(outer, Color.White)
+                val inner = Path().apply {
+                    moveTo(w * 0.46f, h * 0.41f)
+                    lineTo(w * 0.59f, h * 0.45f)
+                    lineTo(w * 0.55f, h * 0.58f)
+                    lineTo(w * 0.42f, h * 0.54f)
+                    close()
+                }
+                drawPath(inner, Color(0xFF18181B))
+            }
+            "photos" in key || "gallery" in key -> {
+                drawRect(Color(0xFFF8FAFC).copy(alpha = alpha))
+                drawCircle(Color(0xFFEA4335), radius = w * 0.16f, center = Offset(w * 0.50f, h * 0.33f))
+                drawCircle(Color(0xFFFBBC04), radius = w * 0.16f, center = Offset(w * 0.67f, h * 0.50f))
+                drawCircle(Color(0xFF34A853), radius = w * 0.16f, center = Offset(w * 0.50f, h * 0.67f))
+                drawCircle(Color(0xFF4285F4), radius = w * 0.16f, center = Offset(w * 0.33f, h * 0.50f))
+            }
+            "maps" in key -> {
+                drawRect(Color(0xFFE8F5E9).copy(alpha = alpha))
+                drawLine(Color(0xFFFBC02D), Offset(0f, h * 0.62f), Offset(w, h * 0.34f), strokeWidth = w * 0.16f)
+                drawCircle(Color(0xFFEA4335), radius = w * 0.18f, center = Offset(w * 0.52f, h * 0.42f))
+                drawCircle(Color.White, radius = w * 0.07f, center = Offset(w * 0.52f, h * 0.42f))
+            }
+            "vending" in key || "play store" in key -> {
+                drawRect(Color(0xFFF8FAFC).copy(alpha = alpha))
+                val tri = Path().apply {
+                    moveTo(w * 0.28f, h * 0.22f)
+                    lineTo(w * 0.76f, h * 0.50f)
+                    lineTo(w * 0.28f, h * 0.78f)
+                    close()
+                }
+                drawPath(tri, Color(0xFF34A853))
+                val top = Path().apply {
+                    moveTo(w * 0.28f, h * 0.22f)
+                    lineTo(w * 0.56f, h * 0.38f)
+                    lineTo(w * 0.44f, h * 0.50f)
+                    close()
+                }
+                drawPath(top, Color(0xFF4285F4))
+                val bot = Path().apply {
+                    moveTo(w * 0.28f, h * 0.78f)
+                    lineTo(w * 0.56f, h * 0.62f)
+                    lineTo(w * 0.44f, h * 0.50f)
+                    close()
+                }
+                drawPath(bot, Color(0xFFEA4335))
+            }
+            "clock" in key -> {
+                drawRect(Color(0xFF2563EB).copy(alpha = alpha))
+                drawCircle(Color.White, radius = w * 0.30f, center = Offset(w * 0.50f, h * 0.50f), style = stroke)
+                drawLine(Color.White, Offset(w * 0.50f, h * 0.50f), Offset(w * 0.50f, h * 0.32f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
+                drawLine(Color.White, Offset(w * 0.50f, h * 0.50f), Offset(w * 0.64f, h * 0.56f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
+            }
+            "messaging" in key || "messages" in key -> {
+                drawRect(Color(0xFF2563EB).copy(alpha = alpha))
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset(w * 0.20f, h * 0.24f),
+                    size = Size(w * 0.60f, h * 0.44f),
+                    cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
+                )
+                drawLine(Color(0xFF2563EB), Offset(w * 0.32f, h * 0.41f), Offset(w * 0.68f, h * 0.41f), strokeWidth = w * 0.065f, cap = StrokeCap.Round)
+                drawLine(Color(0xFF2563EB), Offset(w * 0.32f, h * 0.53f), Offset(w * 0.56f, h * 0.53f), strokeWidth = w * 0.065f, cap = StrokeCap.Round)
+            }
+            "calendar" in key -> {
+                drawRect(Color.White.copy(alpha = alpha))
+                drawRect(Color(0xFF2563EB), topLeft = Offset.Zero, size = Size(w, h * 0.30f))
+                for (r in 0..1) {
+                    for (c in 0..2) {
+                        drawCircle(
+                            color = if (r == 1 && c == 1) Color(0xFFEA4335) else Color(0xFF64748B),
+                            radius = w * 0.06f,
+                            center = Offset(w * (0.28f + c * 0.22f), h * (0.50f + r * 0.20f)),
+                        )
+                    }
+                }
+            }
+            "contacts" in key -> {
+                drawRect(Color(0xFF4F46E5).copy(alpha = alpha))
+                drawCircle(Color.White, radius = w * 0.13f, center = Offset(w * 0.50f, h * 0.37f))
+                val shoulders = Path().apply {
+                    moveTo(w * 0.26f, h * 0.74f)
+                    quadraticTo(w * 0.50f, h * 0.52f, w * 0.74f, h * 0.74f)
+                    close()
+                }
+                drawPath(shoulders, Color.White)
+            }
+            "chrome" in key || "browser" in key -> {
+                drawRect(Color(0xFFF8FAFC).copy(alpha = alpha))
+                drawCircle(Color(0xFFEA4335), radius = w * 0.32f, center = Offset(w * 0.50f, h * 0.50f))
+                drawCircle(Color.White, radius = w * 0.16f, center = Offset(w * 0.50f, h * 0.50f))
+                drawCircle(Color(0xFF2563EB), radius = w * 0.12f, center = Offset(w * 0.50f, h * 0.50f))
+            }
+            else -> {
+                drawRect(Color(0xFF006A64).copy(alpha = alpha))
+                for (r in 0..1) {
+                    for (c in 0..1) {
+                        drawRoundRect(
+                            color = Color.White,
+                            topLeft = Offset(w * (0.24f + c * 0.30f), h * (0.24f + r * 0.30f)),
+                            size = Size(w * 0.22f, h * 0.22f),
+                            cornerRadius = CornerRadius(w * 0.05f, w * 0.05f),
+                        )
+                    }
+                }
             }
         }
     }

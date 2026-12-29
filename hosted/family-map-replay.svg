@@ -12,9 +12,9 @@
     <filter id="handShadow" x="-35%" y="-35%" width="180%" height="180%">
       <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#141d1c" flood-opacity="0.28"/>
     </filter>
-    <!-- Afternoon GPS Paths for Sam & Mia -->
-    <path id="samMotionPath" d="M 142 114 L 222 134 L 296 168 L 392 184 L 468 214 L 528 228"/>
-    <path id="miaMotionPath" d="M 176 292 L 262 282 L 348 262 L 438 250 L 512 238"/>
+    <!-- Afternoon Road-Snapped GPS Paths for Sam & Mia (strictly following street centerlines & intersections) -->
+    <path id="samMotionPath" d="M 148 154 L 224 154 L 324 154 L 438 154 L 438 238 L 522 238"/>
+    <path id="miaMotionPath" d="M 176 322 L 224 322 L 324 322 L 324 238 L 438 238 L 512 238"/>
   </defs>
 
   <!--
@@ -116,32 +116,32 @@
     </g>
 
     <!-- Home Destination Marker -->
-    <circle cx="522" cy="233" r="14" fill="#004541" fill-opacity="0.10" stroke="#004541" stroke-width="1" stroke-dasharray="3 3"/>
+    <circle cx="522" cy="238" r="14" fill="#004541" fill-opacity="0.10" stroke="#004541" stroke-width="1" stroke-dasharray="3 3"/>
 
-    <!-- Full Afternoon Route Preview (Dashed) -->
-    <path d="M 142 114 L 222 134 L 296 168 L 392 184 L 468 214 L 528 228" fill="none" stroke="#004541" stroke-width="3" stroke-dasharray="6 6" stroke-opacity="0.30" stroke-linecap="round"/>
-    <path d="M 176 292 L 262 282 L 348 262 L 438 250 L 512 238" fill="none" stroke="#c2410c" stroke-width="3" stroke-dasharray="6 6" stroke-opacity="0.30" stroke-linecap="round"/>
+    <!-- Full Afternoon Route Preview (Dashed — strictly along street centerlines) -->
+    <path d="M 148 154 L 224 154 L 324 154 L 438 154 L 438 238 L 522 238" fill="none" stroke="#004541" stroke-width="3" stroke-dasharray="6 6" stroke-opacity="0.30" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 176 322 L 224 322 L 324 322 L 324 238 L 438 238 L 512 238" fill="none" stroke="#c2410c" stroke-width="3" stroke-dasharray="6 6" stroke-opacity="0.30" stroke-linecap="round" stroke-linejoin="round"/>
 
     <!-- Continuous Solid Traveled GPS Trail: Sam (pathLength="100" directly on <path> so line never breaks!) -->
-    <path d="M 142 114 L 222 134 L 296 168 L 392 184 L 468 214 L 528 228" fill="none" stroke="#004541" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0">
+    <path d="M 148 154 L 224 154 L 324 154 L 438 154 L 438 238 L 522 238" fill="none" stroke="#004541" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0">
       <animate attributeName="stroke-dashoffset" values="0;0;90;90;32;65;0;0" keyTimes="0;0.12;0.36;0.44;0.66;0.78;0.92;1" dur="10s" repeatCount="indefinite"/>
     </path>
 
     <!-- Continuous Solid Traveled GPS Trail: Mia -->
-    <path d="M 176 292 L 262 282 L 348 262 L 438 250 L 512 238" fill="none" stroke="#c2410c" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0">
+    <path d="M 176 322 L 224 322 L 324 322 L 324 238 L 438 238 L 512 238" fill="none" stroke="#c2410c" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0">
       <animate attributeName="stroke-dashoffset" values="0;0;90;90;32;65;0;0" keyTimes="0;0.12;0.36;0.44;0.66;0.78;0.92;1" dur="10s" repeatCount="indefinite"/>
     </path>
 
-    <!-- Waypoint Dots -->
+    <!-- Street-Intersection Waypoint Dots -->
     <g fill="#ffffff" stroke="#004541" stroke-width="2">
-      <circle cx="142" cy="114" r="4"/>
-      <circle cx="296" cy="168" r="3.5"/>
-      <circle cx="468" cy="214" r="3.5"/>
+      <circle cx="148" cy="154" r="4"/>
+      <circle cx="324" cy="154" r="3.5"/>
+      <circle cx="438" cy="154" r="3.5"/>
     </g>
     <g fill="#ffffff" stroke="#c2410c" stroke-width="2">
-      <circle cx="176" cy="292" r="4"/>
-      <circle cx="348" cy="262" r="3.5"/>
-      <circle cx="438" cy="250" r="3.5"/>
+      <circle cx="176" cy="322" r="4"/>
+      <circle cx="324" cy="322" r="3.5"/>
+      <circle cx="324" cy="238" r="3.5"/>
     </g>
 
     <!-- Moving Child Pin 1: Sam (moves backward & forward in sync with finger drag!) -->
