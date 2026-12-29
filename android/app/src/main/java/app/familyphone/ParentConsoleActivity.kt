@@ -521,8 +521,8 @@ class ParentConsoleActivity : ComponentActivity() {
             stateJson = res
             if (invite != null) {
                 pendingInviteCode = invite
-                pendingInvitePhone = invMeta?.optString("phone").orEmpty()
-                pendingInviteEmail = invMeta?.optString("email").orEmpty()
+                pendingInvitePhone = invMeta.cleanStr("phone")
+                pendingInviteEmail = invMeta.cleanStr("email")
             }
             if (okMessage.isNotBlank()) banner = okMessage
         }
@@ -1857,9 +1857,9 @@ class ParentConsoleActivity : ComponentActivity() {
                 child = targetChild,
                 initialProfile = curProfile,
                 profiles = profilesList,
-                initialNumber = card?.optString("number").orEmpty(),
-                initialEmail = card?.optString("email").orEmpty(),
-                initialAddress = card?.optString("address").orEmpty(),
+                initialNumber = card.cleanStr("number"),
+                initialEmail = card.cleanStr("email"),
+                initialAddress = card.cleanStr("address"),
                 isOwner = isOwner,
                 busy = busy,
                 onDismiss = { editChildTarget = null },
@@ -2165,22 +2165,24 @@ class ParentConsoleActivity : ComponentActivity() {
         val interval = plan?.optString("interval", "trial") ?: "trial"
         val end = plan?.optLong("end", 0L) ?: 0L
         val renew = plan?.optBoolean("renew", false) == true
-        val user = state?.optString("user")?.takeIf { it.isNotBlank() } ?: ParentPrefs.user(this@ParentConsoleActivity).orEmpty()
-        val email = state?.optString("accountEmail").orEmpty()
-        val phone = state?.optString("accountPhone").orEmpty()
+        val hostAct = this@ParentConsoleActivity
+        val user = state.cleanStr("user").ifBlank { ParentPrefs.user(hostAct).orEmpty() }
+        val email = state.cleanStr("accountEmail")
+        val phone = state.cleanStr("accountPhone")
         val membersArr = state?.optJSONArray("members")
         val membersCount = membersArr?.length() ?: 1
-        val country = state?.optString("contactCountry").orEmpty().ifBlank { "US" }
-        val rawTz = state?.optString("timezone").orEmpty()
+        val country = state.cleanStr("contactCountry").ifBlank { "US" }
+        val countryDisplay = java.util.Locale("", country).displayCountry.ifBlank { country }
+        val rawTz = state.cleanStr("timezone")
         val tzShort = rawTz.substringAfterLast('/').replace('_', ' ').ifBlank { "Local time" }
-        val is24h = state?.optString("timeFormat", "12h") == "24h"
+        val is24h = state.cleanStr("timeFormat", "12h") == "24h"
         val fmt = if (is24h) "24-hour" else "12-hour"
 
         val ownCard = state?.optJSONObject("familyCards")?.optJSONObject("parent:$user")
-        val ownName = ownCard?.optString("name").orEmpty()
-        val ownNumber = ownCard?.optString("number").orEmpty()
-        val ownEmail = ownCard?.optString("email").orEmpty().ifBlank { email }
-        val planOwner = state?.optString("planOwner").orEmpty().ifBlank { user }
+        val ownName = ownCard.cleanStr("name")
+        val ownNumber = ownCard.cleanStr("number")
+        val ownEmail = ownCard.cleanStr("email").ifBlank { email }
+        val planOwner = state.cleanStr("planOwner").ifBlank { user }
         val memberDetailsArr = state?.optJSONArray("memberDetails")
 
         var showEmailDialog by remember { mutableStateOf(false) }
@@ -2360,7 +2362,7 @@ class ParentConsoleActivity : ComponentActivity() {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Household Preferences", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                             Text(
-                                "$country · $tzShort · $fmt",
+                                "$countryDisplay · $tzShort · $fmt",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -2657,14 +2659,14 @@ class ParentConsoleActivity : ComponentActivity() {
                         if (detailCount > 0 && memberDetailsArr != null) {
                             for (i in 0 until detailCount) {
                                 val d = memberDetailsArr.optJSONObject(i) ?: continue
-                                val mKey = d.optString("name")
-                                val mRole = d.optString("role")
+                                val mKey = d.cleanStr("name")
+                                val mRole = d.cleanStr("role")
                                 val pending = !d.isNull("expiresAt") && d.optLong("expiresAt", 0L) > 0L
-                                val displayLabel = d.optString("fullName").takeIf { it.isNotBlank() } ?: mKey
+                                val displayLabel = d.cleanStr("fullName").ifBlank { mKey }
                                 val contactLine = listOf(
                                     mRole + if (pending) " · invite pending" else "",
-                                    d.optString("email"),
-                                    formatDisplayPhone(d.optString("phone")),
+                                    d.cleanStr("email"),
+                                    formatDisplayPhone(d.cleanStr("phone")),
                                 ).filter { it.isNotBlank() }.joinToString(" · ")
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -3318,4 +3320,10 @@ private fun AuthScreen(
             }
         }
     }
+}
+
+private fun JSONObject?.cleanStr(key: String, default: String = ""): String {
+    if (this == null || isNull(key)) return default
+    val raw = optString(key, default)
+    return if (raw == "null") default else raw
 }
