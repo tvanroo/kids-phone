@@ -78,13 +78,78 @@ img{max-width:100%;display:block}
   padding:14px 24px;background:var(--surface);border-bottom:1px solid var(--border);
 }
 
-/* Auth / Welcome */
+/* Auth / Marketing Landing Page */
 .welcomeWrap{max-width:440px;margin:40px auto;padding:0 16px}
+.landingWrap{max-width:1120px;margin:0 auto;padding:28px 20px 48px}
+.landingHero{
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(320px,420px);
+  gap:28px;align-items:start;
+}
+.heroShowcase{display:flex;flex-direction:column;gap:14px;min-width:0}
+.heroPillRow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.heroTitle{font-size:clamp(24px,3.2vw,36px);line-height:1.15;letter-spacing:-0.025em;color:var(--ink)}
+.heroLead{font-size:15.5px;line-height:1.55;color:var(--ink-muted);margin:0}
+.scrubShowcaseCard{
+  margin:4px 0 0;background:var(--surface);border:1px solid var(--border);
+  border-radius:20px;padding:12px;box-shadow:0 8px 26px rgba(20,29,28,.05);
+}
+.scrubShowcaseCard img{width:100%;height:auto;border-radius:14px}
+.scrubCaption{
+  margin-top:10px;padding:4px 6px 2px;font-size:12.5px;line-height:1.45;color:var(--ink-muted);
+}
+.scrubCaption strong{color:var(--primary)}
+.heroAuthCol{display:flex;flex-direction:column;gap:12px;position:sticky;top:20px;min-width:0}
+.heroPlatformNote{
+  background:var(--surface-low);border:1px solid var(--border);border-radius:16px;
+  padding:13px 16px;font-size:13px;
+}
+.heroPlatformNote strong{display:block;color:var(--primary);font-size:13px}
+.landingSection{margin-top:42px}
+.landingSectionHead{margin-bottom:18px}
+.landingSectionHead h2{font-size:22px}
+.featureGrid{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;
+}
+.featureCard{
+  background:var(--surface);border:1px solid var(--border);border-radius:18px;
+  padding:20px;display:flex;flex-direction:column;gap:10px;
+}
+.featureIconWrap{
+  width:40px;height:40px;border-radius:12px;display:grid;place-items:center;
+  background:var(--primary-tint);color:var(--primary);
+}
+.miniUiPreview{
+  margin-top:auto;padding-top:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;
+}
+.miniUiChip{
+  display:inline-flex;align-items:center;padding:4px 10px;border-radius:9999px;
+  background:var(--surface-low);border:1px solid var(--border);
+  font-size:11.5px;font-weight:600;color:var(--ink);
+}
+.miniUiChip.warm{background:#fff7ed;border-color:#fed7aa;color:#9a3412}
+.pricingBannerCard{
+  background:var(--surface);border:1px solid var(--border);border-radius:20px;
+  padding:24px;display:flex;align-items:center;justify-content:space-between;gap:20px;
+}
+.pricingCtaCol{display:flex;flex-direction:column;gap:8px;flex:none;align-items:stretch;text-align:center}
+a.pillBtn{
+  display:inline-flex;align-items:center;justify-content:center;
+  padding:9px 18px;border-radius:var(--radius-pill);
+  background:var(--primary);color:#fff;font-weight:600;font-size:13.5px;text-decoration:none;
+}
+a.pillBtn:hover{background:var(--primary-hover);color:#fff}
+@media(max-width:900px){
+  .landingWrap{padding:18px 16px 40px}
+  .landingHero{grid-template-columns:1fr;gap:20px}
+  .heroAuthCol{position:static}
+  .featureGrid{grid-template-columns:1fr}
+  .pricingBannerCard{flex-direction:column;align-items:stretch}
+}
 .welcomeCard{
   background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:28px 26px;
   box-shadow:0 4px 18px rgba(20,29,28,.04);
 }
-.welcomeCard h1{font-size:26px;margin-bottom:6px;text-align:center}
+.welcomeCard h1,.welcomeCard .welcomeTitle{font-size:26px;margin-bottom:6px;text-align:center}
 .welcomeCard .lead{color:var(--ink-muted);margin-bottom:18px;text-align:center;font-size:14px}
 .authTabs{
   display:grid;grid-template-columns:1fr 1fr;gap:4px;

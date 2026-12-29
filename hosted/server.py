@@ -27,7 +27,7 @@ HEADERS = {
     "Cache-Control": "private, no-store",
     "Content-Security-Policy": (
         "default-src 'self'; "
-        "img-src 'self' data: https://*.basemaps.cartocdn.com https://tile.openstreetmap.org; "
+        "img-src 'self' data: https://tile.openstreetmap.org; "
         "frame-ancestors 'none'; "
         "base-uri 'none'; form-action 'none'; object-src 'none'"
     ),
@@ -48,6 +48,7 @@ STATIC_FILES = {
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/sw.js": ("sw.js", "text/javascript"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+    "/family-map-scrub.svg": ("family-map-scrub.svg", "image/svg+xml"),
     "/style.css": ("style.css", "text/css"),
 }
 

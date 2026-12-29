@@ -599,4 +599,18 @@ def test_multi_child_copy_from_copy_settings_and_also_apply_to(tmp_path):
     assert state["rules"]["Leo"]["dns"] == "family.cloudflare-dns.com"
 
 
+def test_landing_page_animated_map_scrub_and_privacy_disclosures():
+    html = (ROOT / "hosted" / "index.html").read_text(encoding="utf-8")
+    assert 'src="/family-map-scrub.svg"' in html
+    svg = (ROOT / "hosted" / "family-map-scrub.svg").read_text(encoding="utf-8")
+    assert "<animateMotion" in svg and "oliveMotionPath" in svg and "leoMotionPath" in svg
+    server_py = (ROOT / "hosted" / "server.py").read_text(encoding="utf-8")
+    assert '"/family-map-scrub.svg"' in server_py
+    privacy_html = (ROOT / "hosted" / "privacy.html").read_text(encoding="utf-8")
+    assert "ACCESS_BACKGROUND_LOCATION" in privacy_html
+    assert "90 days" in privacy_html
+    assert "track continuous location history" not in privacy_html
+
+
+
 

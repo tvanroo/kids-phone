@@ -4,7 +4,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Family Phone">
 <meta name="theme-color" content="#004541">
-<title>Family Phone</title>
+<title>Family Phone — Safe Kids Phone, Live Family GPS &amp; Parental Control</title>
+<meta name="description" content="Turn any Android into a safe kids phone with locked Kids Mode, live all-kids GPS map &amp; video-scrub history replay, Play Store auto-quarantine, and shared sibling schedules.">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/favicon.svg">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -13,61 +14,161 @@
 <header id="welcomeHeader" class="topBrand">
   <div class="brandLockup"><span class="brandMark" aria-hidden="true"></span><div><strong>Family Phone</strong><span class="brandSub">familyphone.app</span></div></div>
   <div class="headerActions">
+    <a href="#features" class="pill mutedPill navPill">Features</a>
+    <a href="#pricing" class="pill mutedPill navPill">Pricing</a>
     <a href="/setup" class="pill mutedPill navPill">Setup guide</a>
   </div>
 </header>
 
-<section id="welcome" class="welcomeWrap" hidden>
-  <div id="welcomeCard" class="welcomeCard">
-    <div class="authTabs" id="authModeTabs" role="tablist" aria-label="Sign in or start trial">
-      <button type="button" role="tab" id="tabSignIn" data-auth-mode="login" aria-selected="true">Sign In</button>
-      <button type="button" role="tab" id="tabTrial" data-auth-mode="register" aria-selected="false">Start 14-Day Free Trial</button>
+<section id="welcome" class="landingWrap" hidden>
+  <div class="landingHero">
+    <div class="heroShowcase">
+      <div class="heroPillRow">
+        <span class="pill ok">14-Day Free Trial</span>
+        <span class="pill mutedPill">Unlimited Kids Phones · $2.99/mo or $19.99/yr</span>
+      </div>
+      <h1 class="heroTitle">Turn any Android into a safe kids phone — and replay where everyone’s been in one swipe.</h1>
+      <p class="heroLead">Locked Kids Mode launcher, live all-kids GPS map with video-scrub movement history, Google Play Store auto-quarantine, shared sibling schedules, and co-parent control from Android, iPhone, or Web.</p>
+
+      <figure class="scrubShowcaseCard">
+        <img id="heroMapScrubImg" src="/family-map-scrub.svg" width="680" height="476" alt="Animated Family Map scrubbing past GPS routes for Olive and Leo across the afternoon">
+        <figcaption class="scrubCaption">
+          <strong>Live All-Kids GPS + Video-Scrub Timeline:</strong> See every child phone on one street map and drag the historical slider to replay past routes together — with 90-day durable offline buffering.
+        </figcaption>
+      </figure>
     </div>
-    <h1 id="authHeading">Welcome back</h1>
-    <p id="authLead" class="lead">Manage your family’s phones, schedules, and requests.</p>
-    <p id="welcomeError" class="inlineError" role="alert"></p>
-    <form id="access" class="cleanForm">
-      <label><span id="accessNameLabel">Username, email, or mobile number</span><input name="name" required autocomplete="username" maxlength="254" placeholder="alex.rivera, email, or phone"></label>
-      <label>Passphrase<input name="phrase" type="password" required minlength="8" maxlength="256" autocomplete="current-password" placeholder="8 or more characters"></label>
-      <div id="registerFields" hidden>
-        <label>Recovery email (optional)<input name="email" type="email" maxlength="254" autocomplete="email" placeholder="parent@example.com"></label>
-        <label>Mobile number (optional)<input name="phone" type="tel" maxlength="32" autocomplete="tel" placeholder="(555) 123-4567"></label>
-      </div>
-      <button type="submit" id="authSubmit" value="login" class="fullBtn">Sign In</button>
-      <div id="signInExtras" class="authExtras">
-        <details id="forgotBox" class="subDisclosure"><summary>Forgot passphrase? Email reset link</summary>
-          <p class="muted">Enter your username, email, or mobile number. We’ll email a 15-minute reset link if an email is on file.</p>
-          <label>Account identifier<input id="forgotInput" type="text" maxlength="254" autocomplete="username" placeholder="alex.rivera, email, or phone"></label>
-          <div class="btnRow">
-            <button type="button" id="forgotSend" class="quiet">Send reset link</button>
+
+    <div class="heroAuthCol">
+      <div id="welcomeCard" class="welcomeCard">
+        <div class="authTabs" id="authModeTabs" role="tablist" aria-label="Sign in or start trial">
+          <button type="button" role="tab" id="tabSignIn" data-auth-mode="login" aria-selected="true">Sign In</button>
+          <button type="button" role="tab" id="tabTrial" data-auth-mode="register" aria-selected="false">Start 14-Day Free Trial</button>
+        </div>
+        <h2 id="authHeading" class="welcomeTitle">Welcome back</h2>
+        <p id="authLead" class="lead">Manage your family’s phones, schedules, and requests.</p>
+        <p id="welcomeError" class="inlineError" role="alert"></p>
+        <form id="access" class="cleanForm">
+          <label><span id="accessNameLabel">Username, email, or mobile number</span><input name="name" required autocomplete="username" maxlength="254" placeholder="alex.rivera, email, or phone"></label>
+          <label>Passphrase<input name="phrase" type="password" required minlength="8" maxlength="256" autocomplete="current-password" placeholder="8 or more characters"></label>
+          <div id="registerFields" hidden>
+            <label>Recovery email (optional)<input name="email" type="email" maxlength="254" autocomplete="email" placeholder="parent@example.com"></label>
+            <label>Mobile number (optional)<input name="phone" type="tel" maxlength="32" autocomplete="tel" placeholder="(555) 123-4567"></label>
           </div>
-          <p id="forgotStatus" class="mutedSmall" role="status"></p>
-        </details>
-        <details id="joinBox" class="subDisclosure"><summary>Joining an invited family? Enter code</summary>
-          <p class="muted">Enter your email, mobile number, or a chosen username and passphrase above, then paste your one-use invitation code.</p>
-          <label>Invitation code<input name="code" autocomplete="off"></label>
-          <div class="btnRow">
-            <button type="submit" value="join" class="quiet">Join family</button>
+          <button type="submit" id="authSubmit" value="login" class="fullBtn">Sign In</button>
+          <div id="signInExtras" class="authExtras">
+            <details id="forgotBox" class="subDisclosure"><summary>Forgot passphrase? Email reset link</summary>
+              <p class="muted">Enter your username, email, or mobile number. We’ll email a 15-minute reset link if an email is on file.</p>
+              <label>Account identifier<input id="forgotInput" type="text" maxlength="254" autocomplete="username" placeholder="alex.rivera, email, or phone"></label>
+              <div class="btnRow">
+                <button type="button" id="forgotSend" class="quiet">Send reset link</button>
+              </div>
+              <p id="forgotStatus" class="mutedSmall" role="status"></p>
+            </details>
+            <details id="joinBox" class="subDisclosure"><summary>Joining an invited family? Enter code</summary>
+              <p class="muted">Enter your email, mobile number, or a chosen username and passphrase above, then paste your one-use invitation code.</p>
+              <label>Invitation code<input name="code" autocomplete="off"></label>
+              <div class="btnRow">
+                <button type="submit" value="join" class="quiet">Join family</button>
+              </div>
+            </details>
           </div>
-        </details>
+        </form>
+        <p id="trialPriceNote" class="priceNote" hidden>$2.99/month or $19.99/year after your 14-day free trial. Cancel anytime; access continues through the end of your billing period. Refunds follow Google Play’s refund policy.</p>
       </div>
-    </form>
-    <p id="trialPriceNote" class="priceNote" hidden>$2.99/month or $19.99/year after your 14-day free trial. Cancel anytime; access continues through the end of your billing period. Refunds follow Google Play’s refund policy.</p>
-  </div>
-  <div id="resetCard" class="welcomeCard" hidden>
-    <span class="eyebrow">ACCOUNT RECOVERY</span>
-    <h1>Set a new passphrase</h1>
-    <p class="lead">Choose a new passphrase for your Family Phone account.</p>
-    <p id="resetError" class="inlineError" role="alert"></p>
-    <form id="resetForm" class="cleanForm">
-      <label>New passphrase<input id="resetPhrase" type="password" required minlength="8" maxlength="256" autocomplete="new-password" placeholder="At least 8 characters"></label>
-      <label>Confirm new passphrase<input id="resetConfirm" type="password" required minlength="8" maxlength="256" autocomplete="new-password"></label>
-      <div class="btnRow">
-        <button type="submit">Update passphrase &amp; sign in</button>
-        <button type="button" id="resetCancel" class="quiet">Back to sign in</button>
+      <div id="resetCard" class="welcomeCard" hidden>
+        <span class="eyebrow">ACCOUNT RECOVERY</span>
+        <h2 class="welcomeTitle">Set a new passphrase</h2>
+        <p class="lead">Choose a new passphrase for your Family Phone account.</p>
+        <p id="resetError" class="inlineError" role="alert"></p>
+        <form id="resetForm" class="cleanForm">
+          <label>New passphrase<input id="resetPhrase" type="password" required minlength="8" maxlength="256" autocomplete="new-password" placeholder="At least 8 characters"></label>
+          <label>Confirm new passphrase<input id="resetConfirm" type="password" required minlength="8" maxlength="256" autocomplete="new-password"></label>
+          <div class="btnRow">
+            <button type="submit">Update passphrase &amp; sign in</button>
+            <button type="button" id="resetCancel" class="quiet">Back to sign in</button>
+          </div>
+        </form>
       </div>
-    </form>
+
+      <div class="heroPlatformNote">
+        <strong>One download for Android · Native web app for iPhone</strong>
+        <p class="mutedSmall mtSm">Install Family Phone on Android for both Parent Mode and Kids Mode, or add <code>familyphone.app</code> to your iPhone Home Screen.</p>
+      </div>
+    </div>
   </div>
+
+  <section id="features" class="landingSection" aria-labelledby="featuresHeading">
+    <div class="landingSectionHead">
+      <span class="eyebrow">BUILT FOR REAL HOUSEHOLDS</span>
+      <h2 id="featuresHeading">Everything you need to hand over a first phone with confidence</h2>
+    </div>
+
+    <div class="featureGrid">
+      <article class="featureCard">
+        <div class="featureIconWrap" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+        </div>
+        <h3>Live All-Kids GPS &amp; Video-Scrub History</h3>
+        <p class="muted">View every child’s live location on one map, request an instant <strong>Locate Now</strong> check-in, or drag the timeline slider at 1×, 4×, or 16× to replay where all kids have been. Phones buffer up to 720 GPS points offline so dead zones never break the trail.</p>
+        <div class="miniUiPreview">
+          <span class="pill ok">Live GPS</span>
+          <span class="miniUiChip">Olive · Home · 94%</span>
+          <span class="miniUiChip warm">Leo · Soccer · 88%</span>
+        </div>
+      </article>
+
+      <article class="featureCard">
+        <div class="featureIconWrap" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        </div>
+        <h3>Shared Sibling Schedules · Easy Individual Tweaks</h3>
+        <p class="muted">Start with built-in <strong>Everyday</strong>, <strong>School Hours</strong>, and <strong>Bedtime</strong> policies on a visual 7-day calendar. Copy a child’s entire setup to siblings in one tap, apply a policy edit across multiple kids together, or customize any child individually.</p>
+        <div class="miniUiPreview">
+          <span class="pill actionPill">Shared Family Settings</span>
+          <span class="miniUiChip">Copy Olive’s Setup ›</span>
+        </div>
+      </article>
+
+      <article class="featureCard">
+        <div class="featureIconWrap" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+        </div>
+        <h3>Locked Kids Mode &amp; Play Store Auto-Quarantine</h3>
+        <p class="muted">Keep your normal Google Play family setup intact: kids can browse and download, while new installs pause automatically in Quarantine until you tap <strong>Approve App</strong> or <strong>Uninstall</strong>. Includes a live <strong>Home Screen Preview</strong> and tamper-evident <strong>PIN Unlock Audit Log</strong>.</p>
+        <div class="miniUiPreview">
+          <span class="pill warn">Quarantined · 1 waiting</span>
+          <span class="miniUiChip">Approve App ✓</span>
+        </div>
+      </article>
+
+      <article class="featureCard">
+        <div class="featureIconWrap" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        </div>
+        <h3>Invite Co-Parents by Email or Phone</h3>
+        <p class="muted">Text or email a 24-hour invite link — co-parents don’t need an existing Family Phone username and can sign in with their email or phone number. Manage every phone from a parent phone, any child’s unlocked phone, iPhone Safari PWA, or desktop browser.</p>
+        <div class="miniUiPreview">
+          <span class="pill ok">Licensed Household</span>
+          <span class="miniUiChip">Email &amp; SMS Invites</span>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section id="pricing" class="landingSection" aria-labelledby="pricingHeading">
+    <div class="pricingBannerCard">
+      <div>
+        <span class="eyebrow">ONE HOUSEHOLD PLAN · UNLIMITED KIDS PHONES</span>
+        <h2 id="pricingHeading">14 days free, then $2.99/month or $19.99/year</h2>
+        <p class="muted mtSm">Covers every child phone and co-parent in your household. Subscribe or restore a Google Play purchase anytime; linked co-parents and child phones clearly show your household’s licensed status and billing owner. If a plan ends, kiosk restrictions release automatically.</p>
+      </div>
+      <div class="pricingCtaCol">
+        <a href="#welcomeCard" class="pillBtn navPill">Try 14 Days Free ↑</a>
+        <a href="/setup" class="pill mutedPill navPill">2-Minute Setup Guide</a>
+      </div>
+    </div>
+  </section>
+
   <footer class="siteFooter">Family Phone · familyphone.app · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/delete-account">Delete account</a> · <a href="/setup">Setup guide</a></footer>
 </section>
 

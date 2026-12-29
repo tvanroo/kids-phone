@@ -46,6 +46,8 @@ class Preview(BaseHTTPRequestHandler):
         clean_path = urlsplit(self.path).path
         if clean_path == "/":
             return self.send((ROOT / "index.html").read_bytes(), "text/html")
+        if clean_path in ("/favicon.svg", "/family-map-scrub.svg"):
+            return self.send((ROOT / clean_path[1:]).read_bytes(), "image/svg+xml")
         if clean_path in ("/app.js", "/map.js", "/studio.js", "/phone.js", "/webusb-setup.js", "/style.css"):
             return self.send((ROOT / clean_path[1:]).read_bytes(),
                              "text/javascript" if clean_path.endswith(".js") else "text/css")
