@@ -48,7 +48,8 @@ STATIC_FILES = {
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/sw.js": ("sw.js", "text/javascript"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
-    "/family-map-scrub.svg": ("family-map-scrub.svg", "image/svg+xml"),
+    "/family-map-replay.svg": ("family-map-replay.svg", "image/svg+xml"),
+    "/family-map-scrub.svg": ("family-map-replay.svg", "image/svg+xml"),
     "/style.css": ("style.css", "text/css"),
 }
 

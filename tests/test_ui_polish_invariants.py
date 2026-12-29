@@ -599,17 +599,29 @@ def test_multi_child_copy_from_copy_settings_and_also_apply_to(tmp_path):
     assert state["rules"]["Mia"]["dns"] == "family.cloudflare-dns.com"
 
 
-def test_landing_page_animated_map_scrub_and_privacy_disclosures():
+def test_landing_page_animated_map_replay_and_no_scrub_jargon():
     html = (ROOT / "hosted" / "index.html").read_text(encoding="utf-8")
-    assert 'src="/family-map-scrub.svg"' in html
-    svg = (ROOT / "hosted" / "family-map-scrub.svg").read_text(encoding="utf-8")
+    assert 'src="/family-map-replay.svg"' in html
+    svg = (ROOT / "hosted" / "family-map-replay.svg").read_text(encoding="utf-8")
     assert "<animateMotion" in svg and "samMotionPath" in svg and "miaMotionPath" in svg
+    assert 'id="dragHandCursor"' in svg
     server_py = (ROOT / "hosted" / "server.py").read_text(encoding="utf-8")
-    assert '"/family-map-scrub.svg"' in server_py
+    assert '"/family-map-replay.svg"' in server_py
     privacy_html = (ROOT / "hosted" / "privacy.html").read_text(encoding="utf-8")
     assert "ACCESS_BACKGROUND_LOCATION" in privacy_html
     assert "90 days" in privacy_html
     assert "track continuous location history" not in privacy_html
+
+    # Guard against internal 'scrub' dev jargon leaking into user-facing text
+    visible_html = re.sub(r"<[^>]+>", " ", html)
+    assert "scrub" not in visible_html.lower()
+    assert "scrub" not in svg.lower()
+    assert "scrub" not in privacy_html.lower()
+    setup_html = (ROOT / "hosted" / "setup.html").read_text(encoding="utf-8")
+    assert "scrub" not in setup_html.lower()
+    map_kt = (ROOT / "android/app/src/main/java/app/familyphone/ParentMapScreen.kt").read_text(encoding="utf-8")
+    for literal in re.findall(r'"([^"\n]*)"', map_kt):
+        assert "scrub" not in literal.lower(), f"User-facing 'scrub' jargon in ParentMapScreen.kt: {literal}"
 
 
 

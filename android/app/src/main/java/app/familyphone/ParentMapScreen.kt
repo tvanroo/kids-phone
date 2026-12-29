@@ -416,7 +416,7 @@ internal fun NativeFamilyMapTab(
             Column(modifier = Modifier.weight(1f)) {
                 Text("Family Map", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text(
-                    "Live GPS & historical timeline scrub for all kids",
+                    "See where everyone is now — or drag the timeline to look back",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

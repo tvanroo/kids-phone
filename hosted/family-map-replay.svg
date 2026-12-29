@@ -1,0 +1,288 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 492" width="680" height="492" role="img" aria-label="Animated Family Map showing a finger dragging the timeline back and forth to retrace Sam and Mia's afternoon route">
+  <defs>
+    <clipPath id="mapViewport">
+      <rect x="18" y="64" width="644" height="284" rx="14"/>
+    </clipPath>
+    <filter id="cardShadow" x="-6%" y="-6%" width="112%" height="114%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#141d1c" flood-opacity="0.08"/>
+    </filter>
+    <filter id="pinShadow" x="-35%" y="-35%" width="170%" height="180%">
+      <feDropShadow dx="0" dy="2.5" stdDeviation="3" flood-color="#141d1c" flood-opacity="0.26"/>
+    </filter>
+    <filter id="handShadow" x="-35%" y="-35%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#141d1c" flood-opacity="0.28"/>
+    </filter>
+    <!-- Afternoon GPS Paths for Sam & Mia -->
+    <path id="samMotionPath" d="M 142 114 L 222 134 L 296 168 L 392 184 L 468 214 L 528 228"/>
+    <path id="miaMotionPath" d="M 176 292 L 262 282 L 348 262 L 438 250 L 512 238"/>
+  </defs>
+
+  <!--
+    Synchronized Back-and-Forth Finger-Drag Keyframes (dur="10s"):
+    keyTimes: 0.00 ; 0.12 ; 0.36 ; 0.44 ; 0.66 ; 0.78 ; 0.92 ; 1.00
+    progress: 1.00 ; 1.00 ; 0.10 ; 0.10 ; 0.68 ; 0.35 ; 1.00 ; 1.00
+    - 0.00..0.12: Live at 5:00 PM (Both home), finger touches timeline knob
+    - 0.12..0.36: Finger drags LEFT (rewinds) to 3:12 PM (Leaving school & practice)
+    - 0.36..0.44: Brief hold at 3:12 PM
+    - 0.44..0.66: Finger drags RIGHT (forward) to 4:22 PM (Stopping by Library Plaza)
+    - 0.66..0.78: Finger drags LEFT again to 3:42 PM (Walking along Oak St)
+    - 0.78..0.92: Finger drags RIGHT all the way back to 5:00 PM (Home now)
+    - 0.92..1.00: Hold at Live 5:00 PM
+  -->
+
+  <!-- Outer App Card Frame -->
+  <rect x="4" y="4" width="672" height="484" rx="22" fill="#ffffff" stroke="#dbe3e0" stroke-width="1.5" filter="url(#cardShadow)"/>
+
+  <!-- Top Header Bar -->
+  <text x="24" y="34" font-family="-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif" font-size="17" font-weight="700" fill="#141d1c">Family Map</text>
+  <text x="24" y="51" font-family="-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif" font-size="12" fill="#52615e">See where everyone is right now — or drag the timeline to look back</text>
+
+  <!-- Range Pills: 6h / 24h / 7d -->
+  <g transform="translate(414, 19)" font-family="-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif" font-size="11" font-weight="600">
+    <rect x="0" y="0" width="34" height="24" rx="12" fill="#eff4f2"/>
+    <text x="17" y="15.5" text-anchor="middle" fill="#52615e">6h</text>
+    <rect x="38" y="0" width="40" height="24" rx="12" fill="#004541"/>
+    <text x="58" y="15.5" text-anchor="middle" fill="#ffffff">24h</text>
+    <rect x="82" y="0" width="34" height="24" rx="12" fill="#eff4f2"/>
+    <text x="99" y="15.5" text-anchor="middle" fill="#52615e">7d</text>
+  </g>
+
+  <!-- Dynamic Mode Pill: Live Map <-> Looking Back -->
+  <g transform="translate(540, 19)" font-family="-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif" font-size="11" font-weight="700">
+    <!-- Live Map pill (shown at start 0..0.12 and end 0.90..1.00) -->
+    <g>
+      <animate attributeName="opacity" values="1;1;0;0;1;1" keyTimes="0;0.11;0.14;0.89;0.92;1" dur="10s" repeatCount="indefinite"/>
+      <rect x="18" y="0" width="98" height="24" rx="12" fill="#dcfce7" stroke="#bbf7d0"/>
+      <circle cx="32" cy="12" r="3.8" fill="#15803d"/>
+      <text x="43" y="15.5" fill="#14532d">Live Map ✓</text>
+    </g>
+    <!-- Looking Back pill (shown while finger drags timeline 0.14..0.89) -->
+    <g opacity="0">
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.11;0.14;0.89;0.92;1" dur="10s" repeatCount="indefinite"/>
+      <rect x="4" y="0" width="112" height="24" rx="12" fill="#fef3c7" stroke="#fde68a"/>
+      <circle cx="17" cy="12" r="3.5" fill="#d97706"/>
+      <text x="27" y="15.5" fill="#78350f">Looking Back</text>
+    </g>
+  </g>
+
+  <!-- Cartographic Street Map Viewport -->
+  <g clip-path="url(#mapViewport)">
+    <!-- Base Land -->
+    <rect x="18" y="64" width="644" height="284" fill="#f3f1ea"/>
+
+    <!-- Coastal Harbor Water -->
+    <path d="M 18 64 L 116 64 C 108 116, 86 160, 96 222 C 104 274, 78 318, 66 348 L 18 348 Z" fill="#cbe5f0"/>
+    <path d="M 594 64 L 662 64 L 662 152 C 632 146, 608 118, 594 64 Z" fill="#cbe5f0"/>
+
+    <!-- Green Parks & School Grounds -->
+    <path d="M 118 82 L 214 82 L 214 148 L 124 148 Z" fill="#dceee0"/>
+    <path d="M 142 254 L 254 254 L 246 328 L 132 328 Z" fill="#dceee0"/>
+    <path d="M 484 188 L 586 188 L 586 274 L 484 274 Z" fill="#e5f2e7"/>
+
+    <!-- Neighborhood Blocks -->
+    <g fill="#ebe8df">
+      <rect x="232" y="84" width="84" height="54" rx="4"/>
+      <rect x="334" y="84" width="96" height="58" rx="4"/>
+      <rect x="448" y="88" width="112" height="62" rx="4"/>
+      <rect x="234" y="162" width="78" height="64" rx="4"/>
+      <rect x="332" y="164" width="88" height="62" rx="4"/>
+      <rect x="274" y="246" width="82" height="68" rx="4"/>
+      <rect x="374" y="246" width="88" height="68" rx="4"/>
+    </g>
+
+    <!-- Local Street Grid -->
+    <g stroke="#ffffff" stroke-width="6" stroke-linecap="round" fill="none">
+      <line x1="92" y1="154" x2="662" y2="154"/>
+      <line x1="88" y1="238" x2="662" y2="238"/>
+      <line x1="82" y1="322" x2="662" y2="322"/>
+      <line x1="224" y1="64" x2="224" y2="348"/>
+      <line x1="324" y1="64" x2="324" y2="348"/>
+      <line x1="438" y1="64" x2="438" y2="348"/>
+      <line x1="576" y1="64" x2="576" y2="348"/>
+    </g>
+
+    <!-- Primary Arterial Road -->
+    <path d="M 104 102 Q 294 166 658 246" stroke="#fde68a" stroke-width="9" fill="none" stroke-linecap="round"/>
+    <path d="M 104 102 Q 294 166 658 246" stroke="#ffffff" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.65"/>
+
+    <!-- Subtle Map Landmark Labels -->
+    <g font-family="-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif" font-size="10" font-weight="600" fill="#5f6f6c">
+      <text x="132" y="99">LINCOLN MIDDLE</text>
+      <text x="150" y="317">SOCCER FIELDS</text>
+      <text x="336" y="118">LIBRARY PLAZA</text>
+      <text x="518" y="205" fill="#004541" font-weight="700">HOME</text>
+      <text x="34" y="205" fill="#4b7b8f" font-style="italic">Harbor</text>
+      <text x="36" y="217" fill="#4b7b8f" font-style="italic">Bay</text>
+    </g>
+
+    <!-- Home Destination Marker -->
+    <circle cx="522" cy="233" r="14" fill="#004541" fill-opacity="0.10" stroke="#004541" stroke-width="1" stroke-dasharray="3 3"/>
+
+    <!-- Full Afternoon Route Preview (Dashed) -->
+    <path d="M 142 114 L 222 134 L 296 168 L 392 184 L 468 214 L 528 228" fill="none" stroke="#004541" stroke-width="3" stroke-dasharray="6 6" stroke-opacity="0.30" stroke-linecap="round"/>
+    <path d="M 176 292 L 262 282 L 348 262 L 438 250 L 512 238" fill="none" stroke="#c2410c" stroke-width="3" stroke-dasharray="6 6" stroke-opacity="0.30" stroke-linecap="round"/>
+
+    <!-- Continuous Solid Traveled GPS Trail: Sam (pathLength="100" directly on <path> so line never breaks!) -->
+    <path d="M 142 114 L 222 134 L 296 168 L 392 184 L 468 214 L 528 228" fill="none" stroke="#004541" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0">
+      <animate attributeName="stroke-dashoffset" values="0;0;90;90;32;65;0;0" keyTimes="0;0.12;0.36;0.44;0.66;0.78;0.92;1" dur="10s" repeatCount="indefinite"/>
+    </path>
+
+    <!-- Continuous Solid Traveled GPS Trail: Mia -->
+    <path d="M 176 292 L 262 282 L 348 262 L 438 250 L 512 238" fill="none" stroke="#c2410c" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0">
+      <animate attributeName="stroke-dashoffset" values="0;0;90;90;32;65;0;0" keyTimes="0;0.12;0.36;0.44;0.66;0.78;0.92;1" dur="10s" repeatCount="indefinite"/>
+    </path>
+
+    <!-- Waypoint Dots -->
+    <g fill="#ffffff" stroke="#004541" stroke-width="2">
+      <circle cx="142" cy="114" r="4"/>
+      <circle cx="296" cy="168" r="3.5"/>
+      <circle cx="468" cy="214" r="3.5"/>
+    </g>
+    <g fill="#ffffff" stroke="#c2410c" stroke-width="2">
+      <circle cx="176" cy="292" r="4"/>
+      <circle cx="348" cy="262" r="3.5"/>
+      <circle cx="438" cy="250" r="3.5"/>
+    </g>
+
+    <!-- Moving Child Pin 1: Sam (moves backward & forward in sync with finger drag!) -->
+    <g>
+      <animateMotion dur="10s" repeatCount="indefinite" keyPoints="1;1;0.10;0.10;0.68;0.35;1;1" keyTimes="0;0.12;0.36;0.44;0.66;0.78;0.92;1" calcMode="linear">
+        <mpath href="#samMotionPath"/>
+      </animateMotion>
+      <circle cx="0" cy="0" r="22" fill="#004541" fill-opacity="0.14">
+        <animate attributeName="r" values="18;25;18" dur="2.2s" repeatCount="indefinite"/>
+      </circle>
+      <circle cx="0" cy="0" r="13" fill="#004541" stroke="#ffffff" stroke-width="3" filter="url(#pinShadow)"/>
+      <text x="0" y="4.2" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif" font-size="11.5" font-weight="800" fill="#ffffff">S</text>
+      <g transform="translate(-48, -36)">
+        <rect x="0" y="0" width="96" height="20" rx="10" fill="#141d1c" fill-opacity="0.88"/>
+        <text x="48" y="13.5" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif" font-size="10" font-weight="700" fill="#ffffff">Sam · 94%</text>
+      </g>
+    </g>
+
+    <!-- Moving Child Pin 2: Mia -->
+    <g>
+      <animateMotion dur="10s" repeatCount="indefinite" keyPoints="1;1;0.10;0.10;0.68;0.35;1;1" keyTimes="0;0.12;0.36;0.44;0.66;0.78;0.92;1" calcMode="linear">
+        <mpath href="#miaMotionPath"/>
+      </animateMotion>
+      <circle cx="0" cy="0" r="20" fill="#c2410c" fill-opacity="0.14">
+        <animate attributeName="r" values="17;24;17" dur="2.4s" repeatCount="indefinite"/>
+      </circle>
+      <circle cx="0" cy="0" r="13" fill="#c2410c" stroke="#ffffff" stroke-width="3" filter="url(#pinShadow)"/>
+      <text x="0" y="4.2" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif" font-size="11" font-weight="800" fill="#ffffff">M</text>
+      <g transform="translate(-44, 17)">
+        <rect x="0" y="0" width="88" height="20" rx="10" fill="#141d1c" fill-opacity="0.88"/>
+        <text x="44" y="13.5" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif" font-size="10" font-weight="700" fill="#ffffff">Mia · 88%</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- Map Border Overlay -->
+  <rect x="18" y="64" width="644" height="284" rx="14" fill="none" stroke="#dbe3e0" stroke-width="1"/>
+
+  <!-- Bottom Timeline Bar -->
+  <g transform="translate(24, 360)">
+    <!-- Replay Button -->
+    <rect x="0" y="0" width="82" height="28" rx="14" fill="#004541"/>
+    <polygon points="17,8.5 27,14 17,19.5" fill="#ffffff"/>
+    <text x="33" y="18" font-family="-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif" font-size="11.5" font-weight="700" fill="#ffffff">Replay</text>
+
+    <rect x="88" y="0" width="38" height="28" rx="14" fill="#eff4f2" stroke="#dbe3e0"/>
+    <text x="107" y="18" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif" font-size="11.5" font-weight="700" fill="#141d1c">4×</text>
+
+    <!-- Animated Timestamp Readout Following Back-and-Forth Drag (discrete step switches so timestamps never overlap) -->
+    <g transform="translate(332, 18)" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif" font-size="12.5" font-weight="700" fill="#141d1c">
+      <text fill="#004541">5:00 PM · Both home now
+        <animate attributeName="opacity" values="1;0;1" keyTimes="0;0.14;0.90" calcMode="discrete" dur="10s" repeatCount="indefinite"/>
+      </text>
+      <text opacity="0">4:22 PM · Stopping by Library Plaza
+        <animate attributeName="opacity" values="0;1;0;1;0;1;0" keyTimes="0;0.14;0.20;0.59;0.71;0.83;0.90" calcMode="discrete" dur="10s" repeatCount="indefinite"/>
+      </text>
+      <text opacity="0">3:45 PM · Walking along Harbor Ave
+        <animate attributeName="opacity" values="0;1;0;1;0;1;0" keyTimes="0;0.20;0.28;0.50;0.59;0.71;0.83" calcMode="discrete" dur="10s" repeatCount="indefinite"/>
+      </text>
+      <text opacity="0">3:12 PM · Leaving school &amp; practice
+        <animate attributeName="opacity" values="0;1;0" keyTimes="0;0.28;0.50" calcMode="discrete" dur="10s" repeatCount="indefinite"/>
+      </text>
+    </g>
+
+    <!-- Live Jump Button -->
+    <rect x="578" y="0" width="54" height="28" rx="14" fill="#eff4f2" stroke="#dbe3e0"/>
+    <text x="605" y="18" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif" font-size="11.5" font-weight="600" fill="#004541">Now</text>
+
+    <!-- Slider Time Markers -->
+    <text x="0" y="68" font-family="-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif" font-size="10" font-weight="600" fill="#758280">3:00 PM</text>
+    <text x="316" y="68" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif" font-size="10" font-weight="600" fill="#758280">4:00 PM</text>
+    <text x="632" y="68" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif" font-size="10" font-weight="600" fill="#004541">5:00 PM · Now</text>
+
+    <!-- Timeline Track (x = 0..632, y = 42) -->
+    <rect x="0" y="40" width="632" height="8" rx="4" fill="#e3ece9"/>
+    <!-- Animated Filled Track: x = 632 -> 63 -> 63 -> 430 -> 221 -> 632 -->
+    <rect x="0" y="40" width="632" height="8" rx="4" fill="#004541">
+      <animate attributeName="width" values="632;632;63;63;430;221;632;632" keyTimes="0;0.12;0.36;0.44;0.66;0.78;0.92;1" dur="10s" repeatCount="indefinite"/>
+    </rect>
+
+    <!-- Animated Timeline Knob + Touch Ring + Pointing Finger/Hand Dragging Back & Forth -->
+    <g transform="translate(632, 44)">
+      <animateTransform attributeName="transform" type="translate" values="632 44; 632 44; 63 44; 63 44; 430 44; 221 44; 632 44; 632 44" keyTimes="0;0.12;0.36;0.44;0.66;0.78;0.92;1" dur="10s" repeatCount="indefinite"/>
+
+      <!-- Active Finger-Press Touch Halo + Left/Right Drag Arrows while dragging -->
+      <g opacity="0">
+        <animate attributeName="opacity" values="0;1;1;1;0" keyTimes="0;0.08;0.50;0.93;1" dur="10s" repeatCount="indefinite"/>
+        <circle cx="0" cy="0" r="19" fill="#004541" fill-opacity="0.18">
+          <animate attributeName="r" values="17;22;17" dur="1.4s" repeatCount="indefinite"/>
+        </circle>
+        <!-- Crisp high-contrast left/right drag chevrons beside knob -->
+        <path d="M -24 -4 L -29 0 L -24 4" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M -24 -4 L -29 0 L -24 4" fill="none" stroke="#004541" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M 24 -4 L 29 0 L 24 4" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M 24 -4 L 29 0 L 24 4" fill="none" stroke="#004541" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+
+      <!-- Slider Knob -->
+      <circle cx="0" cy="0" r="9.5" fill="#ffffff" stroke="#004541" stroke-width="3.5" filter="url(#pinShadow)"/>
+
+      <!-- Illustrated Pointing Hand / Finger Icon Grabbing & Dragging the Knob -->
+      <g id="dragHandCursor" filter="url(#handShadow)">
+        <animate attributeName="opacity" values="0.0;1;1;1;0.0" keyTimes="0;0.07;0.50;0.94;1" dur="10s" repeatCount="indefinite"/>
+        <animateTransform attributeName="transform" type="translate" values="0 10; 0 2; 0 2; 0 2; 0 10" keyTimes="0;0.08;0.50;0.93;1" dur="10s" repeatCount="indefinite"/>
+        <g transform="rotate(-10)">
+          <!-- Index finger tip positioned right at (0, 2) on the slider knob + 3 folded fingers + thumb + palm -->
+          <path d="M -3.8 2
+                   L -3.8 18
+                   C -6.5 16.5, -9.8 17.5, -10.2 20.8
+                   L -10.2 26.5
+                   C -10.2 33.5, -4.5 39, 3.2 39
+                   L 9.5 39
+                   C 15.8 39, 19.8 34.2, 19.8 27.5
+                   L 19.8 19.5
+                   C 19.8 16.8, 17.2 15.2, 15.0 16.4
+                   C 14.6 14.0, 12.0 12.8, 9.8 14.2
+                   C 9.2 11.8, 6.4 10.8, 4.2 12.4
+                   L 4.2 2
+                   C 4.2 -0.4, -3.8 -0.4, -3.8 2 Z"
+                fill="#ffffff" stroke="#141d1c" stroke-width="2" stroke-linejoin="round"/>
+          <!-- Finger crease lines -->
+          <line x1="4.2" y1="12.4" x2="4.2" y2="19.5" stroke="#141d1c" stroke-width="1.6" stroke-linecap="round"/>
+          <line x1="9.6" y1="14.2" x2="9.6" y2="20.5" stroke="#141d1c" stroke-width="1.6" stroke-linecap="round"/>
+          <line x1="14.8" y1="16.4" x2="14.8" y2="21.5" stroke="#141d1c" stroke-width="1.6" stroke-linecap="round"/>
+          <!-- Subtle fingernail highlight on index fingertip -->
+          <rect x="-2" y="2.2" width="4.4" height="3.8" rx="1.6" fill="#e0f2f0" stroke="#004541" stroke-width="0.9"/>
+        </g>
+      </g>
+    </g>
+
+    <!-- Child Focus Chips -->
+    <g transform="translate(0, 88)" font-family="-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif" font-size="11" font-weight="600">
+      <rect x="0" y="0" width="196" height="26" rx="13" fill="#e0f2f0" stroke="#004541" stroke-opacity="0.35"/>
+      <circle cx="14" cy="13" r="4.5" fill="#004541"/>
+      <text x="25" y="17" fill="#004541">Sam · Galaxy S22+ · 94%</text>
+
+      <rect x="206" y="0" width="180" height="26" rx="13" fill="#fff7ed" stroke="#c2410c" stroke-opacity="0.35"/>
+      <circle cx="220" cy="13" r="4.5" fill="#c2410c"/>
+      <text x="231" y="17" fill="#9a3412">Mia · Pixel 8a · 88%</text>
+
+      <text x="632" y="17" text-anchor="end" font-size="10.5" font-weight="500" fill="#52615e">Remembers routes even in dead zones</text>
+    </g>
+  </g>
+</svg>
