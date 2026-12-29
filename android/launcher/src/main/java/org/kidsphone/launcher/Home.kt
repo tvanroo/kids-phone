@@ -528,15 +528,42 @@ class Home : ComponentActivity() {
                         if (state.parent && state.settings.has("boundary") &&
                             checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != 0
                         ) {
+                            var showSchoolLocationDisclosure by remember { mutableStateOf(false) }
+                            if (showSchoolLocationDisclosure) {
+                                AlertDialog(
+                                    onDismissRequest = { showSchoolLocationDisclosure = false },
+                                    title = { Text(org.kidsphone.BACKGROUND_LOCATION_DISCLOSURE_TITLE, fontWeight = FontWeight.Bold) },
+                                    text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text(org.kidsphone.BACKGROUND_LOCATION_DISCLOSURE_BODY)
+                                            Text(
+                                                org.kidsphone.BACKGROUND_LOCATION_DISCLOSURE_NOTE,
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                        }
+                                    },
+                                    confirmButton = {
+                                        Button(onClick = {
+                                            showSchoolLocationDisclosure = false
+                                            if (snapshot().parent) {
+                                                permissions.launch(
+                                                    arrayOf(
+                                                        android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                                                        android.Manifest.permission.ACCESS_FINE_LOCATION,
+                                                    )
+                                                )
+                                            }
+                                        }) { Text("Continue") }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { showSchoolLocationDisclosure = false }) {
+                                            Text("Not Now")
+                                        }
+                                    },
+                                )
+                            }
                             TextButton(onClick = {
-                                if (snapshot().parent) {
-                                    permissions.launch(
-                                        arrayOf(
-                                            android.Manifest.permission.ACCESS_COARSE_LOCATION,
-                                            android.Manifest.permission.ACCESS_FINE_LOCATION
-                                        )
-                                    )
-                                }
+                                if (snapshot().parent) showSchoolLocationDisclosure = true
                             }) { Text("Enable local school zone check") }
                         }
                         if (notice.isNotEmpty()) Text(notice, color = MaterialTheme.colorScheme.error)

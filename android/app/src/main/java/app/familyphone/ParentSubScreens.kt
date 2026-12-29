@@ -88,6 +88,7 @@ import org.kidsphone.agent.KioskSupervisor
 import org.kidsphone.agent.NetworkPolicy
 import org.kidsphone.agent.active as agentActive
 import org.kidsphone.agent.alarmSettings as agentAlarmSettings
+import org.kidsphone.agent.childLocationGrantState as agentChildLocationGrantState
 import org.kidsphone.agent.enableFullProtection as agentEnableFullProtection
 import org.kidsphone.agent.ensureKioskEnabled as agentEnsureKioskEnabled
 import org.kidsphone.agent.owner as agentOwner
@@ -1717,6 +1718,8 @@ internal fun NativePhoneHealthScreen(
     onOpenDnsSettings: () -> Unit,
     onOpenHomePreview: () -> Unit,
     onRequestLocalPhonePerm: () -> Unit,
+    onRequestLocalLocationPerm: () -> Unit = {},
+    localLocationTick: Int = 0,
     onLocalStatusUpdated: (String) -> Unit,
     onLockThisPhoneNow: () -> Unit,
     onRefreshAndSync: (isLocalDevice: Boolean) -> Unit,
@@ -1849,6 +1852,14 @@ internal fun NativePhoneHealthScreen(
                     info.optString("settingsReceipt") == "current" &&
                         info.optBoolean("dialerReady", false) &&
                         info.optBoolean("phoneStateAccess", true)
+                }
+                val effectiveLocationState = remember(isThisPhone, localTick, localLocationTick, info) {
+                    if (isThisPhone) {
+                        runCatching { ctx.agentChildLocationGrantState() }.getOrDefault("denied")
+                    } else {
+                        info.optString("locationAccess").takeIf { it in setOf("background", "foreground", "denied") }
+                            ?: if (effectiveIsOwner) "background" else "unknown"
+                    }
                 }
                 val effectiveAlarmsOk = if (isThisPhone) {
                     effectiveIsOwner && runCatching { KioskSupervisor(ctx).exactAccess() }.getOrDefault(true)
@@ -2220,6 +2231,30 @@ internal fun NativePhoneHealthScreen(
                                 ) { Text("Allow", maxLines = 1, softWrap = false) }
                             } else {
                                 HealthPill("Check Phone", "warn")
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+
+                        // Row 4: Family Map Location (Google Play Prominent Disclosure gated)
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Family Map Location", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                            when {
+                                effectiveLocationState == "background" -> HealthPill("✓ All the Time", "ok")
+                                isThisPhone -> {
+                                    OutlinedButton(
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        onClick = onRequestLocalLocationPerm,
+                                    ) {
+                                        Text(
+                                            if (effectiveLocationState == "foreground") "Allow All Time" else "Turn On",
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                                effectiveLocationState == "foreground" -> HealthPill("While Using", "warn")
+                                effectiveLocationState == "denied" -> HealthPill("Allow on Phone", "warn")
+                                else -> HealthPill("Waiting for Sync", "muted")
                             }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))

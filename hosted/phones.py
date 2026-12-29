@@ -418,6 +418,8 @@ def summary(home, now):
                 result[device]["phoneStateAccess"]=incoming if current and type(incoming) is bool else None
                 access=report.get("exactAlarms")
                 result[device]["timerAccess"]=access if current and type(access) is bool else None
+            if report.get("locationAccess") in ("background", "foreground", "denied"):
+                result[device]["locationAccess"] = report["locationAccess"]
         if record["confirmed"] and not record.get("rollbackDetected") and record["child"] in home.get("studio",{}).get("assignments",{}):
             studio=recent_report(record,now)
             if studio.get("revision")==home["revision"]:

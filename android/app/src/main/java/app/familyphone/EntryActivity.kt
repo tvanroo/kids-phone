@@ -31,6 +31,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.kidsphone.agent.Admin
 
@@ -145,7 +147,12 @@ class EntryActivity : ComponentActivity() {
                                     shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 ) {
-                                    Text("This is a Parent phone", maxLines = 1, softWrap = false)
+                                    Text(
+                                        "This is a Parent phone",
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }
@@ -177,7 +184,12 @@ class EntryActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(10.dp),
                                 ) {
-                                    Text("This is a Child’s phone", maxLines = 1, softWrap = false)
+                                    Text(
+                                        "This is a Child’s phone",
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }

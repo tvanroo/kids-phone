@@ -10,6 +10,12 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 import org.json.JSONObject
 
+const val BACKGROUND_LOCATION_DISCLOSURE_TITLE = "Family Map Location Access"
+const val BACKGROUND_LOCATION_DISCLOSURE_BODY =
+    "Family Phone collects location data on a child's phone to enable your family's live Family Map, afternoon route history, and location-stamped Parent Mode unlock alerts even when the app is closed or not in use."
+const val BACKGROUND_LOCATION_DISCLOSURE_NOTE =
+    "Location is shared only with verified parents in your family, never collected on Parent-role phones, and never sold or used for ads. On the next screen, choose 'While using the app' and then 'Allow all the time' in Android Settings."
+
 internal fun schoolWindow(now:ZonedDateTime, start:LocalTime, end:LocalTime) =
     now.dayOfWeek.value<=5 && now.toLocalTime()>=start && now.toLocalTime()<end
 

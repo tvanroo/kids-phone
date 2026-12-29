@@ -752,6 +752,7 @@ class KioskSupervisor internal constructor(
                 prefs.getStringSet(APPROVED,emptySet()).orEmpty()+prefs.getStringSet(PREPARED_ASK,emptySet()).orEmpty())
         }
         if(c.owner())status.put("exactAlarms",exactAccess()).put("phoneStateAccess",c.phoneStateAccess())
+        status.put("locationAccess",c.childLocationGrantState())
         status.put("parent",c.active())
         val managed=prefs.getBoolean(ENABLED,false) && c.owner()
         status.put("managed",managed)

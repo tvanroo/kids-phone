@@ -494,6 +494,53 @@ class Main:ComponentActivity(){
             val phonePermission=rememberLauncherForActivityResult(
                 androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
             ){ version++ }
+            var showLocationDisclosure by rememberSaveable { mutableStateOf(false) }
+            val bgLocationPermission=rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+            ){ granted ->
+                version++
+                val hostCtx = this@Main
+                if (granted || hostCtx.hasBackgroundLocationPermission()) {
+                    status = "Family Map location enabled (Allow all the time)."
+                    io.execute {
+                        runCatching { hostCtx.captureAndQueueLocation(forceFresh = true) }
+                        if (hostCtx.prefs().contains("policy")) runCatching { hostCtx.sync() }
+                    }
+                } else if (hostCtx.hasForegroundLocationPermission()) {
+                    status = "Select 'Allow all the time' in Android Location settings so Family Map updates in Kids Mode."
+                }
+            }
+            val fgLocationPermission=rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+            ){ grants ->
+                version++
+                val hostCtx = this@Main
+                val fgOk = grants[android.Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                    grants[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+                    hostCtx.hasForegroundLocationPermission()
+                if (fgOk && !hostCtx.hasBackgroundLocationPermission()) {
+                    bgLocationPermission.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                } else if (fgOk) {
+                    io.execute {
+                        runCatching { hostCtx.captureAndQueueLocation(forceFresh = true) }
+                        if (hostCtx.prefs().contains("policy")) runCatching { hostCtx.sync() }
+                    }
+                }
+            }
+            val continueAfterLocationDisclosure = {
+                showLocationDisclosure = false
+                val hostCtx = this@Main
+                if (!hostCtx.hasForegroundLocationPermission()) {
+                    fgLocationPermission.launch(
+                        arrayOf(
+                            android.Manifest.permission.ACCESS_FINE_LOCATION,
+                            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                        )
+                    )
+                } else if (!hostCtx.hasBackgroundLocationPermission()) {
+                    bgLocationPermission.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                }
+            }
             var pairingSession by rememberSaveable { mutableLongStateOf(-1L) }
             val scanner=rememberLauncherForActivityResult(ScanContract()){ result ->
                 val start=pairingSession
@@ -577,6 +624,32 @@ class Main:ComponentActivity(){
             }
             version
             MaterialTheme(colorScheme=KidsPhoneColorScheme){
+                if (showLocationDisclosure) {
+                    AlertDialog(
+                        onDismissRequest = { showLocationDisclosure = false },
+                        title = { Text(org.kidsphone.BACKGROUND_LOCATION_DISCLOSURE_TITLE, fontWeight = FontWeight.Bold) },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(org.kidsphone.BACKGROUND_LOCATION_DISCLOSURE_BODY)
+                                Text(
+                                    org.kidsphone.BACKGROUND_LOCATION_DISCLOSURE_NOTE,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = continueAfterLocationDisclosure) {
+                                Text("Continue", maxLines = 1, softWrap = false)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showLocationDisclosure = false }) {
+                                Text("Not Now", maxLines = 1, softWrap = false)
+                            }
+                        },
+                    )
+                }
                 Surface(modifier=Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
                 Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                     verticalArrangement=Arrangement.spacedBy(14.dp)){
@@ -744,6 +817,36 @@ class Main:ComponentActivity(){
                                 ChecklistRow("Parent mode unlocked", done=stepIndex>2, active=stepIndex==2)
                                 ChecklistRow("Scan pairing QR", done=stepIndex>3, active=stepIndex==3)
                                 ChecklistRow("Confirm code in family console", done=false, active=stepIndex==4)
+                            }
+                        }
+                        val hostCtx = this@Main
+                        if ((setup || parent) && !hostCtx.hasBackgroundLocationPermission()) {
+                            val fgAlready = hostCtx.hasForegroundLocationPermission()
+                            AgentCard {
+                                Text(
+                                    "Family Map Location",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    if (fgAlready) "Tap below to upgrade location to 'Allow all the time' so parents can see this phone's live map and route home in Kids Mode."
+                                    else "Allow location on this child phone so parents can see where they are on the Family Map and retrace routes home.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                OutlinedButton(
+                                    enabled = !busy,
+                                    shape = ActionShape,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { showLocationDisclosure = true },
+                                ) {
+                                    Text(
+                                        if (fgAlready) "Allow All-Time Location" else "Turn On Family Map Location",
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1145,6 +1248,23 @@ class Main:ComponentActivity(){
                                 }
                             }
                             HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.4f))
+                            val hostCtxForChecklist = this@Main
+                            val hostLocState = hostCtxForChecklist.childLocationGrantState()
+                            Row(
+                                modifier=Modifier.fillMaxWidth(),
+                                verticalAlignment=Alignment.CenterVertically,
+                                horizontalArrangement=Arrangement.SpaceBetween,
+                            ){
+                                Text("Family Map Location",style=MaterialTheme.typography.bodyLarge,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f).padding(end=12.dp))
+                                if(hostLocState == "background"){
+                                    StatusPill("✓ All the Time",positive=true)
+                                } else {
+                                    OutlinedButton(enabled=!busy,onClick={
+                                        if(active()) showLocationDisclosure = true
+                                    }){ Text(if(hostLocState == "foreground") "Allow All Time" else "Turn On",maxLines=1,softWrap=false) }
+                                }
+                            }
+                            HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.4f))
                             Row(
                                 modifier=Modifier.fillMaxWidth(),
                                 verticalAlignment=Alignment.CenterVertically,
@@ -1447,6 +1567,13 @@ class Main:ComponentActivity(){
                                 OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(44.dp),onClick={
                                     if(active())phonePermission.launch(android.Manifest.permission.READ_PHONE_STATE)
                                 }){Text("Allow Phone access")}
+                            }
+                            val hostCtxForOrdinary = this@Main
+                            val ordinaryLocOk = hostCtxForOrdinary.hasBackgroundLocationPermission()
+                            if(!ordinaryLocOk){
+                                OutlinedButton(enabled=!busy,shape=ActionShape,modifier=Modifier.fillMaxWidth().height(44.dp),onClick={
+                                    if(active())showLocationDisclosure=true
+                                }){Text("Turn On Family Map Location")}
                             }
                             HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=0.5f))
                             Text("How to enable Durable Kiosk Lock (Device Owner)",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)

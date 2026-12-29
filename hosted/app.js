@@ -1556,6 +1556,17 @@ function renderSingleDeviceHealth(host, s, child, device, d, owner, edit) {
   const p3 = append(r3, "span", callsOk ? "✓ Ready" : d.settingsReceipt === "current" ? "Action Needed" : "Waiting for Sync");
   p3.className = "pill " + (callsOk ? "ok" : d.settingsReceipt === "current" ? "warn" : "mutedPill");
 
+  const rLoc = append(rows, "div", "");
+  rLoc.className = "healthCheckRow";
+  append(rLoc, "span", "Family Map Location");
+  const locState = d.locationAccess || (!isOrdinary && d.settingsReceipt === "current" ? "background" : "");
+  const pLoc = append(
+    rLoc,
+    "span",
+    locState === "background" ? "✓ All the Time" : locState === "foreground" ? "While Using" : locState === "denied" ? "Allow on Phone" : "Waiting for Sync"
+  );
+  pLoc.className = "pill " + (locState === "background" ? "ok" : (locState === "foreground" || locState === "denied") ? "warn" : "mutedPill");
+
   const r4 = append(rows, "div", "");
   r4.className = "healthCheckRow";
   const dnsLeft = append(r4, "div", "");

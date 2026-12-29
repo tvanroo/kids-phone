@@ -624,5 +624,64 @@ def test_landing_page_animated_map_replay_and_no_scrub_jargon():
         assert "scrub" not in literal.lower(), f"User-facing 'scrub' jargon in ParentMapScreen.kt: {literal}"
 
 
+def test_background_location_prominent_disclosure_and_6tap_qr_provisioning(tmp_path):
+    from aiohttp.test_utils import TestClient, TestServer
+    import asyncio
+    from hosted import provisioning, server
+
+    # 1. Verify Google Play Prominent Disclosure exact required copy and gating across all Android location call sites
+    school_kt = (ROOT / "android/contracts/src/org/kidsphone/School.kt").read_text(encoding="utf-8")
+    assert "even when the app is closed or not in use" in school_kt
+    assert "BACKGROUND_LOCATION_DISCLOSURE_TITLE" in school_kt
+
+    for rel in (
+        "android/agent/src/main/java/org/kidsphone/agent/Main.kt",
+        "android/app/src/main/java/app/familyphone/ParentConsoleActivity.kt",
+        "android/launcher/src/main/java/org/kidsphone/launcher/Home.kt",
+    ):
+        src = (ROOT / rel).read_text(encoding="utf-8")
+        assert "BACKGROUND_LOCATION_DISCLOSURE_BODY" in src, f"Missing Prominent Disclosure in {rel}"
+        assert '"Not Now"' in src and '"Continue"' in src, f"Missing explicit Continue / Not Now buttons in {rel}"
+
+    # 2. Verify 6-tap Device Owner QR provisioning payload, SHA-256 checksum, SVG endpoint, and APK streaming
+    fake_apk = tmp_path / "familyphone.apk"
+    fake_apk.write_bytes(b"PK\x03\x04" + b"familyphone-signed-universal-apk-payload" * 64)
+
+    payload = provisioning.build_provisioning_payload("https://familyphone.app", fake_apk)
+    assert payload is not None
+    assert payload["android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME"] == "app.familyphone/org.kidsphone.agent.Admin"
+    assert payload["android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION"] == "https://familyphone.app/download/familyphone.apk"
+    assert payload["android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED"] is True
+    assert len(payload["android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_CHECKSUM"]) == 43
+
+    async def _exercise():
+        app = server.application(tmp_path / "db.sqlite", "https://familyphone.app", apk_path=fake_apk)
+        async with TestClient(TestServer(app)) as client:
+            st = await client.get("/api/provisioning-status")
+            assert st.status == 200
+            st_json = await st.json()
+            assert st_json["available"] is True
+
+            qr_resp = await client.get("/api/provisioning-qr.svg")
+            assert qr_resp.status == 200
+            qr_svg = await qr_resp.text()
+            assert "<svg" in qr_svg
+
+            dl = await client.get("/download/familyphone.apk")
+            assert dl.status == 200
+            assert await dl.read() == fake_apk.read_bytes()
+
+        # Also verify clean 404 / available=False when no APK is staged yet
+        app_no_apk = server.application(tmp_path / "db2.sqlite", "https://familyphone.app", apk_path=tmp_path / "missing.apk")
+        async with TestClient(TestServer(app_no_apk)) as client2:
+            st2 = await client2.get("/api/provisioning-status")
+            assert (await st2.json())["available"] is False
+            assert (await client2.get("/api/provisioning-qr.svg")).status == 404
+            assert (await client2.get("/download/familyphone.apk")).status == 404
+
+    asyncio.run(_exercise())
+
+
+
 
 

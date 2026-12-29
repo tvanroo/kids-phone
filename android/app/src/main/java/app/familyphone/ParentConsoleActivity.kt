@@ -88,6 +88,8 @@ import org.kidsphone.agent.NetworkPolicy
 import org.kidsphone.agent.active
 import org.kidsphone.agent.captureAndQueueLocation
 import org.kidsphone.agent.ensureKioskEnabled
+import org.kidsphone.agent.hasBackgroundLocationPermission
+import org.kidsphone.agent.hasForegroundLocationPermission
 import org.kidsphone.agent.owner
 import org.kidsphone.agent.pairingCode
 import org.kidsphone.agent.policy as agentPolicy
@@ -125,6 +127,8 @@ class ParentConsoleActivity : ComponentActivity() {
     private var billingStatus by mutableStateOf("")
     private var billingReady by mutableStateOf(false)
     private var nowSec by mutableLongStateOf(System.currentTimeMillis() / 1000L)
+    private var showChildLocationDisclosure by mutableStateOf(false)
+    private var childLocationTick by mutableIntStateOf(0)
 
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -135,6 +139,61 @@ class ParentConsoleActivity : ComponentActivity() {
     ) {
         if (childParentMode) {
             io.execute { runCatching { agentSync() }; refreshState(silent = true) }
+        }
+    }
+
+    private val childBackgroundLocationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        childLocationTick++
+        if (childParentMode) {
+            val hostCtx = this
+            if (granted || hostCtx.hasBackgroundLocationPermission()) {
+                banner = "Family Map location enabled (Allow all the time)."
+                io.execute {
+                    runCatching { hostCtx.captureAndQueueLocation(forceFresh = true) }
+                    runCatching { agentSync() }
+                    refreshState(silent = true)
+                }
+            } else if (hostCtx.hasForegroundLocationPermission()) {
+                banner = "Select 'Allow all the time' in Android Location settings so Family Map updates in Kids Mode."
+            }
+        }
+    }
+
+    private val childForegroundLocationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        childLocationTick++
+        if (childParentMode) {
+            val hostCtx = this
+            val fgOk = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+                hostCtx.hasForegroundLocationPermission()
+            if (fgOk && !hostCtx.hasBackgroundLocationPermission()) {
+                childBackgroundLocationPermission.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            } else if (fgOk) {
+                io.execute {
+                    runCatching { hostCtx.captureAndQueueLocation(forceFresh = true) }
+                    runCatching { agentSync() }
+                    refreshState(silent = true)
+                }
+            }
+        }
+    }
+
+    private fun launchChildLocationGrantAfterDisclosure() {
+        showChildLocationDisclosure = false
+        if (!childParentMode) return
+        if (!hasForegroundLocationPermission()) {
+            childForegroundLocationPermission.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+        } else if (!hasBackgroundLocationPermission()) {
+            childBackgroundLocationPermission.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         }
     }
 
@@ -297,11 +356,19 @@ class ParentConsoleActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (childParentMode) {
+            childLocationTick++
             if (!isChildParentSessionActive()) {
                 exitChildParentMode(lockNow = false)
             } else {
+                val hostCtx = this
                 io.execute {
-                    runCatching { KioskGuards(this@ParentConsoleActivity).ensureParentModeUnrestricted() }
+                    runCatching { KioskGuards(hostCtx).ensureParentModeUnrestricted() }
+                    if (agentPrefs().contains("policy") && hostCtx.hasForegroundLocationPermission()) {
+                        if (runCatching { hostCtx.captureAndQueueLocation(forceFresh = false) }.getOrDefault(false)) {
+                            runCatching { agentSync() }
+                            refreshState(silent = true)
+                        }
+                    }
                 }
             }
         }
@@ -624,6 +691,83 @@ class ParentConsoleActivity : ComponentActivity() {
                         ) {
                             Text(banner, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                             TextButton(onClick = { banner = "" }) { Text("Dismiss", maxLines = 1, softWrap = false) }
+                        }
+                    }
+                }
+                if (showChildLocationDisclosure) {
+                    AlertDialog(
+                        onDismissRequest = { showChildLocationDisclosure = false },
+                        title = {
+                            Text(
+                                org.kidsphone.BACKGROUND_LOCATION_DISCLOSURE_TITLE,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(org.kidsphone.BACKGROUND_LOCATION_DISCLOSURE_BODY)
+                                Text(
+                                    org.kidsphone.BACKGROUND_LOCATION_DISCLOSURE_NOTE,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = { launchChildLocationGrantAfterDisclosure() }) {
+                                Text("Continue", maxLines = 1, softWrap = false)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showChildLocationDisclosure = false }) {
+                                Text("Not Now", maxLines = 1, softWrap = false)
+                            }
+                        },
+                    )
+                }
+                val hostCtxForBanner = this@ParentConsoleActivity
+                val needsChildBgLoc = remember(childLocationTick, childParentMode, state) {
+                    childParentMode && agentPrefs().contains("policy") && !hostCtxForBanner.hasBackgroundLocationPermission()
+                }
+                if (needsChildBgLoc && (selectedTab == 0 || selectedTab == 1)) {
+                    val fgGranted = remember(childLocationTick) { hostCtxForBanner.hasForegroundLocationPermission() }
+                    Surface(
+                        color = Color(0xFFE0F2F0),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Family Map Location",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF004541),
+                                )
+                                Text(
+                                    if (fgGranted) "Tap Allow All Time so routes update while Kids Mode runs."
+                                    else "Turn on location for this child phone so it appears on the Family Map.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF14532D),
+                                )
+                            }
+                            Button(
+                                shape = RoundedCornerShape(999.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                onClick = { showChildLocationDisclosure = true },
+                            ) {
+                                Text(
+                                    if (fgGranted) "Allow All Time" else "Turn On",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     }
                 }
@@ -1144,6 +1288,10 @@ class ParentConsoleActivity : ComponentActivity() {
                 onRequestLocalPhonePerm = {
                     localPhoneStatePermission.launch(Manifest.permission.READ_PHONE_STATE)
                 },
+                onRequestLocalLocationPerm = {
+                    if (childParentMode) showChildLocationDisclosure = true
+                },
+                localLocationTick = childLocationTick,
                 onLocalStatusUpdated = { msg ->
                     runOnUiThread { banner = msg }
                     io.execute {

@@ -46,6 +46,21 @@ class Preview(BaseHTTPRequestHandler):
         clean_path = urlsplit(self.path).path
         if clean_path == "/":
             return self.send((ROOT / "index.html").read_bytes(), "text/html")
+        if clean_path in ("/setup", "/privacy", "/terms", "/delete-account"):
+            return self.send((ROOT / f"{clean_path[1:]}.html").read_bytes(), "text/html")
+        if clean_path == "/api/provisioning-status":
+            from . import provisioning
+            apk = provisioning.resolve_apk_path()
+            return self.send(
+                json.dumps({"available": provisioning.apk_available(apk), "component": provisioning.ADMIN_COMPONENT}).encode(),
+                "application/json",
+            )
+        if clean_path == "/api/provisioning-qr.svg":
+            from . import provisioning
+            svg = provisioning.render_provisioning_qr_svg(self.server.origin, provisioning.resolve_apk_path())
+            if svg is None:
+                return self.send_error(404)
+            return self.send(svg, "image/svg+xml")
         if clean_path in ("/favicon.svg", "/family-map-replay.svg"):
             return self.send((ROOT / clean_path[1:]).read_bytes(), "image/svg+xml")
         if clean_path == "/family-map-scrub.svg":

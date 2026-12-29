@@ -21,6 +21,21 @@
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
 
+  // Load 6-tap Welcome-screen Device Owner QR independently of WebUSB (works on iPhone Safari, tablets, and desktops)
+  const freshQrBox = el("freshResetQrBox");
+  const freshQrImg = el("freshResetQrImg");
+  if (freshQrBox && freshQrImg) {
+    fetch("/api/provisioning-status", { credentials: "same-origin" })
+      .then(r => (r.ok ? r.json() : null))
+      .then(info => {
+        if (info && info.available) {
+          freshQrImg.src = "/api/provisioning-qr.svg";
+          freshQrBox.hidden = false;
+        }
+      })
+      .catch(() => {});
+  }
+
   function b64UrlToBigInt(b64u) {
     const b64 = b64u.replace(/-/g, "+").replace(/_/g, "/");
     const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);

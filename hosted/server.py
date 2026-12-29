@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import cfes, play_billing
+from . import cfes, play_billing, provisioning
 from .identity import dispatch, initialize
 from .phones import sync
 from .service import apply_play_rtdn, request as tenant_request
@@ -97,6 +97,7 @@ def application(
     mailer=None,
     play_verifier=None,
     rtdn_secret=None,
+    apk_path: Path | None = None,
 ) -> web.Application:
     origin = origin.rstrip("/")
     if not origin.startswith(("https://", "http://")):
@@ -113,6 +114,7 @@ def application(
         else (play_billing.verify_subscription if play_billing.configured() else None)
     )
     active_rtdn_secret = rtdn_secret if rtdn_secret is not None else play_billing.rtdn_token()
+    active_apk_path = provisioning.resolve_apk_path(apk_path)
     lock = asyncio.Lock()
     counts: Counter = Counter()
     minute = 0
@@ -156,6 +158,42 @@ def application(
             req_host = req.headers.get("Host", "").split(":", 1)[0].lower()
             if origin_host and req_host == f"www.{origin_host}":
                 raise web.HTTPPermanentRedirect(location=f"{origin}{req.rel_url}", headers=HEADERS)
+            if path == "/api/provisioning-status":
+                avail = provisioning.apk_available(active_apk_path)
+                payload_bytes = json.dumps(
+                    {
+                        "available": avail,
+                        "component": provisioning.ADMIN_COMPONENT,
+                        "downloadUrl": f"{origin}{provisioning.DOWNLOAD_PATH}",
+                    }
+                ).encode("utf-8")
+                return web.Response(
+                    body=b"" if req.method == "HEAD" else payload_bytes,
+                    content_type="application/json",
+                    charset="utf-8",
+                    headers=HEADERS,
+                )
+            if path == "/api/provisioning-qr.svg":
+                svg_bytes = provisioning.render_provisioning_qr_svg(origin, active_apk_path)
+                if svg_bytes is None:
+                    raise web.HTTPNotFound()
+                return web.Response(
+                    body=b"" if req.method == "HEAD" else svg_bytes,
+                    content_type="image/svg+xml",
+                    charset="utf-8",
+                    headers=HEADERS,
+                )
+            if path == provisioning.DOWNLOAD_PATH:
+                if not provisioning.apk_available(active_apk_path):
+                    raise web.HTTPNotFound()
+                return web.FileResponse(
+                    active_apk_path,
+                    headers={
+                        "Content-Type": "application/vnd.android.package-archive",
+                        "Cache-Control": "no-store",
+                        "X-Content-Type-Options": "nosniff",
+                    },
+                )
             item = STATIC_FILES.get(path)
             if not item:
                 raise web.HTTPNotFound()

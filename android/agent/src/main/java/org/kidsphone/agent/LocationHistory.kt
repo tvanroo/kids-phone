@@ -29,9 +29,21 @@ private var passiveListenerRegistered = false
 
 private const val MAX_QUEUED_POINTS = 720
 
-private fun Context.hasAnyLocationPermission(): Boolean =
+internal fun Context.hasForegroundLocationPermission(): Boolean =
     checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
         checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+internal fun Context.hasBackgroundLocationPermission(): Boolean =
+    hasForegroundLocationPermission() &&
+        checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+internal fun Context.childLocationGrantState(): String = when {
+    hasBackgroundLocationPermission() -> "background"
+    hasForegroundLocationPermission() -> "foreground"
+    else -> "denied"
+}
+
+private fun Context.hasAnyLocationPermission(): Boolean = hasForegroundLocationPermission()
 
 private fun Context.currentBatteryPercent(): Int = runCatching {
     val bm = getSystemService(BatteryManager::class.java)
