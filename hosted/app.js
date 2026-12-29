@@ -2409,11 +2409,9 @@ function render(s) {
       : savedPhone
         ? "Mobile sign-in ready ✓ (" + displayNumber(savedPhone) + ") · add a recovery email above for passphrase resets"
         : "Add your email address and mobile number above to sign in or reset your passphrase anytime";
-  if (el("recoveryEmailInput") && document.activeElement !== el("recoveryEmailInput")) {
-    el("recoveryEmailInput").value = savedEmail;
-  }
-  if (el("recoveryPhoneInput") && document.activeElement !== el("recoveryPhoneInput")) {
-    el("recoveryPhoneInput").value = savedPhone ? displayNumber(savedPhone) : "";
+  if (el("recoveryEmailForm") && !el("recoveryEmailForm").contains(document.activeElement) && !dirty) {
+    if (el("recoveryEmailInput")) el("recoveryEmailInput").value = savedEmail;
+    if (el("recoveryPhoneInput")) el("recoveryPhoneInput").value = savedPhone ? displayNumber(savedPhone) : "";
   }
   el("textPortalLink").href = "sms:" + savedPhone + "?body=" + encodeURIComponent("Family Phone web console: " + location.origin + "/");
 
