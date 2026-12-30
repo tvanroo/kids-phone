@@ -16,7 +16,9 @@ android {
         versionCode = providers.gradleProperty("kidsPhoneVersionCode").orElse("1").get().toInt().also {
             require(it in 1..2100000000)
         }
-        versionName = "1.0.0"
+        versionName = providers.gradleProperty("kidsPhoneVersionName").orElse("1.0.0").get().also {
+            require(Regex("""[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9._-]+)?""").matches(it))
+        }
         buildConfigField("String", "CONSOLE_ORIGIN", "\"https://familyphone.app\"")
         buildConfigField("String", "RELAY_STAGING_PACKAGE", "\"\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -27,8 +29,11 @@ android {
             create("release") {
                 storeFile = file(releaseKeystorePath)
                 storePassword = System.getenv("FAMILYPHONE_UPLOAD_KEYSTORE_PASSWORD")
+                    ?: System.getenv("FAMILYPHONE_ANDROID_UPLOAD_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("FAMILYPHONE_UPLOAD_KEY_ALIAS")
+                    ?: System.getenv("FAMILYPHONE_ANDROID_UPLOAD_KEY_ALIAS")
                 keyPassword = System.getenv("FAMILYPHONE_UPLOAD_KEY_PASSWORD")
+                    ?: System.getenv("FAMILYPHONE_ANDROID_UPLOAD_KEY_PASSWORD")
             }
         }
     }

@@ -46,17 +46,33 @@ _token_lock = threading.Lock()
 _token_cache: dict[tuple[str, str], tuple[str, int]] = {}
 
 
+_PLACEHOLDER_VALUES = frozenset({"PENDING_POPULATION", "PLACEHOLDER", "TODO"})
+
+
+def _decode_sa_json(raw: str) -> dict | None:
+    text = raw.strip()
+    if not text or text in _PLACEHOLDER_VALUES:
+        return None
+    if not text.startswith("{"):
+        try:
+            text = base64.b64decode(text, validate=False).decode("utf-8").strip()
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise ValueError("Invalid base64 Play service account JSON") from exc
+    data = json.loads(text)
+    return data if isinstance(data, dict) else None
+
+
 def load_service_account(env=None) -> dict | None:
     source = os.environ if env is None else env
-    raw = (source.get("PLAY_SERVICE_ACCOUNT_JSON") or "").strip()
-    if raw:
-        data = json.loads(raw)
-        return data if isinstance(data, dict) else None
-    path = (source.get("PLAY_SERVICE_ACCOUNT_FILE") or "").strip()
-    if path:
-        with open(path, "r", encoding="utf-8") as fh:
-            data = json.load(fh)
-        return data if isinstance(data, dict) else None
+    for key in ("PLAY_SERVICE_ACCOUNT_JSON", "FAMILYPHONE_PLAY_SERVICE_ACCOUNT_JSON"):
+        raw = (source.get(key) or "").strip()
+        if raw and raw not in _PLACEHOLDER_VALUES:
+            return _decode_sa_json(raw)
+    for key in ("PLAY_SERVICE_ACCOUNT_FILE", "FAMILYPHONE_PLAY_SERVICE_ACCOUNT_FILE"):
+        path = (source.get(key) or "").strip()
+        if path:
+            with open(path, "r", encoding="utf-8") as fh:
+                return _decode_sa_json(fh.read())
     return None
 
 

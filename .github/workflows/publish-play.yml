@@ -1,0 +1,135 @@
+name: Publish to Google Play
+on:
+  push:
+    tags:
+      - "play-v*"
+  workflow_dispatch:
+    inputs:
+      track:
+        description: "Google Play track"
+        required: true
+        default: "production"
+        type: choice
+        options:
+          - production
+          - internal
+          - alpha
+          - beta
+      version_code:
+        description: "Android versionCode integer, or 'auto' to increment Google Play max"
+        required: true
+        default: "auto"
+        type: string
+      version_name:
+        description: "Marketing versionName (e.g. 1.0.0)"
+        required: true
+        default: "1.0.0"
+        type: string
+      rollout:
+        description: "Optional staged rollout fraction (0.01 - 0.99)"
+        required: false
+        default: ""
+        type: string
+      release_notes:
+        description: "What's new release notes (max 500 chars)"
+        required: true
+        default: "Bug fixes, policy sync updates, and reliability improvements."
+        type: string
+      dry_run:
+        description: "Build and verify signed release bundle without uploading to Google Play"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.13"
+
+      - name: Run privacy and publisher unit checks
+        run: |
+          python scripts/public_check.py
+          python -m pip install pytest==8.4.2 cryptography==44.0.2
+          python -m pytest -q tests/test_play_billing.py tests/test_publish_play.py
+
+      - name: Provision pinned Gradle and Android SDK
+        run: |
+          set -eu
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o gradle.zip https://services.gradle.org/distributions/gradle-9.5.1-bin.zip
+          echo "bafc141b619ad6350fd975fc903156dd5c151998cc8b058e8c1044ab5f7b031f  gradle.zip" | sha256sum -c -
+          unzip -q gradle.zip
+          echo "GRADLE_BIN=$RUNNER_TEMP/gradle-9.5.1/bin/gradle" >> "$GITHUB_ENV"
+
+      - name: Build signed release and publish to Google Play
+        env:
+          BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
+          BWS_PROJECT_ID: ${{ secrets.BWS_PROJECT_ID }}
+          FAMILYPHONE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.FAMILYPHONE_PLAY_SERVICE_ACCOUNT_JSON }}
+          FAMILYPHONE_ANDROID_UPLOAD_KEYSTORE_B64: ${{ secrets.FAMILYPHONE_ANDROID_UPLOAD_KEYSTORE_B64 }}
+          FAMILYPHONE_ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.FAMILYPHONE_ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          FAMILYPHONE_ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.FAMILYPHONE_ANDROID_UPLOAD_KEY_ALIAS }}
+          FAMILYPHONE_ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.FAMILYPHONE_ANDROID_UPLOAD_KEY_PASSWORD }}
+          INPUT_TRACK: ${{ inputs.track }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_ROLLOUT: ${{ inputs.rollout }}
+          INPUT_NOTES: ${{ inputs.release_notes }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          track="${INPUT_TRACK:-production}"
+          version_code="${INPUT_VERSION_CODE:-auto}"
+          version_name="${INPUT_VERSION_NAME:-1.0.0}"
+          if [[ "$REF_TYPE" == "tag" && "$REF_NAME" == play-v* ]]; then
+            version_name="${REF_NAME#play-v}"
+          fi
+          args=(
+            --track "$track"
+            --version-code "$version_code"
+            --version-name "$version_name"
+            --notes "${INPUT_NOTES:-Bug fixes, policy sync updates, and reliability improvements.}"
+            --out-dir "$RUNNER_TEMP/play-release"
+          )
+          if [[ -n "${INPUT_ROLLOUT:-}" ]]; then
+            args+=(--rollout "$INPUT_ROLLOUT")
+          fi
+          if [[ "${INPUT_DRY_RUN:-false}" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+
+          if [[ -n "${BWS_ACCESS_TOKEN:-}" && -n "${BWS_PROJECT_ID:-}" ]]; then
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/bws.zip" \
+              https://github.com/bitwarden/sdk-sm/releases/download/bws-v2.1.0/bws-x86_64-unknown-linux-gnu-2.1.0.zip
+            echo "ba8233c3a4aee5d43e3c73bbd04d99e9bc5aba13bbbfd06d89b073abe732b860  $RUNNER_TEMP/bws.zip" | sha256sum -c -
+            unzip -q "$RUNNER_TEMP/bws.zip" -d "$RUNNER_TEMP/bws-bin"
+            chmod +x "$RUNNER_TEMP/bws-bin/bws"
+            "$RUNNER_TEMP/bws-bin/bws" run --project-id "$BWS_PROJECT_ID" --output none -- \
+              "python scripts/publish_play.py $(printf '%q ' "${args[@]}")"
+          else
+            python scripts/publish_play.py "${args[@]}"
+          fi
+
+      - name: Upload signed release bundle artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: familyphone-play-release
+          path: ${{ runner.temp }}/play-release/*
+          if-no-files-found: error
+          retention-days: 30
