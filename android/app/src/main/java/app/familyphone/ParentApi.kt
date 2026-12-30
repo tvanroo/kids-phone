@@ -9,7 +9,48 @@ import java.net.URL
 import java.net.URLEncoder
 import java.text.DateFormat
 import java.util.Date
+import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
+
+internal data class SchoolZoneConfig(
+    val enabled: Boolean,
+    val label: String,
+    val lat: Double,
+    val lon: Double,
+    val radiusMeters: Int = 250,
+    val graceMinutes: Int = 10,
+)
+
+internal data class SchoolAlertItem(
+    val id: String,
+    val child: String,
+    val device: String,
+    val state: String,
+    val schoolLabel: String,
+    val triggeredAt: Long,
+    val lat: Double,
+    val lon: Double,
+    val distanceMeters: Int,
+    val dismissedBy: String = "",
+)
+
+internal fun diffNewSchoolAlertIds(
+    currentActiveIds: Set<String>,
+    previouslyNotifiedIds: Set<String>,
+): Set<String> = currentActiveIds - previouslyNotifiedIds
+
+internal fun formatSchoolAlertDistance(distanceMeters: Int): String =
+    if (distanceMeters < 200) {
+        "${distanceMeters.coerceAtLeast(0)} m away"
+    } else {
+        String.format(Locale.US, "%.1f mi away", distanceMeters / 1609.344)
+    }
+
+internal fun formatSchoolAlertTitle(item: SchoolAlertItem): String =
+    "${item.child} is away from ${item.schoolLabel.ifBlank { "School" }}"
+
+internal fun formatSchoolAlertSubtitle(item: SchoolAlertItem): String =
+    "Outside School Hours zone · ${formatSchoolAlertDistance(item.distanceMeters)} · Tap to view live map"
 
 internal data class PendingRequestItem(
     val id: String,
@@ -95,6 +136,7 @@ internal object ParentPrefs {
     private const val KEY_SESSION = "session_token"
     private const val KEY_USER = "username"
     private const val KEY_NOTIFIED = "notified_request_ids"
+    private const val KEY_NOTIFIED_ALERTS = "notified_school_alert_ids"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
 
@@ -113,12 +155,17 @@ internal object ParentPrefs {
     }
 
     fun clearSession(ctx: Context) {
-        prefs(ctx).edit().remove(KEY_SESSION).remove(KEY_USER).remove(KEY_NOTIFIED).apply()
+        prefs(ctx).edit().remove(KEY_SESSION).remove(KEY_USER).remove(KEY_NOTIFIED).remove(KEY_NOTIFIED_ALERTS).apply()
     }
 
     fun notifiedIds(ctx: Context): Set<String> = prefs(ctx).getStringSet(KEY_NOTIFIED, emptySet()).orEmpty().toSet()
     fun saveNotifiedIds(ctx: Context, ids: Set<String>) {
         prefs(ctx).edit().putStringSet(KEY_NOTIFIED, ids).apply()
+    }
+
+    fun notifiedAlertIds(ctx: Context): Set<String> = prefs(ctx).getStringSet(KEY_NOTIFIED_ALERTS, emptySet()).orEmpty().toSet()
+    fun saveNotifiedAlertIds(ctx: Context, ids: Set<String>) {
+        prefs(ctx).edit().putStringSet(KEY_NOTIFIED_ALERTS, ids).apply()
     }
 }
 
@@ -204,6 +251,9 @@ internal class ParentApi(private val ctx: Context) {
         }
         return post(extra)
     }
+
+    fun dismissSchoolAlert(alertId: String, state: JSONObject? = null): JSONObject =
+        call("dismissSchoolAlert", state, JSONObject().put("id", alertId))
 
     companion object {
         private val remoteIconCache = object : LruCache<String, Bitmap>(160) {}
@@ -323,6 +373,55 @@ internal class ParentApi(private val ctx: Context) {
                 }
             }
             return items.sortedBy { it.until }
+        }
+
+        fun parseSchoolAlerts(state: JSONObject, activeOnly: Boolean = true): List<SchoolAlertItem> {
+            val arr = state.optJSONArray("schoolAlerts") ?: return emptyList()
+            val out = mutableListOf<SchoolAlertItem>()
+            for (i in 0 until arr.length()) {
+                val row = arr.optJSONObject(i) ?: continue
+                val id = row.optString("id", "").trim()
+                val child = row.optString("child", "").trim()
+                val st = row.optString("state", "").trim()
+                if (id.isEmpty() || child.isEmpty()) continue
+                if (activeOnly && st != "active") continue
+                out += SchoolAlertItem(
+                    id = id,
+                    child = child,
+                    device = row.optString("device", ""),
+                    state = st,
+                    schoolLabel = row.optString("schoolLabel", "School").ifBlank { "School" },
+                    triggeredAt = row.optLong("triggeredAt", 0L),
+                    lat = row.optDouble("lat", 0.0),
+                    lon = row.optDouble("lon", 0.0),
+                    distanceMeters = row.optInt("distanceMeters", 0),
+                    dismissedBy = row.optString("dismissedBy", ""),
+                )
+            }
+            return out.sortedByDescending { it.triggeredAt }
+        }
+
+        fun parseSchoolZone(state: JSONObject?, child: String): SchoolZoneConfig? {
+            val obj = state?.optJSONObject("schoolZones")?.optJSONObject(child) ?: return null
+            val lat = obj.optDouble("lat", Double.NaN)
+            val lon = obj.optDouble("lon", Double.NaN)
+            return SchoolZoneConfig(
+                enabled = obj.optBoolean("enabled", false),
+                label = obj.optString("label", "School").ifBlank { "School" },
+                lat = if (lat.isFinite()) lat else 0.0,
+                lon = if (lon.isFinite()) lon else 0.0,
+                radiusMeters = obj.optInt("radiusMeters", 250).coerceIn(100, 2000),
+                graceMinutes = obj.optInt("graceMinutes", 10).coerceIn(0, 60),
+            )
+        }
+
+        fun parseAllSchoolZones(state: JSONObject?): Map<String, SchoolZoneConfig> {
+            val obj = state?.optJSONObject("schoolZones") ?: return emptyMap()
+            val out = linkedMapOf<String, SchoolZoneConfig>()
+            for (child in obj.keys()) {
+                parseSchoolZone(state, child)?.let { out[child] = it }
+            }
+            return out
         }
     }
 }

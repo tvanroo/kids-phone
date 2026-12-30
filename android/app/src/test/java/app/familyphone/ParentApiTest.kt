@@ -162,4 +162,41 @@ class ParentApiTest {
             visible,
         )
     }
+
+    @Test
+    fun schoolAlertHelpersDiffFormattingAndRouting() {
+        val alert = SchoolAlertItem(
+            id = "sa-abc123",
+            child = "Noah",
+            device = "dev1",
+            state = "active",
+            schoolLabel = "Lincoln High",
+            triggeredAt = 1800000000L,
+            lat = 47.6702,
+            lon = -122.3421,
+            distanceMeters = 966,
+        )
+        assertEquals("Noah is away from Lincoln High", formatSchoolAlertTitle(alert))
+        assertEquals("0.6 mi away", formatSchoolAlertDistance(alert.distanceMeters))
+        assertEquals("140 m away", formatSchoolAlertDistance(140))
+        assertEquals(
+            "Outside School Hours zone · 0.6 mi away · Tap to view live map",
+            formatSchoolAlertSubtitle(alert),
+        )
+        assertEquals(setOf("sa-new"), diffNewSchoolAlertIds(setOf("sa-old", "sa-new"), setOf("sa-old")))
+
+        assertEquals(1, ParentNotifications.TAB_MAP)
+        assertEquals("focus_child", ParentNotifications.EXTRA_FOCUS_CHILD)
+        assertEquals("alert_id", ParentNotifications.EXTRA_ALERT_ID)
+        assertEquals("app.familyphone.ACTION_DISMISS_SCHOOL_ALERT", ParentNotifications.ACTION_DISMISS_SCHOOL_ALERT)
+
+        val route = schoolAlertMapRoute(alert)
+        assertEquals(1, route.tab)
+        assertEquals("Noah", route.focusChild)
+        assertEquals("sa-abc123", route.alertId)
+
+        val nid = ParentNotifications.schoolAlertNotifId(alert.id)
+        assertTrue(nid >= 20_000)
+        assertEquals(nid, ParentNotifications.schoolAlertNotifId(alert.id))
+    }
 }

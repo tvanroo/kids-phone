@@ -981,3 +981,61 @@ dialog::backdrop{background:rgba(12,21,20,.45);backdrop-filter:blur(2px)}
   color: #ffffff;
   border-color: #004541;
 }
+
+/* School Time Alerts & Geofence Editor */
+.schoolAlertStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.schoolAlertBanner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: #fffbeb;
+  border: 1.5px solid #d97706;
+  color: #78350f;
+}
+.schoolAlertBody {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.schoolAlertBody strong {
+  font-size: 0.96rem;
+  color: #78350f;
+}
+.schoolAlertBody span {
+  font-size: 0.85rem;
+  color: #92400e;
+}
+.schoolAlertActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.schoolAlertActions .schoolAlertPrimaryBtn {
+  background: #b45309;
+  color: #ffffff;
+  border: none;
+}
+.schoolAlertActions .schoolAlertPrimaryBtn:hover {
+  background: #92400e;
+}
+.schoolAlertActions .schoolAlertDismissBtn {
+  background: transparent;
+  color: #92400e;
+  border: 1px solid #d97706;
+}
+.schoolZoneHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.schoolZoneHead p {
+  margin-top: 2px;
+}

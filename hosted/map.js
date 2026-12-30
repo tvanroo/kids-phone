@@ -262,6 +262,34 @@ window.FamilyMap = (() => {
     const toScreen = (la, lo) => [lonToWorldX(lo, z) - leftWx, latToWorldY(la, z) - topWy];
     const cutoffAt = isLiveMode ? Infinity : scrubAt;
 
+    // 0. Draw enabled school geofence boundaries
+    const schoolZones = latestSnapshot?.schoolZones || {};
+    for (const [zChild, zone] of Object.entries(schoolZones)) {
+      if (!zone || !zone.enabled) continue;
+      if (focusedChild && focusedChild !== zChild) continue;
+      if (!Number.isFinite(zone.lat) || !Number.isFinite(zone.lon) || (zone.lat === 0 && zone.lon === 0)) continue;
+      const [zx, zy] = toScreen(zone.lat, zone.lon);
+      if (zx < -260 || zx > width + 260 || zy < -260 || zy > height + 260) continue;
+      const metersPerPx = (156543.03392 * Math.cos((zone.lat * Math.PI) / 180)) / Math.pow(2, z);
+      const radiusPx = Math.min(240, Math.max(14, (zone.radiusMeters || 250) / Math.max(0.1, metersPerPx)));
+      ctx.save();
+      ctx.fillStyle = "rgba(217, 119, 6, 0.12)";
+      ctx.beginPath();
+      ctx.arc(zx, zy, radiusPx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#d97706";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#92400e";
+      ctx.font = "600 10.5px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillText(zone.label || "School", zx, zy + radiusPx + 4);
+      ctx.restore();
+    }
+
     // 1. Draw historical movement polylines for each child
     for (const child of kids) {
       const pts = tracks[child] || [];
@@ -729,5 +757,22 @@ window.FamilyMap = (() => {
     }
   }
 
-  return { update, onTabShown, loadHistory };
+  function focusChild(child) {
+    stopPlayback();
+    isLiveMode = true;
+    focusedChild = child || null;
+    const pos = child ? (latestSnapshot?.latestLocations?.[child] || null) : null;
+    if (pos && Number.isFinite(pos.lat) && Number.isFinite(pos.lon)) {
+      centerLat = pos.lat;
+      centerLon = pos.lon;
+      zoom = Math.max(zoom, 15);
+      hasAutoFramed = true;
+      requestDraw();
+    } else {
+      fitAllBounds();
+    }
+    loadHistory(rangeHours);
+  }
+
+  return { update, onTabShown, loadHistory, focusChild };
 })();

@@ -118,6 +118,7 @@ class ParentConsoleActivity : ComponentActivity() {
     private var busy by mutableStateOf(false)
     private var banner by mutableStateOf("")
     private var selectedTab by mutableIntStateOf(0)
+    private var mapFocusChild by mutableStateOf<String?>(null)
     private var detailChild by mutableStateOf<String?>(null)
     private var phoneHealthChild by mutableStateOf<String?>(null)
     private var editingPolicyTarget by mutableStateOf<Pair<String, WeeklyPolicyModel?>?>(null)
@@ -218,7 +219,11 @@ class ParentConsoleActivity : ComponentActivity() {
         api = ParentApi(this)
         signedIn = ParentPrefs.session(this) != null
         selectedTab = intent.getIntExtra(ParentNotifications.EXTRA_TAB, 0).coerceIn(0, 3)
+        if (selectedTab == ParentNotifications.TAB_MAP) {
+            mapFocusChild = intent.getStringExtra(ParentNotifications.EXTRA_FOCUS_CHILD)?.takeIf { it.isNotBlank() }
+        }
         ParentNotifications.ensureChannel(this)
+        ParentNotifications.ensureSchoolAlertChannel(this)
 
         billing = PlayBillingManager(
             ctx = this,
@@ -377,12 +382,17 @@ class ParentConsoleActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         val tab = intent.getIntExtra(ParentNotifications.EXTRA_TAB, -1)
         if (tab in 0..3) {
             editingPolicyTarget = null
             phoneHealthChild = null
             detailChild = null
             selectedTab = tab
+            if (tab == ParentNotifications.TAB_MAP) {
+                mapFocusChild = intent.getStringExtra(ParentNotifications.EXTRA_FOCUS_CHILD)?.takeIf { it.isNotBlank() }
+                if (signedIn) refreshState(silent = true)
+            }
         }
     }
 
@@ -516,6 +526,7 @@ class ParentConsoleActivity : ComponentActivity() {
             return
         }
         ParentNotifications.notifyNewRequests(this, res)
+        ParentNotifications.notifySchoolAlerts(this, res)
         val invite = res.optString("invitation", "").takeIf { it.isNotBlank() }
         val invMeta = res.optJSONObject("inviteMeta")
         runOnUiThread {
@@ -541,6 +552,13 @@ class ParentConsoleActivity : ComponentActivity() {
                         runOnUiThread { banner = it.message ?: "Could not reach familyphone.app." }
                     }
                 }
+        }
+    }
+
+    private fun dismissAlert(alertId: String) {
+        runAsync {
+            val res = api.dismissSchoolAlert(alertId, stateJson)
+            applyState(res, "School alert dismissed.")
         }
     }
 
@@ -776,6 +794,10 @@ class ParentConsoleActivity : ComponentActivity() {
                     }
                 }
                 val serverIconDigests = remember(state) { ParentApi.parseIconDigests(state) }
+                val activeSchoolAlerts = remember(state) {
+                    if (state == null) emptyList() else ParentApi.parseSchoolAlerts(state, activeOnly = true)
+                }
+                val schoolZonesMap = remember(state) { ParentApi.parseAllSchoolZones(state) }
                 CompositionLocalProvider(LocalServerIconDigests provides serverIconDigests) {
                     when (selectedTab) {
                         0 -> FamilyTab(state)
@@ -783,6 +805,11 @@ class ParentConsoleActivity : ComponentActivity() {
                             state = state,
                             busy = busy,
                             canEdit = state?.optBoolean("available", false) == true && state.optString("role") != "viewer",
+                            initialFocusChild = mapFocusChild,
+                            activeAlerts = activeSchoolAlerts,
+                            schoolZones = schoolZonesMap,
+                            onDismissAlert = { id -> dismissAlert(id) },
+                            onConsumeFocusChild = { mapFocusChild = null },
                             onFetchHistory = { hrs ->
                                 api.call("locationHistory", state, JSONObject().put("hours", hrs))
                             },
@@ -835,6 +862,7 @@ class ParentConsoleActivity : ComponentActivity() {
                 "app_quarantined" to "New Play Store download quarantined",
                 "quarantine_approved" to "Quarantined app approved",
                 "quarantine_uninstall" to "Quarantined app removed",
+                "school_alert_dismissed" to "School alert dismissed",
             )
         }
 
@@ -1177,6 +1205,8 @@ class ParentConsoleActivity : ComponentActivity() {
             val existingPol = activePolicyEdit.second
             val allPolicies = remember(state, targetChild) { parseWeeklyPolicies(state, targetChild) }
             val installedMap = remember(state, targetChild) { parseInstalledMapForChild(state, targetChild) }
+            val currentZone = remember(state, targetChild) { ParentApi.parseSchoolZone(state, targetChild) }
+            val latestChildLoc = remember(state, targetChild) { parseLatestLocations(state)[targetChild] }
             NativePolicyEditorScreen(
                 child = targetChild,
                 existing = existingPol,
@@ -1185,8 +1215,10 @@ class ParentConsoleActivity : ComponentActivity() {
                 installedMap = installedMap,
                 catalog = catalog,
                 otherChildren = childNames.filter { it != targetChild },
+                schoolZone = currentZone,
+                latestChildLocation = latestChildLoc,
                 onCancel = { editingPolicyTarget = null },
-                onSave = { updated, alsoSiblings ->
+                onSave = { updated, alsoSiblings, pendingZone ->
                     val nextList = if (existingPol == null) {
                         allPolicies + updated
                     } else {
@@ -1200,7 +1232,18 @@ class ParentConsoleActivity : ComponentActivity() {
                             extra.put("alsoApplyTo", JSONArray(alsoSiblings))
                             extra.put("editedPolicyId", updated.id)
                         }
-                        val res = api.call("saveWeeklyPolicies", state, extra)
+                        var res = api.call("saveWeeklyPolicies", state, extra)
+                        if (pendingZone != null) {
+                            val zonePayload = JSONObject()
+                                .put("child", targetChild)
+                                .put("enabled", pendingZone.enabled)
+                                .put("label", pendingZone.label)
+                                .put("lat", pendingZone.lat)
+                                .put("lon", pendingZone.lon)
+                                .put("radiusMeters", pendingZone.radiusMeters)
+                                .put("graceMinutes", pendingZone.graceMinutes)
+                            res = api.call("setSchoolZone", res, zonePayload)
+                        }
                         runOnUiThread { editingPolicyTarget = null }
                         if (childParentMode) runCatching { agentSync() }
                         val sibMsg = if (alsoSiblings.isEmpty()) "" else " (+ ${alsoSiblings.joinToString(", ")})"
@@ -1417,6 +1460,7 @@ class ParentConsoleActivity : ComponentActivity() {
                 catalog = catalog,
                 playStoreQuarantine = playQuarantine,
                 dnsSummary = dnsDesc,
+                schoolZone = remember(state, activeDetailChild) { ParentApi.parseSchoolZone(state, activeDetailChild) },
                 otherChildren = siblings,
                 sharedSummaryTitle = sharedTitle,
                 sharedSummaryBody = sharedBody,
@@ -1497,6 +1541,60 @@ class ParentConsoleActivity : ComponentActivity() {
                             fontWeight = FontWeight.Medium,
                             color = Color(0xFF004541),
                         )
+                    }
+                }
+
+                val overviewAlerts = remember(state) {
+                    if (state == null) emptyList() else ParentApi.parseSchoolAlerts(state, activeOnly = true)
+                }
+                if (overviewAlerts.isNotEmpty()) {
+                    overviewAlerts.forEach { alert ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xFFFFFBEB),
+                            border = BorderStroke(1.5.dp, Color(0xFFD97706)),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    formatSchoolAlertTitle(alert),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF78350F),
+                                )
+                                Text(
+                                    formatSchoolAlertSubtitle(alert),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF92400E),
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        shape = RoundedCornerShape(999.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB45309)),
+                                        onClick = {
+                                            editingPolicyTarget = null
+                                            phoneHealthChild = null
+                                            detailChild = null
+                                            mapFocusChild = alert.child
+                                            selectedTab = ParentNotifications.TAB_MAP
+                                        },
+                                    ) { Text("Open Live Map", maxLines = 1, softWrap = false) }
+                                    if (canEdit) {
+                                        OutlinedButton(
+                                            enabled = !busy,
+                                            shape = RoundedCornerShape(999.dp),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                            border = BorderStroke(1.dp, Color(0xFFD97706)),
+                                            onClick = { dismissAlert(alert.id) },
+                                        ) { Text("Dismiss", color = Color(0xFF92400E), maxLines = 1, softWrap = false) }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 

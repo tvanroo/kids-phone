@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -210,7 +211,7 @@ private fun interpolateTrack(points: List<GpsTrackPoint>, targetAt: Long): GpsTr
     )
 }
 
-private fun parseLatestLocations(state: JSONObject?): Map<String, GpsTrackPoint> {
+internal fun parseLatestLocations(state: JSONObject?): Map<String, GpsTrackPoint> {
     val obj = state?.optJSONObject("latestLocations") ?: return emptyMap()
     val out = linkedMapOf<String, GpsTrackPoint>()
     for (child in obj.keys()) {
@@ -270,6 +271,11 @@ internal fun NativeFamilyMapTab(
     state: JSONObject?,
     busy: Boolean,
     canEdit: Boolean,
+    initialFocusChild: String? = null,
+    activeAlerts: List<SchoolAlertItem> = emptyList(),
+    schoolZones: Map<String, SchoolZoneConfig> = emptyMap(),
+    onDismissAlert: ((String) -> Unit)? = null,
+    onConsumeFocusChild: (() -> Unit)? = null,
     onFetchHistory: suspend (Int) -> JSONObject?,
     onLocateNow: (String?) -> Unit,
 ) {
@@ -340,6 +346,27 @@ internal fun NativeFamilyMapTab(
         if (!hasAutoFramed && latestMap.isNotEmpty()) {
             fitBounds()
         }
+    }
+
+    LaunchedEffect(initialFocusChild) {
+        val target = initialFocusChild?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        focusedChild = target
+        isPlaying = false
+        isLiveMode = true
+        val livePt = latestMap[target] ?: tracks[target]?.lastOrNull()
+        if (livePt != null) {
+            centerLat = livePt.lat
+            centerLon = livePt.lon
+            zoom = maxOf(zoom, 15)
+            hasAutoFramed = true
+        } else {
+            fitBounds(target)
+        }
+        if (canEdit) {
+            onLocateNow(target)
+        }
+        refreshHistoryTick++
+        onConsumeFocusChild?.invoke()
     }
 
     val timelineBounds = remember(tracks, rangeHours, latestMap) {
@@ -432,6 +459,65 @@ internal fun NativeFamilyMapTab(
                         refreshHistoryTick++
                     },
                 ) { Text("Locate Now", maxLines = 1, softWrap = false) }
+            }
+        }
+
+        if (activeAlerts.isNotEmpty()) {
+            activeAlerts.forEach { alert ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFFFFFBEB),
+                    border = BorderStroke(1.5.dp, Color(0xFFD97706)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            formatSchoolAlertTitle(alert),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF78350F),
+                        )
+                        Text(
+                            "Outside School Hours zone · ${formatSchoolAlertDistance(alert.distanceMeters)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF92400E),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                enabled = !busy,
+                                shape = RoundedCornerShape(999.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB45309)),
+                                onClick = {
+                                    focusedChild = alert.child
+                                    isPlaying = false
+                                    isLiveMode = true
+                                    val pt = latestMap[alert.child] ?: tracks[alert.child]?.lastOrNull()
+                                    if (pt != null) {
+                                        centerLat = pt.lat
+                                        centerLon = pt.lon
+                                        zoom = maxOf(zoom, 15)
+                                        hasAutoFramed = true
+                                    }
+                                    if (canEdit) onLocateNow(alert.child)
+                                    refreshHistoryTick++
+                                },
+                            ) { Text("Locate Now", maxLines = 1, softWrap = false) }
+                            if (canEdit && onDismissAlert != null) {
+                                OutlinedButton(
+                                    enabled = !busy,
+                                    shape = RoundedCornerShape(999.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                    border = BorderStroke(1.dp, Color(0xFFD97706)),
+                                    onClick = { onDismissAlert(alert.id) },
+                                ) { Text("Dismiss", color = Color(0xFF92400E), maxLines = 1, softWrap = false) }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -607,6 +693,46 @@ internal fun NativeFamilyMapTab(
                         )
 
                         val cutoff = if (isLiveMode) Long.MAX_VALUE else scrubAtSec
+
+                        // 0. Configured School Geofence Circles
+                        val schoolLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color(0xFF92400E).toArgb()
+                            textAlign = Paint.Align.CENTER
+                            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                            textSize = 10.dp.toPx()
+                        }
+                        schoolZones.forEach { (zChild, zone) ->
+                            if (!zone.enabled || (zone.lat == 0.0 && zone.lon == 0.0)) return@forEach
+                            if (focusedChild != null && focusedChild != zChild) return@forEach
+                            val zPt = toScreenOffset(zone.lat, zone.lon)
+                            if (zPt.x < -200f || zPt.x > size.width + 200f || zPt.y < -200f || zPt.y > size.height + 200f) {
+                                return@forEach
+                            }
+                            val metersPerLogicalPx = (156543.03392 * cos(Math.toRadians(zone.lat))) / 2.0.pow(zoom)
+                            val zRadiusPx = ((zone.radiusMeters / metersPerLogicalPx.coerceAtLeast(0.1)) * densityScale)
+                                .toFloat()
+                                .coerceIn(14.dp.toPx(), 240.dp.toPx())
+                            drawCircle(
+                                color = Color(0x22D97706),
+                                radius = zRadiusPx,
+                                center = zPt,
+                            )
+                            drawCircle(
+                                color = Color(0xFFD97706),
+                                radius = zRadiusPx,
+                                center = zPt,
+                                style = Stroke(
+                                    width = 2.dp.toPx(),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+                                ),
+                            )
+                            drawContext.canvas.nativeCanvas.drawText(
+                                zone.label.ifBlank { "School" },
+                                zPt.x,
+                                zPt.y + zRadiusPx + 12.dp.toPx(),
+                                schoolLabelPaint,
+                            )
+                        }
 
                         // 1. Historical Movement Polylines
                         kids.forEachIndexed { idx, child ->

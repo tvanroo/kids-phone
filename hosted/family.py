@@ -164,7 +164,7 @@ def child(con, tenant, state, data):
                 entry["child"] = name
             move(entry["memberships"], old, name)
         move(home.get("studio",{}).get("assignments",{}), old, name)
-        for field in ("children", "approvalPeriods", "rewardRules", "textPlans", "weeklyPolicies", "playStoreModes"):
+        for field in ("children", "approvalPeriods", "rewardRules", "textPlans", "weeklyPolicies", "playStoreModes", "schoolZones"):
             move(home.get(field, {}), old, name)
         locations.rename_or_delete_child(con, tenant, old, None if deleting else name)
         if deleting:

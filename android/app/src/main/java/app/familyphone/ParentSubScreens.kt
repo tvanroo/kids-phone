@@ -1025,6 +1025,7 @@ internal fun NativeChildDetailScreen(
     catalog: Map<String, String>,
     playStoreQuarantine: Boolean,
     dnsSummary: String,
+    schoolZone: SchoolZoneConfig? = null,
     otherChildren: List<String> = emptyList(),
     sharedSummaryTitle: String = "",
     sharedSummaryBody: String = "",
@@ -1374,7 +1375,51 @@ internal fun NativeChildDetailScreen(
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
 
-                    // Row 3: Preview Home Screen
+                    // Row 3: School Location & Alert
+                    val schoolPol = policies.firstOrNull { it.id == "school" }
+                        ?: policies.firstOrNull { !it.isDefault && it.name.contains("school", ignoreCase = true) }
+                    if (schoolPol != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = canEdit) { onOpenPolicyEditor(schoolPol) }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "School Location & Alert",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    if (schoolZone?.enabled == true) {
+                                        "${schoolZone.label} · ${schoolZone.radiusMeters} m · ${schoolZone.graceMinutes}m grace"
+                                    } else {
+                                        "Off · Tap to alert if away during School Hours"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                if (schoolZone?.enabled == true) "Edit ›" else "Set ›",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                    }
+
+                    // Row 4: Preview Home Screen
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1500,8 +1545,10 @@ internal fun NativePolicyEditorScreen(
     installedMap: Map<String, String>,
     catalog: Map<String, String>,
     otherChildren: List<String> = emptyList(),
+    schoolZone: SchoolZoneConfig? = null,
+    latestChildLocation: GpsTrackPoint? = null,
     onCancel: () -> Unit,
-    onSave: (WeeklyPolicyModel, List<String>) -> Unit,
+    onSave: (WeeklyPolicyModel, List<String>, SchoolZoneConfig?) -> Unit,
     onDelete: ((List<String>) -> Unit)?,
 ) {
     val ctx = LocalContext.current
@@ -1526,6 +1573,18 @@ internal fun NativePolicyEditorScreen(
     var localError by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
     var alsoApplySiblings by remember(existing, child) { mutableStateOf(emptySet<String>()) }
+    var schoolEnabled by remember(existing, schoolZone) { mutableStateOf(schoolZone?.enabled == true) }
+    var schoolLabel by remember(existing, schoolZone) { mutableStateOf(schoolZone?.label ?: "") }
+    var schoolLat by remember(existing, schoolZone) {
+        mutableStateOf(if (schoolZone != null && (schoolZone.lat != 0.0 || schoolZone.lon != 0.0)) schoolZone.lat.toString() else "")
+    }
+    var schoolLon by remember(existing, schoolZone) {
+        mutableStateOf(if (schoolZone != null && (schoolZone.lat != 0.0 || schoolZone.lon != 0.0)) schoolZone.lon.toString() else "")
+    }
+    var schoolRadius by remember(existing, schoolZone) { mutableStateOf((schoolZone?.radiusMeters ?: 250).toString()) }
+    var schoolGrace by remember(existing, schoolZone) { mutableStateOf((schoolZone?.graceMinutes ?: 10).toString()) }
+    var schoolLocHint by remember { mutableStateOf("") }
+    val showSchoolZoneCard = !isDefault && (existing?.id == "school" || name.contains("school", ignoreCase = true))
 
     val filteredApps = remember(allApps, appFilter) {
         val q = appFilter.trim().lowercase()
@@ -1563,6 +1622,38 @@ internal fun NativePolicyEditorScreen(
                 return@save
             }
         }
+        var pendingZone: SchoolZoneConfig? = null
+        if (showSchoolZoneCard && (schoolEnabled || schoolZone != null)) {
+            val rInt = schoolRadius.trim().toIntOrNull()
+            val gInt = schoolGrace.trim().toIntOrNull()
+            val latVal = schoolLat.trim().toDoubleOrNull()
+            val lonVal = schoolLon.trim().toDoubleOrNull()
+            if (rInt == null || rInt !in 100..2000) {
+                localError = "School radius must be between 100 and 2000 meters."
+                return@save
+            }
+            if (gInt == null || gInt !in 0..60) {
+                localError = "Grace period must be between 0 and 60 minutes."
+                return@save
+            }
+            if (schoolEnabled) {
+                if (latVal == null || lonVal == null || !latVal.isFinite() || !lonVal.isFinite() ||
+                    latVal !in -90.0..90.0 || lonVal !in -180.0..180.0 ||
+                    (kotlin.math.abs(latVal) < 1e-5 && kotlin.math.abs(lonVal) < 1e-5)
+                ) {
+                    localError = "Set a valid school latitude and longitude (or tap Use current location)."
+                    return@save
+                }
+            }
+            pendingZone = SchoolZoneConfig(
+                enabled = schoolEnabled,
+                label = schoolLabel.trim().take(64).ifBlank { "School" },
+                lat = latVal ?: schoolZone?.lat ?: 0.0,
+                lon = lonVal ?: schoolZone?.lon ?: 0.0,
+                radiusMeters = rInt,
+                graceMinutes = gInt,
+            )
+        }
         localError = ""
         val windows = if (isDefault) {
             emptyList()
@@ -1579,6 +1670,7 @@ internal fun NativePolicyEditorScreen(
                 windows = windows,
             ),
             alsoApplySiblings.toList(),
+            pendingZone,
         )
     }
 
@@ -1755,6 +1847,127 @@ internal fun NativePolicyEditorScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                }
+            }
+
+            // Section 2b: School Location & Alert Geofence (School Hours policies)
+            if (showSchoolZoneCard) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "School Location & Alert",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    "Alert parents if $child is outside this zone during School Hours.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(checked = schoolEnabled, onCheckedChange = { schoolEnabled = it })
+                        }
+                        if (schoolEnabled || schoolZone != null) {
+                            OutlinedTextField(
+                                value = schoolLabel,
+                                onValueChange = { if (it.length <= 64) schoolLabel = it },
+                                label = { Text("School Name") },
+                                placeholder = { Text("Lincoln High School") },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                onClick = {
+                                    val pt = latestChildLocation
+                                    if (pt != null) {
+                                        schoolLat = "%.6f".format(java.util.Locale.US, pt.lat)
+                                        schoolLon = "%.6f".format(java.util.Locale.US, pt.lon)
+                                        schoolLocHint = "Set from $child’s latest GPS fix (±${pt.acc} m)."
+                                    } else {
+                                        schoolLocHint = "No recent GPS fix yet for $child. Enter coordinates or tap Locate Now on the Map tab."
+                                    }
+                                },
+                            ) {
+                                Text("Use $child’s Current Location", maxLines = 1, softWrap = false)
+                            }
+                            if (schoolLocHint.isNotBlank()) {
+                                Text(
+                                    schoolLocHint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = schoolLat,
+                                    onValueChange = { schoolLat = it },
+                                    label = { Text("Latitude") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedTextField(
+                                    value = schoolLon,
+                                    onValueChange = { schoolLon = it },
+                                    label = { Text("Longitude") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = schoolRadius,
+                                    onValueChange = { schoolRadius = it.filter(Char::isDigit) },
+                                    label = { Text("Radius (m)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedTextField(
+                                    value = schoolGrace,
+                                    onValueChange = { schoolGrace = it.filter(Char::isDigit) },
+                                    label = { Text("Grace (min)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(150, 250, 500).forEach { r ->
+                                    FilterChip(
+                                        selected = schoolRadius == r.toString(),
+                                        onClick = { schoolRadius = r.toString() },
+                                        label = { Text("${r}m", maxLines = 1, softWrap = false) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

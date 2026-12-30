@@ -106,6 +106,7 @@
 
         <receiver android:name="org.kidsphone.agent.PlatformResult" android:exported="false"/>
         <receiver android:name="org.kidsphone.agent.InstallResult" android:exported="false"/>
+        <receiver android:name="app.familyphone.SchoolAlertActionReceiver" android:exported="false"/>
         <receiver android:name="org.kidsphone.agent.PackageQuarantineReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.PACKAGE_ADDED"/>

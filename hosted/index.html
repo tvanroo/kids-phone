@@ -9,7 +9,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/favicon.svg">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<link rel="stylesheet" href="style.css?v=5"><script defer src="phone.js?v=5"></script><script defer src="studio.js?v=5"></script><script defer src="map.js?v=5"></script><script defer src="app.js?v=5"></script></head>
+<link rel="stylesheet" href="style.css?v=6"><script defer src="phone.js?v=6"></script><script defer src="studio.js?v=6"></script><script defer src="map.js?v=6"></script><script defer src="app.js?v=6"></script></head>
 <body>
 <header id="welcomeHeader" class="topBrand">
   <div class="brandLockup"><span class="brandMark" aria-hidden="true"></span><div><strong>Family Phone</strong><span class="brandSub">familyphone.app</span></div></div>
@@ -258,6 +258,7 @@
           <div class="formFooter"><button type="submit">Add Child</button></div>
         </form>
 
+        <div id="kidsSchoolAlerts" class="schoolAlertStack" hidden></div>
         <div id="people" class="kidsStack"></div>
       </div>
 
@@ -292,6 +293,28 @@
           <div id="wpDefaultNote" class="panelCard" hidden>
             <strong>When It Applies</strong>
             <p class="mutedSmall mtSm">Default fallback policy — active whenever no other scheduled policy applies.</p>
+          </div>
+          <div id="wpSchoolZoneSection" class="panelCard" hidden>
+            <div class="schoolZoneHead">
+              <div>
+                <strong>School Location &amp; Alert</strong>
+                <p class="mutedSmall">Alert parents if this child is outside the school zone during School Hours.</p>
+              </div>
+              <label class="inlineCheckRow"><input type="checkbox" id="wpSchoolEnabled"><span>On</span></label>
+            </div>
+            <div id="wpSchoolFields" class="mtMd" hidden>
+              <label>School Name<input id="wpSchoolLabel" maxlength="64" placeholder="Lincoln High School"></label>
+              <button type="button" id="wpSchoolUseCurrentBtn" class="quiet smallBtn mtSm">Use child’s current GPS location</button>
+              <p id="wpSchoolLocHint" class="mutedSmall mtSm"></p>
+              <div class="fieldGrid2 mtSm">
+                <label>Latitude<input id="wpSchoolLat" type="number" step="any" placeholder="47.6612"></label>
+                <label>Longitude<input id="wpSchoolLon" type="number" step="any" placeholder="-122.3421"></label>
+              </div>
+              <div class="fieldGrid2 mtSm">
+                <label>Radius (meters)<input id="wpSchoolRadius" type="number" min="100" max="2000" value="250"></label>
+                <label>Grace (minutes)<input id="wpSchoolGrace" type="number" min="0" max="60" value="10"></label>
+              </div>
+            </div>
           </div>
           <div class="panelCard">
             <div class="wpAppsHead">
@@ -338,6 +361,7 @@
         </div>
       </div>
 
+      <div id="mapSchoolAlerts" class="schoolAlertStack" hidden></div>
       <div class="mapShellCard">
         <div class="mapToolbar">
           <div class="segmented mapRangeSeg" role="group" aria-label="History window">

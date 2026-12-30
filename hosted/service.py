@@ -375,6 +375,23 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                 "tracks": locations.query_history(con, tenant, home, start_at, end_at),
             }
         }
+    elif op == "dismissSchoolAlert":
+        require(actor in parents and plan and active(plan, now))
+        if "period" in data:
+            require(data["period"] == plan["id"])
+        alert_id = data.get("id")
+        require(isinstance(alert_id, str) and 4 <= len(alert_id) <= 64)
+        dismissed = locations.dismiss_school_alert(con, tenant, alert_id, actor, now)
+        require(dismissed is not None)
+        phones.ingest_audit_events(home, dismissed["device"], dismissed["child"], [
+            {
+                "id": "sad-" + secrets.token_hex(8),
+                "at": now,
+                "event": "school_alert_dismissed",
+                "detail": f"{dismissed['schoolLabel']} alert dismissed by {actor}",
+            }
+        ])
+        action = {"dismissedAlert": dismissed}
     else:
         require(plan and data["period"] == plan["id"])
         if op == "subscribe":
@@ -782,6 +799,46 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
 
                     home["weeklyPolicies"] = weekly
                     home["revision"] += 1
+                elif op == "setSchoolZone":
+                    require(actor in parents)
+                    child_name = data.get("child")
+                    require(child_name in home["children"])
+                    enabled = data.get("enabled")
+                    require(type(enabled) is bool)
+                    raw_label = data.get("label", "")
+                    require(isinstance(raw_label, str))
+                    zone_label = raw_label.strip()
+                    require(len(zone_label) <= 64)
+                    radius_m = data.get("radiusMeters", 250)
+                    grace_m = data.get("graceMinutes", 10)
+                    require(type(radius_m) is int and 100 <= radius_m <= 2000)
+                    require(type(grace_m) is int and 0 <= grace_m <= 60)
+                    zones = dict(home.get("schoolZones") or {})
+                    prev_zone = zones.get(child_name) if isinstance(zones.get(child_name), dict) else None
+                    lat = data.get("lat")
+                    lon = data.get("lon")
+                    if lat is None and lon is None and not enabled and prev_zone:
+                        lat = prev_zone.get("lat")
+                        lon = prev_zone.get("lon")
+                    if enabled or (lat is not None or lon is not None):
+                        require(locations._valid_coord(lat, lon))
+                        z_lat = round(float(lat), 6)
+                        z_lon = round(float(lon), 6)
+                    else:
+                        z_lat = 0.0
+                        z_lon = 0.0
+                    zones[child_name] = {
+                        "enabled": enabled,
+                        "label": zone_label or (prev_zone.get("label") if prev_zone else "") or "School",
+                        "lat": z_lat,
+                        "lon": z_lon,
+                        "radiusMeters": radius_m,
+                        "graceMinutes": grace_m,
+                    }
+                    home["schoolZones"] = zones
+                    home["revision"] += 1
+                    if not enabled:
+                        locations.resolve_active_alerts_for_child(con, tenant, child_name, now)
                 elif op == "copyChildSettings":
                     import copy as _copy
                     src = data.get("sourceChild")
@@ -920,6 +977,15 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
         for child in home["children"]
     }
     latest_locations = locations.latest_by_child(con, tenant, home)
+    school_zones = {
+        c: dict(z) for c, z in (home.get("schoolZones") or {}).items()
+        if c in home["children"] and isinstance(z, dict)
+    }
+    school_alerts = (
+        locations.recent_school_alerts(con, tenant, home, now)
+        if actor in parents and plan and active(plan, now)
+        else []
+    )
     icon_digests = {}
     if actor in parents:
         relevant_pkgs = set(_STARTER_EVERYDAY_APPS) | set(studio.CATALOG) | {"com.android.chrome", "com.sec.android.app.sbrowser", "com.google.android.gm"}
@@ -939,6 +1005,7 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
     icon_packages = sorted(icon_digests)
     return dict(scheduleRequests=exceptions,pendingRequests=pending_reqs,unlocks=pending,unlockApprovals=approvals,studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
                 installedApps=installed_apps, iconPackages=icon_packages, iconDigests=icon_digests, auditLog=audit_log, weeklyPolicies=weekly_policies, latestLocations=latest_locations,
+                schoolZones=school_zones, schoolAlerts=school_alerts,
                 controls=studio.CONTROLS,groups=studio.book(home)["groups"],canRestore=can_restore, familyCards=family.roster(home, parents), rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
                 suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
                 price=ANNUAL, annualPrice=ANNUAL, monthlyPrice=MONTHLY, trialDays=TRIAL_DAYS, profiles=PRESETS, events=events, revision=home["revision"],

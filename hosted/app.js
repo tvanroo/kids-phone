@@ -899,7 +899,7 @@ async function refreshIfChanged() {
     ]));
     const changed = pairings(next) !== pairings(state) ||
       ["familyCards", "revision", "available", "members", "suggestions", "unlocks", "unlockApprovals",
-        "scheduleRequests", "pendingRequests", "weeklyPolicies", "auditLog", "plan", "linkStatus", "latestLocations", "iconPackages", "iconDigests"]
+        "scheduleRequests", "pendingRequests", "weeklyPolicies", "auditLog", "plan", "linkStatus", "latestLocations", "schoolZones", "schoolAlerts", "iconPackages", "iconDigests"]
         .some(field => JSON.stringify(next[field]) !== JSON.stringify(state[field]));
     el("activity").textContent = "";
     const checkedIn = activePair && Object.entries(next.phones).some(([id, d]) =>
@@ -1178,6 +1178,51 @@ function openPolicyEditor(s, child, existingPol) {
     }
   }
 
+  const schoolSec = el("wpSchoolZoneSection");
+  const schoolEnabledEl = el("wpSchoolEnabled");
+  const schoolFieldsEl = el("wpSchoolFields");
+  const schoolLabelEl = el("wpSchoolLabel");
+  const schoolLatEl = el("wpSchoolLat");
+  const schoolLonEl = el("wpSchoolLon");
+  const schoolRadiusEl = el("wpSchoolRadius");
+  const schoolGraceEl = el("wpSchoolGrace");
+  const schoolHintEl = el("wpSchoolLocHint");
+  const existingZone = s.schoolZones?.[child] || null;
+  const syncSchoolSecVisibility = () => {
+    if (!schoolSec) return;
+    const show = !draft.isDefault && (draft.id === "school" || /school/i.test(el("wpName").value || ""));
+    schoolSec.hidden = !show;
+  };
+  if (schoolSec && schoolEnabledEl && schoolFieldsEl) {
+    schoolEnabledEl.checked = Boolean(existingZone?.enabled);
+    schoolLabelEl.value = existingZone?.label || "";
+    schoolLatEl.value = (existingZone && (existingZone.lat || existingZone.lon)) ? String(existingZone.lat) : "";
+    schoolLonEl.value = (existingZone && (existingZone.lat || existingZone.lon)) ? String(existingZone.lon) : "";
+    schoolRadiusEl.value = String(existingZone?.radiusMeters ?? 250);
+    schoolGraceEl.value = String(existingZone?.graceMinutes ?? 10);
+    if (schoolHintEl) schoolHintEl.textContent = "";
+    const syncFieldsVis = () => {
+      schoolFieldsEl.hidden = !(schoolEnabledEl.checked || Boolean(existingZone));
+    };
+    schoolEnabledEl.onchange = syncFieldsVis;
+    syncFieldsVis();
+    syncSchoolSecVisibility();
+    el("wpSchoolUseCurrentBtn").onclick = () => {
+      const latest = s.latestLocations?.[child];
+      if (latest && Number.isFinite(latest.lat) && Number.isFinite(latest.lon)) {
+        schoolLatEl.value = latest.lat.toFixed(6);
+        schoolLonEl.value = latest.lon.toFixed(6);
+        if (schoolHintEl) schoolHintEl.textContent = "Set from " + child + "’s latest GPS fix (±" + (latest.acc || 0) + " m).";
+      } else if (schoolHintEl) {
+        schoolHintEl.textContent = "No GPS fix yet for " + child + ". Enter coordinates or tap Locate Now on the Map tab.";
+      }
+    };
+  }
+  el("wpName").oninput = () => {
+    el("wpAppsHint").textContent = "Tap apps " + child + " can use during " + (el("wpName").value.trim() || "this policy") + ".";
+    syncSchoolSecVisibility();
+  };
+
   const delBtn = el("wpDeleteBtn");
   delBtn.hidden = isNew || !!draft.isDefault;
   delBtn.onclick = async () => {
@@ -1202,9 +1247,44 @@ function openPolicyEditor(s, child, existingPol) {
       if (!nextPol.windows[0].days.length) { el("wpError").textContent = "Pick at least one day."; return; }
       if (nextPol.windows[0].start === nextPol.windows[0].end) { el("wpError").textContent = "Start and end times must differ."; return; }
     }
+    let schoolZonePayload = null;
+    if (schoolSec && !schoolSec.hidden && (schoolEnabledEl.checked || Boolean(existingZone))) {
+      const rVal = parseInt(schoolRadiusEl.value, 10);
+      const gVal = parseInt(schoolGraceEl.value, 10);
+      const latVal = parseFloat(schoolLatEl.value);
+      const lonVal = parseFloat(schoolLonEl.value);
+      if (!Number.isInteger(rVal) || rVal < 100 || rVal > 2000) {
+        el("wpError").textContent = "School radius must be between 100 and 2000 meters.";
+        return;
+      }
+      if (!Number.isInteger(gVal) || gVal < 0 || gVal > 60) {
+        el("wpError").textContent = "Grace period must be between 0 and 60 minutes.";
+        return;
+      }
+      if (schoolEnabledEl.checked) {
+        if (!Number.isFinite(latVal) || !Number.isFinite(lonVal) || latVal < -90 || latVal > 90 || lonVal < -180 || lonVal > 180 || (Math.abs(latVal) < 1e-5 && Math.abs(lonVal) < 1e-5)) {
+          el("wpError").textContent = "Enter a valid school latitude and longitude (or use current GPS location).";
+          return;
+        }
+      }
+      schoolZonePayload = {
+        child,
+        enabled: Boolean(schoolEnabledEl.checked),
+        label: (schoolLabelEl.value || "").trim().slice(0, 64) || "School",
+        lat: Number.isFinite(latVal) ? latVal : (existingZone?.lat ?? 0),
+        lon: Number.isFinite(lonVal) ? lonVal : (existingZone?.lon ?? 0),
+        radiusMeters: rVal,
+        graceMinutes: gVal
+      };
+    }
     const next = isNew ? [...list, nextPol] : list.map(p => p.id === draft.id ? nextPol : p);
     const extra = alsoSet.size ? { alsoApplyTo: [...alsoSet], editedPolicyId: nextPol.id } : {};
-    if (await send("saveWeeklyPolicies", { child, policies: next, ...extra })) closePolicyEditor();
+    if (await send("saveWeeklyPolicies", { child, policies: next, ...extra })) {
+      if (schoolZonePayload) {
+        await send("setSchoolZone", schoolZonePayload);
+      }
+      closePolicyEditor();
+    }
   };
 
   el("kidsOverview").hidden = true;
@@ -2055,7 +2135,8 @@ function renderRequestsAndAudit(s) {
     parent_mode_ended: "Locked back into Kids Mode",
     app_quarantined: "New Play Store download quarantined",
     quarantine_approved: "Quarantined app approved",
-    quarantine_uninstall: "Quarantined app removed"
+    quarantine_uninstall: "Quarantined app removed",
+    school_alert_dismissed: "School alert dismissed"
   };
   const warnEvents = new Set(["offline_unlock_failed", "kiosk_released", "kiosk_interrupted", "device_owner_removed"]);
   const okEvents = new Set(["parent_mode_ended", "quarantine_approved"]);
@@ -2411,7 +2492,26 @@ function renderChildDetail(s, child, edit, owner) {
   append(dnsCopy, "span", dnsDesc + (r.vpn ? " · VPN " + r.vpn : "")).className = "rowSub";
   if (edit) control(dnsRow, "Change ›", () => editNetwork(child), "quiet smallBtn");
 
-  // Row 3: Preview Home Screen
+  // Row 3: School Location & Alert
+  const schoolPol = (s.weeklyPolicies?.[child] || []).find(p => p.id === "school")
+    || (s.weeklyPolicies?.[child] || []).find(p => !p.isDefault && /school/i.test(p.name || ""));
+  if (schoolPol) {
+    const z = s.schoolZones?.[child];
+    const szRow = append(controlsCard, "div", "");
+    szRow.className = "settingsRow staticRow";
+    const szCopy = append(szRow, "div", "");
+    append(szCopy, "strong", "School Location & Alert");
+    append(
+      szCopy,
+      "span",
+      z?.enabled
+        ? (z.label || "School") + " · " + (z.radiusMeters || 250) + " m · " + (z.graceMinutes ?? 10) + "m grace"
+        : "Off · Alert parents if away during School Hours"
+    ).className = "rowSub";
+    if (edit) control(szRow, z?.enabled ? "Edit ›" : "Set ›", () => openPolicyEditor(s, child, schoolPol), "quiet smallBtn");
+  }
+
+  // Row 4: Preview Home Screen
   const defaultPol = (s.weeklyPolicies?.[child] || []).find(p => p.isDefault) || (s.weeklyPolicies?.[child] || [])[0];
   const visibleCount = resolvedChildApps(s, child, defaultPol).length;
   const prevRow = append(controlsCard, "div", "");
@@ -2420,6 +2520,42 @@ function renderChildDetail(s, child, edit, owner) {
   append(prevCopy, "strong", "Preview " + child + "’s Home Screen");
   append(prevCopy, "span", visibleCount + " approved apps visible").className = "rowSub";
   control(prevRow, "Preview ›", () => openHomePreview(s, child), "quiet smallBtn");
+}
+
+function formatDistanceAway(meters) {
+  const m = Number(meters) || 0;
+  if (m < 200) return Math.max(0, Math.round(m)) + " m away";
+  return (m / 1609.344).toFixed(1) + " mi away";
+}
+
+function renderSchoolAlerts(s) {
+  const active = (s.schoolAlerts || []).filter(a => a && a.state === "active");
+  const edit = s.available && s.role !== "viewer";
+  for (const hostId of ["kidsSchoolAlerts", "mapSchoolAlerts"]) {
+    const host = el(hostId);
+    if (!host) continue;
+    host.replaceChildren();
+    host.hidden = active.length === 0;
+    for (const alert of active) {
+      const card = append(host, "div", "");
+      card.className = "schoolAlertBanner";
+      const body = append(card, "div", "");
+      body.className = "schoolAlertBody";
+      append(body, "strong", alert.child + " is away from " + (alert.schoolLabel || "School"));
+      append(body, "span", "Outside School Hours zone · " + formatDistanceAway(alert.distanceMeters));
+      const actions = append(card, "div", "");
+      actions.className = "schoolAlertActions";
+      const viewBtn = control(actions, "View on Live Map", () => {
+        tab("map");
+        window.FamilyMap?.focusChild(alert.child);
+        if (edit) send("locateNow", { child: alert.child });
+      }, "pillBtn smallBtn schoolAlertPrimaryBtn");
+      viewBtn.dataset.alertChild = alert.child;
+      if (edit) {
+        control(actions, "Dismiss", () => send("dismissSchoolAlert", { id: alert.id }), "smallBtn schoolAlertDismissBtn");
+      }
+    }
+  }
 }
 
 /* Main Render */
@@ -2637,6 +2773,7 @@ function render(s) {
   const kids = Object.keys(s.children || {});
   renderRequestsAndAudit(s);
   renderKidsSection(s, kids);
+  renderSchoolAlerts(s);
   window.FamilyMap?.update(s, { sendFn: send, formatDateTime: dateTime });
   if (el("homePreviewDialog").open && homePreviewChild) drawHomePreview(s);
 }

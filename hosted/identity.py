@@ -397,7 +397,7 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                         "network","parentContact","country","preferences","assign","policy","period",
                         "groups","addGroup","listing","parentAccess","withdrawAccess","scheduleDecision",
                         "requestDecision","quarantineDecision","saveWeeklyPolicies","deviceCommand",
-                        "locateNow","copyChildSettings",
+                        "locateNow","copyChildSettings","setSchoolZone","dismissSchoolAlert",
                     )
                 )
             )
@@ -444,11 +444,13 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                 salt,verifier = con.execute("SELECT salt,verifier FROM parents WHERE name=?", (name,)).fetchone()
                 require(secrets.compare_digest(derive(data["phrase"],salt),verifier))
                 from .phones import routes
+                from . import locations as _locations
                 routes(con)
+                _locations.ensure_table(con)
                 con.execute("DELETE FROM sessions WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
                 con.execute("DELETE FROM failures WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
                 con.execute("DELETE FROM recovery_tokens WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
-                for table in ("invites","links","routes","location_points","parents","homes"):
+                for table in ("invites","links","routes","location_points","school_alerts","parents","homes"):
                     con.execute(f"DELETE FROM {table} WHERE tenant=?",(tenant,))
                 con.commit()
                 return {"signedOut":True}, ""

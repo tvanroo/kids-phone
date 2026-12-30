@@ -58,6 +58,7 @@ ALLOWED_AUDIT_EVENTS = frozenset((
     "app_quarantined",
     "quarantine_approved",
     "quarantine_uninstall",
+    "school_alert_dismissed",
 ))
 
 
@@ -184,6 +185,7 @@ def sync(db, device, proof, body, now):
                 acked_loc_at = locations.ingest_points(con, tenant, child, device, body.get("locationPoints"), now)
                 if acked_loc_at > 0:
                     reply["ackedLocationAt"] = acked_loc_at
+                locations.evaluate_school_alert(con, tenant, state["home"], child, device, body.get("locationPoints"), now)
             owner_row = con.execute(
                 "SELECT name, email FROM parents WHERE tenant=? AND role='owner' LIMIT 1",
                 (tenant,),
