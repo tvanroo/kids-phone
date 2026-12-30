@@ -74,7 +74,6 @@ window.FamilyMap = (() => {
     const key = z + "/" + wrappedX + "/" + y;
     if (tileCache.has(key)) return tileCache.get(key);
     const img = new Image();
-    img.crossOrigin = "anonymous";
     const entry = { img, loaded: false, failed: false };
     tileCache.set(key, entry);
     if (tileCache.size > 360) {
@@ -88,7 +87,7 @@ window.FamilyMap = (() => {
     img.onerror = () => {
       entry.failed = true;
     };
-    img.src = "https://tile.openstreetmap.org/" + z + "/" + wrappedX + "/" + y + ".png";
+    img.src = "/api/tiles/" + z + "/" + wrappedX + "/" + y + ".png";
     return entry;
   }
 

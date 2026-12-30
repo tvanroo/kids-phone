@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import cfes, play_billing, provisioning
+from . import cfes, play_billing, provisioning, tiles
 from .identity import dispatch, initialize
 from .phones import sync
 from .service import apply_play_rtdn, request as tenant_request
@@ -27,7 +27,7 @@ HEADERS = {
     "Cache-Control": "private, no-store",
     "Content-Security-Policy": (
         "default-src 'self'; "
-        "img-src 'self' data: https://tile.openstreetmap.org; "
+        "img-src 'self' data:; "
         "frame-ancestors 'none'; "
         "base-uri 'none'; form-action 'none'; object-src 'none'"
     ),
@@ -98,6 +98,7 @@ def application(
     play_verifier=None,
     rtdn_secret=None,
     apk_path: Path | None = None,
+    tile_fetcher=None,
 ) -> web.Application:
     origin = origin.rstrip("/")
     if not origin.startswith(("https://", "http://")):
@@ -115,8 +116,15 @@ def application(
     )
     active_rtdn_secret = rtdn_secret if rtdn_secret is not None else play_billing.rtdn_token()
     active_apk_path = provisioning.resolve_apk_path(apk_path)
+    tile_proxy = tiles.TileProxy(
+        db_path.parent / "tile_cache",
+        origin,
+        fetcher=tile_fetcher,
+        clock=now_fn,
+    )
     lock = asyncio.Lock()
     counts: Counter = Counter()
+    tile_counts: Counter = Counter()
     minute = 0
 
     def process(path: str, cookie: str, data: dict, device, proof):
@@ -150,6 +158,25 @@ def application(
         if stamp != minute:
             minute = stamp
             counts.clear()
+            tile_counts.clear()
+        tile_coords = tiles.parse_tile_path(path) if req.method in ("GET", "HEAD") else None
+        if tile_coords is not None:
+            tile_counts[source] += 1
+            if tile_counts[source] > 1200 or len(tile_counts) > 2048:
+                raise web.HTTPTooManyRequests()
+            z, tx, ty = tile_coords
+            png = await tile_proxy.get_tile(z, tx, ty)
+            if png is None:
+                raise web.HTTPBadGateway()
+            return web.Response(
+                body=b"" if req.method == "HEAD" else png,
+                content_type="image/png",
+                headers={
+                    "Cache-Control": "public, max-age=604800, immutable",
+                    "X-Content-Type-Options": "nosniff",
+                    "Referrer-Policy": "no-referrer",
+                },
+            )
         counts[source] += 1
         if counts[source] > 180 or len(counts) > 2048:
             raise web.HTTPTooManyRequests()

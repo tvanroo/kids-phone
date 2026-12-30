@@ -341,3 +341,39 @@ def test_legal_and_setup_pages(tmp_path):
                 assert "Family Phone" in await res.text()
 
     asyncio.run(run())
+
+
+def test_first_party_map_tile_proxy_and_disk_cache(tmp_path):
+    calls = []
+    sample_png = (
+        b"\x89PNG\r\n\x1a\n"
+        + b"\x00" * 64
+    )
+
+    def fake_tile_fetcher(z, x, y, origin):
+        calls.append((z, x, y, origin))
+        return sample_png
+
+    async def run():
+        db = tmp_path / "data" / "tiles.sqlite"
+        app = application(db, "https://example.org", tile_fetcher=fake_tile_fetcher)
+        async with TestClient(TestServer(app)) as client:
+            r1 = await client.get("/api/tiles/15/5196/11505.png")
+            assert r1.status == 200
+            assert r1.headers["Content-Type"] == "image/png"
+            assert "max-age=604800" in r1.headers["Cache-Control"]
+            assert await r1.read() == sample_png
+            assert len(calls) == 1
+
+            # Second request hits persistent disk cache without calling upstream again.
+            r2 = await client.get("/api/tiles/15/5196/11505.png")
+            assert r2.status == 200
+            assert await r2.read() == sample_png
+            assert len(calls) == 1
+
+            # Invalid zoom / out-of-bounds coordinates / traversal rejected as 404.
+            for bad in ("/api/tiles/2/0/0.png", "/api/tiles/4/99/0.png", "/api/tiles/15/../1.png"):
+                rb = await client.get(bad)
+                assert rb.status == 404
+
+    asyncio.run(run())
