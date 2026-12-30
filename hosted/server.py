@@ -262,6 +262,18 @@ def application(
                         "X-Content-Type-Options": "nosniff",
                     },
                 )
+            if path == "/og-family-phone-1200x630.png":
+                og_png = active_apk_path.parent / "og-family-phone-1200x630.png"
+                if not og_png.is_file():
+                    raise web.HTTPNotFound()
+                return web.FileResponse(
+                    og_png,
+                    headers={
+                        "Content-Type": "image/png",
+                        "Cache-Control": "public, max-age=3600",
+                        "X-Content-Type-Options": "nosniff",
+                    },
+                )
             if path == provisioning.DOWNLOAD_PATH:
                 if not provisioning.apk_available(active_apk_path):
                     raise web.HTTPNotFound()

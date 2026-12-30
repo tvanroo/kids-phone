@@ -3,9 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Setup Guide · Family Phone</title>
+  <title>Setup Guide — Family Phone</title>
+  <meta name="description" content="Set up Family Phone Durable Kiosk Mode on any Android 12+ phone in about 2 minutes. 1-click USB setup keeps photos and texts, or 6-tap QR for reset phones.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Family Phone">
+  <meta property="og:url" content="https://familyphone.app/setup">
+  <meta property="og:title" content="Setup Guide — Family Phone Kids Mode">
+  <meta property="og:description" content="1-click USB setup (no wipe) or 6-tap QR for freshly reset Android 12+ phones. Takes about 2 minutes.">
+  <meta property="og:image" content="https://familyphone.app/og-family-phone-1200x630.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Setup Guide — Family Phone Kids Mode">
+  <meta name="twitter:description" content="1-click USB setup (no wipe) or 6-tap QR for freshly reset Android 12+ phones. Takes about 2 minutes.">
+  <meta name="twitter:image" content="https://familyphone.app/og-family-phone-1200x630.png">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <header class="topBrand">
@@ -27,6 +40,15 @@
         <a href="#used-phone"><button type="button" class="smallBtn">1-Click USB Setup</button></a>
         <a href="#fresh-phone"><button type="button" class="quiet smallBtn">Freshly Reset Phone</button></a>
       </div>
+    </div>
+
+    <div class="setupPrereqCard">
+      <strong>Before you start</strong>
+      <ul class="docList mtSm">
+        <li><strong>Child phone:</strong> Requires <strong>Android 12 or newer</strong> (check <em>Settings → About phone → Android version</em>).</li>
+        <li><strong>Google Family Link note:</strong> Android allows only one Device Owner per phone, so a Family Link supervised account cannot share a phone with Family Phone Kiosk Lock. Use a standard parent or dedicated Google account for Play Store downloads, or keep Play Store turned off in Kids Mode.</li>
+        <li><strong>iPhone parents:</strong> There is no iOS App Store app yet — open <strong>familyphone.app</strong> in iPhone Safari and tap <strong>Share → Add to Home Screen</strong>.</li>
+      </ul>
     </div>
 
     <h2>1. Parent Phone or Web/iPhone Setup</h2>
@@ -53,12 +75,13 @@
       <h3>Option A · Phone your child already uses (no factory reset, no commands)</h3>
       <p class="mutedSmall">Keeps all apps, messages, and photos. Temporarily pauses signed-in accounts for about 60 seconds while enrollment runs directly from Chrome or Edge.</p>
 
-      <details class="subDisclosure">
+      <details class="subDisclosure" open>
         <summary>First, turn on USB debugging (one time)</summary>
+        <p class="mutedSmall mtSm">One-time switch so Chrome or Edge can activate lock mode. No photos, texts, or apps are deleted, and Family Phone locks USB debugging back off automatically in Kids Mode.</p>
         <ol class="docList">
           <li>On the child's phone, open <strong>Settings → About phone → Software information</strong> and tap <strong>Build number</strong> 7 times.</li>
           <li>Go back to <strong>Settings → Developer options</strong> and turn on <strong>USB debugging</strong>.</li>
-          <li>Connect the phone to this computer with a USB cable. (Family Phone automatically locks USB debugging back off in Kids Mode.)</li>
+          <li>Connect the phone to this computer with a USB cable. When the phone prompts <strong>Allow USB debugging?</strong>, tap <strong>Allow</strong>.</li>
         </ol>
       </details>
 
@@ -103,8 +126,8 @@
         <li>Connect to Wi-Fi when prompted and scan the <strong>Family Phone Kiosk QR</strong> below to install and activate Durable Kiosk Lock automatically.</li>
         <li>Once Family Phone opens, sign into your Google account and pair the phone with your family.</li>
       </ol>
-      <div id="freshResetQrBox" class="mtMd" hidden style="text-align:center;padding:16px;background:#f4f7f6;border:1px solid #dbe3e0;border-radius:16px;">
-        <img id="freshResetQrImg" width="220" height="220" alt="6-tap Android Welcome screen Device Owner provisioning QR code" style="display:block;margin:0 auto 8px;background:#ffffff;padding:8px;border-radius:12px;border:1px solid #dbe3e0;">
+      <div id="freshResetQrBox" class="mtMd freshResetQrBox" hidden>
+        <img id="freshResetQrImg" width="220" height="220" class="freshResetQrImg" alt="6-tap Android Welcome screen Device Owner provisioning QR code">
         <div class="mutedSmall"><strong>6-Tap Welcome Screen QR</strong> · Keeps Camera, Gallery, Clock, Phone &amp; Google Play enabled</div>
       </div>
     </div>

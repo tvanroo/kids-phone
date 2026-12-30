@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -139,3 +140,40 @@ def test_cancel_is_atomic_scoped_and_preserves_policy(api):
         api("child",last,period=key,revision=home["revision"],name="Second",profile="Teens")
     assert not api("tick",last+1,period=key)["available"]
     assert api("read",key="two")["available"]
+
+
+def test_open_graph_metadata_and_no_inline_styles():
+    hosted_dir = Path(__file__).resolve().parent.parent / "hosted"
+    index_html = (hosted_dir / "index.html").read_text(encoding="utf-8")
+    setup_html = (hosted_dir / "setup.html").read_text(encoding="utf-8")
+    assert 'style="' not in index_html
+    assert 'style="' not in setup_html
+    for tag in ('property="og:title"', 'property="og:description"', 'property="og:image"', 'name="twitter:card"'):
+        assert tag in index_html, f"Missing {tag} in hosted/index.html"
+        assert tag in setup_html, f"Missing {tag} in hosted/setup.html"
+    assert "https://familyphone.app/og-family-phone-1200x630.png" in index_html
+    assert 'class="freshResetQrImg"' in setup_html
+
+
+def test_og_image_endpoint_serves_png_and_handles_missing(tmp_path):
+    import asyncio
+    from aiohttp.test_utils import TestClient, TestServer
+    from hosted.server import application
+
+    async def exercise():
+        db = tmp_path / "og.sqlite"
+        apk = tmp_path / "familyphone.apk"
+        apk.write_bytes(b"apk")
+        app = application(db, "https://familyphone.app", apk_path=apk)
+        async with TestClient(TestServer(app)) as client:
+            r_miss = await client.get("/og-family-phone-1200x630.png")
+            assert r_miss.status == 404
+            og_file = tmp_path / "og-family-phone-1200x630.png"
+            og_file.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 16)
+            r_ok = await client.get("/og-family-phone-1200x630.png")
+            assert r_ok.status == 200
+            assert r_ok.headers["Content-Type"] == "image/png"
+            assert "public, max-age=3600" in r_ok.headers["Cache-Control"]
+            assert await r_ok.read() == og_file.read_bytes()
+
+    asyncio.run(exercise())
