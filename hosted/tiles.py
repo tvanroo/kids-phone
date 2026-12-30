@@ -27,35 +27,29 @@ def parse_tile_path(path: str) -> tuple[int, int, int] | None:
 
 
 def fetch_upstream_tile(z: int, x: int, y: int, origin: str) -> bytes | None:
-    sub = "abcd"[(x + y) & 3]
     ua = f"FamilyPhone/1.0 (+{origin})"
     ref = f"{origin}/"
-    candidates = [
-        f"https://{sub}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png",
-        f"https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-    ]
-    for url in candidates:
-        try:
-            req = urllib.request.Request(
-                url,
-                headers={
-                    "User-Agent": ua,
-                    "Referer": ref,
-                    "Accept": "image/png,image/*;q=0.8",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=7) as resp:
-                if getattr(resp, "status", 200) != 200:
-                    continue
-                body = resp.read(MAX_TILE_BYTES + 1)
-            if not (64 <= len(body) <= MAX_TILE_BYTES):
-                continue
-            if not body.startswith(PNG_MAGIC):
-                continue
-            return body
-        except Exception:
-            continue
-    return None
+    url = f"https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": ua,
+                "Referer": ref,
+                "Accept": "image/png,image/*;q=0.8",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            if getattr(resp, "status", 200) != 200:
+                return None
+            body = resp.read(MAX_TILE_BYTES + 1)
+        if not (64 <= len(body) <= MAX_TILE_BYTES):
+            return None
+        if not body.startswith(PNG_MAGIC):
+            return None
+        return body
+    except Exception:
+        return None
 
 
 class TileProxy:

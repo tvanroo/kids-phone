@@ -87,7 +87,7 @@ window.FamilyMap = (() => {
     img.onerror = () => {
       entry.failed = true;
     };
-    img.src = "/api/tiles/" + z + "/" + wrappedX + "/" + y + ".png";
+    img.src = "/api/tiles/" + z + "/" + wrappedX + "/" + y + ".png?v=2";
     return entry;
   }
 
