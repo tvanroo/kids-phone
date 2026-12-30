@@ -775,8 +775,8 @@ class ParentConsoleActivity : ComponentActivity() {
                         }
                     }
                 }
-                val serverIconPkgs = remember(state) { ParentApi.parseIconPackages(state) }
-                CompositionLocalProvider(LocalServerIconPackages provides serverIconPkgs) {
+                val serverIconDigests = remember(state) { ParentApi.parseIconDigests(state) }
+                CompositionLocalProvider(LocalServerIconDigests provides serverIconDigests) {
                     when (selectedTab) {
                         0 -> FamilyTab(state)
                         1 -> NativeFamilyMapTab(

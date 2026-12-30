@@ -229,9 +229,9 @@ def sync(db, device, proof, body, now):
             if pending_uninstalls:
                 reply["uninstallPackages"] = list(pending_uninstalls)
             if "appIcons" in body:
-                app_icons.ingest_icons(con, tenant, body.get("appIcons"), now)
+                app_icons.ingest_icons(con, body.get("appIcons"), now, body.get("installedAppVersions"))
             icon_candidates = set(record.get("installedApps") or {}) | set(record.get("quarantinedApps") or {})
-            missing_icons = app_icons.missing_packages(con, tenant, icon_candidates)
+            missing_icons = app_icons.needed_packages(con, icon_candidates, body.get("installedAppVersions"))
             if missing_icons:
                 reply["missingAppIcons"] = missing_icons
         if "policy" in reply and "studio" in state["home"]:
@@ -279,7 +279,7 @@ def sync_icons(db, device, proof, body, now):
             and not record.get("rollbackDetected")
             and secrets.compare_digest(digest(proof), record["keyHash"])
         )
-        saved = app_icons.ingest_icons(con, tenant, raw_icons, now)
+        saved = app_icons.ingest_icons(con, raw_icons, now, body.get("appVersions"))
         con.commit()
         return {"saved": len(saved), "packages": saved}
 

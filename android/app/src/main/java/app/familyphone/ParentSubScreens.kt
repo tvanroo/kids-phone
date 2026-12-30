@@ -312,7 +312,7 @@ internal fun activePolicyAtHour(policies: List<WeeklyPolicyModel>, day: Int, hou
 internal fun cleanAppTitle(raw: String): String =
     raw.replace(Regex("\\s*\\((Google|Samsung)\\)$", RegexOption.IGNORE_CASE), "").trim().ifBlank { raw }
 
-internal val LocalServerIconPackages = compositionLocalOf { emptySet<String>() }
+internal val LocalServerIconDigests = compositionLocalOf { emptyMap<String, String>() }
 
 internal data class OemStarterGroup(
     val id: String,
@@ -562,13 +562,16 @@ internal fun AppGlyphIcon(
     highlighted: Boolean = true,
 ) {
     val ctx = LocalContext.current
-    val serverIcons = LocalServerIconPackages.current
+    val serverIconDigests = LocalServerIconDigests.current
+    val digest = serverIconDigests[pkg]
     val localBmp = remember(pkg) { loadLocalAppIconBitmap(ctx, pkg) }
-    var remoteBmp by remember(pkg) { mutableStateOf(ParentApi.cachedRemoteAppIcon(pkg)) }
-    val canFetchRemote = localBmp == null && remoteBmp == null && pkg in serverIcons
-    LaunchedEffect(pkg, canFetchRemote) {
-        if (canFetchRemote) {
-            val fetched = withContext(Dispatchers.IO) { ParentApi.fetchRemoteAppIcon(ctx, pkg) }
+    var remoteBmp by remember(pkg, digest) {
+        mutableStateOf(if (digest != null) ParentApi.cachedRemoteAppIcon(pkg, digest) else null)
+    }
+    val canFetchRemote = localBmp == null && remoteBmp == null && digest != null
+    LaunchedEffect(pkg, digest, canFetchRemote) {
+        if (canFetchRemote && digest != null) {
+            val fetched = withContext(Dispatchers.IO) { ParentApi.fetchRemoteAppIcon(ctx, pkg, digest) }
             if (fetched != null) remoteBmp = fetched
         }
     }

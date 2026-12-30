@@ -920,9 +920,25 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
         for child in home["children"]
     }
     latest_locations = locations.latest_by_child(con, tenant, home)
-    icon_packages = app_icons.available_packages(con, tenant) if actor in parents else []
+    icon_digests = {}
+    if actor in parents:
+        relevant_pkgs = set(_STARTER_EVERYDAY_APPS) | set(studio.CATALOG) | {"com.android.chrome", "com.sec.android.app.sbrowser", "com.google.android.gm"}
+        for grp in _OEM_ALIAS_GROUPS:
+            relevant_pkgs.update(grp)
+        for apps_map in installed_apps.values():
+            relevant_pkgs.update(apps_map.keys())
+        for pol_list in weekly_policies.values():
+            for pol in pol_list:
+                relevant_pkgs.update(pol.get("apps") or ())
+        for r_val in rules.values():
+            relevant_pkgs.update((r_val.get("apps") or {}).keys())
+        for req_item in pending_reqs.values():
+            if req_item.get("package"):
+                relevant_pkgs.add(req_item["package"])
+        icon_digests = app_icons.digests_for_packages(con, relevant_pkgs)
+    icon_packages = sorted(icon_digests)
     return dict(scheduleRequests=exceptions,pendingRequests=pending_reqs,unlocks=pending,unlockApprovals=approvals,studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
-                installedApps=installed_apps, iconPackages=icon_packages, auditLog=audit_log, weeklyPolicies=weekly_policies, latestLocations=latest_locations,
+                installedApps=installed_apps, iconPackages=icon_packages, iconDigests=icon_digests, auditLog=audit_log, weeklyPolicies=weekly_policies, latestLocations=latest_locations,
                 controls=studio.CONTROLS,groups=studio.book(home)["groups"],canRestore=can_restore, familyCards=family.roster(home, parents), rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
                 suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
                 price=ANNUAL, annualPrice=ANNUAL, monthlyPrice=MONTHLY, trialDays=TRIAL_DAYS, profiles=PRESETS, events=events, revision=home["revision"],

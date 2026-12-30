@@ -767,14 +767,35 @@ def test_app_icon_sync_tenant_isolation_and_no_duplicate_same_name_web_tiles(tmp
     """
     subprocess.run(["node", "-e", node_script], cwd=ROOT, check=True)
 
-    # 2. End-to-end server verification of missingAppIcons -> POST /api/kids_phone/icons -> GET /api/app-icon
-    #    and strict tenant isolation between households.
-    valid_webp = b"RIFF\x18\x00\x00\x00WEBPVP8L\x0b\x00\x00\x00/\x00\x00\x00\x10\x07\x10\x11\x11\x88\x88\xfe\x07\x00"
-    b64_webp = base64.b64encode(valid_webp).decode("ascii")
+    # 2. End-to-end server verification of global environment-observed app icon repository:
+    #    - Legacy (tenant, pkg) table auto-migrates cleanly into global repository
+    #    - Icons observed by one device become available globally across all households (including pre-pairing)
+    #    - Newer app version observed in the environment triggers automatic icon refresh & new SHA digest
+    valid_webp_v1 = b"RIFF\x18\x00\x00\x00WEBPVP8L\x0b\x00\x00\x00/\x00\x00\x00\x10\x07\x10\x11\x11\x88\x88\xfe\x07\x00"
+    valid_webp_v2 = b"RIFF\x1a\x00\x00\x00WEBPVP8L\x0d\x00\x00\x00/\x00\x00\x00\x10\x07\x10\x22\x22\x44\x88\x88\xfe\x07\x00\x00"
+    b64_webp_v1 = base64.b64encode(valid_webp_v1).decode("ascii")
+    b64_webp_v2 = base64.b64encode(valid_webp_v2).decode("ascii")
 
     async def _exercise_icons():
+        import sqlite3
+        from contextlib import closing
+        from hosted import app_icons
+
         db_file = tmp_path / "icons.sqlite"
+        # Seed legacy per-tenant app_icons table first to verify seamless schema migration
+        with closing(sqlite3.connect(db_file)) as con:
+            con.execute(
+                "CREATE TABLE app_icons (tenant TEXT NOT NULL, pkg TEXT NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (tenant, pkg))"
+            )
+            con.execute(
+                "INSERT INTO app_icons VALUES ('legacy_t', 'com.sec.android.app.camera', 'image/webp', ?, 1790000000)",
+                (sqlite3.Binary(valid_webp_v1),),
+            )
+            con.commit()
+
         app = server.application(db_file, ORIGIN)
+        assert app_icons.get_icon(db_file, "com.sec.android.app.camera") is not None
+
         async with TestClient(TestServer(app)) as client:
             r1 = await client.post(
                 "/api",
@@ -784,6 +805,8 @@ def test_app_icon_sync_tenant_isolation_and_no_duplicate_same_name_web_tiles(tmp
             assert r1.status == 200
             s1 = await r1.json()
             c1 = r1.cookies["kp_parent"].value
+            # Migrated Samsung Camera icon is already globally available in iconDigests even before pairing!
+            assert "com.sec.android.app.camera" in s1["iconDigests"]
 
             r_child = await client.post(
                 "/api",
@@ -816,53 +839,83 @@ def test_app_icon_sync_tenant_isolation_and_no_duplicate_same_name_web_tiles(tmp
                 cookies={"kp_parent": c1},
             )
 
-            # Sync installedApps -> server requests missingAppIcons
+            # Sync installedApps with version 10 -> server requests missingAppIcons
             sync_res = await client.post(
                 "/api/kids_phone/sync",
-                json={"installedApps": {"solutions.tvr.cardbox": "CardBox", "com.apple.android.music": "Apple Music"}},
+                json={
+                    "installedApps": {"solutions.tvr.cardbox": "CardBox", "com.apple.android.music": "Apple Music"},
+                    "installedAppVersions": {"solutions.tvr.cardbox": 10, "com.apple.android.music": 100},
+                },
                 headers={"X-Device": dev, "X-Device-Proof": proof},
             )
             sync_data = await sync_res.json()
             assert set(sync_data.get("missingAppIcons") or []) == {"solutions.tvr.cardbox", "com.apple.android.music"}
 
-            # Upload real icon for CardBox
+            # Upload real v10 icon for CardBox
             up_res = await client.post(
                 "/api/kids_phone/icons",
-                json={"appIcons": {"solutions.tvr.cardbox": b64_webp, "bad.pkg": "not-an-image"}},
+                json={
+                    "appIcons": {"solutions.tvr.cardbox": b64_webp_v1, "bad.pkg": "not-an-image"},
+                    "appVersions": {"solutions.tvr.cardbox": 10},
+                },
                 headers={"X-Device": dev, "X-Device-Proof": proof},
             )
             assert up_res.status == 200
             assert (await up_res.json())["packages"] == ["solutions.tvr.cardbox"]
 
-            # Next sync only asks for remaining missing icon
+            # Next sync at same version 10 does NOT re-request CardBox
             sync_res2 = await client.post(
                 "/api/kids_phone/sync",
-                json={"installedApps": {"solutions.tvr.cardbox": "CardBox", "com.apple.android.music": "Apple Music"}},
+                json={
+                    "installedApps": {"solutions.tvr.cardbox": "CardBox", "com.apple.android.music": "Apple Music"},
+                    "installedAppVersions": {"solutions.tvr.cardbox": 10, "com.apple.android.music": 100},
+                },
                 headers={"X-Device": dev, "X-Device-Proof": proof},
             )
             assert (await sync_res2.json()).get("missingAppIcons") == ["com.apple.android.music"]
 
-            # Authenticated parent reads iconPackages and fetches /api/app-icon
-            read_res = await client.post("/api", json={"op": "read"}, headers={"Origin": ORIGIN}, cookies={"kp_parent": c1})
-            assert (await read_res.json())["iconPackages"] == ["solutions.tvr.cardbox"]
+            read_res1 = await client.post("/api", json={"op": "read"}, headers={"Origin": ORIGIN}, cookies={"kp_parent": c1})
+            digest_v1 = (await read_res1.json())["iconDigests"]["solutions.tvr.cardbox"]
+            assert len(digest_v1) == 10
 
-            icon_get = await client.get("/api/app-icon?pkg=solutions.tvr.cardbox", cookies={"kp_parent": c1})
-            assert icon_get.status == 200
-            assert icon_get.headers["Content-Type"] == "image/webp"
-            assert await icon_get.read() == valid_webp
-
-            # Unauthenticated or another tenant cannot read house1's icon
+            # Unauthenticated scraper is still blocked (403)
             anon_get = await client.get("/api/app-icon?pkg=solutions.tvr.cardbox")
             assert anon_get.status == 403
 
+            # Another household (house2) immediately benefits from the global icon repository!
             r2 = await client.post(
                 "/api",
                 json={"op": "register", "name": "house2", "phrase": secrets.token_urlsafe(18)},
                 headers={"Origin": ORIGIN},
             )
             c2 = r2.cookies["kp_parent"].value
-            cross_get = await client.get("/api/app-icon?pkg=solutions.tvr.cardbox", cookies={"kp_parent": c2})
-            assert cross_get.status == 404
+            global_get = await client.get(f"/api/app-icon?pkg=solutions.tvr.cardbox&v={digest_v1}", cookies={"kp_parent": c2})
+            assert global_get.status == 200
+            assert "immutable" in global_get.headers.get("Cache-Control", "")
+            assert await global_get.read() == valid_webp_v1
+
+            # Now CardBox updates in the environment (version 20 > stored 10) -> server requests updated icon!
+            sync_res3 = await client.post(
+                "/api/kids_phone/sync",
+                json={
+                    "installedApps": {"solutions.tvr.cardbox": "CardBox"},
+                    "installedAppVersions": {"solutions.tvr.cardbox": 20},
+                },
+                headers={"X-Device": dev, "X-Device-Proof": proof},
+            )
+            assert (await sync_res3.json()).get("missingAppIcons") == ["solutions.tvr.cardbox"]
+
+            await client.post(
+                "/api/kids_phone/icons",
+                json={"appIcons": {"solutions.tvr.cardbox": b64_webp_v2}, "appVersions": {"solutions.tvr.cardbox": 20}},
+                headers={"X-Device": dev, "X-Device-Proof": proof},
+            )
+            read_res2 = await client.post("/api", json={"op": "read"}, headers={"Origin": ORIGIN}, cookies={"kp_parent": c1})
+            digest_v2 = (await read_res2.json())["iconDigests"]["solutions.tvr.cardbox"]
+            assert digest_v2 != digest_v1
+            updated_get = await client.get(f"/api/app-icon?pkg=solutions.tvr.cardbox&v={digest_v2}", cookies={"kp_parent": c2})
+            assert updated_get.status == 200
+            assert await updated_get.read() == valid_webp_v2
 
     asyncio.run(_exercise_icons())
 

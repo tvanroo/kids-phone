@@ -180,15 +180,21 @@ def application(
             if not tenant:
                 raise web.HTTPForbidden()
             pkg = req.query.get("pkg", "").strip()
-            icon_entry = await asyncio.to_thread(app_icons.get_icon, db_path, tenant, pkg)
+            icon_entry = await asyncio.to_thread(app_icons.get_icon, db_path, pkg)
             if icon_entry is None:
                 raise web.HTTPNotFound()
-            mime, icon_bytes = icon_entry
+            mime, icon_bytes, etag_val = icon_entry
+            etag_hdr = f'"{etag_val}"'
+            if req.headers.get("If-None-Match") == etag_hdr:
+                return web.HTTPNotModified(headers={"ETag": etag_hdr})
+            has_ver = bool(req.query.get("v", "").strip())
+            cache_ctrl = "private, max-age=604800, immutable" if has_ver else "private, max-age=3600"
             return web.Response(
                 body=b"" if req.method == "HEAD" else icon_bytes,
                 content_type=mime,
                 headers={
-                    "Cache-Control": "private, max-age=86400",
+                    "Cache-Control": cache_ctrl,
+                    "ETag": etag_hdr,
                     "X-Content-Type-Options": "nosniff",
                     "Referrer-Policy": "no-referrer",
                 },

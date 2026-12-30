@@ -899,7 +899,7 @@ async function refreshIfChanged() {
     ]));
     const changed = pairings(next) !== pairings(state) ||
       ["familyCards", "revision", "available", "members", "suggestions", "unlocks", "unlockApprovals",
-        "scheduleRequests", "pendingRequests", "weeklyPolicies", "auditLog", "plan", "linkStatus", "latestLocations", "iconPackages"]
+        "scheduleRequests", "pendingRequests", "weeklyPolicies", "auditLog", "plan", "linkStatus", "latestLocations", "iconPackages", "iconDigests"]
         .some(field => JSON.stringify(next[field]) !== JSON.stringify(state[field]));
     el("activity").textContent = "";
     const checkedIn = activePair && Object.entries(next.phones).some(([id, d]) =>

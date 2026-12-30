@@ -51,6 +51,19 @@ for (const grp of OEM_APP_GROUPS) {
   for (const p of grp.pkgs) PKG_TO_OEM_GROUP.set(p, grp);
 }
 
+function pickRepresentativeIconPkg(pkgs, s) {
+  const digests = s?.iconDigests;
+  if (digests && typeof digests === "object") {
+    const hit = pkgs.find(p => Object.hasOwn(digests, p));
+    if (hit) return hit;
+  }
+  if (Array.isArray(s?.iconPackages)) {
+    const hit = pkgs.find(p => s.iconPackages.includes(p));
+    if (hit) return hit;
+  }
+  return pkgs[0];
+}
+
 function allInstalledApps(s) {
   const merged = {};
   for (const map of Object.values(s?.installedApps || {})) {
@@ -165,7 +178,7 @@ function buildPolicyEditorApps(s, child, draftApps) {
     const activePkgs = grp.pkgs.filter(p => !BLOCKED_APP_STORES.has(p));
     activePkgs.forEach(p => covered.add(p));
     items.push({
-      pkg: activePkgs[0],
+      pkg: pickRepresentativeIconPkg(activePkgs, s),
       pkgs: activePkgs,
       label: grp.title
     });
@@ -220,7 +233,7 @@ function resolveVisiblePolicyApps(s, child, rawPkgs) {
     if (grp) {
       if (seenGroups.has(grp.id)) continue;
       seenGroups.add(grp.id);
-      entries.push({ pkg: grp.pkgs[0], rawTitle: grp.title });
+      entries.push({ pkg: pickRepresentativeIconPkg(grp.pkgs, s), rawTitle: grp.title });
     } else {
       entries.push({ pkg, rawTitle: cat[pkg] || pkg.split(".").pop() || pkg });
     }
@@ -819,19 +832,20 @@ function appBrandIconSvg(pkg, label) {
   );
 }
 
-/* Creates a crisp app icon DOM element (device-synced real APK WebP when available + instant SVG logo) */
+/* Creates a crisp app icon DOM element (global environment-observed APK WebP when available + instant SVG logo) */
 function createAppIconNode(pkg, label, s, className = "fpAppIcon") {
   const host = document.createElement("span");
   host.className = className;
   host.innerHTML = appBrandIconSvg(pkg, label);
-  const hasRealIcon = Array.isArray(s?.iconPackages) && s.iconPackages.includes(pkg);
+  const digest = s?.iconDigests && typeof s.iconDigests === "object" ? s.iconDigests[pkg] : "";
+  const hasRealIcon = Boolean(digest) || (Array.isArray(s?.iconPackages) && s.iconPackages.includes(pkg));
   if (hasRealIcon) {
     const img = document.createElement("img");
     img.className = "fpAppIconImg";
     img.alt = "";
     img.loading = "lazy";
     img.decoding = "async";
-    img.src = "api/app-icon?pkg=" + encodeURIComponent(pkg);
+    img.src = "api/app-icon?pkg=" + encodeURIComponent(pkg) + (digest ? "&v=" + encodeURIComponent(digest) : "");
     img.onload = () => host.classList.add("hasRealImg");
     img.onerror = () => img.remove();
     host.append(img);

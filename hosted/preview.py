@@ -55,12 +55,13 @@ class Preview(BaseHTTPRequestHandler):
             if not tenant:
                 return self.send_error(403)
             pkg = (parse_qs(urlsplit(self.path).query).get("pkg") or [""])[0].strip()
-            found = app_icons.get_icon(self.server.db, tenant, pkg)
+            found = app_icons.get_icon(self.server.db, pkg)
             if not found:
                 return self.send_error(404)
-            mime, raw = found
+            mime, raw, etag_val = found
             self.send_response(200)
             self.send_header("Content-Type", mime)
+            self.send_header("ETag", f'"{etag_val}"')
             self.send_header("Cache-Control", "private, max-age=86400")
             self.end_headers()
             return self.wfile.write(raw)

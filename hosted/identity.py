@@ -445,11 +445,10 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                 require(secrets.compare_digest(derive(data["phrase"],salt),verifier))
                 from .phones import routes
                 routes(con)
-                app_icons.ensure_table(con)
                 con.execute("DELETE FROM sessions WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
                 con.execute("DELETE FROM failures WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
                 con.execute("DELETE FROM recovery_tokens WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
-                for table in ("invites","links","routes","location_points","app_icons","parents","homes"):
+                for table in ("invites","links","routes","location_points","parents","homes"):
                     con.execute(f"DELETE FROM {table} WHERE tenant=?",(tenant,))
                 con.commit()
                 return {"signedOut":True}, ""

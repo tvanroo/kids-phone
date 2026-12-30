@@ -208,23 +208,34 @@ internal class ParentApi(private val ctx: Context) {
     companion object {
         private val remoteIconCache = object : LruCache<String, Bitmap>(160) {}
 
-        fun parseIconPackages(state: JSONObject?): Set<String> {
-            val arr = state?.optJSONArray("iconPackages") ?: return emptySet()
-            val out = mutableSetOf<String>()
-            for (i in 0 until arr.length()) {
-                arr.optString(i).takeIf { it.isNotBlank() }?.let { out += it }
+        fun parseIconDigests(state: JSONObject?): Map<String, String> {
+            val out = mutableMapOf<String, String>()
+            state?.optJSONObject("iconDigests")?.let { obj ->
+                for (k in obj.keys()) {
+                    if (k.isNotBlank()) out[k] = obj.optString(k, "")
+                }
+            }
+            if (out.isEmpty()) {
+                state?.optJSONArray("iconPackages")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        arr.optString(i).takeIf { it.isNotBlank() }?.let { out[it] = "" }
+                    }
+                }
             }
             return out
         }
 
-        fun cachedRemoteAppIcon(pkg: String): Bitmap? = remoteIconCache.get(pkg)
+        fun cachedRemoteAppIcon(pkg: String, digest: String = ""): Bitmap? =
+            remoteIconCache.get("$pkg:$digest")
 
-        fun fetchRemoteAppIcon(ctx: Context, pkg: String): Bitmap? {
-            remoteIconCache.get(pkg)?.let { return it }
+        fun fetchRemoteAppIcon(ctx: Context, pkg: String, digest: String = ""): Bitmap? {
+            val cacheKey = "$pkg:$digest"
+            remoteIconCache.get(cacheKey)?.let { return it }
             val tok = ParentPrefs.session(ctx) ?: return null
             val origin = BuildConfig.CONSOLE_ORIGIN.trimEnd('/')
             val encodedPkg = URLEncoder.encode(pkg, "UTF-8")
-            val con = (URL("$origin/api/app-icon?pkg=$encodedPkg").openConnection() as HttpsURLConnection)
+            val verParam = if (digest.isNotBlank()) "&v=${URLEncoder.encode(digest, "UTF-8")}" else ""
+            val con = (URL("$origin/api/app-icon?pkg=$encodedPkg$verParam").openConnection() as HttpsURLConnection)
             return try {
                 con.instanceFollowRedirects = false
                 con.connectTimeout = 5000
@@ -234,7 +245,7 @@ internal class ParentApi(private val ctx: Context) {
                 con.setRequestProperty("X-Parent-Session", tok)
                 if (con.responseCode !in 200..299) return null
                 val bmp = con.inputStream.use { BitmapFactory.decodeStream(it) }
-                if (bmp != null) remoteIconCache.put(pkg, bmp)
+                if (bmp != null) remoteIconCache.put(cacheKey, bmp)
                 bmp
             } catch (_: Exception) {
                 null

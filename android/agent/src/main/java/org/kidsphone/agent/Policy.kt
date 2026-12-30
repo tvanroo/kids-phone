@@ -729,7 +729,16 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             runCatching { buildInstalledAppsPayload(installedLaunchableApps(), budget) }
                 .getOrNull()
                 ?.takeIf { it.length()>0 }
-                ?.let { message.put("installedApps", it) }
+                ?.let { inst ->
+                    message.put("installedApps", inst)
+                    val verBudget = 15200 - message.toString().toByteArray(Charsets.UTF_8).size
+                    if (verBudget > 256) {
+                        runCatching { buildInstalledAppVersionsPayload(inst, quarantined, verBudget) }
+                            .getOrNull()
+                            ?.takeIf { it.length() > 0 }
+                            ?.let { message.put("installedAppVersions", it) }
+                    }
+                }
         }
     }
     if(hosts.length()==0)return "Unavailable · keeping saved policy"
@@ -964,6 +973,27 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
     return "Unavailable · keeping saved policy"
 }
 
+private fun Context.buildInstalledAppVersionsPayload(
+    installedObj: JSONObject,
+    quarantinedObj: JSONObject,
+    maxBytes: Int,
+): JSONObject {
+    val out = JSONObject()
+    val candidates = linkedSetOf<String>()
+    installedObj.keys().forEach { candidates += it }
+    quarantinedObj.keys().forEach { candidates += it }
+    var used = 26
+    for (pkg in candidates) {
+        val ver = runCatching { packageManager.getPackageInfo(pkg, 0).longVersionCode }.getOrDefault(0L)
+        if (ver <= 0L) continue
+        val est = pkg.length + ver.toString().length + 6
+        if (used + est > maxBytes) break
+        out.put(pkg, ver)
+        used += est
+    }
+    return out
+}
+
 private fun Context.encodeLauncherIconWebpBase64(pkg: String): String? = runCatching {
     val drawable = packageManager.getApplicationIcon(pkg)
     val px = 72
@@ -998,12 +1028,19 @@ private fun Context.uploadMissingAppIcons(
     if (wanted.isEmpty()) return
     for (batch in wanted.chunked(16)) {
         val iconsObj = JSONObject()
+        val versionsObj = JSONObject()
         for (pkg in batch) {
             val encoded = encodeLauncherIconWebpBase64(pkg) ?: continue
             iconsObj.put(pkg, encoded)
+            val ver = runCatching { packageManager.getPackageInfo(pkg, 0).longVersionCode }.getOrDefault(0L)
+            if (ver > 0L) versionsObj.put(pkg, ver)
         }
         if (iconsObj.length() == 0) continue
-        val payload = JSONObject().put("appIcons", iconsObj).toString().toByteArray(Charsets.UTF_8)
+        val payload = JSONObject()
+            .put("appIcons", iconsObj)
+            .put("appVersions", versionsObj)
+            .toString()
+            .toByteArray(Charsets.UTF_8)
         if (payload.size > 250_000) continue
         val con = URL(baseHost.trimEnd('/') + "/api/kids_phone/icons").openConnection() as HttpsURLConnection
         try {
