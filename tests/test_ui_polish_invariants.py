@@ -920,6 +920,30 @@ def test_app_icon_sync_tenant_isolation_and_no_duplicate_same_name_web_tiles(tmp
     asyncio.run(_exercise_icons())
 
 
+def test_og_image_endpoint_serves_png_and_handles_missing(tmp_path):
+    import asyncio
+    from aiohttp.test_utils import TestClient, TestServer
+    from hosted.server import application
+
+    async def exercise():
+        db = tmp_path / "og.sqlite"
+        apk = tmp_path / "familyphone.apk"
+        apk.write_bytes(b"apk")
+        app = application(db, "https://familyphone.app", apk_path=apk)
+        async with TestClient(TestServer(app)) as client:
+            r_miss = await client.get("/og-family-phone-1200x630.png")
+            assert r_miss.status == 404
+            og_file = tmp_path / "og-family-phone-1200x630.png"
+            og_file.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 16)
+            r_ok = await client.get("/og-family-phone-1200x630.png")
+            assert r_ok.status == 200
+            assert r_ok.headers["Content-Type"] == "image/png"
+            assert "public, max-age=3600" in r_ok.headers["Cache-Control"]
+            assert await r_ok.read() == og_file.read_bytes()
+
+    asyncio.run(exercise())
+
+
 
 
 
