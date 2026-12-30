@@ -96,4 +96,70 @@ class ParentApiTest {
             formatApiError("read", 502),
         )
     }
+
+    @Test
+    fun buildPolicyEditorItemsDeduplicatesOemGhostsAndDisambiguatesInstalledCollisions() {
+        // 1. Pre-pairing (empty installedMap): cross-OEM starter pairs collapse into 1 tile per app
+        val (starterItems, starterSelected) = buildPolicyEditorItems(
+            installedMap = emptyMap(),
+            catalog = emptyMap(),
+            existingApps = listOf(
+                "com.google.android.GoogleCamera",
+                "com.sec.android.app.camera",
+                "com.google.android.calculator",
+            ),
+        )
+        assertEquals(starterItems.map { it.label }.distinct().size, starterItems.size)
+        assertEquals(1, starterItems.count { it.label == "Camera" })
+        assertEquals(1, starterItems.count { it.label == "Calculator" })
+        // Toggling/seeding any OEM alias pre-pairing activates the unified starter group
+        assertTrue("com.sec.android.app.popupcalculator" in starterSelected)
+
+        // 2. Paired Samsung Galaxy S22+ with uninstalled Google Camera ghost in existingApps
+        //    AND two genuinely installed "Messages" apps (Google Messages + Samsung Messages)
+        val samsungInstalled = linkedMapOf(
+            "com.sec.android.app.camera" to "Camera",
+            "com.sec.android.app.popupcalculator" to "Calculator",
+            "com.sec.android.app.clockpackage" to "Clock",
+            "com.google.android.apps.messaging" to "Messages",
+            "com.samsung.android.messaging" to "Messages",
+            "solutions.tvr.cardbox" to "CardBox",
+        )
+        val (pairedItems, pairedSelected) = buildPolicyEditorItems(
+            installedMap = samsungInstalled,
+            catalog = mapOf("com.google.android.GoogleCamera" to "Camera (Google)"),
+            existingApps = listOf(
+                "com.sec.android.app.popupcalculator",
+                "com.google.android.GoogleCamera", // stale uninstalled ghost after parent unchecked Samsung Camera!
+                "com.google.android.apps.messaging",
+                "com.samsung.android.messaging",
+            ),
+        )
+        val labels = pairedItems.map { it.label }
+        assertEquals(listOf("Calculator", "Camera", "CardBox", "Clock", "Messages (Google)", "Messages (Samsung)"), labels)
+        // Stale uninstalled com.google.android.GoogleCamera must be pruned so Camera stays unchecked
+        assertEquals(
+            setOf(
+                "com.sec.android.app.popupcalculator",
+                "com.google.android.apps.messaging",
+                "com.samsung.android.messaging",
+            ),
+            pairedSelected,
+        )
+
+        // 3. Visible policy apps preserve both installed Messages apps with distinct disambiguated names
+        val visible = resolveVisiblePolicyApps(
+            installedMap = samsungInstalled,
+            catalog = emptyMap(),
+            rawPkgs = pairedSelected.toList(),
+        )
+        assertEquals(
+            listOf(
+                "com.sec.android.app.popupcalculator" to "Calculator",
+                "com.google.android.apps.messaging" to "Messages (Google)",
+                "com.samsung.android.messaging" to "Messages (Samsung)",
+            ),
+            visible,
+        )
+    }
 }

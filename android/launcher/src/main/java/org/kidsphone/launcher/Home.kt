@@ -55,6 +55,26 @@ class Home : ComponentActivity() {
     private fun isQuarantineStore(settings: org.json.JSONObject, pkg: String): Boolean =
         pkg == "com.android.vending" && settings.optString("playStoreMode") == "quarantine"
 
+    private fun childVendorQualifier(pkg: String): String {
+        val p = pkg.lowercase()
+        return when {
+            p.startsWith("com.google.") || p == "com.android.chrome" || p == "com.android.vending" -> "Google"
+            p.startsWith("com.samsung.") || p.startsWith("com.sec.") -> "Samsung"
+            p.startsWith("com.microsoft.") -> "Microsoft"
+            p.startsWith("com.apple.") -> "Apple"
+            p.startsWith("org.mozilla.") -> "Mozilla"
+            p.startsWith("com.amazon.") -> "Amazon"
+            p.startsWith("com.android.") -> "System"
+            else -> {
+                val parts = p.split('.').filter { it.isNotBlank() }
+                val seg = parts.getOrNull(1)?.takeIf { it !in setOf("app", "apps", "android", "mobile") }
+                    ?: parts.lastOrNull()
+                    ?: "App"
+                seg.replaceFirstChar { it.uppercase() }
+            }
+        }
+    }
+
     private fun loadAppIconBitmap(pkg: String): ImageBitmap? = runCatching {
         val drawable = packageManager.getApplicationIcon(pkg)
         val size = 96
@@ -482,6 +502,27 @@ class Home : ComponentActivity() {
                             (state.settings.permitsApp(it) || isQuarantineStore(state.settings, it)) &&
                                 packageManager.getLaunchIntentForPackage(it) != null
                         }.sorted()
+                        val resolvedPermittedLabels = remember(permittedApps) {
+                            val rawLabels = permittedApps.associateWith { pkg ->
+                                runCatching {
+                                    val launch = packageManager.getLaunchIntentForPackage(pkg)
+                                    launch?.resolveActivityInfo(packageManager, 0)?.loadLabel(packageManager)?.toString()
+                                        ?: packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+                                }.getOrDefault(pkg).trim().ifBlank { pkg }
+                            }
+                            val counts = mutableMapOf<String, Int>()
+                            for (lbl in rawLabels.values) {
+                                val k = lbl.lowercase()
+                                counts[k] = (counts[k] ?: 0) + 1
+                            }
+                            rawLabels.mapValues { (pkg, lbl) ->
+                                if ((counts[lbl.lowercase()] ?: 0) > 1) {
+                                    "$lbl (${childVendorQualifier(pkg)})"
+                                } else {
+                                    lbl
+                                }
+                            }
+                        }
                         if (permittedApps.isNotEmpty()) {
                             Text(
                                 "APPROVED APPS",
@@ -491,7 +532,9 @@ class Home : ComponentActivity() {
                                 fontWeight = FontWeight.Bold
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                permittedApps.chunked(2).forEach { rowApps ->
+                                permittedApps.sortedBy { (resolvedPermittedLabels[it] ?: it).lowercase() }
+                                    .chunked(2)
+                                    .forEach { rowApps ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -502,12 +545,7 @@ class Home : ComponentActivity() {
                                             val detail = if (enabled) "" else " · Paused"
                                             if (app != null) {
                                                 val appIcon = remember(pkg) { loadAppIconBitmap(pkg) }
-                                                val appLabel = remember(pkg) {
-                                                    runCatching {
-                                                        app.resolveActivityInfo(packageManager, 0)?.loadLabel(packageManager)?.toString()
-                                                            ?: packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
-                                                    }.getOrDefault(pkg)
-                                                }
+                                                val appLabel = resolvedPermittedLabels[pkg] ?: pkg
                                                 OutlinedButton(
                                                     enabled = enabled,
                                                     shape = RoundedCornerShape(14.dp),

@@ -15,13 +15,15 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import cfes, play_billing, provisioning, tiles
-from .identity import dispatch, initialize
-from .phones import sync
+from . import app_icons, cfes, play_billing, provisioning, tiles
+from .identity import dispatch, initialize, resolve_session_tenant
+from .phones import sync, sync_icons
 from .service import apply_play_rtdn, request as tenant_request
 
 ROOT = Path(__file__).parent
 SYNC = "/api/kids_phone/sync"
+SYNC_ICONS = "/api/kids_phone/icons"
+APP_ICON = "/api/app-icon"
 RTDN = "/api/play/rtdn"
 HEADERS = {
     "Cache-Control": "private, no-store",
@@ -125,12 +127,15 @@ def application(
     lock = asyncio.Lock()
     counts: Counter = Counter()
     tile_counts: Counter = Counter()
+    icon_counts: Counter = Counter()
     minute = 0
 
     def process(path: str, cookie: str, data: dict, device, proof):
         now = now_fn()
         if path == SYNC:
             return sync(db_path, device, proof, data, now), None
+        if path == SYNC_ICONS:
+            return sync_icons(db_path, device, proof, data, now), None
         return dispatch(
             db_path,
             cookie,
@@ -159,6 +164,35 @@ def application(
             minute = stamp
             counts.clear()
             tile_counts.clear()
+            icon_counts.clear()
+        if path == APP_ICON and req.method in ("GET", "HEAD"):
+            icon_counts[source] += 1
+            if icon_counts[source] > 1200 or len(icon_counts) > 2048:
+                raise web.HTTPTooManyRequests()
+            session_tok = req.cookies.get("kp_parent", "")
+            if not session_tok and req.headers.get("X-FamilyPhone-Client") == "android":
+                session_tok = req.headers.get("X-Parent-Session", "").strip()
+                if not session_tok:
+                    auth_hdr = req.headers.get("Authorization", "")
+                    if auth_hdr.startswith("Bearer "):
+                        session_tok = auth_hdr[7:].strip()
+            tenant = await asyncio.to_thread(resolve_session_tenant, db_path, session_tok, now_fn())
+            if not tenant:
+                raise web.HTTPForbidden()
+            pkg = req.query.get("pkg", "").strip()
+            icon_entry = await asyncio.to_thread(app_icons.get_icon, db_path, tenant, pkg)
+            if icon_entry is None:
+                raise web.HTTPNotFound()
+            mime, icon_bytes = icon_entry
+            return web.Response(
+                body=b"" if req.method == "HEAD" else icon_bytes,
+                content_type=mime,
+                headers={
+                    "Cache-Control": "private, max-age=86400",
+                    "X-Content-Type-Options": "nosniff",
+                    "Referrer-Policy": "no-referrer",
+                },
+            )
         tile_coords = tiles.parse_tile_path(path) if req.method in ("GET", "HEAD") else None
         if tile_coords is not None:
             tile_counts[source] += 1
@@ -247,7 +281,7 @@ def application(
                 headers=resp_headers,
             )
 
-        if req.method != "POST" or path not in ("/api", SYNC, RTDN):
+        if req.method != "POST" or path not in ("/api", SYNC, SYNC_ICONS, RTDN):
             raise web.HTTPNotFound()
 
         if path == RTDN:
@@ -287,7 +321,7 @@ def application(
             return web.json_response({"ok": True, **outcome}, headers=HEADERS)
 
         native_client = req.headers.get("X-FamilyPhone-Client") == "android"
-        if path != SYNC:
+        if path not in (SYNC, SYNC_ICONS):
             origin_ok = req.headers.get("Origin") == origin or (
                 native_client and "Origin" not in req.headers
             )
@@ -296,12 +330,14 @@ def application(
 
         if path == SYNC and (not req.content_length or req.content_length > 16384):
             raise web.HTTPRequestEntityTooLarge(max_size=16384, actual_size=req.content_length or 0)
+        if path == SYNC_ICONS and (not req.content_length or req.content_length > 262144):
+            raise web.HTTPRequestEntityTooLarge(max_size=262144, actual_size=req.content_length or 0)
 
         try:
             data = json.loads(await req.read())
-            if type(data) is not dict or (path != SYNC and data.get("op") == "tick"):
+            if type(data) is not dict or (path not in (SYNC, SYNC_ICONS) and data.get("op") == "tick"):
                 raise ValueError
-            if path != SYNC and data.get("op") in (
+            if path not in (SYNC, SYNC_ICONS) and data.get("op") in (
                 "register",
                 "recover",
                 "requestRecovery",
@@ -313,7 +349,7 @@ def application(
                 counts[(source, "account")] += 1
                 if counts[(source, "account")] > 15:
                     raise web.HTTPTooManyRequests()
-            if path != SYNC and data.get("op") == "listing":
+            if path not in (SYNC, SYNC_ICONS) and data.get("op") == "listing":
                 counts[(source, "listing")] += 1
                 if counts[(source, "listing")] > 6:
                     raise web.HTTPTooManyRequests()
@@ -352,7 +388,7 @@ def application(
             AssertionError,
             sqlite3.IntegrityError,
         ):
-            raise web.HTTPForbidden() if path == SYNC else web.HTTPBadRequest()
+            raise web.HTTPForbidden() if path in (SYNC, SYNC_ICONS) else web.HTTPBadRequest()
         except web.HTTPException:
             raise
         except Exception as exc:

@@ -53,10 +53,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -308,6 +312,190 @@ internal fun activePolicyAtHour(policies: List<WeeklyPolicyModel>, day: Int, hou
 internal fun cleanAppTitle(raw: String): String =
     raw.replace(Regex("\\s*\\((Google|Samsung)\\)$", RegexOption.IGNORE_CASE), "").trim().ifBlank { raw }
 
+internal val LocalServerIconPackages = compositionLocalOf { emptySet<String>() }
+
+internal data class OemStarterGroup(
+    val id: String,
+    val title: String,
+    val pkgs: List<String>,
+)
+
+internal val OEM_STARTER_GROUPS = listOf(
+    OemStarterGroup("phone", "Phone", listOf("com.google.android.dialer", "com.samsung.android.dialer", "com.android.dialer")),
+    OemStarterGroup("messages", "Messages", listOf("com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.messaging")),
+    OemStarterGroup("clock", "Clock", listOf("com.google.android.deskclock", "com.sec.android.app.clockpackage", "com.android.deskclock")),
+    OemStarterGroup("calculator", "Calculator", listOf("com.google.android.calculator", "com.sec.android.app.popupcalculator", "com.android.calculator2")),
+    OemStarterGroup("contacts", "Contacts", listOf("com.google.android.contacts", "com.samsung.android.app.contacts", "com.android.contacts")),
+    OemStarterGroup("calendar", "Calendar", listOf("com.google.android.calendar", "com.samsung.android.calendar", "com.android.calendar")),
+    OemStarterGroup("camera", "Camera", listOf("com.google.android.GoogleCamera", "com.sec.android.app.camera", "com.android.camera2")),
+    OemStarterGroup("photos", "Photos & Gallery", listOf("com.google.android.apps.photos", "com.sec.android.gallery3d", "com.android.gallery3d")),
+    OemStarterGroup("chrome", "Chrome", listOf("com.android.chrome")),
+    OemStarterGroup("sbrowser", "Browser", listOf("com.sec.android.app.sbrowser")),
+    OemStarterGroup("gmail", "Gmail", listOf("com.google.android.gm")),
+)
+
+private val PKG_TO_STARTER_GROUP: Map<String, OemStarterGroup> = buildMap {
+    for (grp in OEM_STARTER_GROUPS) {
+        for (p in grp.pkgs) put(p, grp)
+    }
+}
+
+internal data class PolicyAppTileItem(
+    val pkg: String,
+    val pkgs: List<String>,
+    val label: String,
+)
+
+internal fun appVendorQualifier(pkg: String): String {
+    val p = pkg.lowercase()
+    return when {
+        p.startsWith("com.google.") || p == "com.android.chrome" || p == "com.android.vending" -> "Google"
+        p.startsWith("com.samsung.") || p.startsWith("com.sec.") -> "Samsung"
+        p.startsWith("com.microsoft.") -> "Microsoft"
+        p.startsWith("com.apple.") -> "Apple"
+        p.startsWith("org.mozilla.") -> "Mozilla"
+        p.startsWith("com.amazon.") -> "Amazon"
+        p.startsWith("com.facebook.") || p.startsWith("com.instagram.") || p.startsWith("com.whatsapp.") -> "Meta"
+        p.startsWith("com.opera.") -> "Opera"
+        p.startsWith("com.brave.") -> "Brave"
+        p.startsWith("com.duckduckgo.") -> "DuckDuckGo"
+        p.startsWith("com.android.") -> "System"
+        else -> {
+            val parts = p.split('.').filter { it.isNotBlank() }
+            val seg = parts.getOrNull(1)?.takeIf { it !in setOf("app", "apps", "android", "mobile") }
+                ?: parts.lastOrNull()
+                ?: "App"
+            seg.replaceFirstChar { it.uppercase() }
+        }
+    }
+}
+
+internal fun disambiguateAppLabels(
+    entries: List<Pair<String, String>>,
+    collisionReference: Map<String, String>? = null,
+): List<Pair<String, String>> {
+    val countSource = if (collisionReference != null) {
+        collisionReference.entries
+            .filter { it.key !in BLOCKED_STORE_PKGS }
+            .map { it.key to cleanAppTitle(it.value.ifBlank { it.key }) }
+    } else {
+        entries.map { (pkg, raw) -> pkg to cleanAppTitle(raw.ifBlank { pkg }) }
+    }
+    val baseCounts = mutableMapOf<String, Int>()
+    for ((_, base) in countSource) {
+        val k = base.lowercase()
+        baseCounts[k] = (baseCounts[k] ?: 0) + 1
+    }
+    val prelim = entries.map { (pkg, raw) ->
+        val base = cleanAppTitle(raw.ifBlank { pkg })
+        val label = if ((baseCounts[base.lowercase()] ?: 0) > 1) {
+            "$base (${appVendorQualifier(pkg)})"
+        } else {
+            base
+        }
+        Triple(pkg, base, label)
+    }
+    val secondCounts = mutableMapOf<String, Int>()
+    for ((_, _, lbl) in prelim) {
+        val k = lbl.lowercase()
+        secondCounts[k] = (secondCounts[k] ?: 0) + 1
+    }
+    return prelim.map { (pkg, base, lbl) ->
+        val finalLabel = if ((secondCounts[lbl.lowercase()] ?: 0) > 1) {
+            "$base (${pkg.substringAfterLast('.')})"
+        } else {
+            lbl
+        }
+        pkg to finalLabel
+    }
+}
+
+internal fun buildPolicyEditorItems(
+    installedMap: Map<String, String>,
+    catalog: Map<String, String>,
+    existingApps: List<String>?,
+): Pair<List<PolicyAppTileItem>, Set<String>> {
+    val cleanInstalled = installedMap.filterKeys { it !in BLOCKED_STORE_PKGS }
+    val rawDraft = (existingApps ?: listOf(
+        "com.samsung.android.dialer",
+        "com.google.android.dialer",
+        "com.sec.android.app.clockpackage",
+        "com.google.android.deskclock",
+    )).filter { it !in BLOCKED_STORE_PKGS }
+
+    if (cleanInstalled.isNotEmpty()) {
+        val disambiguated = disambiguateAppLabels(cleanInstalled.entries.map { it.key to it.value }, cleanInstalled)
+        val items = disambiguated
+            .map { (pkg, lbl) -> PolicyAppTileItem(pkg = pkg, pkgs = listOf(pkg), label = lbl) }
+            .sortedWith(compareBy({ it.label.lowercase() }, { it.pkg }))
+        val selected = rawDraft.filter { it in cleanInstalled }.toMutableSet()
+        if (selected.isEmpty() && rawDraft.isNotEmpty()) {
+            for (p in rawDraft) {
+                val grp = PKG_TO_STARTER_GROUP[p] ?: continue
+                for (alt in grp.pkgs) {
+                    if (alt in cleanInstalled) selected += alt
+                }
+            }
+        }
+        return items to selected
+    }
+
+    val items = mutableListOf<PolicyAppTileItem>()
+    val covered = mutableSetOf<String>()
+    for (grp in OEM_STARTER_GROUPS) {
+        val active = grp.pkgs.filter { it !in BLOCKED_STORE_PKGS }
+        covered += active
+        items += PolicyAppTileItem(pkg = active.first(), pkgs = active, label = grp.title)
+    }
+    val extras = mutableListOf<Pair<String, String>>()
+    for (p in rawDraft) {
+        if (covered.add(p)) {
+            extras += p to (catalog[p] ?: p.substringAfterLast('.'))
+        }
+    }
+    for ((pkg, lbl) in disambiguateAppLabels(extras)) {
+        items += PolicyAppTileItem(pkg = pkg, pkgs = listOf(pkg), label = lbl)
+    }
+    val sortedItems = items.sortedWith(compareBy({ it.label.lowercase() }, { it.pkg }))
+    val selected = rawDraft.toMutableSet()
+    for (item in sortedItems) {
+        if (item.pkgs.size > 1 && item.pkgs.any { it in selected }) {
+            selected += item.pkgs
+        }
+    }
+    return sortedItems to selected
+}
+
+internal fun resolveVisiblePolicyApps(
+    installedMap: Map<String, String>,
+    catalog: Map<String, String>,
+    rawPkgs: List<String>,
+): List<Pair<String, String>> {
+    val cleanInstalled = installedMap.filterKeys { it !in BLOCKED_STORE_PKGS }
+    val uniquePkgs = rawPkgs.filter { it !in BLOCKED_STORE_PKGS }.distinct()
+    if (cleanInstalled.isNotEmpty()) {
+        val present = uniquePkgs
+            .filter { it in cleanInstalled }
+            .map { pkg -> pkg to (cleanInstalled[pkg] ?: catalog[pkg] ?: pkg.substringAfterLast('.')) }
+        return disambiguateAppLabels(present, cleanInstalled)
+            .sortedWith(compareBy({ it.second.lowercase() }, { it.first }))
+    }
+    val seenGroups = mutableSetOf<String>()
+    val entries = mutableListOf<Pair<String, String>>()
+    for (pkg in uniquePkgs) {
+        val grp = PKG_TO_STARTER_GROUP[pkg]
+        if (grp != null) {
+            if (seenGroups.add(grp.id)) {
+                entries += grp.pkgs.first() to grp.title
+            }
+        } else {
+            entries += pkg to (catalog[pkg] ?: pkg.substringAfterLast('.'))
+        }
+    }
+    return disambiguateAppLabels(entries)
+        .sortedWith(compareBy({ it.second.lowercase() }, { it.first }))
+}
+
 private val SYSTEM_ICON_ALIASES: List<Set<String>> = listOf(
     setOf("com.google.android.dialer", "com.samsung.android.dialer", "com.android.dialer"),
     setOf("com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.messaging"),
@@ -374,7 +562,17 @@ internal fun AppGlyphIcon(
     highlighted: Boolean = true,
 ) {
     val ctx = LocalContext.current
-    val bmp = remember(pkg) { loadLocalAppIconBitmap(ctx, pkg) }
+    val serverIcons = LocalServerIconPackages.current
+    val localBmp = remember(pkg) { loadLocalAppIconBitmap(ctx, pkg) }
+    var remoteBmp by remember(pkg) { mutableStateOf(ParentApi.cachedRemoteAppIcon(pkg)) }
+    val canFetchRemote = localBmp == null && remoteBmp == null && pkg in serverIcons
+    LaunchedEffect(pkg, canFetchRemote) {
+        if (canFetchRemote) {
+            val fetched = withContext(Dispatchers.IO) { ParentApi.fetchRemoteAppIcon(ctx, pkg) }
+            if (fetched != null) remoteBmp = fetched
+        }
+    }
+    val bmp = localBmp ?: remoteBmp
     if (bmp != null) {
         Image(
             bitmap = bmp.asImageBitmap(),
@@ -407,7 +605,87 @@ private fun RemoteBrandAppIcon(
         val stroke = Stroke(width = w * 0.085f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
         when {
-            "dialer" in key || label.equals("Phone", ignoreCase = true) -> {
+            "cardbox" in key -> {
+                drawRect(Color(0xFF1546C8).copy(alpha = alpha))
+                val centers = listOf(
+                    Offset(0.50f, 0.27f),
+                    Offset(0.70f, 0.47f),
+                    Offset(0.30f, 0.47f),
+                    Offset(0.50f, 0.67f),
+                )
+                val r = w * 0.12f
+                for (c in centers) {
+                    val cx = w * c.x
+                    val cy = h * c.y
+                    val diamond = Path().apply {
+                        moveTo(cx, cy - r)
+                        lineTo(cx + r, cy)
+                        lineTo(cx, cy + r)
+                        lineTo(cx - r, cy)
+                        close()
+                    }
+                    drawPath(diamond, Color.White)
+                }
+            }
+            "apple.android.music" in key || label.startsWith("Apple Music", ignoreCase = true) -> {
+                drawRect(Color(0xFFFA233B).copy(alpha = alpha))
+                drawCircle(Color.White, radius = w * 0.10f, center = Offset(w * 0.34f, h * 0.66f))
+                drawCircle(Color.White, radius = w * 0.10f, center = Offset(w * 0.63f, h * 0.61f))
+                drawLine(Color.White, Offset(w * 0.41f, h * 0.65f), Offset(w * 0.41f, h * 0.31f), strokeWidth = w * 0.07f, cap = StrokeCap.Round)
+                drawLine(Color.White, Offset(w * 0.70f, h * 0.60f), Offset(w * 0.70f, h * 0.25f), strokeWidth = w * 0.07f, cap = StrokeCap.Round)
+                drawLine(Color.White, Offset(w * 0.41f, h * 0.31f), Offset(w * 0.70f, h * 0.25f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
+            }
+            "bixby" in key -> {
+                drawRect(Color(0xFF3B82F6).copy(alpha = alpha))
+                drawLine(Color.White, Offset(w * 0.36f, h * 0.24f), Offset(w * 0.36f, h * 0.60f), strokeWidth = w * 0.11f, cap = StrokeCap.Round)
+                drawCircle(Color.White, radius = w * 0.16f, center = Offset(w * 0.50f, h * 0.56f), style = stroke)
+            }
+            "google.android.gm" in key || label.equals("Gmail", ignoreCase = true) -> {
+                drawRect(Color(0xFFF8FAFC).copy(alpha = alpha))
+                val mPath = Path().apply {
+                    moveTo(w * 0.20f, h * 0.72f)
+                    lineTo(w * 0.20f, h * 0.32f)
+                    lineTo(w * 0.50f, h * 0.54f)
+                    lineTo(w * 0.80f, h * 0.32f)
+                    lineTo(w * 0.80f, h * 0.72f)
+                }
+                drawPath(mPath, Color(0xFFEA4335), style = Stroke(width = w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+            "youtube.music" in key || label.startsWith("YT Music", ignoreCase = true) -> {
+                drawRect(Color(0xFFF8FAFC).copy(alpha = alpha))
+                drawCircle(Color(0xFFFF0000), radius = w * 0.33f, center = Offset(w * 0.50f, h * 0.50f))
+                val play = Path().apply {
+                    moveTo(w * 0.44f, h * 0.39f)
+                    lineTo(w * 0.61f, h * 0.50f)
+                    lineTo(w * 0.44f, h * 0.61f)
+                    close()
+                }
+                drawPath(play, Color.White)
+            }
+            "youtube" in key -> {
+                drawRect(Color(0xFFF8FAFC).copy(alpha = alpha))
+                drawRoundRect(Color(0xFFFF0000), topLeft = Offset(w * 0.16f, h * 0.26f), size = Size(w * 0.68f, h * 0.48f), cornerRadius = CornerRadius(w * 0.14f, w * 0.14f))
+                val play = Path().apply {
+                    moveTo(w * 0.43f, h * 0.39f)
+                    lineTo(w * 0.61f, h * 0.50f)
+                    lineTo(w * 0.43f, h * 0.61f)
+                    close()
+                }
+                drawPath(play, Color.White)
+            }
+            "samsung.android.messaging" in key || label.contains("Messages (Samsung)", ignoreCase = true) -> {
+                drawRect(Color(0xFF0284C7).copy(alpha = alpha))
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset(w * 0.20f, h * 0.24f),
+                    size = Size(w * 0.60f, h * 0.44f),
+                    cornerRadius = CornerRadius(w * 0.18f, w * 0.18f),
+                )
+                drawCircle(Color(0xFF0284C7), radius = w * 0.042f, center = Offset(w * 0.37f, h * 0.46f))
+                drawCircle(Color(0xFF0284C7), radius = w * 0.042f, center = Offset(w * 0.50f, h * 0.46f))
+                drawCircle(Color(0xFF0284C7), radius = w * 0.042f, center = Offset(w * 0.63f, h * 0.46f))
+            }
+            "dialer" in key || label.equals("Phone", ignoreCase = true) || label.startsWith("Phone (", ignoreCase = true) -> {
                 drawRect(Color(0xFF16A34A).copy(alpha = alpha))
                 val p = Path().apply {
                     moveTo(w * 0.30f, h * 0.25f)
@@ -756,17 +1034,8 @@ internal fun NativeChildDetailScreen(
     onOpenDnsSettings: () -> Unit,
     onOpenHomePreview: () -> Unit,
 ) {
-    val hasInstalled = installedMap.isNotEmpty()
-    fun countVisibleApps(pol: WeeklyPolicyModel): Int {
-        val seen = mutableSetOf<String>()
-        for (pkg in pol.apps) {
-            if (pkg in BLOCKED_STORE_PKGS) continue
-            if (hasInstalled && pkg !in installedMap) continue
-            val raw = installedMap[pkg] ?: catalog[pkg] ?: pkg.substringAfterLast('.')
-            seen += cleanAppTitle(raw).lowercase()
-        }
-        return seen.size
-    }
+    fun countVisibleApps(pol: WeeklyPolicyModel): Int =
+        resolveVisiblePolicyApps(installedMap, catalog, pol.apps).size
 
     val defaultPol = policies.firstOrNull { it.isDefault } ?: policies.firstOrNull()
     val defaultVisibleCount = if (defaultPol != null) countVisibleApps(defaultPol) else 0
@@ -1238,15 +1507,12 @@ internal fun NativePolicyEditorScreen(
     var name by remember(existing) { mutableStateOf(existing?.name ?: "") }
     var color by remember(existing) { mutableStateOf(existing?.color ?: "amber") }
     val isDefault = existing?.isDefault == true
-    var selectedApps by remember(existing) {
-        mutableStateOf(
-            existing?.apps?.toSet() ?: setOf(
-                "com.samsung.android.dialer",
-                "com.google.android.dialer",
-                "com.sec.android.app.clockpackage",
-                "com.google.android.deskclock",
-            ),
-        )
+    val editorSeed = remember(installedMap, catalog, existing) {
+        buildPolicyEditorItems(installedMap, catalog, existing?.apps)
+    }
+    val allApps = editorSeed.first
+    var selectedApps by remember(existing, installedMap.keys) {
+        mutableStateOf(editorSeed.second)
     }
     var selectedDays by remember(existing) {
         mutableStateOf(existing?.windows?.firstOrNull()?.days?.toSet() ?: setOf(1, 2, 3, 4, 5))
@@ -1258,30 +1524,9 @@ internal fun NativePolicyEditorScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var alsoApplySiblings by remember(existing, child) { mutableStateOf(emptySet<String>()) }
 
-    val allApps = remember(installedMap, catalog, existing) {
-        val map = linkedMapOf<String, String>()
-        if (installedMap.isNotEmpty()) {
-            for ((pkg, title) in installedMap) {
-                if (pkg !in BLOCKED_STORE_PKGS) map[pkg] = cleanAppTitle(title)
-            }
-        } else {
-            for ((pkg, title) in STARTER_COMMON_APPS) {
-                if (pkg !in BLOCKED_STORE_PKGS) map[pkg] = cleanAppTitle(title)
-            }
-        }
-        existing?.apps?.forEach { pkg ->
-            if (pkg !in BLOCKED_STORE_PKGS && pkg !in map) {
-                if (installedMap.isEmpty()) {
-                    map[pkg] = cleanAppTitle(catalog[pkg] ?: pkg.substringAfterLast('.'))
-                }
-            }
-        }
-        map.entries.sortedWith(compareBy({ it.value.lowercase() }, { it.key }))
-    }
-
     val filteredApps = remember(allApps, appFilter) {
         val q = appFilter.trim().lowercase()
-        if (q.isEmpty()) allApps else allApps.filter { it.value.lowercase().contains(q) }
+        if (q.isEmpty()) allApps else allApps.filter { it.label.lowercase().contains(q) || it.pkg.lowercase().contains(q) }
     }
 
     fun pickTime(initial: String, onPicked: (String) -> Unit) {
@@ -1518,13 +1763,29 @@ internal fun NativePolicyEditorScreen(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Allowed Apps", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    val allowedTileCount = allApps.count { item -> item.pkgs.any { it in selectedApps } }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Allowed Apps", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Surface(color = Color(0xFFDCFCE7), shape = RoundedCornerShape(999.dp)) {
+                            Text(
+                                "$allowedTileCount allowed",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF14532D),
+                            )
+                        }
+                    }
                     Text(
                         "Tap apps $child can use during ${name.ifBlank { "this policy" }}.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (allApps.size > 8) {
+                    if (allApps.size > 6) {
                         OutlinedTextField(
                             value = appFilter,
                             onValueChange = { appFilter = it },
@@ -1543,14 +1804,20 @@ internal fun NativePolicyEditorScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                rowItems.forEach { (pkg, title) ->
-                                    val allowed = pkg in selectedApps
+                                rowItems.forEach { item ->
+                                    val pkg = item.pkg
+                                    val title = item.label
+                                    val allowed = item.pkgs.any { it in selectedApps }
                                     Surface(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(14.dp))
                                             .clickable {
-                                                selectedApps = if (allowed) selectedApps - pkg else selectedApps + pkg
+                                                selectedApps = if (allowed) {
+                                                    selectedApps - item.pkgs.toSet()
+                                                } else {
+                                                    selectedApps + item.pkgs
+                                                }
                                             },
                                         shape = RoundedCornerShape(14.dp),
                                         color = if (allowed) Color(0xFFECFDF5) else Color(0xFFF8FAF9),
@@ -1559,7 +1826,7 @@ internal fun NativePolicyEditorScreen(
                                             color = if (allowed) Color(0xFF004541) else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                                         ),
                                     ) {
-                                        Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)) {
+                                        Box(modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp)) {
                                             Column(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1571,7 +1838,7 @@ internal fun NativePolicyEditorScreen(
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = if (allowed) FontWeight.SemiBold else FontWeight.Normal,
                                                     color = if (allowed) Color(0xFF004541) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
+                                                    maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis,
                                                     textAlign = TextAlign.Center,
                                                 )

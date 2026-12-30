@@ -5,13 +5,14 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
-from .identity import dispatch, initialize
+from . import app_icons
+from .identity import dispatch, initialize, resolve_session_tenant
 import tempfile
 import time
 from threading import Event, Thread
 
 from .service import request
-from .phones import sync
+from .phones import sync, sync_icons
 
 ROOT = Path(__file__).parent
 
@@ -48,6 +49,21 @@ class Preview(BaseHTTPRequestHandler):
             return self.send((ROOT / "index.html").read_bytes(), "text/html")
         if clean_path in ("/setup", "/privacy", "/terms", "/delete-account"):
             return self.send((ROOT / f"{clean_path[1:]}.html").read_bytes(), "text/html")
+        if clean_path == "/api/app-icon":
+            from urllib.parse import parse_qs
+            tenant = resolve_session_tenant(self.server.db, self.session(), self.server.clock())
+            if not tenant:
+                return self.send_error(403)
+            pkg = (parse_qs(urlsplit(self.path).query).get("pkg") or [""])[0].strip()
+            found = app_icons.get_icon(self.server.db, tenant, pkg)
+            if not found:
+                return self.send_error(404)
+            mime, raw = found
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Cache-Control", "private, max-age=86400")
+            self.end_headers()
+            return self.wfile.write(raw)
         if clean_path == "/api/provisioning-status":
             from . import provisioning
             apk = provisioning.resolve_apk_path()
@@ -84,10 +100,18 @@ class Preview(BaseHTTPRequestHandler):
                     return self.send_error(403)
             try:
                 size = int(self.headers["Content-Length"])
-                if not self.valid() or self.path != "/api/kids_phone/sync" or not 0 < size <= 16384:
+                if not self.valid():
                     raise ValueError
-                reply = sync(self.server.db,self.headers["X-Device"],self.headers["X-Device-Proof"],
-                             json.loads(self.rfile.read(size)),self.server.clock())
+                if self.path == "/api/kids_phone/icons":
+                    if not 0 < size <= 262144:
+                        raise ValueError
+                    reply = sync_icons(self.server.db, self.headers["X-Device"], self.headers["X-Device-Proof"],
+                                       json.loads(self.rfile.read(size)), self.server.clock())
+                else:
+                    if self.path != "/api/kids_phone/sync" or not 0 < size <= 16384:
+                        raise ValueError
+                    reply = sync(self.server.db,self.headers["X-Device"],self.headers["X-Device-Proof"],
+                                 json.loads(self.rfile.read(size)),self.server.clock())
             except (ValueError,TypeError,KeyError,AttributeError,PermissionError,sqlite3.IntegrityError):
                 return self.send_error(403)
             return self.send(json.dumps(reply).encode(),"application/json")

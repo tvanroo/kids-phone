@@ -3,7 +3,7 @@ from calendar import isleap
 from datetime import datetime, timezone
 import json
 import re
-from . import phones, family, locations, studio
+from . import app_icons, phones, family, locations, studio
 import secrets
 import sqlite3
 from contextlib import closing
@@ -47,6 +47,51 @@ _STARTER_BEDTIME_APPS = (
     "com.samsung.android.dialer",
     "com.google.android.dialer",
 )
+_OEM_ALIAS_GROUPS = (
+    ("com.google.android.dialer", "com.samsung.android.dialer", "com.android.dialer"),
+    ("com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.messaging"),
+    ("com.google.android.deskclock", "com.sec.android.app.clockpackage", "com.android.deskclock"),
+    ("com.google.android.calculator", "com.sec.android.app.popupcalculator", "com.android.calculator2"),
+    ("com.google.android.contacts", "com.samsung.android.app.contacts", "com.android.contacts"),
+    ("com.google.android.calendar", "com.samsung.android.calendar", "com.android.calendar"),
+    ("com.google.android.GoogleCamera", "com.sec.android.app.camera", "com.android.camera2"),
+    ("com.google.android.apps.photos", "com.sec.android.gallery3d", "com.android.gallery3d"),
+)
+
+
+def _child_installed_packages(home, child_name: str) -> set[str]:
+    pkgs: set[str] = set()
+    for rec in (home.get("devices") or {}).values():
+        if rec.get("child") == child_name and rec.get("confirmed") and not rec.get("rollbackDetected"):
+            pkgs.update((rec.get("installedApps") or {}).keys())
+    return pkgs
+
+
+def _adapt_apps_for_child(home, target_child: str, apps: list[str]) -> list[str]:
+    target_installed = _child_installed_packages(home, target_child)
+    if not target_installed:
+        return list(apps)
+    out: list[str] = []
+    seen: set[str] = set()
+    for pkg in apps:
+        if pkg in target_installed:
+            if pkg not in seen:
+                seen.add(pkg)
+                out.append(pkg)
+            continue
+        group = next((g for g in _OEM_ALIAS_GROUPS if pkg in g), None)
+        if group is not None:
+            installed_alts = [alt for alt in group if alt in target_installed]
+            if installed_alts:
+                for alt in installed_alts:
+                    if alt not in seen:
+                        seen.add(alt)
+                        out.append(alt)
+                continue
+        if pkg not in seen:
+            seen.add(pkg)
+            out.append(pkg)
+    return out[:80]
 
 
 def default_weekly_policies(approved_apps=None):
@@ -708,6 +753,7 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                                     None,
                                 )
                                 cloned = _copy.deepcopy(edited_pol)
+                                cloned["apps"] = _adapt_apps_for_child(home, sib, cloned["apps"])
                                 if matched_idx is not None:
                                     cloned["id"] = sib_cur[matched_idx]["id"]
                                     cloned["isDefault"] = bool(sib_cur[matched_idx].get("isDefault"))
@@ -727,7 +773,10 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                                     if len(filtered) != len(sib_cur):
                                         weekly[sib] = validate_weekly_policies(filtered)
                             else:
-                                weekly[sib] = _copy.deepcopy(cleaned)
+                                sib_pols = _copy.deepcopy(cleaned)
+                                for sp in sib_pols:
+                                    sp["apps"] = _adapt_apps_for_child(home, sib, sp["apps"])
+                                weekly[sib] = sib_pols
                             if sib in weekly:
                                 _sync_default_apps(sib, weekly[sib])
 
@@ -768,10 +817,14 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                                 for cp in cloned_pols:
                                     if cp["isDefault"]:
                                         cp["apps"] = tgt_def_apps
+                            else:
+                                for cp in cloned_pols:
+                                    cp["apps"] = _adapt_apps_for_child(home, tgt, cp["apps"])
                             weekly[tgt] = cloned_pols
                             def_pol = next(p for p in weekly[tgt] if p["isDefault"])
                             tgt_ovr["apps"] = {pkg: "allow" for pkg in def_pol["apps"]}
                         elif inc_apps:
+                            adapted_def = _adapt_apps_for_child(home, tgt, src_def_apps)
                             tgt_cur = _copy.deepcopy(
                                 weekly.get(tgt) or default_weekly_policies(
                                     tgt_ovr.get("apps") or home["profiles"][tgt_rec["profile"]].get("apps", {})
@@ -779,9 +832,9 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                             )
                             for cp in tgt_cur:
                                 if cp["isDefault"]:
-                                    cp["apps"] = list(src_def_apps)
+                                    cp["apps"] = list(adapted_def)
                             weekly[tgt] = tgt_cur
-                            tgt_ovr["apps"] = {pkg: "allow" for pkg in src_def_apps}
+                            tgt_ovr["apps"] = {pkg: "allow" for pkg in adapted_def}
                         if inc_network:
                             for nf in ("dns", "vpn"):
                                 if nf in src_ovr:
@@ -867,8 +920,9 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
         for child in home["children"]
     }
     latest_locations = locations.latest_by_child(con, tenant, home)
+    icon_packages = app_icons.available_packages(con, tenant) if actor in parents else []
     return dict(scheduleRequests=exceptions,pendingRequests=pending_reqs,unlocks=pending,unlockApprovals=approvals,studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
-                installedApps=installed_apps, auditLog=audit_log, weeklyPolicies=weekly_policies, latestLocations=latest_locations,
+                installedApps=installed_apps, iconPackages=icon_packages, auditLog=audit_log, weeklyPolicies=weekly_policies, latestLocations=latest_locations,
                 controls=studio.CONTROLS,groups=studio.book(home)["groups"],canRestore=can_restore, familyCards=family.roster(home, parents), rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
                 suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
                 price=ANNUAL, annualPrice=ANNUAL, monthlyPrice=MONTHLY, trialDays=TRIAL_DAYS, profiles=PRESETS, events=events, revision=home["revision"],

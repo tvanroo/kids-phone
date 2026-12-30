@@ -7,7 +7,7 @@ import secrets
 import sqlite3
 
 from custom_components.kids_phone.policy import require
-from . import catalog, cfes, locations
+from . import app_icons, catalog, cfes, locations
 from .service import transact, DAY
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -73,7 +73,19 @@ def initialize(db):
         if "open_name" not in inv_cols:
             con.execute("ALTER TABLE invites ADD COLUMN open_name INTEGER NOT NULL DEFAULT 0")
         locations.ensure_table(con)
+        app_icons.ensure_table(con)
         con.commit()
+
+
+def resolve_session_tenant(db, cookie: str, now: int) -> str | None:
+    if not isinstance(cookie, str) or not cookie.strip():
+        return None
+    with closing(sqlite3.connect(db)) as con:
+        row = con.execute(
+            "SELECT tenant FROM sessions JOIN parents USING(name) WHERE id=? AND expires>?",
+            (digest(cookie.strip()), int(now)),
+        ).fetchone()
+    return str(row[0]) if row and row[0] else None
 
 
 def digest(value):
@@ -433,10 +445,11 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                 require(secrets.compare_digest(derive(data["phrase"],salt),verifier))
                 from .phones import routes
                 routes(con)
+                app_icons.ensure_table(con)
                 con.execute("DELETE FROM sessions WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
                 con.execute("DELETE FROM failures WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
                 con.execute("DELETE FROM recovery_tokens WHERE name IN (SELECT name FROM parents WHERE tenant=?)",(tenant,))
-                for table in ("invites","links","routes","location_points","parents","homes"):
+                for table in ("invites","links","routes","location_points","app_icons","parents","homes"):
                     con.execute(f"DELETE FROM {table} WHERE tenant=?",(tenant,))
                 con.commit()
                 return {"signedOut":True}, ""

@@ -899,7 +899,7 @@ async function refreshIfChanged() {
     ]));
     const changed = pairings(next) !== pairings(state) ||
       ["familyCards", "revision", "available", "members", "suggestions", "unlocks", "unlockApprovals",
-        "scheduleRequests", "pendingRequests", "weeklyPolicies", "auditLog", "plan", "linkStatus", "latestLocations"]
+        "scheduleRequests", "pendingRequests", "weeklyPolicies", "auditLog", "plan", "linkStatus", "latestLocations", "iconPackages"]
         .some(field => JSON.stringify(next[field]) !== JSON.stringify(state[field]));
     el("activity").textContent = "";
     const checkedIn = activePair && Object.entries(next.phones).some(([id, d]) =>
@@ -1017,25 +1017,10 @@ function childRoutineSummary(s, child) {
 }
 
 function resolvedChildApps(s, child, pol) {
-  const installed = s.installedApps?.[child] || null;
-  const hasInstalled = installed && Object.keys(installed).length > 0;
-  const cat = fullCatalog(s);
-  const pkgs = pol ? (pol.apps || []) : Object.entries(s.rules[child]?.apps || {}).filter(([, m]) => m === "allow").map(([p]) => p);
-  const seenLabels = new Set();
-  const out = [];
-  for (const pkg of pkgs) {
-    if (BLOCKED_APP_STORES.has(pkg)) continue;
-    if (hasInstalled && !Object.hasOwn(installed, pkg)) continue;
-    const rawTitle = installed?.[pkg] || cat[pkg] || pkg.split(".").pop() || pkg;
-    const label = cleanAppDisplayName(rawTitle);
-    const key = label.toLowerCase();
-    if (!seenLabels.has(key)) {
-      seenLabels.add(key);
-      out.push({ pkg, label });
-    }
-  }
-  out.sort((a, b) => a.label.localeCompare(b.label));
-  return out;
+  const pkgs = pol
+    ? (pol.apps || [])
+    : Object.entries(s.rules[child]?.apps || {}).filter(([, m]) => m === "allow").map(([p]) => p);
+  return resolveVisiblePolicyApps(s, child, pkgs);
 }
 
 function closePolicyEditor() {
@@ -1095,44 +1080,50 @@ function openPolicyEditor(s, child, existingPol) {
     colorsHost.append(btn);
   }
 
-  const appSet = new Set(draft.apps || []);
-  const installed = s.installedApps?.[child] || {};
-  const hasInstalled = Object.keys(installed).length > 0;
-  const cat = fullCatalog(s);
-  const allPkgs = new Map();
-  if (hasInstalled) {
-    for (const [pkg, title] of Object.entries(installed)) {
-      if (!BLOCKED_APP_STORES.has(pkg)) allPkgs.set(pkg, cleanAppDisplayName(title));
-    }
-  } else {
-    for (const [pkg, title] of Object.entries(COMMON_APPS_CATALOG)) {
-      if (!BLOCKED_APP_STORES.has(pkg)) allPkgs.set(pkg, title);
-    }
-  }
-  for (const pkg of (draft.apps || [])) {
-    if (!BLOCKED_APP_STORES.has(pkg) && !allPkgs.has(pkg)) {
-      allPkgs.set(pkg, cleanAppDisplayName(cat[pkg] || pkg.split(".").pop() || pkg));
-    }
-  }
+  const { items: editorApps, selected: appSet } = buildPolicyEditorApps(s, child, draft.apps || []);
   const searchInput = el("wpAppSearch");
   const grid = el("wpAppsGrid");
   grid.replaceChildren();
-  for (const [pkg, title] of [...allPkgs.entries()].sort((a, b) => a[1].localeCompare(b[1]))) {
+
+  let countBadge = el("wpSelectedCountBadge");
+  if (!countBadge && el("wpAppsHint")?.parentElement) {
+    const titleLabel = el("wpAppsHint").parentElement.querySelector("label");
+    if (titleLabel) {
+      titleLabel.classList.add("wpAppsTitleRow");
+      countBadge = document.createElement("span");
+      countBadge.id = "wpSelectedCountBadge";
+      countBadge.className = "pill ok wpSelectedCountPill";
+      titleLabel.append(countBadge);
+    }
+  }
+  const updateSelectedCount = () => {
+    if (!countBadge) return;
+    const activeCount = editorApps.filter(item => item.pkgs.some(p => appSet.has(p))).length;
+    countBadge.textContent = activeCount + " allowed";
+  };
+
+  for (const item of editorApps) {
+    const isAllowed = item.pkgs.some(p => appSet.has(p));
     const tile = document.createElement("button");
     tile.type = "button";
-    tile.className = "wpAppTile" + (appSet.has(pkg) ? " isOn" : "");
-    tile.dataset.appTitle = title.toLowerCase();
-    append(tile, "span", (title[0] || "A").toUpperCase()).className = "wpAppTileGlyph";
-    append(tile, "span", title);
+    tile.className = "wpAppTile" + (isAllowed ? " isOn" : "");
+    tile.dataset.appTitle = (item.label + " " + item.pkg).toLowerCase();
+    tile.append(createAppIconNode(item.pkg, item.label, s, "wpAppTileGlyph fpAppIcon"));
+    append(tile, "span", item.label).className = "wpAppTileLabel";
     tile.onclick = () => {
-      if (appSet.has(pkg)) appSet.delete(pkg); else appSet.add(pkg);
-      tile.classList.toggle("isOn", appSet.has(pkg));
+      const nextOn = !item.pkgs.some(p => appSet.has(p));
+      for (const p of item.pkgs) {
+        if (nextOn) appSet.add(p); else appSet.delete(p);
+      }
+      tile.classList.toggle("isOn", nextOn);
+      updateSelectedCount();
     };
     grid.append(tile);
   }
+  updateSelectedCount();
   if (searchInput) {
     searchInput.value = "";
-    searchInput.hidden = allPkgs.size <= 8;
+    searchInput.hidden = editorApps.length <= 6;
     searchInput.oninput = () => {
       const q = searchInput.value.trim().toLowerCase();
       for (const tile of grid.querySelectorAll(".wpAppTile")) {
@@ -1276,12 +1267,25 @@ function renderWeeklyPolicies(host, s, child, edit) {
     dot.className = "wpCardDot";
     dot.style.background = WP_COLOR_HEX[pol.color || "teal"];
     append(title, "span", pol.name);
-    const appCount = resolvedChildApps(s, child, pol).length;
+    const polApps = resolvedChildApps(s, child, pol);
+    const appCount = polApps.length;
     const meta = pol.isDefault
       ? "(Default · " + appCount + " apps)"
       : "(" + (pol.windows || []).map(w => wpFormatDays(w.days) + " " + formatClock(w.start) + "–" + formatClock(w.end)).join(", ") + " · " + appCount + " apps)";
     append(left, "span", meta).className = "wpCardMeta";
-    append(btn, "span", "›").className = "rowChevron";
+    const right = append(btn, "span", "");
+    right.className = "wpCardRight";
+    if (polApps.length) {
+      const strip = append(right, "span", "");
+      strip.className = "wpCardIcons";
+      for (const app of polApps.slice(0, 5)) {
+        strip.append(createAppIconNode(app.pkg, app.label, s, "wpCardMiniIcon fpAppIcon"));
+      }
+      if (polApps.length > 5) {
+        append(strip, "span", "+" + (polApps.length - 5)).className = "wpCardMoreCount";
+      }
+    }
+    append(right, "span", "›").className = "rowChevron";
     if (edit) btn.onclick = () => openPolicyEditor(s, child, pol);
     cards.append(btn);
   }
@@ -1329,18 +1333,30 @@ function drawHomePreview(s) {
   const head = append(twin, "div", "");
   head.className = "phoneTwinHead";
   append(head, "span", "FAMILY PHONE · " + child.toUpperCase()).className = "phoneTwinPill";
-  append(head, "span", chosenPol ? chosenPol.name : "Everyday").className = "pill mutedPill";
-  const nowClock = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: s.timeFormat !== "24h" });
+  append(head, "span", chosenPol ? chosenPol.name : "Everyday").className = "pill actionPill";
+  const nowObj = new Date();
+  const nowClock = nowObj.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: s.timeFormat !== "24h" });
+  const nowDay = nowObj.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
   append(twin, "div", nowClock).className = "phoneTwinClock";
-  append(twin, "div", "Phone & Emergency").className = "phoneTwinPhoneBtn";
-  append(twin, "div", "Visible Apps · " + shownApps.length).className = "phoneTwinLabel";
+  append(twin, "div", nowDay).className = "phoneTwinDate";
+  append(twin, "div", "Approved Apps · " + shownApps.length).className = "phoneTwinLabel";
   const grid = append(twin, "div", "");
   grid.className = "phoneTwinGrid";
   for (const app of shownApps) {
     const tile = append(grid, "div", "");
     tile.className = "phoneTwinTile";
-    append(tile, "span", (app.label[0] || "A").toUpperCase()).className = "phoneTwinGlyph";
-    append(tile, "span", app.label);
+    tile.append(createAppIconNode(app.pkg, app.label, s, "phoneTwinGlyph fpAppIcon"));
+    append(tile, "span", app.label).className = "phoneTwinAppLabel";
+  }
+  if (s.available && s.role !== "viewer" && chosenPol) {
+    const foot = append(body, "div", "");
+    foot.className = "btnRow";
+    foot.style.justifyContent = "flex-end";
+    control(foot, "Edit Policy", () => {
+      el("homePreviewDialog").close();
+      homePreviewChild = null;
+      openPolicyEditor(s, child, chosenPol);
+    }, "pillBtn smallBtn");
   }
 }
 
@@ -1865,8 +1881,13 @@ function renderRequestsAndAudit(s) {
       const info = append(card, "div", "");
       info.className = "requestInfo";
       const appTitle = cleanAppDisplayName(item.label || cat[item.package] || item.package || "App");
-      const glyph = append(info, "span", item.kind === "quarantine" ? (appTitle[0] || "A").toUpperCase() : "⏱");
-      glyph.className = "requestGlyph" + (item.kind === "quarantine" ? " isWarn" : "");
+      if (item.package && (item.kind === "quarantine" || item.kind === "app" || item.kind === "install")) {
+        info.append(createAppIconNode(item.package, appTitle, s, "requestAppIcon fpAppIcon"));
+      } else {
+        const glyph = append(info, "span", "");
+        glyph.className = "requestGlyph isTime";
+        glyph.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>';
+      }
       const copy = append(info, "div", "");
       const titleRow = append(copy, "div", "");
       titleRow.className = "requestTitleRow";
@@ -2130,9 +2151,15 @@ function renderKidsSection(s, kids) {
     return;
   }
 
+  const avatarPalette = [
+    "linear-gradient(135deg,#006a64,#004541)",
+    "linear-gradient(135deg,#ea580c,#c2410c)",
+    "linear-gradient(135deg,#2563eb,#1d4ed8)",
+    "linear-gradient(135deg,#7c3aed,#6d28d9)"
+  ];
   const peopleHost = el("people");
   peopleHost.replaceChildren();
-  for (const child of kids) {
+  kids.forEach((child, kidIdx) => {
     const card = append(peopleHost, "article", "");
     card.className = "kidSummaryCard";
     const profile = s.children[child].profile;
@@ -2152,11 +2179,14 @@ function renderKidsSection(s, kids) {
     top.className = "kidCardTop";
     const idWrap = append(top, "div", "");
     idWrap.className = "childIdentity";
-    append(idWrap, "span", child.slice(0, 1).toUpperCase()).className = "childAvatar";
+    const av = append(idWrap, "span", child.slice(0, 1).toUpperCase());
+    av.className = "childAvatar";
+    av.style.background = avatarPalette[kidIdx % avatarPalette.length];
+    av.style.color = "#ffffff";
     append(idWrap, "div", child + " · " + profile).className = "kidTitle";
     append(top, "span", pState.label).className = "pill " + pState.cls;
 
-    // Approved Apps Preview Box
+    // Approved Apps Preview Box with colorful app logos
     const previewBox = append(card, "div", "");
     previewBox.className = "approvedPreviewBox";
     const iconsRow = append(previewBox, "div", "");
@@ -2164,7 +2194,7 @@ function renderKidsSection(s, kids) {
     for (const app of approvedApps.slice(0, 4)) {
       const item = append(iconsRow, "div", "");
       item.className = "miniAppItem";
-      append(item, "span", (app.label[0] || "A").toUpperCase()).className = "miniAppIcon";
+      item.append(createAppIconNode(app.pkg, app.label, s, "miniAppIcon fpAppIcon"));
       append(item, "span", app.label).className = "miniAppLabel";
     }
     control(previewBox, approvedApps.length + " Approved Apps · Preview ›", () => openHomePreview(s, child), "previewLinkBtn");
@@ -2205,7 +2235,7 @@ function renderKidsSection(s, kids) {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }, "quiet");
     control(actionsGrid, pState.kind === "unpaired" ? "Pair Phone" : "Phone Health", () => openPhoneHealth(s, child), pState.kind === "unpaired" ? "" : "quiet");
-  }
+  });
 }
 
 function childPolicySignature(s, child) {

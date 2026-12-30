@@ -855,6 +855,14 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
             updateSchedule(data,started)
             updateApp(data,started)
             KioskSupervisor(this).reconcile()
+            data.optJSONArray("missingAppIcons")?.takeIf { it.length() > 0 }?.let { missingArr ->
+                val hostUrl = hosts.getString(i)
+                val missingCopy = JSONArray(missingArr.toString())
+                val appCtx = applicationContext
+                KioskReceiver.worker.execute {
+                    runCatching { appCtx.uploadMissingAppIcons(hostUrl, id, proof, missingCopy) }
+                }
+            }
             if ((ranRemoteCmd || (ackedLocAt > 0L && hasMoreQueuedLocations())) && !isCommandFollowUp && regular) {
                 runCatching { exchange(null, null, null, isCommandFollowUp = true) }
             }
@@ -954,4 +962,66 @@ private fun Context.exchange(qr:String?, request:String?, extra:String?, claim:S
         return "Pairing interrupted. Sync again before restarting setup."
     }
     return "Unavailable · keeping saved policy"
+}
+
+private fun Context.encodeLauncherIconWebpBase64(pkg: String): String? = runCatching {
+    val drawable = packageManager.getApplicationIcon(pkg)
+    val px = 72
+    val bmp = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    drawable.setBounds(0, 0, px, px)
+    drawable.draw(canvas)
+    val out = java.io.ByteArrayOutputStream()
+    val fmt = if (Build.VERSION.SDK_INT >= 30) {
+        android.graphics.Bitmap.CompressFormat.WEBP_LOSSY
+    } else {
+        @Suppress("DEPRECATION")
+        android.graphics.Bitmap.CompressFormat.WEBP
+    }
+    if (!bmp.compress(fmt, 82, out)) return@runCatching null
+    val bytes = out.toByteArray()
+    if (bytes.size !in 16..30000) return@runCatching null
+    android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+}.getOrNull()
+
+private fun Context.uploadMissingAppIcons(
+    baseHost: String,
+    deviceId: String,
+    proof: String,
+    missingArr: JSONArray,
+) {
+    val wanted = buildList {
+        for (i in 0 until missingArr.length().coerceAtMost(64)) {
+            missingArr.optString(i).takeIf { it.isNotBlank() }?.let { add(it) }
+        }
+    }
+    if (wanted.isEmpty()) return
+    for (batch in wanted.chunked(16)) {
+        val iconsObj = JSONObject()
+        for (pkg in batch) {
+            val encoded = encodeLauncherIconWebpBase64(pkg) ?: continue
+            iconsObj.put(pkg, encoded)
+        }
+        if (iconsObj.length() == 0) continue
+        val payload = JSONObject().put("appIcons", iconsObj).toString().toByteArray(Charsets.UTF_8)
+        if (payload.size > 250_000) continue
+        val con = URL(baseHost.trimEnd('/') + "/api/kids_phone/icons").openConnection() as HttpsURLConnection
+        try {
+            con.instanceFollowRedirects = false
+            con.connectTimeout = 5000
+            con.readTimeout = 8000
+            con.requestMethod = "POST"
+            con.setRequestProperty("Content-Type", "application/json")
+            con.setRequestProperty("X-Device", deviceId)
+            con.setRequestProperty("X-Device-Proof", proof)
+            con.doOutput = true
+            con.setFixedLengthStreamingMode(payload.size)
+            con.outputStream.use { it.write(payload) }
+            con.responseCode
+        } catch (_: Exception) {
+            return
+        } finally {
+            con.disconnect()
+        }
+    }
 }

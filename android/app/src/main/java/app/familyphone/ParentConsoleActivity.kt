@@ -59,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -774,35 +775,38 @@ class ParentConsoleActivity : ComponentActivity() {
                         }
                     }
                 }
-                when (selectedTab) {
-                    0 -> FamilyTab(state)
-                    1 -> NativeFamilyMapTab(
-                        state = state,
-                        busy = busy,
-                        canEdit = state?.optBoolean("available", false) == true && state.optString("role") != "viewer",
-                        onFetchHistory = { hrs ->
-                            api.call("locationHistory", state, JSONObject().put("hours", hrs))
-                        },
-                        onLocateNow = { targetChild ->
-                            runAsync {
-                                val extra = JSONObject()
-                                if (!targetChild.isNullOrBlank()) extra.put("child", targetChild)
-                                val res = api.call("locateNow", state, extra)
-                                if (childParentMode) {
-                                    val hostCtx = this@ParentConsoleActivity
-                                    runCatching { hostCtx.captureAndQueueLocation(forceFresh = true) }
-                                    runCatching { agentSync() }
+                val serverIconPkgs = remember(state) { ParentApi.parseIconPackages(state) }
+                CompositionLocalProvider(LocalServerIconPackages provides serverIconPkgs) {
+                    when (selectedTab) {
+                        0 -> FamilyTab(state)
+                        1 -> NativeFamilyMapTab(
+                            state = state,
+                            busy = busy,
+                            canEdit = state?.optBoolean("available", false) == true && state.optString("role") != "viewer",
+                            onFetchHistory = { hrs ->
+                                api.call("locationHistory", state, JSONObject().put("hours", hrs))
+                            },
+                            onLocateNow = { targetChild ->
+                                runAsync {
+                                    val extra = JSONObject()
+                                    if (!targetChild.isNullOrBlank()) extra.put("child", targetChild)
+                                    val res = api.call("locateNow", state, extra)
+                                    if (childParentMode) {
+                                        val hostCtx = this@ParentConsoleActivity
+                                        runCatching { hostCtx.captureAndQueueLocation(forceFresh = true) }
+                                        runCatching { agentSync() }
+                                    }
+                                    val refreshed = if (childParentMode) runCatching { api.read() }.getOrDefault(res) else res
+                                    applyState(
+                                        refreshed,
+                                        if (childParentMode) "Updated GPS location from this phone." else "Live GPS check-in requested.",
+                                    )
                                 }
-                                val refreshed = if (childParentMode) runCatching { api.read() }.getOrDefault(res) else res
-                                applyState(
-                                    refreshed,
-                                    if (childParentMode) "Updated GPS location from this phone." else "Live GPS check-in requested.",
-                                )
-                            }
-                        },
-                    )
-                    2 -> RequestsTab(state)
-                    else -> SettingsTab(state)
+                            },
+                        )
+                        2 -> RequestsTab(state)
+                        else -> SettingsTab(state)
+                    }
                 }
             }
         }
@@ -1529,17 +1533,11 @@ class ParentConsoleActivity : ComponentActivity() {
                             ?: rulesObj?.optJSONObject(child)?.optString("end", "20:30").orEmpty().ifBlank { "20:30" }
 
                         val installedMap = parseInstalledMapForChild(state, child)
-                        val hasInstalled = installedMap.isNotEmpty()
-                        val approvedApps = buildList {
-                            val seen = mutableSetOf<String>()
-                            for (pkg in defaultPol?.apps.orEmpty()) {
-                                if (pkg in BLOCKED_STORE_PKGS) continue
-                                if (hasInstalled && pkg !in installedMap) continue
-                                val raw = installedMap[pkg] ?: catalog[pkg] ?: pkg.substringAfterLast('.')
-                                val clean = cleanAppTitle(raw)
-                                if (seen.add(clean.lowercase())) add(pkg to clean)
-                            }
-                        }.sortedBy { it.second.lowercase() }
+                        val approvedApps = resolveVisiblePolicyApps(
+                            installedMap = installedMap,
+                            catalog = catalog,
+                            rawPkgs = defaultPol?.apps.orEmpty(),
+                        )
 
                         val isThisChildDevice = childParentMode && thisDeviceId != null && childPhones.any { it.first == thisDeviceId }
                         val childPending = pendingItems.filter { it.child == child }
@@ -1756,16 +1754,11 @@ class ParentConsoleActivity : ComponentActivity() {
                 ?: policies.firstOrNull { it.isDefault }
                 ?: policies.firstOrNull()
             val installedMap = parseInstalledMapForChild(state, targetChild)
-            val hasInstalled = installedMap.isNotEmpty()
-            val apps = buildList {
-                val seen = mutableSetOf<String>()
-                for (pkg in chosenPol?.apps.orEmpty()) {
-                    if (pkg in BLOCKED_STORE_PKGS || (hasInstalled && pkg !in installedMap)) continue
-                    val raw = installedMap[pkg] ?: catalog[pkg] ?: pkg.substringAfterLast('.')
-                    val clean = cleanAppTitle(raw)
-                    if (seen.add(clean.lowercase())) add(pkg to clean)
-                }
-            }.sortedBy { it.second.lowercase() }
+            val apps = resolveVisiblePolicyApps(
+                installedMap = installedMap,
+                catalog = catalog,
+                rawPkgs = chosenPol?.apps.orEmpty(),
+            )
 
             AlertDialog(
                 onDismissRequest = { previewChild = null },

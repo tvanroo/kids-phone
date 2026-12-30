@@ -682,6 +682,191 @@ def test_background_location_prominent_disclosure_and_6tap_qr_provisioning(tmp_p
     asyncio.run(_exercise())
 
 
+def test_app_icon_sync_tenant_isolation_and_no_duplicate_same_name_web_tiles(tmp_path):
+    from aiohttp.test_utils import TestClient, TestServer
+    import asyncio
+    import base64
+    import subprocess
+    from hosted import server
+
+    # 1. Node unit verification of hosted/studio.js deduplication, disambiguation, and SVG icon rendering
+    node_script = """
+    const fs = require('fs');
+    const vm = require('vm');
+    const code = fs.readFileSync('hosted/studio.js', 'utf8');
+    const ctx = { console, encodeURIComponent };
+    vm.createContext(ctx);
+    vm.runInContext(code, ctx);
+
+    // Pre-pairing: zero duplicate labels across starter catalog
+    const pre = ctx.buildPolicyEditorApps({ installedApps: {} }, 'Sam', [
+      'com.google.android.GoogleCamera',
+      'com.sec.android.app.camera',
+      'com.google.android.calculator',
+      'com.sec.android.app.popupcalculator'
+    ]);
+    const preLabels = pre.items.map(i => i.label);
+    if (new Set(preLabels).size !== preLabels.length) {
+      throw new Error('Duplicate pre-pairing labels: ' + JSON.stringify(preLabels));
+    }
+
+    // Paired Samsung phone: uninstalled Google Camera/Calculator/Clock ghosts in draft.apps must NEVER appear,
+    // and two genuinely installed "Messages" apps must disambiguate cleanly.
+    const state = {
+      installedApps: {
+        Sam: {
+          'com.apple.android.music': 'Apple Music',
+          'com.sec.android.app.popupcalculator': 'Calculator',
+          'com.sec.android.app.camera': 'Camera',
+          'com.sec.android.app.clockpackage': 'Clock',
+          'solutions.tvr.cardbox': 'CardBox',
+          'com.google.android.apps.messaging': 'Messages',
+          'com.samsung.android.messaging': 'Messages'
+        }
+      }
+    };
+    const draftApps = [
+      'com.apple.android.music',
+      'com.sec.android.app.popupcalculator',
+      'com.google.android.calculator',
+      'com.google.android.GoogleCamera',
+      'com.google.android.deskclock',
+      'com.google.android.apps.messaging',
+      'com.samsung.android.messaging'
+    ];
+    const paired = ctx.buildPolicyEditorApps(state, 'Sam', draftApps);
+    const pairedLabels = paired.items.map(i => i.label);
+    const expected = [
+      'Apple Music',
+      'Calculator',
+      'Camera',
+      'CardBox',
+      'Clock',
+      'Messages (Google)',
+      'Messages (Samsung)'
+    ];
+    if (JSON.stringify(pairedLabels) !== JSON.stringify(expected)) {
+      throw new Error('Unexpected paired labels: ' + JSON.stringify(pairedLabels));
+    }
+    if (paired.selected.has('com.google.android.GoogleCamera') || paired.selected.has('com.sec.android.app.camera')) {
+      throw new Error('Stale uninstalled Camera ghost leaked into selected set');
+    }
+
+    const resolved = ctx.resolveVisiblePolicyApps(state, 'Sam', [...paired.selected]);
+    if (JSON.stringify(resolved.map(r => r.label)) !== JSON.stringify(['Apple Music', 'Calculator', 'Messages (Google)', 'Messages (Samsung)'])) {
+      throw new Error('Unexpected resolved labels: ' + JSON.stringify(resolved));
+    }
+
+    // Verify full-color SVG icons render valid <svg> for every app without url(#id) DOM collisions
+    for (const item of paired.items) {
+      const svg = ctx.appBrandIconSvg(item.pkg, item.label);
+      if (!svg.startsWith('<svg ') || !svg.endsWith('</svg>') || svg.includes('url(#')) {
+        throw new Error('Invalid or colliding-gradient SVG for ' + item.pkg);
+      }
+    }
+    """
+    subprocess.run(["node", "-e", node_script], cwd=ROOT, check=True)
+
+    # 2. End-to-end server verification of missingAppIcons -> POST /api/kids_phone/icons -> GET /api/app-icon
+    #    and strict tenant isolation between households.
+    valid_webp = b"RIFF\x18\x00\x00\x00WEBPVP8L\x0b\x00\x00\x00/\x00\x00\x00\x10\x07\x10\x11\x11\x88\x88\xfe\x07\x00"
+    b64_webp = base64.b64encode(valid_webp).decode("ascii")
+
+    async def _exercise_icons():
+        db_file = tmp_path / "icons.sqlite"
+        app = server.application(db_file, ORIGIN)
+        async with TestClient(TestServer(app)) as client:
+            r1 = await client.post(
+                "/api",
+                json={"op": "register", "name": "house1", "phrase": secrets.token_urlsafe(18)},
+                headers={"Origin": ORIGIN},
+            )
+            assert r1.status == 200
+            s1 = await r1.json()
+            c1 = r1.cookies["kp_parent"].value
+
+            r_child = await client.post(
+                "/api",
+                json={"op": "child", "period": s1["plan"]["id"], "revision": s1["revision"], "name": "Sam", "profile": "Older Kids"},
+                headers={"Origin": ORIGIN},
+                cookies={"kp_parent": c1},
+            )
+            s1 = await r_child.json()
+
+            r_pair = await client.post(
+                "/api",
+                json={"op": "pair", "period": s1["plan"]["id"], "revision": s1["revision"], "child": "Sam"},
+                headers={"Origin": ORIGIN},
+                cookies={"kp_parent": c1},
+            )
+            s1 = await r_pair.json()
+            ticket = json.loads(s1["action"]["payload"])["ticket"]
+
+            dev, proof = secrets.token_hex(16), secrets.token_hex(32)
+            p_res = await client.post(
+                "/api/kids_phone/sync",
+                json={"ticket": ticket, "deviceModel": "Galaxy S22+"},
+                headers={"X-Device": dev, "X-Device-Proof": proof},
+            )
+            conf = (await p_res.json())["confirmation"]
+            await client.post(
+                "/api",
+                json={"op": "confirm", "period": s1["plan"]["id"], "revision": s1["revision"], "device": dev, "confirmation": conf},
+                headers={"Origin": ORIGIN},
+                cookies={"kp_parent": c1},
+            )
+
+            # Sync installedApps -> server requests missingAppIcons
+            sync_res = await client.post(
+                "/api/kids_phone/sync",
+                json={"installedApps": {"solutions.tvr.cardbox": "CardBox", "com.apple.android.music": "Apple Music"}},
+                headers={"X-Device": dev, "X-Device-Proof": proof},
+            )
+            sync_data = await sync_res.json()
+            assert set(sync_data.get("missingAppIcons") or []) == {"solutions.tvr.cardbox", "com.apple.android.music"}
+
+            # Upload real icon for CardBox
+            up_res = await client.post(
+                "/api/kids_phone/icons",
+                json={"appIcons": {"solutions.tvr.cardbox": b64_webp, "bad.pkg": "not-an-image"}},
+                headers={"X-Device": dev, "X-Device-Proof": proof},
+            )
+            assert up_res.status == 200
+            assert (await up_res.json())["packages"] == ["solutions.tvr.cardbox"]
+
+            # Next sync only asks for remaining missing icon
+            sync_res2 = await client.post(
+                "/api/kids_phone/sync",
+                json={"installedApps": {"solutions.tvr.cardbox": "CardBox", "com.apple.android.music": "Apple Music"}},
+                headers={"X-Device": dev, "X-Device-Proof": proof},
+            )
+            assert (await sync_res2.json()).get("missingAppIcons") == ["com.apple.android.music"]
+
+            # Authenticated parent reads iconPackages and fetches /api/app-icon
+            read_res = await client.post("/api", json={"op": "read"}, headers={"Origin": ORIGIN}, cookies={"kp_parent": c1})
+            assert (await read_res.json())["iconPackages"] == ["solutions.tvr.cardbox"]
+
+            icon_get = await client.get("/api/app-icon?pkg=solutions.tvr.cardbox", cookies={"kp_parent": c1})
+            assert icon_get.status == 200
+            assert icon_get.headers["Content-Type"] == "image/webp"
+            assert await icon_get.read() == valid_webp
+
+            # Unauthenticated or another tenant cannot read house1's icon
+            anon_get = await client.get("/api/app-icon?pkg=solutions.tvr.cardbox")
+            assert anon_get.status == 403
+
+            r2 = await client.post(
+                "/api",
+                json={"op": "register", "name": "house2", "phrase": secrets.token_urlsafe(18)},
+                headers={"Origin": ORIGIN},
+            )
+            c2 = r2.cookies["kp_parent"].value
+            cross_get = await client.get("/api/app-icon?pkg=solutions.tvr.cardbox", cookies={"kp_parent": c2})
+            assert cross_get.status == 404
+
+    asyncio.run(_exercise_icons())
+
+
 
 
 

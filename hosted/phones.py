@@ -8,7 +8,7 @@ import time
 
 from custom_components.kids_phone.policy import Household, digest, require
 from custom_components.kids_phone.studio import recent_report
-from . import locations
+from . import app_icons, locations
 
 
 def routes(con):
@@ -228,6 +228,12 @@ def sync(db, device, proof, body, now):
             pending_uninstalls = record.pop("pendingUninstalls", None)
             if pending_uninstalls:
                 reply["uninstallPackages"] = list(pending_uninstalls)
+            if "appIcons" in body:
+                app_icons.ingest_icons(con, tenant, body.get("appIcons"), now)
+            icon_candidates = set(record.get("installedApps") or {}) | set(record.get("quarantinedApps") or {})
+            missing_icons = app_icons.missing_packages(con, tenant, icon_candidates)
+            if missing_icons:
+                reply["missingAppIcons"] = missing_icons
         if "policy" in reply and "studio" in state["home"]:
             from .studio import assigned_apps
             plan=reply.get("studio")
@@ -249,6 +255,33 @@ def sync(db, device, proof, body, now):
         con.execute("UPDATE homes SET state=? WHERE tenant=?", (json.dumps(state),tenant))
         con.commit()
         return reply
+
+
+def sync_icons(db, device, proof, body, now):
+    from .service import active
+    require(type(body) is dict and type(device) is str and type(proof) is str)
+    raw_icons = body.get("appIcons")
+    require(isinstance(raw_icons, dict))
+    with closing(sqlite3.connect(db, isolation_level=None)) as con:
+        con.execute("BEGIN IMMEDIATE")
+        routes(con)
+        row = con.execute(
+            "SELECT tenant,state FROM routes JOIN homes USING(tenant) WHERE kind='device' AND id=?",
+            (device,),
+        ).fetchone()
+        require(row)
+        tenant, state = row[0], json.loads(row[1])
+        require(active(state["plan"], now))
+        record = state["home"]["devices"].get(device)
+        require(
+            record
+            and record.get("confirmed")
+            and not record.get("rollbackDetected")
+            and secrets.compare_digest(digest(proof), record["keyHash"])
+        )
+        saved = app_icons.ingest_icons(con, tenant, raw_icons, now)
+        con.commit()
+        return {"saved": len(saved), "packages": saved}
 
 
 def validate_network(dns, vpn):
