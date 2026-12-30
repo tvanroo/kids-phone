@@ -14,43 +14,10 @@ MAX_MISSING_REPORT = 64
 
 
 def ensure_table(con: sqlite3.Connection) -> None:
-    cols = {row[1] for row in con.execute("PRAGMA table_info(app_icons)").fetchall()}
-    if cols and "tenant" in cols:
-        con.execute(
-            """
-            CREATE TABLE IF NOT EXISTS app_icons_global (
-                pkg TEXT PRIMARY KEY,
-                mime TEXT NOT NULL,
-                data BLOB NOT NULL,
-                sha256 TEXT NOT NULL,
-                version_code INTEGER NOT NULL DEFAULT 0,
-                updated_at INTEGER NOT NULL
-            )
-            """
-        )
-        rows = con.execute(
-            "SELECT pkg, mime, data, updated_at FROM app_icons ORDER BY updated_at ASC"
-        ).fetchall()
-        latest: dict[str, tuple[str, bytes, int]] = {}
-        for pkg, mime, data, updated_at in rows:
-            if isinstance(pkg, str) and valid_app_package(pkg) and data:
-                latest[pkg] = (str(mime), bytes(data), int(updated_at or 0))
-        for pkg, (mime, raw_bytes, updated_at) in latest.items():
-            sha = hashlib.sha256(raw_bytes).hexdigest()
-            con.execute(
-                """
-                INSERT OR REPLACE INTO app_icons_global (pkg, mime, data, sha256, version_code, updated_at)
-                VALUES (?, ?, ?, ?, 0, ?)
-                """,
-                (pkg, mime, sqlite3.Binary(raw_bytes), sha, updated_at),
-            )
-        con.execute("DROP TABLE app_icons")
-        con.execute("ALTER TABLE app_icons_global RENAME TO app_icons")
-        return
-
+    con.execute("PRAGMA temp_store = MEMORY")
     con.execute(
         """
-        CREATE TABLE IF NOT EXISTS app_icons (
+        CREATE TABLE IF NOT EXISTS global_app_icons (
             pkg TEXT PRIMARY KEY,
             mime TEXT NOT NULL,
             data BLOB NOT NULL,
@@ -60,6 +27,28 @@ def ensure_table(con: sqlite3.Connection) -> None:
         )
         """
     )
+    has_legacy = con.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_icons'"
+    ).fetchone()
+    if has_legacy:
+        existing_count = con.execute("SELECT count(*) FROM global_app_icons").fetchone()[0]
+        if existing_count == 0:
+            rows = con.execute(
+                "SELECT pkg, mime, data, updated_at FROM app_icons ORDER BY updated_at ASC"
+            ).fetchall()
+            latest: dict[str, tuple[str, bytes, int]] = {}
+            for pkg, mime, data, updated_at in rows:
+                if isinstance(pkg, str) and valid_app_package(pkg) and data:
+                    latest[pkg] = (str(mime), bytes(data), int(updated_at or 0))
+            for pkg, (mime, raw_bytes, updated_at) in latest.items():
+                sha = hashlib.sha256(raw_bytes).hexdigest()
+                con.execute(
+                    """
+                    INSERT OR REPLACE INTO global_app_icons (pkg, mime, data, sha256, version_code, updated_at)
+                    VALUES (?, ?, ?, ?, 0, ?)
+                    """,
+                    (pkg, mime, sqlite3.Binary(raw_bytes), sha, updated_at),
+                )
 
 
 def detect_icon_mime(data: bytes) -> str | None:
@@ -125,7 +114,7 @@ def ingest_icons(
         mime, data = parsed
         incoming_ver = versions.get(pkg, 0)
         existing = con.execute(
-            "SELECT version_code, sha256 FROM app_icons WHERE pkg=?",
+            "SELECT version_code, sha256 FROM global_app_icons WHERE pkg=?",
             (pkg,),
         ).fetchone()
         if existing is not None:
@@ -139,21 +128,21 @@ def ingest_icons(
         sha = hashlib.sha256(data).hexdigest()
         con.execute(
             """
-            INSERT OR REPLACE INTO app_icons (pkg, mime, data, sha256, version_code, updated_at)
+            INSERT OR REPLACE INTO global_app_icons (pkg, mime, data, sha256, version_code, updated_at)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
             (pkg, mime, sqlite3.Binary(data), sha, effective_ver, int(now)),
         )
         saved.append(pkg)
     if saved:
-        total = con.execute("SELECT count(*) FROM app_icons").fetchone()[0]
+        total = con.execute("SELECT count(*) FROM global_app_icons").fetchone()[0]
         if total > MAX_GLOBAL_ICONS:
             excess = total - MAX_GLOBAL_ICONS
             con.execute(
                 """
-                DELETE FROM app_icons
+                DELETE FROM global_app_icons
                 WHERE pkg IN (
-                    SELECT pkg FROM app_icons ORDER BY updated_at ASC, pkg ASC LIMIT ?
+                    SELECT pkg FROM global_app_icons ORDER BY updated_at ASC, pkg ASC LIMIT ?
                 )
                 """,
                 (excess,),
@@ -178,7 +167,7 @@ def needed_packages(
     stored = {
         row[0]: int(row[1] or 0)
         for row in con.execute(
-            f"SELECT pkg, version_code FROM app_icons WHERE pkg IN ({placeholders})",
+            f"SELECT pkg, version_code FROM global_app_icons WHERE pkg IN ({placeholders})",
             tuple(valid),
         ).fetchall()
     }
@@ -206,7 +195,7 @@ def digests_for_packages(con: sqlite3.Connection, candidates) -> dict[str, str]:
         chunk = valid[i : i + 200]
         placeholders = ",".join("?" for _ in chunk)
         for pkg, sha in con.execute(
-            f"SELECT pkg, sha256 FROM app_icons WHERE pkg IN ({placeholders})",
+            f"SELECT pkg, sha256 FROM global_app_icons WHERE pkg IN ({placeholders})",
             tuple(chunk),
         ).fetchall():
             out[str(pkg)] = str(sha)[:10]
@@ -219,7 +208,7 @@ def get_icon(db_path: Path, pkg: str) -> tuple[str, bytes, str] | None:
     with closing(sqlite3.connect(db_path)) as con:
         ensure_table(con)
         row = con.execute(
-            "SELECT mime, data, sha256 FROM app_icons WHERE pkg=?",
+            "SELECT mime, data, sha256 FROM global_app_icons WHERE pkg=?",
             (pkg,),
         ).fetchone()
     if not row:
