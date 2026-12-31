@@ -944,6 +944,58 @@ def test_og_image_endpoint_serves_png_and_handles_missing(tmp_path):
     asyncio.run(exercise())
 
 
+def test_apple_app_site_association_served_as_json(tmp_path):
+    import asyncio
+    import json
+    from aiohttp.test_utils import TestClient, TestServer
+    from hosted.server import application
+
+    async def check():
+        app = application(tmp_path / "aasa.sqlite", "https://familyphone.app")
+        async with TestClient(TestServer(app)) as client:
+            for path in ("/.well-known/apple-app-site-association", "/apple-app-site-association"):
+                resp = await client.get(path)
+                assert resp.status == 200
+                assert "application/json" in resp.headers.get("Content-Type", "")
+                data = json.loads(await resp.text())
+                assert data["webcredentials"]["apps"] == ["J997PDPCC4.app.familyphone"]
+
+    asyncio.run(check())
+
+
+def test_unlinked_videos_page_and_safe_media_route(tmp_path):
+    import asyncio
+    import json
+    from aiohttp.test_utils import TestClient, TestServer
+    from hosted.server import application
+
+    media_dir = tmp_path / "videos"
+    media_dir.mkdir()
+    (media_dir / "videos-manifest.json").write_text(json.dumps({"videos": []}), encoding="utf-8")
+    (media_dir / "sample.mp4").write_bytes(b"0123456789abcdef")
+    (media_dir / "bad.exe").write_bytes(b"nope")
+
+    async def check():
+        app = application(tmp_path / "vids.sqlite", "https://familyphone.app", apk_path=tmp_path / "kids.apk")
+        async with TestClient(TestServer(app)) as client:
+            for page in ("/videos", "/videos/"):
+                r = await client.get(page)
+                assert r.status == 200
+                assert "text/html" in r.headers.get("Content-Type", "")
+                assert "noindex, nofollow" in await r.text()
+            rm = await client.get("/videos/videos-manifest.json")
+            assert rm.status == 200
+            assert "application/json" in rm.headers.get("Content-Type", "")
+            rv = await client.get("/videos/sample.mp4", headers={"Range": "bytes=0-3"})
+            assert rv.status == 206
+            assert "video/mp4" in rv.headers.get("Content-Type", "")
+            assert await rv.read() == b"0123"
+            assert (await client.get("/videos/bad.exe")).status == 404
+            assert (await client.get("/videos/../secret.txt")).status == 404
+
+    asyncio.run(check())
+
+
 
 
 
