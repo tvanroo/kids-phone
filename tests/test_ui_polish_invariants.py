@@ -601,7 +601,9 @@ def test_multi_child_copy_from_copy_settings_and_also_apply_to(tmp_path):
 
 def test_landing_page_animated_map_replay_and_no_scrub_jargon():
     html = (ROOT / "hosted" / "index.html").read_text(encoding="utf-8")
-    assert 'src="/family-map-replay.svg"' in html
+    assert 'id="heroInteractiveMap"' in html and "landing-map.js" in html
+    for i in range(1, 8):
+        assert f"/media/slide-v2-0{i}.png" in html
     svg = (ROOT / "hosted" / "family-map-replay.svg").read_text(encoding="utf-8")
     assert "<animateMotion" in svg and "samMotionPath" in svg and "miaMotionPath" in svg
     assert 'id="dragHandCursor"' in svg
@@ -992,6 +994,32 @@ def test_unlinked_videos_page_and_safe_media_route(tmp_path):
             assert await rv.read() == b"0123"
             assert (await client.get("/videos/bad.exe")).status == 404
             assert (await client.get("/videos/../secret.txt")).status == 404
+
+    asyncio.run(check())
+
+
+def test_landing_media_route_serves_png_and_rejects_traversal(tmp_path):
+    import asyncio
+    from aiohttp.test_utils import TestClient, TestServer
+    from hosted.server import application
+
+    media_dir = tmp_path / "media"
+    media_dir.mkdir()
+    (media_dir / "slide-v2-01.png").write_bytes(b"\x89PNG\r\n\x1a\nDEMO")
+    (media_dir / "bad.svg").write_bytes(b"<svg/>")
+
+    async def check():
+        app = application(tmp_path / "media.sqlite", "https://familyphone.app", apk_path=tmp_path / "kids.apk")
+        async with TestClient(TestServer(app)) as client:
+            r = await client.get("/media/slide-v2-01.png")
+            assert r.status == 200
+            assert "image/png" in r.headers.get("Content-Type", "")
+            assert (await r.read()).startswith(b"\x89PNG")
+            assert (await client.get("/media/bad.svg")).status == 404
+            assert (await client.get("/media/../secret.txt")).status == 404
+            rjs = await client.get("/landing-map.js")
+            assert rjs.status == 200
+            assert "javascript" in rjs.headers.get("Content-Type", "")
 
     asyncio.run(check())
 

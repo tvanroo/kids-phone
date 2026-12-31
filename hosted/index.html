@@ -22,7 +22,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/favicon.svg">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<link rel="stylesheet" href="style.css?v=7"><script defer src="phone.js?v=7"></script><script defer src="studio.js?v=7"></script><script defer src="map.js?v=7"></script><script defer src="app.js?v=7"></script></head>
+<link rel="stylesheet" href="style.css?v=8"><script defer src="phone.js?v=8"></script><script defer src="studio.js?v=8"></script><script defer src="map.js?v=8"></script><script defer src="landing-map.js?v=8"></script><script defer src="app.js?v=8"></script></head>
 <body>
 <header id="welcomeHeader" class="topBrand">
   <div class="brandLockup"><span class="brandMark" aria-hidden="true"></span><div><strong>Family Phone</strong><span class="brandSub">familyphone.app</span></div></div>
@@ -51,8 +51,92 @@
         <span class="heroTrustMeta">Zero ads · No data brokers · Auto-releases on cancel</span>
       </div>
 
-      <figure class="scrubShowcaseCard">
-        <img id="heroMapScrubImg" src="/family-map-replay.svg" width="680" height="492" alt="Animated Family Map showing a finger dragging the timeline back and forth to retrace Sam and Mia's afternoon route">
+      <figure class="scrubShowcaseCard" id="heroInteractiveMap">
+        <div class="demoMapHead">
+          <div>
+            <strong>Family Map</strong>
+            <span class="demoMapSub">Interactive demo · Drag the slider or tap a child</span>
+          </div>
+          <div class="demoMapHeadRight">
+            <div class="demoRangeGroup" role="group" aria-label="Time range">
+              <button type="button" class="demoRangeBtn" data-demo-range="6h" aria-pressed="false">6h</button>
+              <button type="button" class="demoRangeBtn is-active" data-demo-range="24h" aria-pressed="true">24h</button>
+              <button type="button" class="demoRangeBtn" data-demo-range="7d" aria-pressed="false">7d</button>
+              <button type="button" class="demoRangeBtn" data-demo-range="30d" aria-pressed="false">30d</button>
+            </div>
+            <span id="demoMapModePill" class="demoModePill">● Replay</span>
+          </div>
+        </div>
+
+        <div id="demoMapAlert" class="demoAlertBar" hidden>
+          <div class="demoAlertCopy">
+            <strong>Noah left Lincoln High</strong>
+            <span>Outside 250m School Hours zone · 0.6 mi away</span>
+          </div>
+          <div class="demoAlertBtns">
+            <button type="button" id="demoMapAlertFocus" class="demoAlertPrimary">Focus Noah</button>
+            <button type="button" id="demoMapAlertDismiss" class="demoAlertQuiet">Dismiss</button>
+          </div>
+        </div>
+
+        <div class="demoMapCanvasWrap">
+          <svg id="demoMapSvg" viewBox="0 0 640 310" role="img" aria-label="Interactive Family Map showing Sam, Mia, and Noah moving along roads with a Lincoln High school geofence">
+            <rect x="0" y="0" width="640" height="310" fill="#eef4f2"/>
+            <path d="M 0 0 L 96 0 Q 112 95 92 210 Q 82 265 110 310 L 0 310 Z" fill="#cde4f0"/>
+            <rect x="114" y="42" width="84" height="72" rx="10" fill="#d9efe3"/>
+            <rect x="404" y="42" width="84" height="72" rx="10" fill="#d9efe3"/>
+            <rect x="480" y="220" width="96" height="68" rx="10" fill="#d9efe3"/>
+            <rect x="200" y="232" width="90" height="58" rx="10" fill="#dceee5"/>
+            <rect x="506" y="182" width="80" height="56" rx="10" fill="#f2ece0"/>
+
+            <g stroke="#ffffff" stroke-linecap="round">
+              <line x1="90" y1="86" x2="640" y2="86" stroke-width="14"/>
+              <line x1="90" y1="174" x2="640" y2="174" stroke-width="16"/>
+              <line x1="90" y1="266" x2="640" y2="266" stroke-width="14"/>
+              <line x1="148" y1="0" x2="148" y2="310" stroke-width="14"/>
+              <line x1="290" y1="0" x2="290" y2="310" stroke-width="18"/>
+              <line x1="398" y1="0" x2="398" y2="310" stroke-width="12"/>
+              <line x1="444" y1="0" x2="444" y2="200" stroke-width="12"/>
+              <line x1="520" y1="0" x2="520" y2="310" stroke-width="14"/>
+            </g>
+            <line x1="290" y1="0" x2="290" y2="310" stroke="#fde68a" stroke-width="5"/>
+
+            <circle cx="444" cy="86" r="44" fill="#f59e0b" fill-opacity="0.18" stroke="#d97706" stroke-width="2" stroke-dasharray="7 5"/>
+
+            <g font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-weight="700" font-size="10" fill="#4f6662">
+              <text x="156" y="59" text-anchor="middle">LINCOLN MIDDLE</text>
+              <text x="444" y="55" text-anchor="middle" fill="#92400e">LINCOLN HIGH ZONE</text>
+              <text x="546" y="198" text-anchor="middle" fill="#6b5e4c">OAKWOOD PLAZA</text>
+              <text x="528" y="256" text-anchor="middle">SOCCER FIELDS</text>
+              <text x="245" y="250" text-anchor="middle">HOME</text>
+              <text x="48" y="160" text-anchor="middle" fill="#49798e" class="demoWaterLabel">Harbor Bay</text>
+            </g>
+
+            <g id="demoMapTrails"></g>
+            <g id="demoMapPins"></g>
+          </svg>
+        </div>
+
+        <div class="demoMapControls">
+          <div class="demoMapControlRow">
+            <button type="button" id="demoMapPlay" class="demoPlayBtn" aria-pressed="true">❚❚ Pause</button>
+            <button type="button" id="demoMapSpeed" class="demoSpeedBtn" title="Change replay speed">1×</button>
+            <span id="demoMapStatus" class="demoMapStatus">Today · Loading…</span>
+            <button type="button" id="demoMapLive" class="demoLiveBtn">Live</button>
+          </div>
+          <input type="range" id="demoMapSlider" class="demoMapSlider" min="0" max="100" value="68" aria-label="Drag timeline to replay past locations">
+          <div class="demoMapAxis">
+            <span id="demoMapStart">Yesterday</span>
+            <span id="demoMapMid">Today 8 AM</span>
+            <span id="demoMapEnd">Now</span>
+          </div>
+          <div class="demoKidChips">
+            <button type="button" class="demoKidChip sam" data-demo-kid="sam" aria-pressed="false">● Sam · 94%</button>
+            <button type="button" class="demoKidChip mia" data-demo-kid="mia" aria-pressed="false">● Mia · 88%</button>
+            <button type="button" class="demoKidChip noah" data-demo-kid="noah" aria-pressed="false">● Noah · 71%</button>
+          </div>
+        </div>
+
         <figcaption class="scrubCaption">
           <strong>Slide back through the day:</strong> Drag the timeline across 6h, 24h, 7d, or 30d to retrace routes from school and practice — even across cell dead zones. Route history auto-deletes after 90 days.
         </figcaption>
@@ -131,6 +215,9 @@
         </div>
         <h3>Live Family Map, Route Replay &amp; School Zone Alerts</h3>
         <p class="muted">See every child’s live GPS location and battery on one map, drag the timeline across 6h, 24h, 7d, or 30d to retrace routes, and set optional <strong>School Hours alerts</strong> that notify parents if a child leaves campus — tap to open the live map or dismiss. Offline dead zones fill in automatically; history auto-deletes after 90 days.</p>
+        <div class="featureMedia">
+          <img src="/media/slide-v2-03.png" loading="lazy" alt="Family Map showing live locations for Sam, Mia, and Noah with a School Hours alert banner">
+        </div>
         <div class="miniUiPreview">
           <span class="pill ok">Live Map</span>
           <span class="miniUiChip">Sam · Home · 94%</span>
@@ -144,6 +231,9 @@
         </div>
         <h3>Set Rules Once, Copy to Every Sibling</h3>
         <p class="muted">Start with ready-to-go <strong>Everyday</strong>, <strong>School Hours</strong>, and <strong>Bedtime</strong> schedules on a visual weekly calendar. Setting up a sibling’s phone? Copy schedules, approved apps, and web filtering in one tap — then customize bedtime or apps per child anytime.</p>
+        <div class="featureMedia">
+          <img src="/media/slide-v2-04.png" loading="lazy" alt="Weekly Rules calendar showing Everyday, School Hours, and Bedtime schedules with Copy to Kids">
+        </div>
         <div class="miniUiPreview">
           <span class="pill actionPill">Matches Siblings</span>
           <span class="miniUiChip">Copy Sam’s Rules ›</span>
@@ -156,6 +246,9 @@
         </div>
         <h3>Google Play Store Without Surprise Apps</h3>
         <p class="muted">Turn Google Play off completely in Kids Mode, or leave it on so every newly downloaded app stays paused and hidden before first launch until you tap <strong>Approve App</strong>. Built-in web filtering blocks adult sites and malware via domain lookups only — never saving browsing history.</p>
+        <div class="featureMedia">
+          <img src="/media/slide-v2-02.png" loading="lazy" alt="Requests and Activity screen showing a held Play Store download waiting for 1-tap approval">
+        </div>
         <div class="miniUiPreview">
           <span class="pill warn">1 New Download Waiting</span>
           <span class="miniUiChip">Approve App</span>
@@ -168,11 +261,51 @@
         </div>
         <h3>Co-Parent Together From Any Phone</h3>
         <p class="muted">Invite a spouse, co-parent, or grandparent by text or email — no username required upfront. Manage from the iPhone or Android parent app, or any browser. Preview any child’s exact home screen and check Parent PIN unlock logs anytime.</p>
+        <div class="featureMedia">
+          <img src="/media/slide-v2-01.png" loading="lazy" alt="Calm locked Android kids screen showing Phone, Messages, Camera, Clock, Photos, and Duolingo">
+        </div>
         <div class="miniUiPreview">
           <span class="pill ok">One Family Plan</span>
           <span class="miniUiChip">Text &amp; Email Invites</span>
         </div>
       </article>
+    </div>
+  </section>
+
+  <section id="screens" class="landingSection" aria-labelledby="screensHeading">
+    <div class="landingSectionHead">
+      <span class="eyebrow">SEE EVERY SCREEN</span>
+      <h2 id="screensHeading">A closer look inside Family Phone</h2>
+    </div>
+    <div class="screenGalleryStrip">
+      <figure class="screenGalleryCard">
+        <img src="/media/slide-v2-01.png" loading="lazy" alt="Calm Kids Mode home screen on Android 12+">
+        <figcaption><strong>Kids Mode Home</strong><span>Only approved apps, zero ads</span></figcaption>
+      </figure>
+      <figure class="screenGalleryCard">
+        <img src="/media/slide-v2-02.png" loading="lazy" alt="One-tap Google Play Store download approval screen">
+        <figcaption><strong>1-Tap Approvals</strong><span>New downloads pause before launch</span></figcaption>
+      </figure>
+      <figure class="screenGalleryCard">
+        <img src="/media/slide-v2-03.png" loading="lazy" alt="Live Family Map and School Hours departure alert">
+        <figcaption><strong>Family Map &amp; Replay</strong><span>All kids on one map, 90-day history</span></figcaption>
+      </figure>
+      <figure class="screenGalleryCard">
+        <img src="/media/slide-v2-04.png" loading="lazy" alt="Weekly Rules calendar with Everyday, School Hours, and Bedtime">
+        <figcaption><strong>Weekly Schedules</strong><span>Copy rules across siblings in one tap</span></figcaption>
+      </figure>
+      <figure class="screenGalleryCard">
+        <img src="/media/slide-v2-05.png" loading="lazy" alt="Lock screen School Hours departure alert notification">
+        <figcaption><strong>School Zone Alerts</strong><span>Quiet until needed, tap for live map</span></figcaption>
+      </figure>
+      <figure class="screenGalleryCard">
+        <img src="/media/slide-v2-06.png" loading="lazy" alt="Two-minute kiosk lock setup guide">
+        <figcaption><strong>2-Minute Setup</strong><span>1-click USB keeps photos, or 6-tap QR</span></figcaption>
+      </figure>
+      <figure class="screenGalleryCard">
+        <img src="/media/slide-v2-07.png" loading="lazy" alt="Privacy by Design summary showing zero ads and domain-only DNS">
+        <figcaption><strong>Private by Design</strong><span>No ads, no brokers, auto-release on cancel</span></figcaption>
+      </figure>
     </div>
   </section>
 

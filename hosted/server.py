@@ -53,6 +53,7 @@ STATIC_FILES = {
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     "/family-map-replay.svg": ("family-map-replay.svg", "image/svg+xml"),
     "/family-map-scrub.svg": ("family-map-replay.svg", "image/svg+xml"),
+    "/landing-map.js": ("landing-map.js", "text/javascript"),
     "/videos": ("videos.html", "text/html"),
     "/videos/": ("videos.html", "text/html"),
     "/videos.css": ("videos.css", "text/css"),
@@ -277,6 +278,22 @@ def application(
                     og_png,
                     headers={
                         "Content-Type": "image/png",
+                        "Cache-Control": "public, max-age=3600",
+                        "X-Content-Type-Options": "nosniff",
+                    },
+                )
+            if path.startswith("/media/") and path != "/media/":
+                fname = path[len("/media/"):]
+                if not re.fullmatch(r"[A-Za-z0-9._-]+\.(png|webp)", fname):
+                    raise web.HTTPNotFound()
+                media_file = active_apk_path.parent / "media" / fname
+                if not media_file.is_file():
+                    raise web.HTTPNotFound()
+                ctype = "image/webp" if media_file.suffix.lower() == ".webp" else "image/png"
+                return web.FileResponse(
+                    media_file,
+                    headers={
+                        "Content-Type": ctype,
                         "Cache-Control": "public, max-age=3600",
                         "X-Content-Type-Options": "nosniff",
                     },
