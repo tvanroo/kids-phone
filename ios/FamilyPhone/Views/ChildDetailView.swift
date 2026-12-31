@@ -10,6 +10,7 @@ public struct ChildDetailView: View {
     @State private var showEditChildSheet: Bool = false
     @State private var showCopySheet: Bool = false
     @State private var showDnsSheet: Bool = false
+    @State private var showAll24Hours: Bool = false
     @State private var activePolicySheet: PolicySheetTarget?
 
     private enum PolicySheetTarget: Identifiable {
@@ -29,7 +30,6 @@ public struct ChildDetailView: View {
     private let gridDays: [(label: String, jsDay: Int)] = [
         ("M", 1), ("T", 2), ("W", 3), ("T", 4), ("F", 5), ("S", 6), ("S", 0),
     ]
-    private let gridHours: [Int] = Array(7...22)
 
     public init(store: FamilyPhoneStore, childName: String) {
         self.store = store
@@ -227,11 +227,27 @@ public struct ChildDetailView: View {
 
     private func policiesCard(state: HouseholdState, child: ChildProfile, policies: [WeeklyPolicy]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
+            HStack(spacing: 8) {
                 Text("Policies & Weekly Schedule")
                     .font(.headline)
                     .foregroundColor(FamilyTheme.ink)
                 Spacer()
+                if !policies.isEmpty {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showAll24Hours.toggle()
+                        }
+                    } label: {
+                        Text(showAll24Hours ? "Compact" : "24h")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(showAll24Hours ? FamilyTheme.primaryFill : FamilyTheme.mutedBg)
+                            .foregroundColor(showAll24Hours ? .white : FamilyTheme.ink)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
                 if state.canEdit {
                     Text("Tap to edit")
                         .font(.caption)
@@ -284,7 +300,8 @@ public struct ChildDetailView: View {
     }
 
     private func weeklyGrid(policies: [WeeklyPolicy], is24h: Bool, canEdit: Bool) -> some View {
-        VStack(spacing: 4) {
+        let rows = FamilyPhoneHelpers.visibleScheduleRows(policies: policies, showAll24Hours: showAll24Hours)
+        return VStack(spacing: 4) {
             HStack(spacing: 3) {
                 Text("")
                     .frame(width: 30)
@@ -296,15 +313,16 @@ public struct ChildDetailView: View {
                 }
             }
 
-            ForEach(gridHours, id: \.self) { hour in
+            ForEach(rows) { row in
                 HStack(spacing: 3) {
-                    Text(shortHourLabel(hour, is24h: is24h))
+                    Text(shortHourLabel(row.hour, is24h: is24h))
                         .font(.system(size: 10, weight: .medium).monospacedDigit())
                         .foregroundColor(FamilyTheme.muted)
                         .frame(width: 30, alignment: .trailing)
 
                     ForEach(Array(gridDays.enumerated()), id: \.offset) { _, day in
-                        let hit = FamilyPhoneHelpers.activePolicyAt(policies: policies, day: day.jsDay, hour: hour)
+                        let effectiveDay = (day.jsDay + row.dayOffset) % 7
+                        let hit = FamilyPhoneHelpers.activePolicyAt(policies: policies, day: effectiveDay, hour: row.hour)
                         let fill = hit.map { FamilyTheme.policyBlock($0.color) } ?? FamilyTheme.mutedBg
                         Button {
                             if canEdit, let hit = hit {
@@ -318,7 +336,7 @@ public struct ChildDetailView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(!canEdit || hit == nil)
-                        .accessibilityLabel("\(day.label) \(shortHourLabel(hour, is24h: is24h)): \(hit?.name ?? "None")")
+                        .accessibilityLabel("\(day.label) \(shortHourLabel(row.hour, is24h: is24h)): \(hit?.name ?? "None")")
                     }
                 }
             }

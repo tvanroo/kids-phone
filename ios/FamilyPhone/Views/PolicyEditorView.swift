@@ -13,13 +13,18 @@ public struct PolicyEditorView: View {
         ("M", 1), ("T", 2), ("W", 3), ("T", 4), ("F", 5), ("S", 6), ("S", 0),
     ]
 
+    private struct EditableWindow: Identifiable {
+        let id = UUID()
+        var days: Set<Int>
+        var startTime: Date
+        var endTime: Date
+    }
+
     @State private var policyId: String
     @State private var name: String
     @State private var color: String
     @State private var isDefault: Bool
-    @State private var selectedDays: Set<Int>
-    @State private var startTime: Date
-    @State private var endTime: Date
+    @State private var windows: [EditableWindow]
     @State private var appItems: [AppTileItem] = []
     @State private var selectedPkgs: Set<String> = []
     @State private var appSearch: String = ""
@@ -55,26 +60,48 @@ public struct PolicyEditorView: View {
             _name = State(initialValue: p.name)
             _color = State(initialValue: p.color)
             _isDefault = State(initialValue: p.isDefault)
-            let win = p.windows.first
-            _selectedDays = State(initialValue: Set(win?.days ?? [1, 2, 3, 4, 5]))
-            _startTime = State(initialValue: Self.dateFromHHMM(win?.start ?? "08:00"))
-            _endTime = State(initialValue: Self.dateFromHHMM(win?.end ?? "15:00"))
+            let parsedWindows: [EditableWindow] = p.windows.map { win in
+                EditableWindow(
+                    days: Set(win.days),
+                    startTime: Self.dateFromHHMM(win.start),
+                    endTime: Self.dateFromHHMM(win.end)
+                )
+            }
+            if parsedWindows.isEmpty {
+                _windows = State(initialValue: [
+                    EditableWindow(
+                        days: Set([1, 2, 3, 4, 5]),
+                        startTime: Self.dateFromHHMM("08:00"),
+                        endTime: Self.dateFromHHMM("15:00")
+                    )
+                ])
+            } else {
+                _windows = State(initialValue: parsedWindows)
+            }
         } else if presetSchool {
             _policyId = State(initialValue: "school")
             _name = State(initialValue: "School Hours")
             _color = State(initialValue: "blue")
             _isDefault = State(initialValue: false)
-            _selectedDays = State(initialValue: Set([1, 2, 3, 4, 5]))
-            _startTime = State(initialValue: Self.dateFromHHMM("08:00"))
-            _endTime = State(initialValue: Self.dateFromHHMM("15:00"))
+            _windows = State(initialValue: [
+                EditableWindow(
+                    days: Set([1, 2, 3, 4, 5]),
+                    startTime: Self.dateFromHHMM("08:00"),
+                    endTime: Self.dateFromHHMM("15:00")
+                )
+            ])
         } else {
             _policyId = State(initialValue: "pol-\(Int(Date().timeIntervalSince1970))")
             _name = State(initialValue: "")
             _color = State(initialValue: "amber")
             _isDefault = State(initialValue: false)
-            _selectedDays = State(initialValue: Set([1, 2, 3, 4, 5]))
-            _startTime = State(initialValue: Self.dateFromHHMM("16:00"))
-            _endTime = State(initialValue: Self.dateFromHHMM("19:00"))
+            _windows = State(initialValue: [
+                EditableWindow(
+                    days: Set([1, 2, 3, 4, 5]),
+                    startTime: Self.dateFromHHMM("16:00"),
+                    endTime: Self.dateFromHHMM("19:00")
+                )
+            ])
         }
     }
 
@@ -274,46 +301,145 @@ public struct PolicyEditorView: View {
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    private var whenItAppliesCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("When It Applies")
-                .font(.headline)
-                .foregroundColor(FamilyTheme.ink)
+    private var isBedtimeLikePolicy: Bool {
+        let lower = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return !isDefault && (policyId == "bedtime" || lower.contains("bed") || lower.contains("sleep") || lower.contains("night"))
+    }
 
-            HStack(spacing: 8) {
-                ForEach(Array(dayChoices.enumerated()), id: \.offset) { _, item in
-                    let active = selectedDays.contains(item.jsDay)
-                    Button {
-                        if active {
-                            if selectedDays.count > 1 {
-                                selectedDays.remove(item.jsDay)
-                            }
-                        } else {
-                            selectedDays.insert(item.jsDay)
-                        }
-                    } label: {
-                        Text(item.label)
+    private var whenItAppliesCard: some View {
+        let usedDays = windows.reduce(into: Set<Int>()) { $0.formUnion($1.days) }
+        let remainingDays = Set(0...6).subtracting(usedDays)
+        let addLabel = (windows.count == 1 && !remainingDays.isEmpty)
+            ? "+ Add weekend / other days"
+            : "+ Add time window"
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("When It Applies")
+                    .font(.headline)
+                    .foregroundColor(FamilyTheme.ink)
+                Spacer()
+                if windows.count > 1 {
+                    Text("\(windows.count) schedules")
+                        .font(.caption)
+                        .foregroundColor(FamilyTheme.muted)
+                }
+            }
+
+            ForEach(Array(windows.enumerated()), id: \.element.id) { index, win in
+                if index > 0 {
+                    Divider()
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text(FamilyPhoneHelpers.formatDays(Array(win.days)))
                             .font(.caption.weight(.bold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 36)
-                            .background(active ? FamilyTheme.primaryFill : FamilyTheme.fieldBg)
-                            .foregroundColor(active ? .white : FamilyTheme.muted)
-                            .overlay(
-                                Circle()
-                                    .stroke(active ? Color.clear : FamilyTheme.border, lineWidth: 1)
-                            )
-                            .clipShape(Circle())
+                            .foregroundColor(FamilyTheme.primary)
+                        Spacer()
+                        if windows.count > 1 {
+                            Button(role: .destructive) {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    windows.removeAll { $0.id == win.id }
+                                }
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.caption)
+                                    .foregroundColor(FamilyTheme.danger)
+                                    .padding(4)
+                            }
+                            .accessibilityLabel("Remove time window")
+                        }
+                    }
+
+                    HStack(spacing: 8) {
+                        ForEach(Array(dayChoices.enumerated()), id: \.offset) { _, item in
+                            let active = win.days.contains(item.jsDay)
+                            Button {
+                                guard let idx = windows.firstIndex(where: { $0.id == win.id }) else { return }
+                                if active {
+                                    if windows[idx].days.count > 1 {
+                                        windows[idx].days.remove(item.jsDay)
+                                    }
+                                } else {
+                                    windows[idx].days.insert(item.jsDay)
+                                }
+                            } label: {
+                                Text(item.label)
+                                    .font(.caption.weight(.bold))
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 36)
+                                    .background(active ? FamilyTheme.primaryFill : FamilyTheme.fieldBg)
+                                    .foregroundColor(active ? .white : FamilyTheme.muted)
+                                    .overlay(
+                                        Circle()
+                                            .stroke(active ? Color.clear : FamilyTheme.border, lineWidth: 1)
+                                    )
+                                    .clipShape(Circle())
+                            }
+                        }
+                    }
+
+                    HStack(spacing: 16) {
+                        DatePicker(
+                            "Start",
+                            selection: Binding(
+                                get: { windows.first(where: { $0.id == win.id })?.startTime ?? win.startTime },
+                                set: { newDate in
+                                    if let idx = windows.firstIndex(where: { $0.id == win.id }) {
+                                        windows[idx].startTime = newDate
+                                    }
+                                }
+                            ),
+                            displayedComponents: .hourAndMinute
+                        )
+                        .font(.subheadline.weight(.medium))
+                        .foregroundColor(FamilyTheme.ink)
+
+                        DatePicker(
+                            "End",
+                            selection: Binding(
+                                get: { windows.first(where: { $0.id == win.id })?.endTime ?? win.endTime },
+                                set: { newDate in
+                                    if let idx = windows.firstIndex(where: { $0.id == win.id }) {
+                                        windows[idx].endTime = newDate
+                                    }
+                                }
+                            ),
+                            displayedComponents: .hourAndMinute
+                        )
+                        .font(.subheadline.weight(.medium))
+                        .foregroundColor(FamilyTheme.ink)
                     }
                 }
             }
 
-            HStack(spacing: 16) {
-                DatePicker("Start", selection: $startTime, displayedComponents: .hourAndMinute)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(FamilyTheme.ink)
-                DatePicker("End", selection: $endTime, displayedComponents: .hourAndMinute)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(FamilyTheme.ink)
+            if windows.count < 7 {
+                Button {
+                    let defaultDays = remainingDays.isEmpty ? Set([5, 6]) : remainingDays
+                    let start: Date
+                    let end: Date
+                    if isBedtimeLikePolicy {
+                        start = Self.dateFromHHMM("22:00")
+                        end = Self.dateFromHHMM("08:00")
+                    } else if let prev = windows.last {
+                        start = prev.startTime
+                        end = prev.endTime
+                    } else {
+                        start = Self.dateFromHHMM("16:00")
+                        end = Self.dateFromHHMM("19:00")
+                    }
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        windows.append(EditableWindow(days: defaultDays, startTime: start, endTime: end))
+                    }
+                } label: {
+                    Text(addLabel)
+                        .font(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(FamilyTheme.primarySoft)
+                        .foregroundColor(FamilyTheme.primary)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
             }
         }
         .padding(16)
@@ -702,7 +828,7 @@ public struct PolicyEditorView: View {
 
     private var canSave: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && (isDefault || !selectedDays.isEmpty)
+            && (isDefault || (!windows.isEmpty && windows.allSatisfy { !$0.days.isEmpty }))
     }
 
     private func save() {
@@ -759,20 +885,22 @@ public struct PolicyEditorView: View {
         }
 
         var updatedPolicies = store.state?.weeklyPolicies[childName] ?? []
-        let windows: [WeeklyWindow] = isDefault
+        let savedWindows: [WeeklyWindow] = isDefault
             ? []
-            : [WeeklyWindow(
-                days: Array(selectedDays).sorted(),
-                start: Self.hhmmFromDate(startTime),
-                end: Self.hhmmFromDate(endTime)
-            )]
+            : windows.map { win in
+                WeeklyWindow(
+                    days: Array(win.days).sorted(),
+                    start: Self.hhmmFromDate(win.startTime),
+                    end: Self.hhmmFromDate(win.endTime)
+                )
+            }
         let newPolicy = WeeklyPolicy(
             id: policyId,
             name: trimmedName,
             color: color,
             isDefault: isDefault,
             apps: Array(selectedPkgs).sorted(),
-            windows: windows
+            windows: savedWindows
         )
         if let idx = updatedPolicies.firstIndex(where: { $0.id == policyId }) {
             updatedPolicies[idx] = newPolicy

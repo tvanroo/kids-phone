@@ -236,6 +236,18 @@ public struct HouseholdState: Sendable {
 
 // MARK: - App Deduplication & Policy Helpers
 
+public struct ScheduleGridRow: Equatable, Identifiable {
+    public let hour: Int
+    public let dayOffset: Int
+
+    public var id: String { "\(dayOffset)-\(hour)" }
+
+    public init(hour: Int, dayOffset: Int) {
+        self.hour = hour
+        self.dayOffset = dayOffset
+    }
+}
+
 public enum FamilyPhoneHelpers {
     public static let blockedStorePackages: Set<String> = [
         "com.android.vending",
@@ -438,6 +450,87 @@ public enum FamilyPhoneHelpers {
             }
         }
         return fallback
+    }
+
+    public static func isBedtimePolicy(_ policy: WeeklyPolicy) -> Bool {
+        let lower = policy.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return !policy.isDefault && (
+            policy.id == "bedtime"
+            || lower.contains("bed")
+            || lower.contains("sleep")
+            || lower.contains("night")
+        )
+    }
+
+    private static func parseHour(_ hhmm: String) -> Int? {
+        let parts = hhmm.split(separator: ":")
+        guard let first = parts.first, let h = Int(first), (0...23).contains(h) else { return nil }
+        return h
+    }
+
+    public static func visibleScheduleRows(policies: [WeeklyPolicy], showAll24Hours: Bool = false) -> [ScheduleGridRow] {
+        if showAll24Hours {
+            return (0...23).map { ScheduleGridRow(hour: $0, dayOffset: 0) }
+        }
+
+        var minHour = 7
+        var maxHour = 22
+        var postMidnightEnd: Int?
+
+        for pol in policies where !pol.isDefault {
+            let isBed = isBedtimePolicy(pol)
+            for win in pol.windows {
+                if let startHour = parseHour(win.start) {
+                    if !isBed && (4...6).contains(startHour) {
+                        minHour = min(minHour, startHour)
+                    }
+                    if startHour == 23 {
+                        maxHour = 23
+                    }
+                    if isBed && (0...3).contains(startHour) {
+                        maxHour = 23
+                        postMidnightEnd = max(postMidnightEnd ?? 0, startHour)
+                    }
+                }
+                if let endHour = parseHour(win.end) {
+                    if (4...6).contains(endHour) {
+                        minHour = min(minHour, endHour)
+                    }
+                    if endHour == 23 {
+                        maxHour = 23
+                    }
+                    if !isBed && (0...3).contains(endHour) {
+                        maxHour = 23
+                        postMidnightEnd = max(postMidnightEnd ?? 0, endHour)
+                    }
+                }
+            }
+        }
+
+        for day in 0...6 {
+            for h in 5...6 {
+                if let active = activePolicyAt(policies: policies, day: day, hour: h), !isBedtimePolicy(active) {
+                    minHour = min(minHour, h)
+                }
+            }
+            if let active23 = activePolicyAt(policies: policies, day: day, hour: 23), !isBedtimePolicy(active23) {
+                maxHour = 23
+            }
+            if let bedAt3 = activePolicyAt(policies: policies, day: day, hour: 3), isBedtimePolicy(bedAt3) {
+                for h in 0...2 {
+                    if let active = activePolicyAt(policies: policies, day: day, hour: h), !isBedtimePolicy(active) {
+                        maxHour = 23
+                        postMidnightEnd = max(postMidnightEnd ?? 0, h + 1)
+                    }
+                }
+            }
+        }
+
+        var rows = (minHour...maxHour).map { ScheduleGridRow(hour: $0, dayOffset: 0) }
+        if let pmEnd = postMidnightEnd {
+            rows.append(contentsOf: (0...min(pmEnd, 3)).map { ScheduleGridRow(hour: $0, dayOffset: 1) })
+        }
+        return rows
     }
 
     public static func diffNewIds(current: Set<String>, previous: Set<String>) -> Set<String> {

@@ -584,4 +584,72 @@ final class FamilyPhoneTests: XCTestCase {
             "Custom action"
         )
     }
+
+    func testVisibleScheduleRowsCompactAndExpanded() {
+        let everyday = WeeklyPolicy(id: "everyday", name: "Everyday", color: "teal", isDefault: true, apps: [], windows: [])
+        let school = WeeklyPolicy(
+            id: "school",
+            name: "School Hours",
+            color: "amber",
+            isDefault: false,
+            apps: [],
+            windows: [WeeklyWindow(days: [1, 2, 3, 4, 5], start: "09:00", end: "15:50")]
+        )
+        let standardBed = WeeklyPolicy(
+            id: "bedtime",
+            name: "Bedtime",
+            color: "slate",
+            isDefault: false,
+            apps: [],
+            windows: [
+                WeeklyWindow(days: [0, 1, 2, 3, 4], start: "20:30", end: "07:00"),
+                WeeklyWindow(days: [5, 6], start: "21:30", end: "08:00"),
+            ]
+        )
+
+        // Standard 7a-10p stays compact
+        let compact = FamilyPhoneHelpers.visibleScheduleRows(policies: [everyday, school, standardBed], showAll24Hours: false)
+        XCTAssertEqual(compact.first, ScheduleGridRow(hour: 7, dayOffset: 0))
+        XCTAssertEqual(compact.last, ScheduleGridRow(hour: 22, dayOffset: 0))
+        XCTAssertEqual(compact.count, 16)
+
+        // 11 PM weekend bedtime expands to 23
+        let lateBed = WeeklyPolicy(
+            id: "bedtime",
+            name: "Bedtime",
+            color: "slate",
+            isDefault: false,
+            apps: [],
+            windows: [
+                WeeklyWindow(days: [0, 1, 2, 3, 4], start: "21:00", end: "07:00"),
+                WeeklyWindow(days: [5, 6], start: "23:00", end: "08:00"),
+            ]
+        )
+        let lateRows = FamilyPhoneHelpers.visibleScheduleRows(policies: [everyday, school, lateBed], showAll24Hours: false)
+        XCTAssertEqual(lateRows.first, ScheduleGridRow(hour: 7, dayOffset: 0))
+        XCTAssertEqual(lateRows.last, ScheduleGridRow(hour: 23, dayOffset: 0))
+
+        // 1 AM weekend bedtime expands past midnight (dayOffset: 1)
+        let midnightBed = WeeklyPolicy(
+            id: "bedtime",
+            name: "Bedtime",
+            color: "slate",
+            isDefault: false,
+            apps: [],
+            windows: [
+                WeeklyWindow(days: [0, 1, 2, 3, 4], start: "22:00", end: "06:00"),
+                WeeklyWindow(days: [6, 0], start: "01:00", end: "09:00"),
+            ]
+        )
+        let midRows = FamilyPhoneHelpers.visibleScheduleRows(policies: [everyday, school, midnightBed], showAll24Hours: false)
+        XCTAssertEqual(midRows.first, ScheduleGridRow(hour: 6, dayOffset: 0))
+        XCTAssertTrue(midRows.contains(ScheduleGridRow(hour: 23, dayOffset: 0)))
+        XCTAssertTrue(midRows.contains(ScheduleGridRow(hour: 0, dayOffset: 1)))
+        XCTAssertTrue(midRows.contains(ScheduleGridRow(hour: 1, dayOffset: 1)))
+
+        // Full 24h mode always returns 0...23
+        let all24 = FamilyPhoneHelpers.visibleScheduleRows(policies: [everyday, school, standardBed], showAll24Hours: true)
+        XCTAssertEqual(all24.map(\.hour), Array(0...23))
+        XCTAssertTrue(all24.allSatisfy { $0.dayOffset == 0 })
+    }
 }
