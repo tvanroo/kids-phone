@@ -1,0 +1,526 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		10B24CECDF33E6AD1C9D967A /* KidsTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35EFF22384B7ADB1660A8351 /* KidsTabView.swift */; };
+		225FFF179D05593ECEC19A6D /* RequestsTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 029376A6928A766B446E8B17 /* RequestsTabView.swift */; };
+		3589D72242C7681C889B228E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 62D7DC1BE0121E2DE9931DB2 /* Assets.xcassets */; };
+		5AC34C87A1D128DBEC64B988 /* ChildDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05E5F8A38BCB47E45EF80E7C /* ChildDetailView.swift */; };
+		699A4C6E9D6896DE53F6B68D /* ParentNotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E17FAF3D168BAD18AA6DD2F0 /* ParentNotificationManager.swift */; };
+		7340219A5284BB0E53C61005 /* FamilyPhoneStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4502C2A8B4E501A1CE1AC4F5 /* FamilyPhoneStore.swift */; };
+		74D1B462E624FA855AC22941 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D4FCBA76DF320CDE7E6F5AF /* KeychainStore.swift */; };
+		85E9ACF7CA2BAB75086380DE /* FamilyPhoneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEF42346A7FC27A2FD3038E6 /* FamilyPhoneApp.swift */; };
+		8F9D1F22DA1E227AB43AAB00 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F12220CA32CEF7C0EA053B9 /* AppTheme.swift */; };
+		9239C263F7FED0F51B0A37C3 /* FamilyPhoneAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62C0265A42C2381CC4D5E6A0 /* FamilyPhoneAPI.swift */; };
+		A039119FA83B208536C63D50 /* SettingsTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59C7763B425785E5393909D5 /* SettingsTabView.swift */; };
+		AEA68AA1695DE8FE61396A5A /* FamilyPhoneModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59BA893DBA8EEFDBBBF755CB /* FamilyPhoneModels.swift */; };
+		BA0B13A0F5B34598E863BF08 /* FamilyPhoneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C599BAE2D68E1F68AFE642E /* FamilyPhoneTests.swift */; };
+		C0D7DFCE37935FCE2DA9C6CD /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B92FE4F564135861EB57EE9A /* ContentView.swift */; };
+		D9ABD4ACAD6D2B9E93D8BD16 /* PolicyEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE1F2F60C28DCB6BD4B2CDA5 /* PolicyEditorView.swift */; };
+		F0CBA51B8159B102D03E6A83 /* AuthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F55502CA7E1411A17E560769 /* AuthView.swift */; };
+		FA79802685A171D07B928674 /* FamilyMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC96592838EA13BBCFD2524D /* FamilyMapView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		445F55DAD2D785ABEC5E3955 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 2BADB0E96AB37F75FBA6914A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D1E7C07962C48A2E572352F6;
+			remoteInfo = FamilyPhone;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		029376A6928A766B446E8B17 /* RequestsTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestsTabView.swift; sourceTree = "<group>"; };
+		05E5F8A38BCB47E45EF80E7C /* ChildDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChildDetailView.swift; sourceTree = "<group>"; };
+		2D4FCBA76DF320CDE7E6F5AF /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		35EFF22384B7ADB1660A8351 /* KidsTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KidsTabView.swift; sourceTree = "<group>"; };
+		432E00BF8819ADA7D86A4745 /* FamilyPhone.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FamilyPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4502C2A8B4E501A1CE1AC4F5 /* FamilyPhoneStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyPhoneStore.swift; sourceTree = "<group>"; };
+		59BA893DBA8EEFDBBBF755CB /* FamilyPhoneModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyPhoneModels.swift; sourceTree = "<group>"; };
+		59C7763B425785E5393909D5 /* SettingsTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsTabView.swift; sourceTree = "<group>"; };
+		62C0265A42C2381CC4D5E6A0 /* FamilyPhoneAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyPhoneAPI.swift; sourceTree = "<group>"; };
+		62D7DC1BE0121E2DE9931DB2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		7F12220CA32CEF7C0EA053B9 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTheme.swift; sourceTree = "<group>"; };
+		98637747009CE7FE4391F574 /* FamilyPhoneTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FamilyPhoneTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		9C599BAE2D68E1F68AFE642E /* FamilyPhoneTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyPhoneTests.swift; sourceTree = "<group>"; };
+		A0DDB20D111AFD736AEDE661 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B92FE4F564135861EB57EE9A /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		DC96592838EA13BBCFD2524D /* FamilyMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyMapView.swift; sourceTree = "<group>"; };
+		E17FAF3D168BAD18AA6DD2F0 /* ParentNotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParentNotificationManager.swift; sourceTree = "<group>"; };
+		F55502CA7E1411A17E560769 /* AuthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthView.swift; sourceTree = "<group>"; };
+		FE1F2F60C28DCB6BD4B2CDA5 /* PolicyEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolicyEditorView.swift; sourceTree = "<group>"; };
+		FEF42346A7FC27A2FD3038E6 /* FamilyPhoneApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyPhoneApp.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		141A9FE25626D48835D0E8D5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E011EDE963B53B87546C8BED /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A74CCF3B347DF1E0098F32D1 = {
+			isa = PBXGroup;
+			children = (
+				FD9E4D0CEB08A41986E05881 /* FamilyPhone */,
+				4B7694615CDC4FAF58F4D334 /* FamilyPhoneTests */,
+				88697AECDF6ACAC0222C3823 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		88697AECDF6ACAC0222C3823 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				432E00BF8819ADA7D86A4745 /* FamilyPhone.app */,
+				98637747009CE7FE4391F574 /* FamilyPhoneTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		38898759B22EF77A7361AFB6 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				7F12220CA32CEF7C0EA053B9 /* AppTheme.swift */,
+				62C0265A42C2381CC4D5E6A0 /* FamilyPhoneAPI.swift */,
+				59BA893DBA8EEFDBBBF755CB /* FamilyPhoneModels.swift */,
+				4502C2A8B4E501A1CE1AC4F5 /* FamilyPhoneStore.swift */,
+				2D4FCBA76DF320CDE7E6F5AF /* KeychainStore.swift */,
+				E17FAF3D168BAD18AA6DD2F0 /* ParentNotificationManager.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		4B7694615CDC4FAF58F4D334 /* FamilyPhoneTests */ = {
+			isa = PBXGroup;
+			children = (
+				9C599BAE2D68E1F68AFE642E /* FamilyPhoneTests.swift */,
+			);
+			path = FamilyPhoneTests;
+			sourceTree = "<group>";
+		};
+		EC90CB762C0392249C4438E2 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				F55502CA7E1411A17E560769 /* AuthView.swift */,
+				05E5F8A38BCB47E45EF80E7C /* ChildDetailView.swift */,
+				DC96592838EA13BBCFD2524D /* FamilyMapView.swift */,
+				35EFF22384B7ADB1660A8351 /* KidsTabView.swift */,
+				FE1F2F60C28DCB6BD4B2CDA5 /* PolicyEditorView.swift */,
+				029376A6928A766B446E8B17 /* RequestsTabView.swift */,
+				59C7763B425785E5393909D5 /* SettingsTabView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		FD9E4D0CEB08A41986E05881 /* FamilyPhone */ = {
+			isa = PBXGroup;
+			children = (
+				38898759B22EF77A7361AFB6 /* Core */,
+				EC90CB762C0392249C4438E2 /* Views */,
+				62D7DC1BE0121E2DE9931DB2 /* Assets.xcassets */,
+				B92FE4F564135861EB57EE9A /* ContentView.swift */,
+				FEF42346A7FC27A2FD3038E6 /* FamilyPhoneApp.swift */,
+				A0DDB20D111AFD736AEDE661 /* Info.plist */,
+			);
+			path = FamilyPhone;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		D1E7C07962C48A2E572352F6 /* FamilyPhone */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DCE79FF8AA13851970A57E94 /* Build configuration list for PBXNativeTarget "FamilyPhone" */;
+			buildPhases = (
+				0CE72D3883E90C6B9241DF0F /* Sources */,
+				E011EDE963B53B87546C8BED /* Frameworks */,
+				C50D6AB1028257BE967E1611 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FamilyPhone;
+			productName = FamilyPhone;
+			productReference = 432E00BF8819ADA7D86A4745 /* FamilyPhone.app */;
+			productType = "com.apple.product-type.application";
+		};
+		4679AAACB6E46869BAB6CB18 /* FamilyPhoneTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E8DB78548AFEF64A60ABDA17 /* Build configuration list for PBXNativeTarget "FamilyPhoneTests" */;
+			buildPhases = (
+				3E749D6A5A6E79BE0D5B4D34 /* Sources */,
+				141A9FE25626D48835D0E8D5 /* Frameworks */,
+				618D7F26ED668BFFA9163E44 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				23C693484E7F0F83421CD1F3 /* PBXTargetDependency */,
+			);
+			name = FamilyPhoneTests;
+			productName = FamilyPhoneTests;
+			productReference = 98637747009CE7FE4391F574 /* FamilyPhoneTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		2BADB0E96AB37F75FBA6914A /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					D1E7C07962C48A2E572352F6 = {
+						CreatedOnToolsVersion = 16.0;
+						DevelopmentTeam = J997PDPCC4;
+						ProvisioningStyle = Automatic;
+					};
+					4679AAACB6E46869BAB6CB18 = {
+						CreatedOnToolsVersion = 16.0;
+						DevelopmentTeam = J997PDPCC4;
+						ProvisioningStyle = Automatic;
+						TestTargetID = D1E7C07962C48A2E572352F6;
+					};
+				};
+			};
+			buildConfigurationList = 7437F98440ADA0F055A8779D /* Build configuration list for PBXProject "FamilyPhone" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A74CCF3B347DF1E0098F32D1;
+			productRefGroup = 88697AECDF6ACAC0222C3823 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D1E7C07962C48A2E572352F6 /* FamilyPhone */,
+				4679AAACB6E46869BAB6CB18 /* FamilyPhoneTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C50D6AB1028257BE967E1611 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3589D72242C7681C889B228E /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		618D7F26ED668BFFA9163E44 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0CE72D3883E90C6B9241DF0F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0D7DFCE37935FCE2DA9C6CD /* ContentView.swift in Sources */,
+				8F9D1F22DA1E227AB43AAB00 /* AppTheme.swift in Sources */,
+				9239C263F7FED0F51B0A37C3 /* FamilyPhoneAPI.swift in Sources */,
+				AEA68AA1695DE8FE61396A5A /* FamilyPhoneModels.swift in Sources */,
+				7340219A5284BB0E53C61005 /* FamilyPhoneStore.swift in Sources */,
+				74D1B462E624FA855AC22941 /* KeychainStore.swift in Sources */,
+				699A4C6E9D6896DE53F6B68D /* ParentNotificationManager.swift in Sources */,
+				85E9ACF7CA2BAB75086380DE /* FamilyPhoneApp.swift in Sources */,
+				F0CBA51B8159B102D03E6A83 /* AuthView.swift in Sources */,
+				5AC34C87A1D128DBEC64B988 /* ChildDetailView.swift in Sources */,
+				FA79802685A171D07B928674 /* FamilyMapView.swift in Sources */,
+				10B24CECDF33E6AD1C9D967A /* KidsTabView.swift in Sources */,
+				D9ABD4ACAD6D2B9E93D8BD16 /* PolicyEditorView.swift in Sources */,
+				225FFF179D05593ECEC19A6D /* RequestsTabView.swift in Sources */,
+				A039119FA83B208536C63D50 /* SettingsTabView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3E749D6A5A6E79BE0D5B4D34 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BA0B13A0F5B34598E863BF08 /* FamilyPhoneTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		23C693484E7F0F83421CD1F3 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D1E7C07962C48A2E572352F6 /* FamilyPhone */;
+			targetProxy = 445F55DAD2D785ABEC5E3955 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		284497627B937A6807CBAB7C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		5B81A29089B4783E15435036 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		57B9D765ECB4EF6CB5F30DCE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J997PDPCC4;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FamilyPhone/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.familyphone;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		97D06DA9EA95A54EE7A6F868 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J997PDPCC4;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FamilyPhone/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.familyphone;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		983DA5AB06379B51E3AF8627 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J997PDPCC4;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.familyphone.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/FamilyPhone.app/FamilyPhone";
+			};
+			name = Debug;
+		};
+		1628FF561FBCE10906E88151 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J997PDPCC4;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.familyphone.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/FamilyPhone.app/FamilyPhone";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		7437F98440ADA0F055A8779D /* Build configuration list for PBXProject "FamilyPhone" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				284497627B937A6807CBAB7C /* Debug */,
+				5B81A29089B4783E15435036 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DCE79FF8AA13851970A57E94 /* Build configuration list for PBXNativeTarget "FamilyPhone" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				57B9D765ECB4EF6CB5F30DCE /* Debug */,
+				97D06DA9EA95A54EE7A6F868 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E8DB78548AFEF64A60ABDA17 /* Build configuration list for PBXNativeTarget "FamilyPhoneTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				983DA5AB06379B51E3AF8627 /* Debug */,
+				1628FF561FBCE10906E88151 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 2BADB0E96AB37F75FBA6914A /* Project object */;
+}

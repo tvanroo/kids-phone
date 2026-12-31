@@ -153,3 +153,8 @@ def test_open_graph_metadata_and_no_inline_styles():
         assert tag in setup_html, f"Missing {tag} in hosted/setup.html"
     assert "https://familyphone.app/og-family-phone-1200x630.png" in index_html
     assert 'class="freshResetQrImg"' in setup_html
+
+
+def test_server_accepts_ios_and_android_native_client_headers():
+    server_py = (Path(__file__).resolve().parent.parent / "hosted" / "server.py").read_text(encoding="utf-8")
+    assert server_py.count('in ("android", "ios")') >= 2

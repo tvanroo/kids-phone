@@ -48,3 +48,9 @@ kids_phone.household*
 backups/
 tmp_backups/
 *.tgz
+# Generated iOS artifacts & AppIcon PNG
+ios/FamilyPhone/Assets.xcassets/AppIcon.appiconset/*.png
+ios/build/
+ios/*.xcarchive
+ios/*.ipa
+ios/DerivedData/

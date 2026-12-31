@@ -170,7 +170,7 @@ def application(
             if icon_counts[source] > 1200 or len(icon_counts) > 2048:
                 raise web.HTTPTooManyRequests()
             session_tok = req.cookies.get("kp_parent", "")
-            if not session_tok and req.headers.get("X-FamilyPhone-Client") == "android":
+            if not session_tok and req.headers.get("X-FamilyPhone-Client") in ("android", "ios"):
                 session_tok = req.headers.get("X-Parent-Session", "").strip()
                 if not session_tok:
                     auth_hdr = req.headers.get("Authorization", "")
@@ -338,7 +338,7 @@ def application(
                 raise web.HTTPServiceUnavailable()
             return web.json_response({"ok": True, **outcome}, headers=HEADERS)
 
-        native_client = req.headers.get("X-FamilyPhone-Client") == "android"
+        native_client = req.headers.get("X-FamilyPhone-Client") in ("android", "ios")
         if path not in (SYNC, SYNC_ICONS):
             origin_ok = req.headers.get("Origin") == origin or (
                 native_client and "Origin" not in req.headers
