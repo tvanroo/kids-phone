@@ -181,7 +181,7 @@ public struct ChildDetailView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 9)
-            .background(primary ? FamilyTheme.primary : FamilyTheme.background)
+            .background(primary ? FamilyTheme.primaryFill : FamilyTheme.fieldBg)
             .foregroundColor(primary ? .white : FamilyTheme.ink)
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -823,7 +823,7 @@ private struct PhoneHealthSheet: View {
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
-                                .background(FamilyTheme.primary)
+                                .background(FamilyTheme.primaryFill)
                                 .foregroundColor(.white)
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }
@@ -993,7 +993,7 @@ private struct PhoneHealthSheet: View {
                     .autocorrectionDisabled()
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
-                    .background(FamilyTheme.background)
+                    .background(FamilyTheme.fieldBg)
                     .overlay(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .stroke(FamilyTheme.border, lineWidth: 1)
@@ -1011,7 +1011,7 @@ private struct PhoneHealthSheet: View {
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(FamilyTheme.primary)
+                    .background(FamilyTheme.primaryFill)
                     .foregroundColor(.white)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .disabled((confirmCodes[phone.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.busy)
@@ -1034,7 +1034,7 @@ private struct PhoneHealthSheet: View {
                                 .font(.caption.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 9)
-                                .background(FamilyTheme.primary)
+                                .background(FamilyTheme.primaryFill)
                                 .foregroundColor(.white)
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
@@ -1049,7 +1049,7 @@ private struct PhoneHealthSheet: View {
                                 .font(.caption.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 9)
-                                .background(FamilyTheme.background)
+                                .background(FamilyTheme.fieldBg)
                                 .foregroundColor(FamilyTheme.ink)
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -1095,7 +1095,7 @@ private struct PhoneHealthSheet: View {
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .background(unlockMinutes == mins ? FamilyTheme.primary : FamilyTheme.mutedBg)
+                            .background(unlockMinutes == mins ? FamilyTheme.primaryFill : FamilyTheme.mutedBg)
                             .foregroundColor(unlockMinutes == mins ? .white : FamilyTheme.ink)
                             .clipShape(Capsule())
                             .buttonStyle(.plain)

@@ -52,6 +52,7 @@
 		9C599BAE2D68E1F68AFE642E /* FamilyPhoneTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyPhoneTests.swift; sourceTree = "<group>"; };
 		A0DDB20D111AFD736AEDE661 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B92FE4F564135861EB57EE9A /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		BA554C2093491EB2236F87C7 /* FamilyPhone.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FamilyPhone.entitlements; sourceTree = "<group>"; };
 		DC96592838EA13BBCFD2524D /* FamilyMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyMapView.swift; sourceTree = "<group>"; };
 		E17FAF3D168BAD18AA6DD2F0 /* ParentNotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParentNotificationManager.swift; sourceTree = "<group>"; };
 		F55502CA7E1411A17E560769 /* AuthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthView.swift; sourceTree = "<group>"; };
@@ -137,6 +138,7 @@
 				EC90CB762C0392249C4438E2 /* Views */,
 				62D7DC1BE0121E2DE9931DB2 /* Assets.xcassets */,
 				B92FE4F564135861EB57EE9A /* ContentView.swift */,
+				BA554C2093491EB2236F87C7 /* FamilyPhone.entitlements */,
 				FEF42346A7FC27A2FD3038E6 /* FamilyPhoneApp.swift */,
 				A0DDB20D111AFD736AEDE661 /* Info.plist */,
 			);
@@ -394,6 +396,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = FamilyPhone/FamilyPhone.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = J997PDPCC4;
@@ -420,6 +423,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = FamilyPhone/FamilyPhone.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = J997PDPCC4;

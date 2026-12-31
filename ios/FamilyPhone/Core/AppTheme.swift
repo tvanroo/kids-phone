@@ -1,26 +1,35 @@
 import SwiftUI
+import UIKit
 
 public enum FamilyTheme {
-    public static let primary = Color(hex: 0x004541)
-    public static let primarySoft = Color(hex: 0xE0F2F0)
-    public static let background = Color(hex: 0xF4F7F6)
-    public static let surface = Color.white
-    public static let ink = Color(hex: 0x141D1C)
-    public static let muted = Color(hex: 0x52615E)
-    public static let border = Color(hex: 0xD5E0DD)
+    public static let primary = Color.adaptive(light: 0x004541, dark: 0x2DD4BF)
+    public static let primaryFill = Color.adaptive(light: 0x004541, dark: 0x0F766E)
+    public static let primarySoft = Color.adaptive(light: 0xE0F2F0, dark: 0x132E2B)
+    public static let background = Color.adaptive(light: 0xF4F7F6, dark: 0x0C1110)
+    public static let surface = Color.adaptive(light: 0xFFFFFF, dark: 0x171E1D)
+    public static let fieldBg = Color.adaptive(light: 0xF4F7F6, dark: 0x222B29)
+    public static let ink = Color.adaptive(light: 0x141D1C, dark: 0xF1F5F4)
+    public static let muted = Color.adaptive(light: 0x52615E, dark: 0x9CAFA9)
+    public static let border = Color.adaptive(light: 0xD5E0DD, dark: 0x2A3634)
 
-    public static let okBg = Color(hex: 0xDCFCE7)
-    public static let okFg = Color(hex: 0x14532D)
-    public static let warnBg = Color(hex: 0xFEF3C7)
-    public static let warnFg = Color(hex: 0x78350F)
-    public static let alertBg = Color(hex: 0xFFFBEB)
-    public static let alertBorder = Color(hex: 0xD97706)
-    public static let alertAction = Color(hex: 0xB45309)
-    public static let mutedBg = Color(hex: 0xE3ECE9)
-    public static let danger = Color(hex: 0xB91C1C)
+    public static let okBg = Color.adaptive(light: 0xDCFCE7, dark: 0x123524)
+    public static let okFg = Color.adaptive(light: 0x14532D, dark: 0x86EFAC)
+    public static let warnBg = Color.adaptive(light: 0xFEF3C7, dark: 0x3A270B)
+    public static let warnFg = Color.adaptive(light: 0x78350F, dark: 0xFCD34D)
+    public static let infoBg = Color.adaptive(light: 0xDBEAFE, dark: 0x162B4D)
+    public static let infoFg = Color.adaptive(light: 0x1E3A8A, dark: 0x93C5FD)
+    public static let alertBg = Color.adaptive(light: 0xFFFBEB, dark: 0x2D1E08)
+    public static let alertBorder = Color.adaptive(light: 0xD97706, dark: 0xF59E0B)
+    public static let alertAction = Color.adaptive(light: 0xB45309, dark: 0xD97706)
+    public static let alertSubtitle = Color.adaptive(light: 0x92400E, dark: 0xFDE68A)
+    public static let mutedBg = Color.adaptive(light: 0xE3ECE9, dark: 0x25302E)
+    public static let danger = Color.adaptive(light: 0xB91C1C, dark: 0xF87171)
+    public static let dangerSoft = Color.adaptive(light: 0xFEE2E2, dark: 0x3B1518)
+    public static let bannerBg = Color.adaptive(light: 0x141D1C, dark: 0x263331)
+    public static let bannerFg = Color.adaptive(light: 0xFFFFFF, dark: 0xF1F5F4)
 
     public static let childPalette: [Color] = [
-        Color(hex: 0x004541),
+        Color(hex: 0x0F766E),
         Color(hex: 0xC2410C),
         Color(hex: 0x1D4ED8),
         Color(hex: 0x7E22CE),
@@ -30,31 +39,31 @@ public enum FamilyTheme {
 
     public static func policyAccent(_ name: String) -> Color {
         switch name {
-        case "amber": return Color(hex: 0xD97706)
-        case "blue": return Color(hex: 0x2563EB)
-        case "purple": return Color(hex: 0x7C3AED)
-        case "slate": return Color(hex: 0x475569)
+        case "amber": return Color.adaptive(light: 0xD97706, dark: 0xF59E0B)
+        case "blue": return Color.adaptive(light: 0x2563EB, dark: 0x60A5FA)
+        case "purple": return Color.adaptive(light: 0x7C3AED, dark: 0xA78BFA)
+        case "slate": return Color.adaptive(light: 0x475569, dark: 0x94A3B8)
         default: return primary
         }
     }
 
     public static func policyBlock(_ name: String) -> Color {
         switch name {
-        case "amber": return Color(hex: 0xFDE68A)
-        case "blue": return Color(hex: 0xBFDBFE)
-        case "purple": return Color(hex: 0xE9D5FF)
-        case "slate": return Color(hex: 0xCBD5E1)
-        default: return Color(hex: 0xA7F3D0)
+        case "amber": return Color.adaptive(light: 0xFDE68A, dark: 0x78490A)
+        case "blue": return Color.adaptive(light: 0xBFDBFE, dark: 0x1E3A6E)
+        case "purple": return Color.adaptive(light: 0xE9D5FF, dark: 0x4C1D95)
+        case "slate": return Color.adaptive(light: 0xCBD5E1, dark: 0x334155)
+        default: return Color.adaptive(light: 0xA7F3D0, dark: 0x115E59)
         }
     }
 
     public static func policyPillColors(_ name: String) -> (bg: Color, fg: Color) {
         switch name {
-        case "amber": return (Color(hex: 0xFEF3C7), Color(hex: 0x92400E))
-        case "blue": return (Color(hex: 0xDBEAFE), Color(hex: 0x1E40AF))
-        case "purple": return (Color(hex: 0xF3E8FF), Color(hex: 0x6B21A8))
-        case "slate": return (Color(hex: 0xE2E8F0), Color(hex: 0x334155))
-        default: return (Color(hex: 0xDCFCE7), Color(hex: 0x065F46))
+        case "amber": return (Color.adaptive(light: 0xFEF3C7, dark: 0x3A270B), Color.adaptive(light: 0x92400E, dark: 0xFCD34D))
+        case "blue": return (Color.adaptive(light: 0xDBEAFE, dark: 0x162B4D), Color.adaptive(light: 0x1E40AF, dark: 0x93C5FD))
+        case "purple": return (Color.adaptive(light: 0xF3E8FF, dark: 0x2E1A47), Color.adaptive(light: 0x6B21A8, dark: 0xD8B4FE))
+        case "slate": return (Color.adaptive(light: 0xE2E8F0, dark: 0x26313E), Color.adaptive(light: 0x334155, dark: 0xCBD5E1))
+        default: return (Color.adaptive(light: 0xDCFCE7, dark: 0x123524), Color.adaptive(light: 0x065F46, dark: 0x86EFAC))
         }
     }
 }
@@ -65,6 +74,25 @@ public extension Color {
         let g = Double((hex >> 8) & 0xFF) / 255.0
         let b = Double(hex & 0xFF) / 255.0
         self.init(red: r, green: g, blue: b)
+    }
+
+    static func adaptive(light: UInt32, dark: UInt32) -> Color {
+        Color(uiColor: UIColor.adaptive(light: light, dark: dark))
+    }
+}
+
+public extension UIColor {
+    convenience init(hex: UInt32) {
+        let r = CGFloat((hex >> 16) & 0xFF) / 255.0
+        let g = CGFloat((hex >> 8) & 0xFF) / 255.0
+        let b = CGFloat(hex & 0xFF) / 255.0
+        self.init(red: r, green: g, blue: b, alpha: 1.0)
+    }
+
+    static func adaptive(light: UInt32, dark: UInt32) -> UIColor {
+        UIColor { traits in
+            traits.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light)
+        }
     }
 }
 
@@ -82,7 +110,7 @@ public struct StatusPill: View {
             switch kind {
             case "ok": return (FamilyTheme.okBg, FamilyTheme.okFg)
             case "warn": return (FamilyTheme.warnBg, FamilyTheme.warnFg)
-            case "info": return (Color(hex: 0xDBEAFE), Color(hex: 0x1E3A8A))
+            case "info": return (FamilyTheme.infoBg, FamilyTheme.infoFg)
             default: return (FamilyTheme.mutedBg, FamilyTheme.muted)
             }
         }()
@@ -129,7 +157,7 @@ public struct SchoolAlertBannerCard: View {
                     .foregroundColor(FamilyTheme.warnFg)
                 Text(FamilyPhoneHelpers.formatSchoolAlertSubtitle(alert))
                     .font(.caption)
-                    .foregroundColor(Color(hex: 0x92400E))
+                    .foregroundColor(FamilyTheme.alertSubtitle)
             }
             HStack(spacing: 10) {
                 Button(action: onPrimary) {
@@ -149,7 +177,7 @@ public struct SchoolAlertBannerCard: View {
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
-                            .foregroundColor(Color(hex: 0x92400E))
+                            .foregroundColor(FamilyTheme.alertSubtitle)
                             .overlay(Capsule().stroke(FamilyTheme.alertBorder, lineWidth: 1))
                     }
                     .disabled(busy)

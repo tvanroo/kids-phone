@@ -203,7 +203,7 @@ public struct RequestsTabView: View {
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
-                            .background(FamilyTheme.primary)
+                            .background(FamilyTheme.primaryFill)
                             .foregroundColor(.white)
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
@@ -216,7 +216,7 @@ public struct RequestsTabView: View {
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
-                            .background(isQuarantine ? Color(hex: 0xFEE2E2) : FamilyTheme.mutedBg)
+                            .background(isQuarantine ? FamilyTheme.dangerSoft : FamilyTheme.mutedBg)
                             .foregroundColor(isQuarantine ? FamilyTheme.danger : FamilyTheme.ink)
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
@@ -405,6 +405,7 @@ private struct UnlockConfirmSheet: View {
                 fieldFocused = true
             }
         }
+        .tint(FamilyTheme.primary)
         .presentationDetents([.medium])
     }
 }

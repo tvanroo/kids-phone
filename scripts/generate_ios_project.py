@@ -59,7 +59,7 @@ def _build_group_tree(root_dir: Path, base_rel: str, file_refs: dict[str, str], 
             [
                 p
                 for p in current.iterdir()
-                if (p.is_file() and (p.suffix == ".swift" or p.name == "Info.plist"))
+                if (p.is_file() and (p.suffix in (".swift", ".entitlements") or p.name == "Info.plist"))
                 or (p.is_dir() and p.name.endswith(".xcassets"))
             ],
             key=lambda p: p.name.lower(),
@@ -95,8 +95,10 @@ def generate_project(ios_dir: Path) -> dict:
     ) if test_dir.exists() else []
 
     info_plist_rel = f"{APP_TARGET_NAME}/Info.plist"
+    entitlements_rel = f"{APP_TARGET_NAME}/{APP_TARGET_NAME}.entitlements"
     assets_rel = f"{APP_TARGET_NAME}/Assets.xcassets"
     has_info_plist = (ios_dir / info_plist_rel).is_file()
+    has_entitlements = (ios_dir / entitlements_rel).is_file()
     has_assets = (ios_dir / assets_rel).is_dir()
 
     # Fixed logical IDs
@@ -183,6 +185,18 @@ def generate_project(ios_dir: Path) -> dict:
             (
                 fid,
                 f"\t\t{fid} /* Info.plist */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = \"<group>\"; }};",
+            )
+        )
+
+    if has_entitlements:
+        ent_name = f"{APP_TARGET_NAME}.entitlements"
+        fid = pbx_id(f"fileref:{entitlements_rel}")
+        file_refs[entitlements_rel] = fid
+        comments[fid] = ent_name
+        file_ref_lines.append(
+            (
+                fid,
+                f"\t\t{fid} /* {ent_name} */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = {q(ent_name)}; sourceTree = \"<group>\"; }};",
             )
         )
 
@@ -539,6 +553,8 @@ def generate_project(ios_dir: Path) -> dict:
         "SWIFT_VERSION": SWIFT_VERSION,
         "TARGETED_DEVICE_FAMILY": "1",
     }
+    if has_entitlements:
+        app_common["CODE_SIGN_ENTITLEMENTS"] = entitlements_rel
     test_common: dict[str, str | list[str]] = {
         "BUNDLE_LOADER": "$(TEST_HOST)",
         "CODE_SIGN_STYLE": "Automatic",

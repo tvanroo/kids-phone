@@ -115,7 +115,7 @@ public struct AuthView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 28)
         .padding(.horizontal, 20)
-        .background(FamilyTheme.primary)
+        .background(FamilyTheme.primaryFill)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
@@ -157,7 +157,8 @@ public struct AuthView: View {
     private var signInForm: some View {
         VStack(alignment: .leading, spacing: 14) {
             labeledField("Username, email, or phone") {
-                TextField("you@example.com", text: $identifier)
+                TextField("Enter username, email, or phone", text: $identifier)
+                    .keyboardType(.emailAddress)
                     .textContentType(.username)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -270,6 +271,7 @@ public struct AuthView: View {
 
             labeledField("Username or email") {
                 TextField("Choose a username or email", text: $identifier)
+                    .keyboardType(.emailAddress)
                     .textContentType(.username)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -300,7 +302,8 @@ public struct AuthView: View {
                     .foregroundColor(FamilyTheme.muted)
 
                 labeledField("Username, email, or phone") {
-                    TextField("you@example.com", text: $recoveryIdentifier)
+                    TextField("Enter username, email, or phone", text: $recoveryIdentifier)
+                        .keyboardType(.emailAddress)
                         .textContentType(.username)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -339,7 +342,7 @@ public struct AuthView: View {
                 .foregroundColor(FamilyTheme.ink)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 11)
-                .background(FamilyTheme.background)
+                .background(FamilyTheme.fieldBg)
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .stroke(FamilyTheme.border, lineWidth: 1)
@@ -361,7 +364,7 @@ public struct AuthView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 13)
-            .background(disabled || store.busy ? FamilyTheme.primary.opacity(0.45) : FamilyTheme.primary)
+            .background(disabled || store.busy ? FamilyTheme.primaryFill.opacity(0.45) : FamilyTheme.primaryFill)
             .foregroundColor(.white)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }

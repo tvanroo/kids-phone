@@ -208,7 +208,7 @@ public struct FamilyMapView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(canLocate ? FamilyTheme.primary : FamilyTheme.muted.opacity(0.45))
+                .background(canLocate ? FamilyTheme.primaryFill : FamilyTheme.muted.opacity(0.45))
                 .foregroundColor(.white)
                 .clipShape(Capsule())
             }
@@ -229,7 +229,7 @@ public struct FamilyMapView: View {
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(selected ? FamilyTheme.primary : Color.clear)
+                            .background(selected ? FamilyTheme.primaryFill : Color.clear)
                             .foregroundColor(selected ? .white : FamilyTheme.muted)
                             .clipShape(Capsule())
                     }
@@ -340,11 +340,11 @@ public struct FamilyMapView: View {
                             VStack(spacing: 4) {
                                 Text(calloutLabel(for: pos))
                                     .font(.caption2.weight(.semibold))
-                                    .foregroundColor(.white)
+                                    .foregroundColor(FamilyTheme.bannerFg)
                                     .lineLimit(1)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 4)
-                                    .background(FamilyTheme.ink.opacity(0.92))
+                                    .background(FamilyTheme.bannerBg.opacity(0.94))
                                     .clipShape(Capsule())
                                     .shadow(color: Color.black.opacity(0.22), radius: 3, y: 1)
 
@@ -429,7 +429,7 @@ public struct FamilyMapView: View {
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(canLocate ? FamilyTheme.primary : FamilyTheme.muted.opacity(0.45))
+                    .background(canLocate ? FamilyTheme.primaryFill : FamilyTheme.muted.opacity(0.45))
                     .foregroundColor(.white)
                     .clipShape(Capsule())
             }
@@ -460,7 +460,7 @@ public struct FamilyMapView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(canReplay ? FamilyTheme.primary : FamilyTheme.mutedBg)
+                    .background(canReplay ? FamilyTheme.primaryFill : FamilyTheme.mutedBg)
                     .foregroundColor(canReplay ? .white : FamilyTheme.muted)
                     .clipShape(Capsule())
                 }
@@ -544,10 +544,10 @@ public struct FamilyMapView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(allSelected ? FamilyTheme.primary : FamilyTheme.surface)
+                    .background(allSelected ? FamilyTheme.primaryFill : FamilyTheme.surface)
                     .foregroundColor(allSelected ? .white : FamilyTheme.ink)
                     .overlay(
-                        Capsule().stroke(allSelected ? FamilyTheme.primary : FamilyTheme.border, lineWidth: 1)
+                        Capsule().stroke(allSelected ? FamilyTheme.primaryFill : FamilyTheme.border, lineWidth: 1)
                     )
                     .clipShape(Capsule())
                 }
@@ -583,10 +583,10 @@ public struct FamilyMapView: View {
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(isSelected ? FamilyTheme.primary : FamilyTheme.surface)
+                        .background(isSelected ? FamilyTheme.primaryFill : FamilyTheme.surface)
                         .foregroundColor(isSelected ? .white : FamilyTheme.ink)
                         .overlay(
-                            Capsule().stroke(isSelected ? FamilyTheme.primary : FamilyTheme.border, lineWidth: 1)
+                            Capsule().stroke(isSelected ? FamilyTheme.primaryFill : FamilyTheme.border, lineWidth: 1)
                         )
                         .clipShape(Capsule())
                     }

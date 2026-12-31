@@ -535,4 +535,30 @@ final class FamilyPhoneTests: XCTestCase {
         )
         XCTAssertTrue(FamilyPhoneHelpers.formatPlanHeadline(annualEnd).hasPrefix("Annual plan · ends "))
     }
+
+    // MARK: - Adaptive Dark / Light Theme
+
+    func testFamilyThemeAdaptiveColorsDifferInLightAndDark() {
+        let lightTraits = UITraitCollection(userInterfaceStyle: .light)
+        let darkTraits = UITraitCollection(userInterfaceStyle: .dark)
+
+        let pairs: [(String, UIColor)] = [
+            ("background", UIColor(FamilyTheme.background)),
+            ("surface", UIColor(FamilyTheme.surface)),
+            ("ink", UIColor(FamilyTheme.ink)),
+            ("primary", UIColor(FamilyTheme.primary)),
+            ("primaryFill", UIColor(FamilyTheme.primaryFill)),
+        ]
+
+        for (name, color) in pairs {
+            let lightResolved = color.resolvedColor(with: lightTraits)
+            let darkResolved = color.resolvedColor(with: darkTraits)
+            var lr: CGFloat = 0, lg: CGFloat = 0, lb: CGFloat = 0, la: CGFloat = 0
+            var dr: CGFloat = 0, dg: CGFloat = 0, db: CGFloat = 0, da: CGFloat = 0
+            XCTAssertTrue(lightResolved.getRed(&lr, green: &lg, blue: &lb, alpha: &la), "\(name) light RGBA")
+            XCTAssertTrue(darkResolved.getRed(&dr, green: &dg, blue: &db, alpha: &da), "\(name) dark RGBA")
+            let differs = abs(lr - dr) > 0.01 || abs(lg - dg) > 0.01 || abs(lb - db) > 0.01
+            XCTAssertTrue(differs, "FamilyTheme.\(name) must resolve to distinct Light and Dark colors")
+        }
+    }
 }

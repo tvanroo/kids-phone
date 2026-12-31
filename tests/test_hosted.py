@@ -158,3 +158,22 @@ def test_open_graph_metadata_and_no_inline_styles():
 def test_server_accepts_ios_and_android_native_client_headers():
     server_py = (Path(__file__).resolve().parent.parent / "hosted" / "server.py").read_text(encoding="utf-8")
     assert server_py.count('in ("android", "ios")') >= 2
+
+
+def test_apple_app_site_association_served_as_json(tmp_path):
+    import json
+    from aiohttp.test_utils import TestClient, TestServer
+    import asyncio
+    from hosted.server import application
+
+    async def check():
+        app = application(tmp_path / "aasa.sqlite", "https://familyphone.app")
+        async with TestClient(TestServer(app)) as client:
+            for path in ("/.well-known/apple-app-site-association", "/apple-app-site-association"):
+                resp = await client.get(path)
+                assert resp.status == 200
+                assert "application/json" in resp.headers.get("Content-Type", "")
+                data = json.loads(await resp.text())
+                assert data["webcredentials"]["apps"] == ["J997PDPCC4.app.familyphone"]
+
+    asyncio.run(check())

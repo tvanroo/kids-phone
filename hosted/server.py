@@ -53,6 +53,8 @@ STATIC_FILES = {
     "/family-map-replay.svg": ("family-map-replay.svg", "image/svg+xml"),
     "/family-map-scrub.svg": ("family-map-replay.svg", "image/svg+xml"),
     "/style.css": ("style.css", "text/css"),
+    "/.well-known/apple-app-site-association": ("apple-app-site-association", "application/json"),
+    "/apple-app-site-association": ("apple-app-site-association", "application/json"),
 }
 
 

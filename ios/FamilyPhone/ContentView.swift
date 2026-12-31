@@ -46,7 +46,7 @@ public struct ContentView: View {
                 .tint(FamilyTheme.primary)
             }
 
-            if let message = store.banner, !message.isEmpty {
+            if store.signedIn, let message = store.banner, !message.isEmpty {
                 bannerOverlay(message)
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(10)
@@ -88,7 +88,7 @@ public struct ContentView: View {
         HStack(spacing: 10) {
             Text(message)
                 .font(.subheadline.weight(.medium))
-                .foregroundColor(.white)
+                .foregroundColor(FamilyTheme.bannerFg)
                 .lineLimit(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -97,14 +97,18 @@ public struct ContentView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.caption.weight(.bold))
-                    .foregroundColor(.white.opacity(0.9))
+                    .foregroundColor(FamilyTheme.bannerFg.opacity(0.9))
                     .padding(6)
             }
             .accessibilityLabel("Dismiss message")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
-        .background(FamilyTheme.ink.opacity(0.94))
+        .background(FamilyTheme.bannerBg.opacity(0.96))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(FamilyTheme.border, lineWidth: 1)
+        )
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
         .padding(.horizontal, 16)

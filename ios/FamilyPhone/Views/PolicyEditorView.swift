@@ -93,7 +93,7 @@ public struct PolicyEditorView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .padding(12)
-                        .background(Color(hex: 0xFEE2E2))
+                        .background(FamilyTheme.dangerSoft)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
 
@@ -149,7 +149,7 @@ public struct PolicyEditorView: View {
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 5)
-                            .background(canSave ? FamilyTheme.primary : FamilyTheme.primary.opacity(0.4))
+                            .background(canSave ? FamilyTheme.primaryFill : FamilyTheme.primaryFill.opacity(0.4))
                             .foregroundColor(.white)
                             .clipShape(Capsule())
                     }
@@ -203,7 +203,7 @@ public struct PolicyEditorView: View {
                     .foregroundColor(FamilyTheme.ink)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
-                    .background(FamilyTheme.background)
+                    .background(FamilyTheme.fieldBg)
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .stroke(FamilyTheme.border, lineWidth: 1)
@@ -273,7 +273,7 @@ public struct PolicyEditorView: View {
                             .font(.caption.weight(.bold))
                             .frame(maxWidth: .infinity)
                             .frame(height: 36)
-                            .background(active ? FamilyTheme.primary : FamilyTheme.background)
+                            .background(active ? FamilyTheme.primaryFill : FamilyTheme.fieldBg)
                             .foregroundColor(active ? .white : FamilyTheme.muted)
                             .overlay(
                                 Circle()
@@ -324,7 +324,7 @@ public struct PolicyEditorView: View {
                     TextField("School", text: $zoneLabel)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
-                        .background(FamilyTheme.background)
+                        .background(FamilyTheme.fieldBg)
                         .overlay(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .stroke(FamilyTheme.border, lineWidth: 1)
@@ -366,7 +366,7 @@ public struct PolicyEditorView: View {
                             .keyboardType(.numberPad)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 8)
-                            .background(FamilyTheme.background)
+                            .background(FamilyTheme.fieldBg)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .stroke(FamilyTheme.border, lineWidth: 1)
@@ -381,7 +381,7 @@ public struct PolicyEditorView: View {
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 11)
                             .padding(.vertical, 7)
-                            .background(zoneRadiusText == String(meters) ? FamilyTheme.primary : FamilyTheme.mutedBg)
+                            .background(zoneRadiusText == String(meters) ? FamilyTheme.primaryFill : FamilyTheme.mutedBg)
                             .foregroundColor(zoneRadiusText == String(meters) ? .white : FamilyTheme.ink)
                             .clipShape(Capsule())
                         }
@@ -396,7 +396,7 @@ public struct PolicyEditorView: View {
                         .keyboardType(.numberPad)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
-                        .background(FamilyTheme.background)
+                        .background(FamilyTheme.fieldBg)
                         .overlay(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .stroke(FamilyTheme.border, lineWidth: 1)
@@ -425,7 +425,7 @@ public struct PolicyEditorView: View {
                 .font(.footnote.monospacedDigit())
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
-                .background(FamilyTheme.background)
+                .background(FamilyTheme.fieldBg)
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .stroke(FamilyTheme.border, lineWidth: 1)
@@ -465,7 +465,7 @@ public struct PolicyEditorView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
-                .background(FamilyTheme.background)
+                .background(FamilyTheme.fieldBg)
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .stroke(FamilyTheme.border, lineWidth: 1)
@@ -496,7 +496,7 @@ public struct PolicyEditorView: View {
                                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                                     .font(.system(size: 16, weight: .bold))
                                     .foregroundColor(selected ? FamilyTheme.primary : FamilyTheme.muted.opacity(0.6))
-                                    .background(Color.white.clipShape(Circle()))
+                                    .background(FamilyTheme.surface.clipShape(Circle()))
                                     .offset(x: 6, y: -5)
                             }
                             Text(item.label)

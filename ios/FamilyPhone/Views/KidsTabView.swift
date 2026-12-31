@@ -16,10 +16,6 @@ public struct KidsTabView: View {
                         VStack(spacing: 14) {
                             topHeader(state: state)
 
-                            if let banner = store.banner, !banner.isEmpty {
-                                bannerView(banner)
-                            }
-
                             ForEach(state.activeSchoolAlerts) { alert in
                                 SchoolAlertBannerCard(
                                     alert: alert,
@@ -86,7 +82,7 @@ public struct KidsTabView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(FamilyTheme.primary)
+                    .background(FamilyTheme.primaryFill)
                     .foregroundColor(.white)
                     .clipShape(Capsule())
                 }
@@ -94,28 +90,6 @@ public struct KidsTabView: View {
             }
         }
         .padding(.top, 4)
-    }
-
-    private func bannerView(_ text: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "info.circle.fill")
-                .foregroundColor(FamilyTheme.primary)
-            Text(text)
-                .font(.footnote.weight(.medium))
-                .foregroundColor(FamilyTheme.ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button {
-                store.banner = nil
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.caption.weight(.bold))
-                    .foregroundColor(FamilyTheme.muted)
-            }
-            .accessibilityLabel("Dismiss message")
-        }
-        .padding(12)
-        .background(FamilyTheme.primarySoft)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func emptyStateCard(canEdit: Bool) -> some View {
@@ -143,7 +117,7 @@ public struct KidsTabView: View {
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 18)
                         .padding(.vertical, 10)
-                        .background(FamilyTheme.primary)
+                        .background(FamilyTheme.primaryFill)
                         .foregroundColor(.white)
                         .clipShape(Capsule())
                 }

@@ -48,20 +48,26 @@ public struct SettingsTabView: View {
             Form {
                 if let state {
                     accountSection(state)
+                        .listRowBackground(FamilyTheme.surface)
 
                     if state.isOwner {
                         membersSection(state)
+                            .listRowBackground(FamilyTheme.surface)
                     }
 
                     preferencesSection(state)
+                        .listRowBackground(FamilyTheme.surface)
                     familyPlanSection(state)
+                        .listRowBackground(FamilyTheme.surface)
                     actionsSection
+                        .listRowBackground(FamilyTheme.surface)
                 } else {
                     Section {
                         ProgressView("Loading settings…")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 20)
                     }
+                    .listRowBackground(FamilyTheme.surface)
                 }
             }
             .scrollContentBackground(.hidden)
@@ -130,6 +136,7 @@ public struct SettingsTabView: View {
                 Text("They will lose access to this household immediately.")
             }
         }
+        .tint(FamilyTheme.primary)
     }
 
     // MARK: - Account & Sign-In
@@ -410,6 +417,7 @@ private struct EditContactSheet: View {
                 phone = initialPhone
             }
         }
+        .tint(FamilyTheme.primary)
         .presentationDetents([.medium])
     }
 }
@@ -479,6 +487,7 @@ private struct InviteMemberSheet: View {
                 }
             }
         }
+        .tint(FamilyTheme.primary)
         .presentationDetents([.medium, .large])
     }
 }
@@ -525,6 +534,7 @@ private struct DeleteAccountSheet: View {
                 }
             }
         }
+        .tint(FamilyTheme.primary)
         .presentationDetents([.medium])
     }
 }
