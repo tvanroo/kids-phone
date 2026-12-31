@@ -525,6 +525,22 @@ public enum FamilyPhoneHelpers {
         return "Could not complete request (HTTP \(code)). Please try again."
     }
 
+    public static func formatPendingAction(_ raw: String) -> String {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "unlock_parent_mode":
+            return "Unlocking Parent Mode (waiting for phone check-in)"
+        case "lock_kids_mode":
+            return "Locking into Kids Mode (waiting for phone check-in)"
+        case "locate_now":
+            return "Requesting live GPS check-in"
+        case "sync":
+            return "Syncing household rules"
+        default:
+            let cleaned = raw.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            return cleaned.isEmpty ? "Pending update" : cleaned.prefix(1).uppercased() + cleaned.dropFirst()
+        }
+    }
+
     public static func parseHouseholdState(_ dict: [String: Any]) -> HouseholdState {
         if (dict["signedOut"] as? Bool) == true {
             return HouseholdState(

@@ -561,4 +561,27 @@ final class FamilyPhoneTests: XCTestCase {
             XCTAssertTrue(differs, "FamilyTheme.\(name) must resolve to distinct Light and Dark colors")
         }
     }
+
+    func testFormatPendingAction() {
+        XCTAssertEqual(
+            FamilyPhoneHelpers.formatPendingAction("unlock_parent_mode"),
+            "Unlocking Parent Mode (waiting for phone check-in)"
+        )
+        XCTAssertEqual(
+            FamilyPhoneHelpers.formatPendingAction("lock_kids_mode"),
+            "Locking into Kids Mode (waiting for phone check-in)"
+        )
+        XCTAssertEqual(
+            FamilyPhoneHelpers.formatPendingAction("locate_now"),
+            "Requesting live GPS check-in"
+        )
+        XCTAssertEqual(
+            FamilyPhoneHelpers.formatPendingAction("sync"),
+            "Syncing household rules"
+        )
+        XCTAssertEqual(
+            FamilyPhoneHelpers.formatPendingAction("custom_action"),
+            "Custom action"
+        )
+    }
 }

@@ -281,7 +281,17 @@ public final class FamilyPhoneStore: ObservableObject {
         extra["child"] = child
         extra["device"] = device
         extra["command"] = command
-        return await perform("Command queued for next phone check-in.") {
+        let message: String
+        switch command {
+        case "unlock_parent_mode":
+            let mins = (extraFields["minutes"] as? Int) ?? 15
+            message = "Parent Mode unlock queued (\(mins) min) — waiting for phone check-in."
+        case "lock_kids_mode":
+            message = "Lock Kids Mode queued — waiting for phone check-in."
+        default:
+            message = "Command queued for next phone check-in."
+        }
+        return await perform(message) {
             try await FamilyPhoneAPI.shared.call(op: "deviceCommand", state: state, extra: extra)
         }
     }

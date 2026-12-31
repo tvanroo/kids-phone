@@ -794,6 +794,16 @@ private struct DnsSafetySheet: View {
 // MARK: - Phone Health & Pairing Sheet
 
 private struct PhoneHealthSheet: View {
+    private struct CommandAck: Equatable {
+        let phoneId: String
+        let phoneLabel: String
+        let command: String
+        let minutes: Int?
+        var confirmed: Bool
+        var title: String
+        var message: String
+    }
+
     @ObservedObject var store: FamilyPhoneStore
     let childName: String
     @Environment(\.dismiss) private var dismiss
@@ -803,11 +813,21 @@ private struct PhoneHealthSheet: View {
     @State private var phoneToUnlock: PhoneSummary?
     @State private var unlockPhrase: String = ""
     @State private var unlockMinutes: Int = 15
+    @State private var unlockError: String?
+    @State private var commandAck: CommandAck?
+    @State private var commandError: String?
+    @State private var ackPollTask: Task<Void, Never>?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
+                    if let ack = commandAck {
+                        commandAckCard(ack)
+                    }
+                    if let err = commandError {
+                        commandErrorCard(err)
+                    }
                     if let state = store.state {
                         let phones = state.phones(for: childName)
 
@@ -888,6 +908,141 @@ private struct PhoneHealthSheet: View {
             }
             .sheet(item: $phoneToUnlock) { target in
                 unlockParentModeSheet(for: target)
+            }
+            .onDisappear {
+                ackPollTask?.cancel()
+                ackPollTask = nil
+            }
+        }
+        .tint(FamilyTheme.primary)
+    }
+
+    private func commandAckCard(_ ack: CommandAck) -> some View {
+        let bg = ack.confirmed ? FamilyTheme.okBg : FamilyTheme.primarySoft
+        let fg = ack.confirmed ? FamilyTheme.okFg : FamilyTheme.primary
+        let border = ack.confirmed ? FamilyTheme.okFg.opacity(0.35) : FamilyTheme.primary.opacity(0.35)
+        let icon = ack.confirmed ? "checkmark.circle.fill" : "checkmark.seal.fill"
+
+        return HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .font(.title3)
+                .foregroundColor(fg)
+                .padding(.top, 1)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(ack.title)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(fg)
+                    if !ack.confirmed {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(fg)
+                    }
+                }
+                Text(ack.message)
+                    .font(.caption)
+                    .foregroundColor(FamilyTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                ackPollTask?.cancel()
+                ackPollTask = nil
+                commandAck = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundColor(fg.opacity(0.8))
+                    .padding(4)
+            }
+            .accessibilityLabel("Dismiss acknowledgement")
+        }
+        .padding(14)
+        .background(bg)
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(border, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func commandErrorCard(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.subheadline)
+                .foregroundColor(FamilyTheme.danger)
+                .padding(.top, 1)
+            Text(text)
+                .font(.caption.weight(.medium))
+                .foregroundColor(FamilyTheme.danger)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                commandError = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundColor(FamilyTheme.danger.opacity(0.8))
+                    .padding(4)
+            }
+            .accessibilityLabel("Dismiss error")
+        }
+        .padding(12)
+        .background(FamilyTheme.dangerSoft)
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(FamilyTheme.danger.opacity(0.35), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func triggerHaptic(_ type: UINotificationFeedbackGenerator.FeedbackType) {
+        let gen = UINotificationFeedbackGenerator()
+        gen.prepare()
+        gen.notificationOccurred(type)
+    }
+
+    private func startAckPolling(for phoneId: String, phoneLabel: String, command: String) {
+        ackPollTask?.cancel()
+        ackPollTask = Task {
+            for _ in 0..<12 {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard !Task.isCancelled else { return }
+                await store.refresh(silent: true)
+                guard !Task.isCancelled else { return }
+                guard let phone = store.state?.phones.first(where: { $0.id == phoneId }) else { continue }
+                if command == "unlock_parent_mode" {
+                    let statusLower = phone.status.lowercased()
+                    let isUnlocked = phone.inParentMode || (!phone.pendingActions.contains("unlock_parent_mode") && statusLower.contains("parent"))
+                    if isUnlocked {
+                        commandAck = CommandAck(
+                            phoneId: phoneId,
+                            phoneLabel: phoneLabel,
+                            command: command,
+                            minutes: commandAck?.minutes,
+                            confirmed: true,
+                            title: "Parent Mode active on \(phoneLabel)",
+                            message: "The phone has checked in and unlocked into Parent Mode."
+                        )
+                        triggerHaptic(.success)
+                        return
+                    }
+                } else if command == "lock_kids_mode" {
+                    if !phone.inParentMode && !phone.pendingActions.contains("lock_kids_mode") {
+                        commandAck = CommandAck(
+                            phoneId: phoneId,
+                            phoneLabel: phoneLabel,
+                            command: command,
+                            minutes: nil,
+                            confirmed: true,
+                            title: "Kids Mode active on \(phoneLabel)",
+                            message: "The phone has checked in and locked back into Kids Mode."
+                        )
+                        triggerHaptic(.success)
+                        return
+                    }
+                }
             }
         }
     }
@@ -972,7 +1127,7 @@ private struct PhoneHealthSheet: View {
                         .font(.caption.weight(.semibold))
                         .foregroundColor(FamilyTheme.warnFg)
                     ForEach(phone.pendingActions, id: \.self) { action in
-                        Text("• \(action)")
+                        Text("• \(FamilyPhoneHelpers.formatPendingAction(action))")
                             .font(.caption)
                             .foregroundColor(FamilyTheme.warnFg)
                     }
@@ -1022,12 +1177,30 @@ private struct PhoneHealthSheet: View {
                 VStack(spacing: 8) {
                     HStack(spacing: 8) {
                         Button {
+                            commandError = nil
+                            let phoneLabel = phone.model.isEmpty ? "Android Phone" : phone.model
                             Task {
-                                _ = await store.sendDeviceCommand(
+                                let ok = await store.sendDeviceCommand(
                                     child: childName,
                                     device: phone.id,
                                     command: "lock_kids_mode"
                                 )
+                                if ok {
+                                    triggerHaptic(.success)
+                                    commandAck = CommandAck(
+                                        phoneId: phone.id,
+                                        phoneLabel: phoneLabel,
+                                        command: "lock_kids_mode",
+                                        minutes: nil,
+                                        confirmed: false,
+                                        title: "Lock Kids Mode sent to \(phoneLabel)",
+                                        message: "Waiting for phone to check in and lock into Kids Mode…"
+                                    )
+                                    startAckPolling(for: phone.id, phoneLabel: phoneLabel, command: "lock_kids_mode")
+                                } else {
+                                    triggerHaptic(.error)
+                                    commandError = store.banner ?? "Could not lock phone. Please try again."
+                                }
                             }
                         } label: {
                             Text("Lock Kids Mode")
@@ -1043,6 +1216,8 @@ private struct PhoneHealthSheet: View {
                         Button {
                             unlockPhrase = ""
                             unlockMinutes = 15
+                            unlockError = nil
+                            commandError = nil
                             phoneToUnlock = phone
                         } label: {
                             Text("Unlock Parent Mode")
@@ -1083,8 +1258,54 @@ private struct PhoneHealthSheet: View {
     }
 
     private func unlockParentModeSheet(for phone: PhoneSummary) -> some View {
-        NavigationStack {
+        let phoneLabel = phone.model.isEmpty ? "Android Phone" : phone.model
+        let submitUnlock = {
+            let pw = unlockPhrase
+            let mins = unlockMinutes
+            guard !pw.isEmpty, !store.busy else { return }
+            unlockError = nil
+            Task {
+                let ok = await store.sendDeviceCommand(
+                    child: childName,
+                    device: phone.id,
+                    command: "unlock_parent_mode",
+                    extraFields: ["minutes": mins, "phrase": pw]
+                )
+                if ok {
+                    triggerHaptic(.success)
+                    commandAck = CommandAck(
+                        phoneId: phone.id,
+                        phoneLabel: phoneLabel,
+                        command: "unlock_parent_mode",
+                        minutes: mins,
+                        confirmed: false,
+                        title: "Parent Mode unlock sent (\(mins) min)",
+                        message: "Queued for \(phoneLabel). It will unlock on its next check-in (usually within 30–60 sec)."
+                    )
+                    phoneToUnlock = nil
+                    startAckPolling(for: phone.id, phoneLabel: phoneLabel, command: "unlock_parent_mode")
+                } else {
+                    triggerHaptic(.error)
+                    unlockError = store.banner ?? "Could not unlock phone. Check your passphrase and try again."
+                }
+            }
+        }
+
+        return NavigationStack {
             Form {
+                if let err = unlockError {
+                    Section {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(FamilyTheme.danger)
+                            Text(err)
+                                .font(.footnote.weight(.medium))
+                                .foregroundColor(FamilyTheme.danger)
+                        }
+                    }
+                    .listRowBackground(FamilyTheme.dangerSoft)
+                }
+
                 Section("Duration") {
                     Stepper("\(unlockMinutes) minutes", value: $unlockMinutes, in: 1...120, step: 5)
                     HStack(spacing: 8) {
@@ -1102,14 +1323,20 @@ private struct PhoneHealthSheet: View {
                         }
                     }
                 }
+                .listRowBackground(FamilyTheme.surface)
 
                 Section("Confirm with Parent Passphrase") {
-                    SecureField("Enter passphrase", text: $unlockPhrase)
+                    SecureField("Enter parent passphrase", text: $unlockPhrase)
                         .textContentType(.password)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .onSubmit { submitUnlock() }
                 }
+                .listRowBackground(FamilyTheme.surface)
             }
+            .scrollContentBackground(.hidden)
+            .background(FamilyTheme.background)
             .navigationTitle("Unlock Parent Mode")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1117,25 +1344,20 @@ private struct PhoneHealthSheet: View {
                     Button("Cancel") { phoneToUnlock = nil }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Unlock") {
-                        let pw = unlockPhrase
-                        let mins = unlockMinutes
-                        guard !pw.isEmpty else { return }
-                        Task {
-                            let ok = await store.sendDeviceCommand(
-                                child: childName,
-                                device: phone.id,
-                                command: "unlock_parent_mode",
-                                extraFields: ["minutes": mins, "phrase": pw]
-                            )
-                            if ok { phoneToUnlock = nil }
+                    Button(action: submitUnlock) {
+                        if store.busy {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Text("Unlock")
+                                .fontWeight(.semibold)
                         }
                     }
-                    .fontWeight(.semibold)
                     .disabled(unlockPhrase.isEmpty || store.busy)
                 }
             }
         }
+        .tint(FamilyTheme.primary)
         .presentationDetents([.medium])
     }
 
