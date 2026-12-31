@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Family Phone — Video Previews</title>
+  <meta name="description" content="Short animated previews showing how Family Phone turns any Android 12+ phone into a calm, locked kids phone.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Family Phone — Short Video Previews">
+  <meta property="og:description" content="Watch short animated clips showing how Family Phone turns any Android 12+ phone into a calm, locked kids phone.">
+  <meta property="og:image" content="https://familyphone.app/og-family-phone-1200x630.png">
+  <meta property="og:url" content="https://familyphone.app/videos">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Family Phone — Short Video Previews">
+  <meta name="twitter:description" content="Watch short animated clips showing how Family Phone turns any Android 12+ phone into a calm, locked kids phone.">
+  <meta name="twitter:image" content="https://familyphone.app/og-family-phone-1200x630.png">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/videos.css">
+</head>
+<body>
+  <header class="vpHeader">
+    <div class="vpWrap vpHeaderRow">
+      <a class="vpBrand" href="/">
+        <img src="/favicon.svg" alt="Family Phone" width="32" height="32">
+        <span>Family Phone</span>
+      </a>
+      <a class="vpHomeLink" href="/">Visit familyphone.app →</a>
+    </div>
+  </header>
+
+  <main class="vpWrap">
+    <section class="vpIntro">
+      <h1>Video Previews</h1>
+      <p class="vpLead">Short clips showing how Family Phone turns an Android 12+ phone into a calm, locked kids phone. Tap any video to watch, switch aspect ratios, or copy a direct link to share.</p>
+    </section>
+
+    <section class="vpControls" aria-label="Filter and ratio controls">
+      <div class="vpControlGroup" id="vpFilterRow">
+        <button type="button" class="vpPill isActive" data-filter="all">All (18)</button>
+        <button type="button" class="vpPill" data-filter="stories">30s Stories (15)</button>
+        <button type="button" class="vpPill" data-filter="bumpers">15s Bumpers (3)</button>
+      </div>
+      <div class="vpControlGroup" id="vpRatioRow" aria-label="Default aspect ratio">
+        <button type="button" class="vpPill isActive" data-ratio="4:5">4:5 Mobile</button>
+        <button type="button" class="vpPill" data-ratio="9:16">9:16 Reels</button>
+        <button type="button" class="vpPill" data-ratio="1:1">1:1 Square</button>
+        <button type="button" class="vpPill" data-ratio="16:9">16:9 Wide</button>
+      </div>
+    </section>
+
+    <nav class="vpJump" id="vpJumpList" aria-label="Quick jump to video"></nav>
+
+    <section class="vpList" id="videosList" aria-live="polite">
+      <p class="vpStatus" id="vpStatus">Loading videos…</p>
+    </section>
+  </main>
+
+  <footer class="vpFooter">
+    <div class="vpWrap">
+      <span>Family Phone · Unlisted preview page · Not indexed by search engines</span>
+    </div>
+  </footer>
+
+  <script src="/videos.js" defer></script>
+</body>
+</html>

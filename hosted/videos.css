@@ -1,0 +1,377 @@
+:root {
+  --fp-teal: #004541;
+  --fp-teal-dark: #002e2b;
+  --fp-mint: #e7f3f1;
+  --fp-bg: #f6f7f5;
+  --fp-card: #ffffff;
+  --fp-ink: #162220;
+  --fp-muted: #52615e;
+  --fp-border: #dce4e1;
+  --fp-accent: #c2410c;
+  --fp-radius: 18px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background: var(--fp-bg);
+  color: var(--fp-ink);
+  line-height: 1.5;
+}
+
+.vpWrap {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 0 18px;
+}
+
+.vpHeader {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--fp-border);
+}
+
+.vpHeaderRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 60px;
+  gap: 12px;
+}
+
+.vpBrand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--fp-teal);
+  font-weight: 800;
+  font-size: 18px;
+  text-decoration: none;
+}
+
+.vpHomeLink {
+  color: var(--fp-teal);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--fp-mint);
+}
+
+.vpHomeLink:hover {
+  background: #d5eae6;
+}
+
+.vpIntro {
+  padding: 28px 0 16px;
+}
+
+.vpIntro h1 {
+  margin: 0 0 8px;
+  font-size: clamp(26px, 4vw, 34px);
+  letter-spacing: -0.02em;
+  color: var(--fp-teal-dark);
+}
+
+.vpLead {
+  margin: 0;
+  color: var(--fp-muted);
+  max-width: 68ch;
+  font-size: 15px;
+}
+
+.vpControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 0;
+}
+
+.vpControlGroup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vpPill {
+  appearance: none;
+  border: 1px solid var(--fp-border);
+  background: var(--fp-card);
+  color: var(--fp-ink);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 7px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.vpPill:hover {
+  border-color: var(--fp-teal);
+}
+
+.vpPill.isActive {
+  background: var(--fp-teal);
+  border-color: var(--fp-teal);
+  color: #ffffff;
+}
+
+.vpJump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 0 18px;
+}
+
+.vpJumpLink {
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  color: var(--fp-teal);
+  background: #ffffff;
+  border: 1px solid var(--fp-border);
+  padding: 4px 10px;
+  border-radius: 8px;
+}
+
+.vpJumpLink:hover {
+  background: var(--fp-mint);
+  border-color: var(--fp-teal);
+}
+
+.vpList {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-bottom: 42px;
+}
+
+.vpStatus {
+  color: var(--fp-muted);
+  font-size: 15px;
+  padding: 24px 0;
+}
+
+.vpCard {
+  background: var(--fp-card);
+  border: 1px solid var(--fp-border);
+  border-radius: var(--fp-radius);
+  padding: 18px;
+  display: grid;
+  grid-template-columns: minmax(220px, 340px) 1fr;
+  gap: 20px;
+  align-items: start;
+  scroll-margin-top: 78px;
+  box-shadow: 0 2px 10px rgba(0, 46, 43, 0.04);
+}
+
+.vpCard.isHighlighted {
+  border-color: var(--fp-teal);
+  box-shadow: 0 0 0 3px rgba(0, 69, 65, 0.16), 0 8px 24px rgba(0, 46, 43, 0.08);
+}
+
+.vpPlayerCol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.vpVideoWrap {
+  width: 100%;
+  background: #111817;
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.vpVideo {
+  display: block;
+  width: 100%;
+  max-height: 460px;
+  background: #111817;
+}
+
+.vpInfoCol {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.vpMetaRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+}
+
+.vpBadgeId {
+  background: var(--fp-teal);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 7px;
+  letter-spacing: 0.03em;
+}
+
+.vpBadgeId.isBumper {
+  background: var(--fp-accent);
+}
+
+.vpTag {
+  background: #f0f4f2;
+  color: var(--fp-muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 7px;
+}
+
+.vpCardTitle {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.vpVoice {
+  margin: 0;
+  font-size: 13px;
+  color: var(--fp-muted);
+}
+
+.vpRatioRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vpRatioBtn {
+  appearance: none;
+  border: 1px solid var(--fp-border);
+  background: #fafcfb;
+  color: var(--fp-ink);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.vpRatioBtn:hover {
+  border-color: var(--fp-teal);
+}
+
+.vpRatioBtn.isActive {
+  background: var(--fp-mint);
+  border-color: var(--fp-teal);
+  color: var(--fp-teal-dark);
+}
+
+.vpActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vpBtn {
+  appearance: none;
+  border: 1px solid var(--fp-border);
+  background: #ffffff;
+  color: var(--fp-ink);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 8px 13px;
+  border-radius: 10px;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vpBtn:hover {
+  border-color: var(--fp-teal);
+  background: #f5f9f8;
+}
+
+.vpBtnPrimary {
+  background: var(--fp-teal);
+  border-color: var(--fp-teal);
+  color: #ffffff;
+}
+
+.vpBtnPrimary:hover {
+  background: var(--fp-teal-dark);
+  color: #ffffff;
+}
+
+.vpScript {
+  border-top: 1px solid var(--fp-border);
+  padding-top: 10px;
+  font-size: 13px;
+  color: var(--fp-muted);
+}
+
+.vpScript summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--fp-ink);
+}
+
+.vpScriptList {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.vpOffscreen {
+  position: fixed;
+  top: -9999px;
+  left: -9999px;
+  opacity: 0;
+}
+
+.vpFooter {
+  border-top: 1px solid var(--fp-border);
+  padding: 18px 0 32px;
+  color: var(--fp-muted);
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .vpCard {
+    grid-template-columns: 1fr;
+    padding: 14px;
+    gap: 14px;
+  }
+
+  .vpVideo {
+    max-height: 520px;
+  }
+
+  .vpControls {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

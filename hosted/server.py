@@ -8,6 +8,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import secrets
 import sqlite3
 import time
@@ -52,6 +53,10 @@ STATIC_FILES = {
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     "/family-map-replay.svg": ("family-map-replay.svg", "image/svg+xml"),
     "/family-map-scrub.svg": ("family-map-replay.svg", "image/svg+xml"),
+    "/videos": ("videos.html", "text/html"),
+    "/videos/": ("videos.html", "text/html"),
+    "/videos.css": ("videos.css", "text/css"),
+    "/videos.js": ("videos.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
     "/.well-known/apple-app-site-association": ("apple-app-site-association", "application/json"),
     "/apple-app-site-association": ("apple-app-site-association", "application/json"),
@@ -273,6 +278,27 @@ def application(
                     headers={
                         "Content-Type": "image/png",
                         "Cache-Control": "public, max-age=3600",
+                        "X-Content-Type-Options": "nosniff",
+                    },
+                )
+            if path.startswith("/videos/") and path != "/videos/":
+                fname = path[len("/videos/"):]
+                if not re.fullmatch(r"[A-Za-z0-9._-]+\.(mp4|srt|json)", fname):
+                    raise web.HTTPNotFound()
+                video_file = active_apk_path.parent / "videos" / fname
+                if not video_file.is_file():
+                    raise web.HTTPNotFound()
+                ext = video_file.suffix.lower()
+                mime_map = {
+                    ".mp4": "video/mp4",
+                    ".srt": "text/plain; charset=utf-8",
+                    ".json": "application/json",
+                }
+                return web.FileResponse(
+                    video_file,
+                    headers={
+                        "Content-Type": mime_map[ext],
+                        "Cache-Control": "public, max-age=300",
                         "X-Content-Type-Options": "nosniff",
                     },
                 )
