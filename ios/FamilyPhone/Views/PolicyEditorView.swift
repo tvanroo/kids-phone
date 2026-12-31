@@ -1,3 +1,4 @@
+import MapKit
 import SwiftUI
 
 public struct PolicyEditorView: View {
@@ -32,6 +33,8 @@ public struct PolicyEditorView: View {
     @State private var zoneLonText: String = ""
     @State private var zoneRadiusText: String = "250"
     @State private var zoneGraceText: String = "10"
+    @State private var showPinPicker: Bool = false
+    @State private var showManualCoords: Bool = false
     @State private var validationError: String?
 
     @State private var loaded: Bool = false
@@ -168,6 +171,26 @@ public struct PolicyEditorView: View {
             } message: {
                 Text("This removes the policy from \(childName)'s weekly schedule.")
             }
+            .sheet(isPresented: $showPinPicker) {
+                let fallbackInfo = initialPickerFallback
+                SchoolPinPickerSheet(
+                    initialCoordinate: parsedSchoolCoordinate,
+                    fallbackCenter: fallbackInfo.center,
+                    fallbackSpanDelta: fallbackInfo.spanDelta,
+                    initialRadiusMeters: max(100, min(2000, Int(zoneRadiusText) ?? 250)),
+                    initialLabel: zoneLabel
+                ) { coord, radius, suggestedLabel in
+                    zoneLatText = String(format: "%.6f", coord.latitude)
+                    zoneLonText = String(format: "%.6f", coord.longitude)
+                    zoneRadiusText = String(radius)
+                    let curLabel = zoneLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if let suggested = suggestedLabel, !suggested.isEmpty,
+                       (curLabel.isEmpty || curLabel.lowercased() == "school") {
+                        zoneLabel = String(suggested.prefix(64))
+                    }
+                    validationError = nil
+                }
+            }
             .onAppear {
                 guard !loaded, let state = store.state else { return }
                 loaded = true
@@ -302,8 +325,32 @@ public struct PolicyEditorView: View {
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
+    private var parsedSchoolCoordinate: CLLocationCoordinate2D? {
+        guard let lat = Double(zoneLatText.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let lon = Double(zoneLonText.trimmingCharacters(in: .whitespacesAndNewlines)),
+              lat.isFinite, lon.isFinite,
+              (-90.0...90.0).contains(lat),
+              (-180.0...180.0).contains(lon),
+              !(lat == 0 && lon == 0)
+        else { return nil }
+        return CLLocationCoordinate2D(latitude: lat, longitude: lon)
+    }
+
+    private var initialPickerFallback: (center: CLLocationCoordinate2D, spanDelta: Double) {
+        if let loc = store.state?.latestLocations[childName],
+           loc.lat.isFinite, loc.lon.isFinite, !(loc.lat == 0 && loc.lon == 0) {
+            return (CLLocationCoordinate2D(latitude: loc.lat, longitude: loc.lon), 0.03)
+        }
+        if let anyLoc = store.state?.latestLocations.values.first(where: { $0.lat.isFinite && $0.lon.isFinite && !($0.lat == 0 && $0.lon == 0) }) {
+            return (CLLocationCoordinate2D(latitude: anyLoc.lat, longitude: anyLoc.lon), 0.05)
+        }
+        return (CLLocationCoordinate2D(latitude: 39.8283, longitude: -98.5795), 35.0)
+    }
+
     private var schoolZoneCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let currentRadius = max(100, min(2000, Int(zoneRadiusText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 250))
+
+        return VStack(alignment: .leading, spacing: 14) {
             Toggle(isOn: $zoneEnabled) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("School Location & Alert")
@@ -332,6 +379,77 @@ public struct PolicyEditorView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
 
+                if let pin = parsedSchoolCoordinate {
+                    let previewSpan = max(0.004, Double(currentRadius) / 28_000.0)
+                    let previewRegion = MKCoordinateRegion(
+                        center: pin,
+                        span: MKCoordinateSpan(latitudeDelta: previewSpan, longitudeDelta: previewSpan)
+                    )
+                    Button {
+                        showPinPicker = true
+                    } label: {
+                        VStack(spacing: 0) {
+                            Map(position: .constant(.region(previewRegion)), interactionModes: []) {
+                                MapCircle(center: pin, radius: CLLocationDistance(currentRadius))
+                                    .foregroundStyle(Color(hex: 0xF59E0B).opacity(0.22))
+                                    .stroke(
+                                        Color(hex: 0xD97706),
+                                        style: StrokeStyle(lineWidth: 2, dash: [6, 5])
+                                    )
+                                Annotation(zoneLabel.isEmpty ? "School" : zoneLabel, coordinate: pin, anchor: .center) {
+                                    Image(systemName: "building.columns.fill")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundColor(.white)
+                                        .frame(width: 24, height: 24)
+                                        .background(Color(hex: 0xD97706))
+                                        .clipShape(Circle())
+                                        .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
+                                }
+                            }
+                            .frame(height: 145)
+                            .allowsHitTesting(false)
+
+                            HStack {
+                                Image(systemName: "mappin.and.ellipse")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundColor(FamilyTheme.primary)
+                                Text(String(format: "%.5f, %.5f · %dm radius", pin.latitude, pin.longitude, currentRadius))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundColor(FamilyTheme.muted)
+                                Spacer()
+                                Text("Edit")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundColor(FamilyTheme.primary)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(FamilyTheme.fieldBg)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(FamilyTheme.border, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button {
+                    showPinPicker = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "mappin.and.ellipse")
+                            .font(.subheadline.weight(.semibold))
+                        Text(parsedSchoolCoordinate == nil ? "Drop Pin on Map" : "Adjust Pin & Radius on Map")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(FamilyTheme.primaryFill)
+                    .foregroundColor(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+
                 if let loc = store.state?.latestLocations[childName] {
                     Button {
                         zoneLatText = String(format: "%.6f", loc.lat)
@@ -345,16 +463,11 @@ public struct PolicyEditorView: View {
                                 .font(.caption.weight(.semibold))
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
+                        .padding(.vertical, 8)
                         .background(FamilyTheme.primarySoft)
                         .foregroundColor(FamilyTheme.primary)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
-                }
-
-                HStack(spacing: 10) {
-                    coordField("Latitude", placeholder: "37.774900", text: $zoneLatText)
-                    coordField("Longitude", placeholder: "-122.419400", text: $zoneLonText)
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
@@ -404,6 +517,17 @@ public struct PolicyEditorView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .frame(width: 90)
                 }
+
+                DisclosureGroup("Enter coordinates manually", isExpanded: $showManualCoords) {
+                    HStack(spacing: 10) {
+                        coordField("Latitude", placeholder: "37.774900", text: $zoneLatText)
+                        coordField("Longitude", placeholder: "-122.419400", text: $zoneLonText)
+                    }
+                    .padding(.top, 8)
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundColor(FamilyTheme.muted)
+                .tint(FamilyTheme.primary)
             }
         }
         .padding(16)
@@ -693,5 +817,317 @@ public struct PolicyEditorView: View {
     private static func hhmmFromDate(_ date: Date) -> String {
         let comps = Calendar.current.dateComponents([.hour, .minute], from: date)
         return String(format: "%02d:%02d", comps.hour ?? 0, comps.minute ?? 0)
+    }
+}
+
+// MARK: - Interactive School Pin-Drop & Geofence Picker Sheet
+
+/// MapKit pin-drop picker with address/school search (`MKLocalSearch`), tap-anywhere pin drop (`MapReader`),
+/// and live geofence circle sizing. Never uses `CLLocationManager` or `UserAnnotation()`.
+private struct SchoolPinPickerSheet: View {
+    let initialCoordinate: CLLocationCoordinate2D?
+    let fallbackCenter: CLLocationCoordinate2D
+    let fallbackSpanDelta: Double
+    let initialRadiusMeters: Int
+    let initialLabel: String
+    let onConfirm: (CLLocationCoordinate2D, Int, String?) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var selectedCoordinate: CLLocationCoordinate2D?
+    @State private var cameraPosition: MapCameraPosition
+    @State private var cameraCenter: CLLocationCoordinate2D
+    @State private var radiusMeters: Double
+    @State private var searchQuery: String = ""
+    @State private var isSearching: Bool = false
+    @State private var searchError: String?
+    @State private var matchedPlaceName: String?
+
+    init(
+        initialCoordinate: CLLocationCoordinate2D?,
+        fallbackCenter: CLLocationCoordinate2D,
+        fallbackSpanDelta: Double,
+        initialRadiusMeters: Int,
+        initialLabel: String,
+        onConfirm: @escaping (CLLocationCoordinate2D, Int, String?) -> Void
+    ) {
+        self.initialCoordinate = initialCoordinate
+        self.fallbackCenter = fallbackCenter
+        self.fallbackSpanDelta = fallbackSpanDelta
+        self.initialRadiusMeters = initialRadiusMeters
+        self.initialLabel = initialLabel
+        self.onConfirm = onConfirm
+
+        let startCenter = initialCoordinate ?? fallbackCenter
+        let startSpan = initialCoordinate.map { _ in
+            max(0.005, Double(initialRadiusMeters) / 22_000.0)
+        } ?? fallbackSpanDelta
+        _selectedCoordinate = State(initialValue: initialCoordinate)
+        _cameraCenter = State(initialValue: startCenter)
+        _cameraPosition = State(
+            initialValue: .region(
+                MKCoordinateRegion(
+                    center: startCenter,
+                    span: MKCoordinateSpan(latitudeDelta: startSpan, longitudeDelta: startSpan)
+                )
+            )
+        )
+        _radiusMeters = State(initialValue: Double(max(100, min(2000, initialRadiusMeters))))
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                searchBar
+
+                ZStack {
+                    MapReader { proxy in
+                        Map(position: $cameraPosition) {
+                            if let pin = selectedCoordinate {
+                                MapCircle(center: pin, radius: CLLocationDistance(radiusMeters))
+                                    .foregroundStyle(Color(hex: 0xF59E0B).opacity(0.22))
+                                    .stroke(
+                                        Color(hex: 0xD97706),
+                                        style: StrokeStyle(lineWidth: 2.5, dash: [8, 6])
+                                    )
+
+                                Annotation(
+                                    matchedPlaceName ?? (initialLabel.isEmpty ? "School" : initialLabel),
+                                    coordinate: pin,
+                                    anchor: .center
+                                ) {
+                                    Image(systemName: "building.columns.fill")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundColor(.white)
+                                        .frame(width: 30, height: 30)
+                                        .background(Color(hex: 0xD97706))
+                                        .clipShape(Circle())
+                                        .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                                        .shadow(color: Color.black.opacity(0.28), radius: 4, y: 2)
+                                }
+                            }
+                        }
+                        .mapStyle(.standard(elevation: .flat))
+                        .mapControls {
+                            MapCompass()
+                            MapScaleView()
+                        }
+                        .onMapCameraChange(frequency: .continuous) { ctx in
+                            cameraCenter = ctx.region.center
+                        }
+                        .onTapGesture { screenPoint in
+                            if let coord = proxy.convert(screenPoint, from: .local) {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    selectedCoordinate = coord
+                                    matchedPlaceName = nil
+                                }
+                            }
+                        }
+                    }
+
+                    // Subtle crosshair reticle when panning to drop at center
+                    Image(systemName: "plus")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundColor(FamilyTheme.primary.opacity(selectedCoordinate == nil ? 0.85 : 0.35))
+                        .allowsHitTesting(false)
+
+                    VStack {
+                        if let err = searchError {
+                            Text(err)
+                                .font(.caption.weight(.medium))
+                                .foregroundColor(FamilyTheme.danger)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(FamilyTheme.dangerSoft.opacity(0.95))
+                                .clipShape(Capsule())
+                                .padding(.top, 10)
+                        }
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    selectedCoordinate = cameraCenter
+                                    matchedPlaceName = nil
+                                }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "scope")
+                                        .font(.caption.weight(.semibold))
+                                    Text("Drop Pin at Center")
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(FamilyTheme.surface.opacity(0.95))
+                                .foregroundColor(FamilyTheme.primary)
+                                .overlay(Capsule().stroke(FamilyTheme.border, lineWidth: 1))
+                                .clipShape(Capsule())
+                                .shadow(color: Color.black.opacity(0.16), radius: 4, y: 2)
+                            }
+                            .padding(12)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                bottomControls
+            }
+            .background(FamilyTheme.background)
+            .navigationTitle("Set School Location")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Use Location") {
+                        guard let pin = selectedCoordinate else { return }
+                        onConfirm(pin, Int(radiusMeters.rounded()), matchedPlaceName)
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(selectedCoordinate == nil)
+                }
+            }
+        }
+        .tint(FamilyTheme.primary)
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.caption)
+                    .foregroundColor(FamilyTheme.muted)
+                TextField("Search school name or address", text: $searchQuery)
+                    .font(.subheadline)
+                    .foregroundColor(FamilyTheme.ink)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .onSubmit { runSearch() }
+                if !searchQuery.isEmpty {
+                    Button {
+                        searchQuery = ""
+                        searchError = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption)
+                            .foregroundColor(FamilyTheme.muted)
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(FamilyTheme.fieldBg)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(FamilyTheme.border, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            Button(action: runSearch) {
+                if isSearching {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(width: 44)
+                } else {
+                    Text("Search")
+                        .font(.subheadline.weight(.semibold))
+                }
+            }
+            .foregroundColor(FamilyTheme.primary)
+            .disabled(searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSearching)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(FamilyTheme.surface)
+        .overlay(Divider(), alignment: .bottom)
+    }
+
+    private var bottomControls: some View {
+        let intRadius = Int(radiusMeters.rounded())
+
+        return VStack(alignment: .leading, spacing: 10) {
+            if let pin = selectedCoordinate {
+                Text(String(format: "Pin: %.5f, %.5f · %dm alert radius", pin.latitude, pin.longitude, intRadius))
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundColor(FamilyTheme.ink)
+            } else {
+                Text("Tap anywhere on the map or search above to place the school pin.")
+                    .font(.caption.weight(.medium))
+                    .foregroundColor(FamilyTheme.muted)
+            }
+
+            HStack(spacing: 8) {
+                Text("Radius")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(FamilyTheme.muted)
+                Slider(value: $radiusMeters, in: 100...2000, step: 50)
+                    .tint(Color(hex: 0xD97706))
+                Text("\(intRadius)m")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .foregroundColor(FamilyTheme.ink)
+                    .frame(width: 48, alignment: .trailing)
+            }
+
+            HStack(spacing: 8) {
+                ForEach([150, 250, 500, 1000], id: \.self) { meters in
+                    Button("\(meters)m") {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            radiusMeters = Double(meters)
+                        }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(intRadius == meters ? FamilyTheme.primaryFill : FamilyTheme.mutedBg)
+                    .foregroundColor(intRadius == meters ? .white : FamilyTheme.ink)
+                    .clipShape(Capsule())
+                }
+                Spacer()
+            }
+        }
+        .padding(16)
+        .background(FamilyTheme.surface)
+        .overlay(Divider(), alignment: .top)
+    }
+
+    private func runSearch() {
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, !isSearching else { return }
+        isSearching = true
+        searchError = nil
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = q
+        request.region = MKCoordinateRegion(
+            center: selectedCoordinate ?? cameraCenter,
+            span: MKCoordinateSpan(latitudeDelta: 0.35, longitudeDelta: 0.35)
+        )
+        Task {
+            defer { isSearching = false }
+            do {
+                let response = try await MKLocalSearch(request: request).start()
+                guard let item = response.mapItems.first else {
+                    searchError = "No matching location found."
+                    return
+                }
+                let coord = item.placemark.coordinate
+                let spanDelta = max(0.006, (radiusMeters * 5.0) / 111_000.0)
+                withAnimation(.easeInOut(duration: 0.35)) {
+                    selectedCoordinate = coord
+                    matchedPlaceName = item.name
+                    cameraPosition = .region(
+                        MKCoordinateRegion(
+                            center: coord,
+                            span: MKCoordinateSpan(latitudeDelta: spanDelta, longitudeDelta: spanDelta)
+                        )
+                    )
+                }
+            } catch {
+                searchError = "Search failed. Try an address or drop a pin manually."
+            }
+        }
     }
 }
