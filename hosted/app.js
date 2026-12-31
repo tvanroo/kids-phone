@@ -1258,7 +1258,7 @@ function openPolicyEditor(s, child, existingPol) {
         return;
       }
       if (!Number.isInteger(gVal) || gVal < 0 || gVal > 60) {
-        el("wpError").textContent = "Grace period must be between 0 and 60 minutes.";
+        el("wpError").textContent = "Geofence delay must be between 0 and 60 minutes.";
         return;
       }
       if (schoolEnabledEl.checked) {
@@ -2505,7 +2505,7 @@ function renderChildDetail(s, child, edit, owner) {
       szCopy,
       "span",
       z?.enabled
-        ? (z.label || "School") + " · " + (z.radiusMeters || 250) + " m · " + (z.graceMinutes ?? 10) + "m grace"
+        ? (z.label || "School") + " · " + (z.radiusMeters || 250) + " m · " + (z.graceMinutes ?? 10) + "m geofence delay"
         : "Off · Alert parents if away during School Hours"
     ).className = "rowSub";
     if (edit) control(szRow, z?.enabled ? "Edit ›" : "Set ›", () => openPolicyEditor(s, child, schoolPol), "quiet smallBtn");
