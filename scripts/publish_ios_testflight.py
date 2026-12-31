@@ -284,6 +284,11 @@ def main() -> int:
         default=DEFAULT_MARKETING_VERSION,
         help="Marketing version (default: 1.0; never 0.1.0).",
     )
+    parser.add_argument(
+        "--use-xcode-account",
+        action="store_true",
+        help="Skip ASC API key flags on xcodebuild -exportArchive so Xcode's signed-in Apple Account handles cloud distribution signing.",
+    )
     args = parser.parse_args()
 
     marketing_version = str(args.marketing_version).strip()
@@ -430,7 +435,7 @@ def main() -> int:
         export_options_path = out_dir / "ExportOptions.plist"
         export_options_path.write_bytes(plistlib.dumps(export_options))
 
-        export_cmd = [
+        export_cmd_base = [
             "xcodebuild",
             "-exportArchive",
             "-archivePath",
@@ -440,14 +445,45 @@ def main() -> int:
             "-exportPath",
             str(export_dir),
             "-allowProvisioningUpdates",
-            "-authenticationKeyPath",
-            str(p8_path),
-            "-authenticationKeyID",
-            creds["keyId"],
-            "-authenticationKeyIssuerID",
-            creds["issuerId"],
         ]
-        exp_proc = subprocess.run(export_cmd, cwd=str(repo_root), check=False)
+        if args.use_xcode_account:
+            exp_proc = subprocess.run(export_cmd_base, cwd=str(repo_root), check=False)
+            used_xcode_account = True
+        else:
+            export_cmd_api = [
+                *export_cmd_base,
+                "-authenticationKeyPath",
+                str(p8_path),
+                "-authenticationKeyID",
+                creds["keyId"],
+                "-authenticationKeyIssuerID",
+                creds["issuerId"],
+            ]
+            exp_proc = subprocess.run(
+                export_cmd_api,
+                cwd=str(repo_root),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            combined = f"{exp_proc.stdout or ''}\n{exp_proc.stderr or ''}"
+            if exp_proc.stdout:
+                sys.stdout.write(exp_proc.stdout)
+            if exp_proc.stderr:
+                sys.stderr.write(exp_proc.stderr)
+            used_xcode_account = False
+            cloud_signing_denied = (
+                "Cloud signing permission error" in combined
+                or "cloud-managed distribution certificates" in combined
+            )
+            if exp_proc.returncode != 0 and cloud_signing_denied:
+                print(
+                    "ASC API key lacks cloud-managed distribution certificate access; "
+                    "retrying exportArchive with Xcode's signed-in Apple Account...",
+                    file=sys.stderr,
+                )
+                exp_proc = subprocess.run(export_cmd_base, cwd=str(repo_root), check=False)
+                used_xcode_account = True
         if exp_proc.returncode != 0:
             print(json.dumps({"status": "error", "stage": "export_upload", "exitCode": exp_proc.returncode}, indent=2))
             return exp_proc.returncode
@@ -460,6 +496,7 @@ def main() -> int:
                     "bundleId": BUNDLE_ID,
                     "marketingVersion": marketing_version,
                     "buildNumber": next_build,
+                    "usedXcodeAccount": used_xcode_account,
                     "xcarchivePath": str(xcarchive_path),
                     "verification": verification,
                 },
