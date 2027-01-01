@@ -2,10 +2,13 @@ import SwiftUI
 
 public struct ContentView: View {
     @ObservedObject var store: FamilyPhoneStore
+    @ObservedObject var childStore: ChildModeStore
     @Environment(\.scenePhase) private var scenePhase
+    @State private var role: DeviceRole? = DeviceRoleStore.currentRole()
 
-    public init(store: FamilyPhoneStore) {
+    public init(store: FamilyPhoneStore, childStore: ChildModeStore) {
         self.store = store
+        self.childStore = childStore
     }
 
     private var pendingBadgeCount: Int {
@@ -13,9 +16,100 @@ public struct ContentView: View {
     }
 
     public var body: some View {
+        Group {
+            switch role {
+            case nil:
+                RoleSelectionView(
+                    onSelectParent: {
+                        DeviceRoleStore.setRole(.parent)
+                        role = .parent
+                    },
+                    onSelectChild: {
+                        DeviceRoleStore.setRole(.child)
+                        role = .child
+                    }
+                )
+            case .child:
+                if childStore.confirmed {
+                    ChildHomeView(childStore: childStore)
+                } else {
+                    ChildPairingView(childStore: childStore) {
+                        DeviceRoleStore.setRole(nil)
+                        role = nil
+                    }
+                }
+            case .parent:
+                parentRootView
+            }
+        }
+        .onAppear {
+            childStore.onRoleCleared = {
+                role = nil
+            }
+            if role == .parent && store.signedIn {
+                store.startPolling()
+                Task { await store.refresh(silent: true) }
+            } else if role == .child && childStore.deviceId != nil {
+                childStore.startPolling()
+                Task { await childStore.syncNow(silent: true) }
+            }
+        }
+        .onChange(of: role) { _, newRole in
+            if newRole == .parent {
+                childStore.stopPolling()
+                if store.signedIn {
+                    ParentNotificationManager.shared.requestAuthorization()
+                    store.startPolling()
+                    Task { await store.refresh(silent: true) }
+                }
+            } else if newRole == .child {
+                store.stopPolling()
+                if childStore.deviceId != nil {
+                    childStore.startPolling()
+                    Task { await childStore.syncNow(silent: true) }
+                }
+            } else {
+                store.stopPolling()
+                childStore.stopPolling()
+            }
+        }
+        .onChange(of: store.signedIn) { _, isSignedIn in
+            guard role == .parent else { return }
+            if isSignedIn {
+                ParentNotificationManager.shared.requestAuthorization()
+                store.startPolling()
+                Task { await store.refresh(silent: true) }
+            } else {
+                store.stopPolling()
+            }
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            switch newPhase {
+            case .active:
+                if role == .parent && store.signedIn {
+                    store.startPolling()
+                    Task { await store.refresh(silent: true) }
+                } else if role == .child && childStore.deviceId != nil {
+                    childStore.startPolling()
+                    Task { await childStore.syncNow(silent: true) }
+                }
+            case .background:
+                store.stopPolling()
+                childStore.stopPolling()
+                ParentNotificationManager.shared.scheduleBackgroundRefresh()
+            default:
+                break
+            }
+        }
+    }
+
+    private var parentRootView: some View {
         ZStack(alignment: .top) {
             if !store.signedIn {
-                AuthView(store: store)
+                AuthView(store: store, onSwitchToChildMode: {
+                    DeviceRoleStore.setRole(.child)
+                    role = .child
+                })
             } else {
                 TabView(selection: $store.selectedTab) {
                     KidsTabView(store: store)
@@ -53,35 +147,6 @@ public struct ContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: store.banner)
-        .onAppear {
-            if store.signedIn {
-                store.startPolling()
-                Task { await store.refresh(silent: true) }
-            }
-        }
-        .onChange(of: store.signedIn) { _, isSignedIn in
-            if isSignedIn {
-                ParentNotificationManager.shared.requestAuthorization()
-                store.startPolling()
-                Task { await store.refresh(silent: true) }
-            } else {
-                store.stopPolling()
-            }
-        }
-        .onChange(of: scenePhase) { _, newPhase in
-            switch newPhase {
-            case .active:
-                if store.signedIn {
-                    store.startPolling()
-                    Task { await store.refresh(silent: true) }
-                }
-            case .background:
-                store.stopPolling()
-                ParentNotificationManager.shared.scheduleBackgroundRefresh()
-            default:
-                break
-            }
-        }
     }
 
     private func bannerOverlay(_ message: String) -> some View {

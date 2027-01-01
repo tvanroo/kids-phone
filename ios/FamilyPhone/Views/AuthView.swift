@@ -2,6 +2,7 @@ import SwiftUI
 
 public struct AuthView: View {
     @ObservedObject var store: FamilyPhoneStore
+    public var onSwitchToChildMode: (() -> Void)?
 
     private enum Mode: String, CaseIterable, Identifiable {
         case signIn = "Sign In"
@@ -31,8 +32,9 @@ public struct AuthView: View {
     @State private var recoveryIdentifier: String = ""
     @FocusState private var focusedField: Field?
 
-    public init(store: FamilyPhoneStore) {
+    public init(store: FamilyPhoneStore, onSwitchToChildMode: (() -> Void)? = nil) {
         self.store = store
+        self.onSwitchToChildMode = onSwitchToChildMode
     }
 
     public var body: some View {
@@ -77,6 +79,19 @@ public struct AuthView: View {
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .shadow(color: Color.black.opacity(0.04), radius: 10, x: 0, y: 4)
+
+                    if let onSwitch = onSwitchToChildMode {
+                        Button(action: onSwitch) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "iphone.gen3")
+                                    .font(.caption.weight(.semibold))
+                                Text("Setting up a child's iPhone?")
+                                    .font(.footnote.weight(.semibold))
+                            }
+                            .foregroundColor(FamilyTheme.primary)
+                            .padding(.vertical, 6)
+                        }
+                    }
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 28)

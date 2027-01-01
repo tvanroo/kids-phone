@@ -34,7 +34,7 @@ APP_NAME = "Family Phone"
 SCHEME_NAME = "FamilyPhone"
 BUNDLE_ID = "app.familyphone"
 DEFAULT_TEAM_ID = "J997PDPCC4"
-DEFAULT_MARKETING_VERSION = "1.0"
+DEFAULT_MARKETING_VERSION = "1.1"
 ASC_API_BASE = "https://api.appstoreconnect.apple.com"
 
 

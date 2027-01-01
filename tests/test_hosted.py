@@ -170,3 +170,149 @@ def test_videos_page_is_unlinked_and_csp_safe():
     assert "<script>" not in videos_html
     assert "/videos" not in index_html
     assert "/videos" not in setup_html
+
+
+def test_ios_child_device_lifecycle(tmp_path):
+    import json
+    import time
+    from hosted.identity import dispatch, initialize
+    from hosted.phones import sync
+
+    db = tmp_path / "ios_child.sqlite"
+    initialize(db)
+    hosts = ["https://familyphone.app"]
+    now = int(time.time())
+
+    reg, cookie = dispatch(
+        db,
+        "",
+        {"op": "register", "name": "ios_parent", "phrase": "correct horse battery staple"},
+        now,
+        hosts,
+    )
+    period = reg["plan"]["id"]
+    added, _ = dispatch(
+        db,
+        cookie,
+        {"op": "child", "period": period, "revision": reg["revision"], "name": "Sam", "profile": "Older Kids"},
+        now,
+        hosts,
+    )
+    rev = added["revision"]
+
+    pair_resp, _ = dispatch(
+        db,
+        cookie,
+        {"op": "pair", "period": period, "revision": rev, "child": "Sam"},
+        now,
+        hosts,
+    )
+    ticket_val = json.loads(pair_resp["action"]["payload"])["ticket"]
+
+    device_id = "a" * 32
+    proof = "b" * 64
+    enroll = sync(
+        db,
+        device_id,
+        proof,
+        {"ticket": ticket_val, "platform": "ios", "deviceModel": "iPhone 16"},
+        now,
+    )
+    assert enroll["pending"] is True
+    code = enroll["confirmation"]
+
+    confirmed, _ = dispatch(
+        db,
+        cookie,
+        {"op": "confirm", "period": period, "revision": rev, "device": device_id, "confirmation": code},
+        now,
+        hosts,
+    )
+    rev = confirmed["revision"]
+
+    sync_reply = sync(
+        db,
+        device_id,
+        proof,
+        {
+            "platform": "ios",
+            "deviceModel": "iPhone 16",
+            "screenTimeAuth": "approved",
+            "screenTimeMode": "child",
+            "status": {
+                "revision": rev,
+                "managed": True,
+                "parent": False,
+                "locationAccess": "background",
+            },
+            "locationPoints": [
+                {"at": now, "lat": 47.6612, "lon": -122.3421, "acc": 10, "speed": 0.5, "battery": 90}
+            ],
+            "auditEvents": [
+                {"id": "evt-st-auth-1", "at": now, "event": "screen_time_authorized", "detail": "child"}
+            ],
+        },
+        now,
+    )
+    assert "policy" in sync_reply
+    assert sync_reply["ackedLocationAt"] == now
+    assert "evt-st-auth-1" in sync_reply["ackedAuditIds"]
+
+    read_state, _ = dispatch(db, cookie, {"op": "read"}, now, hosts)
+    phone = read_state["phones"][device_id]
+    assert phone["platform"] == "ios"
+    assert phone["status"] == "Screen Time protected"
+    assert phone["screenTimeAuth"] == "approved"
+    assert phone["screenTimeMode"] == "child"
+    assert phone["locationAccess"] == "background"
+    assert phone["network"] == "matched"
+
+    # Queue remote commands and verify delivery + ack clearance
+    for cmd_payload in (
+        {"command": "set_recovery_pin", "value": "4829", "isPassword": False, "phrase": "correct horse battery staple"},
+        {"command": "unlock_parent_mode", "minutes": 15, "phrase": "correct horse battery staple"},
+        {"command": "locate_now"},
+        {"command": "lock_kids_mode"},
+    ):
+        read_state, _ = dispatch(
+            db,
+            cookie,
+            {"op": "deviceCommand", "period": period, "revision": read_state["revision"], "child": "Sam", "device": device_id, **cmd_payload},
+            now,
+            hosts,
+        )
+
+    cmd_reply = sync(
+        db,
+        device_id,
+        proof,
+        {"status": {"revision": read_state["revision"], "managed": True, "parent": False}},
+        now,
+    )
+    cmd_ids = [c["id"] for c in cmd_reply.get("deviceCommands", [])]
+    assert len(cmd_ids) >= 2
+    ack_reply = sync(
+        db,
+        device_id,
+        proof,
+        {
+            "status": {"revision": read_state["revision"], "managed": True, "parent": False},
+            "ackedDeviceCommands": cmd_ids,
+        },
+        now,
+    )
+    assert sorted(ack_reply.get("clearedDeviceCommands", [])) == sorted(cmd_ids)
+    assert "deviceCommands" not in ack_reply
+
+    # Expired plan returns subscriptionEnded + releaseKiosk
+    expired_at = now + (TRIAL_DAYS + 1) * DAY
+    expired_reply = sync(
+        db,
+        device_id,
+        proof,
+        {"status": {"revision": read_state["revision"], "managed": True, "parent": False}},
+        expired_at,
+    )
+    assert expired_reply["subscriptionEnded"] is True
+    assert expired_reply["releaseKiosk"] is True
+

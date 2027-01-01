@@ -352,6 +352,7 @@ public struct ChildDetailView: View {
 
     private func controlsCard(state: HouseholdState, child: ChildProfile, policies: [WeeklyPolicy]) -> some View {
         let quarantineEnabled = child.playStoreMode != "blocked"
+        let hasIosOnly = !state.phones(for: child.name).isEmpty && state.phones(for: child.name).allSatisfy { $0.platform == "ios" }
         let zone = state.schoolZones[child.name]
         let schoolPolicy = policies.first {
             !$0.isDefault && ($0.id == "school" || $0.name.lowercased().contains("school"))
@@ -372,9 +373,11 @@ public struct ChildDetailView: View {
                     Text("Google Play Store")
                         .font(.subheadline.weight(.semibold))
                         .foregroundColor(FamilyTheme.ink)
-                    Text(quarantineEnabled
-                         ? "Auto-Quarantine · new downloads wait for approval"
-                         : "Blocked in Kids Mode")
+                    Text(hasIosOnly
+                         ? "Applies to paired Android phones"
+                         : (quarantineEnabled
+                            ? "Auto-Quarantine · new downloads wait for approval"
+                            : "Blocked in Kids Mode"))
                         .font(.caption)
                         .foregroundColor(FamilyTheme.muted)
                 }
@@ -880,7 +883,7 @@ private struct PhoneHealthSheet: View {
                                 Text("No phones paired yet")
                                     .font(.headline)
                                     .foregroundColor(FamilyTheme.ink)
-                                Text("Tap Pair Phone to display a QR code and link \(childName)'s Android phone.")
+                                Text("Tap Pair Phone to display a QR code and link \(childName)'s iPhone or Android phone.")
                                     .font(.caption)
                                     .foregroundColor(FamilyTheme.muted)
                                     .multilineTextAlignment(.center)
@@ -1067,7 +1070,7 @@ private struct PhoneHealthSheet: View {
 
     private func pairingOfferCard(_ offer: PairingOffer) -> some View {
         VStack(spacing: 12) {
-            Text("Scan on \(childName)'s Android Phone")
+            Text("Scan on \(childName)'s iPhone or Android Phone")
                 .font(.subheadline.weight(.bold))
                 .foregroundColor(FamilyTheme.ink)
 
@@ -1116,7 +1119,7 @@ private struct PhoneHealthSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(phone.model.isEmpty ? "Android Phone" : phone.model)
+                    Text(phone.model.isEmpty ? (phone.platform == "ios" ? "iPhone" : "Android Phone") : phone.model)
                         .font(.headline)
                         .foregroundColor(FamilyTheme.ink)
                     Text(lastReportText(phone.last))
@@ -1126,16 +1129,32 @@ private struct PhoneHealthSheet: View {
                 Spacer()
                 StatusPill(
                     phone.confirmed ? (phone.status.isEmpty ? "Paired" : phone.status) : "Confirm Code",
-                    kind: phone.confirmed && phone.status.lowercased().contains("locked") ? "ok" : "warn"
+                    kind: phone.confirmed && (phone.status.lowercased().contains("locked") || phone.status.lowercased().contains("screen time protected")) ? "ok" : "warn"
                 )
             }
 
             HStack(spacing: 8) {
-                let netKind = phone.network == "matched" ? "ok" : (phone.network.isEmpty ? "muted" : "warn")
-                let netLabel = phone.network.isEmpty ? "Network: unknown" : "Network: \(phone.network)"
-                StatusPill(netLabel, kind: netKind)
-                if phone.isOwner {
-                    StatusPill("Device Owner", kind: "info")
+                if phone.platform == "ios" {
+                    let stKind = phone.screenTimeAuth == "approved" ? "ok" : "warn"
+                    StatusPill(phone.screenTimeAuth == "approved" ? "Screen Time" : "Screen Time Setup", kind: stKind)
+                } else {
+                    let netKind = phone.network == "matched" ? "ok" : (phone.network.isEmpty ? "muted" : "warn")
+                    let netLabel = phone.network.isEmpty ? "Network: unknown" : "Network: \(phone.network)"
+                    StatusPill(netLabel, kind: netKind)
+                    if phone.isOwner {
+                        StatusPill("Device Owner", kind: "info")
+                    }
+                }
+                if !phone.locationAccess.isEmpty {
+                    let locLabel: String = {
+                        switch phone.locationAccess {
+                        case "background": return "Location: Always"
+                        case "foreground": return "Location: While Using"
+                        case "denied": return "Location: Off"
+                        default: return "Location: \(phone.locationAccess)"
+                        }
+                    }()
+                    StatusPill(locLabel, kind: phone.locationAccess == "background" ? "ok" : "warn")
                 }
             }
 

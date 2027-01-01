@@ -59,6 +59,8 @@ ALLOWED_AUDIT_EVENTS = frozenset((
     "quarantine_approved",
     "quarantine_uninstall",
     "school_alert_dismissed",
+    "screen_time_authorized",
+    "screen_time_revoked",
 ))
 
 
@@ -161,6 +163,14 @@ def sync(db, device, proof, body, now):
                     and secrets.compare_digest(digest(proof),record["keyHash"]))
             return {"changed":body["contactWait"] != stamp()}
         reply = engine.phone(device, proof, body, parent_group=False, report_at=now)
+        if device in state["home"]["devices"]:
+            dev_rec = state["home"]["devices"][device]
+            if body.get("platform") in ("ios", "android"):
+                dev_rec["platform"] = body["platform"]
+            if body.get("screenTimeAuth") in ("approved", "denied", "notDetermined", "unsupported"):
+                dev_rec["screenTimeAuth"] = body["screenTimeAuth"]
+            if body.get("screenTimeMode") in ("child", "individual", "none"):
+                dev_rec["screenTimeMode"] = body["screenTimeMode"]
         if "deviceModel" in body and device in state["home"]["devices"]:
             model = clean_device_model(body.get("deviceModel"))
             if model:
@@ -179,6 +189,9 @@ def sync(db, device, proof, body, now):
                 state["home"]["devices"][device]["activePolicy"] = ap
         if "policy" in reply:
             record = state["home"]["devices"][device]
+            raw_status = body.get("status")
+            if isinstance(raw_status, dict) and raw_status.get("locationAccess") in ("background", "foreground", "denied"):
+                record.setdefault("status", {})["locationAccess"] = raw_status["locationAccess"]
             child = record["child"]
             reply["childName"] = child
             if "locationPoints" in body:
@@ -300,6 +313,8 @@ def network_status(home, record, now):
     if (record.get("rollbackDetected") or not 0 <= now-record.get("last",0) < 900 or
             type(report.get("revision")) is not int or report["revision"]!=home["revision"]):
         return "pending"
+    if (record.get("platform") or "android") == "ios":
+        return "matched"
     if report.get("owner") is False:
         return "ordinary"
     if report.get("owner") is not True or record["child"] not in home.get("children",{}):
@@ -383,6 +398,7 @@ def summary(home, now):
         if not record["confirmed"] and record["expires"] <= now:
             continue
         report = record.get("status",{})
+        platform = record.get("platform") or "android"
         if not record["confirmed"]:
             label = "Awaiting code"
         elif record.get("rollbackDetected"):
@@ -393,6 +409,14 @@ def summary(home, now):
             label = "Settings pending"
         elif report.get("parent") is True:
             label = "Parent mode"
+        elif platform == "ios":
+            st_auth = record.get("screenTimeAuth")
+            if st_auth == "approved" and report.get("managed") is True:
+                label = "Screen Time protected"
+            elif st_auth == "approved":
+                label = "Screen Time authorized"
+            else:
+                label = "Screen Time setup needed"
         elif report.get("owner") is False:
             label = "Ordinary install · kids can leave the launcher"
         elif (all(report.get(k) is True for k in ("owner","managed","home","kiosk","activityGuard","systemGuard"))
@@ -405,9 +429,13 @@ def summary(home, now):
             confirmed=record["confirmed"],
             status=label,
             model=record.get("model") or "",
+            platform=platform,
             last=record.get("last", 0) if record["confirmed"] else 0,
         )
         if record["confirmed"]:
+            if platform == "ios":
+                result[device]["screenTimeAuth"] = record.get("screenTimeAuth") or ""
+                result[device]["screenTimeMode"] = record.get("screenTimeMode") or ""
             result[device]["network"]=network_status(home,record,now)
             result[device]["isOwner"] = report.get("owner") is True
             result[device]["inParentMode"] = report.get("parent") is True

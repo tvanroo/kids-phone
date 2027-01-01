@@ -58,6 +58,8 @@ public struct PhoneSummary: Sendable, Equatable, Identifiable {
     public let confirmed: Bool
     public let status: String
     public let model: String
+    public let platform: String
+    public let screenTimeAuth: String
     public let last: Int64
     public let network: String
     public let isOwner: Bool
@@ -202,7 +204,9 @@ public struct HouseholdState: Sendable {
         if list.contains(where: { !$0.confirmed }) { return ("Confirm Code", "warn") }
         if list.contains(where: { $0.status == "Parent mode" }) { return ("Parent Mode", "warn") }
         if list.contains(where: {
-            $0.status.lowercased().contains("locked kiosk") && (dns.isEmpty || $0.network == "matched")
+            let lower = $0.status.lowercased()
+            if lower.contains("screen time protected") { return true }
+            return lower.contains("locked kiosk") && (dns.isEmpty || $0.network == "matched")
         }) {
             return ("Protected", "ok")
         }
@@ -225,10 +229,10 @@ public struct HouseholdState: Sendable {
             if !m.isEmpty {
                 return m.lowercased().hasPrefix(p.child.lowercased()) ? m : "\(p.child)'s \(m)"
             }
-            return "\(p.child)'s Android Phone"
+            return p.platform == "ios" ? "\(p.child)'s iPhone" : "\(p.child)'s Android Phone"
         }
         if let child = child, !child.isEmpty {
-            return "\(child)'s Android Phone"
+            return "\(child)'s Phone"
         }
         return "Phone \(String(deviceId.suffix(6)))"
     }
@@ -694,6 +698,8 @@ public enum FamilyPhoneHelpers {
                 confirmed: (row["confirmed"] as? Bool) ?? false,
                 status: (row["status"] as? String) ?? "",
                 model: (row["model"] as? String) ?? "",
+                platform: ((row["platform"] as? String) == "ios") ? "ios" : "android",
+                screenTimeAuth: (row["screenTimeAuth"] as? String) ?? "",
                 last: int64Value(row["last"]) ?? 0,
                 network: (row["network"] as? String) ?? "",
                 isOwner: (row["isOwner"] as? Bool) ?? false,

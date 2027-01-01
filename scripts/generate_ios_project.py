@@ -2,8 +2,9 @@
 """Deterministically generate ios/FamilyPhone.xcodeproj and shared FamilyPhone.xcscheme.
 
 Zero external dependencies (no xcodegen required). Scans all .swift files under
-ios/FamilyPhone/ and ios/FamilyPhoneTests/ and derives stable 24-hex-char uppercase
-PBX UUIDs from SHA-256 of logical paths so repeated runs are byte-for-byte identical.
+ios/FamilyPhone/, ios/Shared/, ios/Extensions/*/, and ios/FamilyPhoneTests/ and
+derives stable 24-hex-char uppercase PBX UUIDs from SHA-256 of logical paths so
+repeated runs are byte-for-byte identical.
 """
 from __future__ import annotations
 
@@ -14,13 +15,37 @@ from pathlib import Path
 
 APP_TARGET_NAME = "FamilyPhone"
 TEST_TARGET_NAME = "FamilyPhoneTests"
+SHARED_DIR_NAME = "Shared"
+EXTENSIONS_DIR_NAME = "Extensions"
+
 APP_BUNDLE_ID = "app.familyphone"
 TEST_BUNDLE_ID = "app.familyphone.tests"
 TEAM_ID = "J997PDPCC4"
-MARKETING_VERSION = "1.0"
+MARKETING_VERSION = "1.1"
 CURRENT_PROJECT_VERSION = "1"
 DEPLOYMENT_TARGET = "17.0"
 SWIFT_VERSION = "5.0"
+
+EXTENSIONS: list[dict[str, str]] = [
+    {
+        "dir": "DeviceActivityMonitor",
+        "target": "DeviceActivityMonitorExtension",
+        "bundle_id": "app.familyphone.DeviceActivityMonitor",
+        "entitlements": "DeviceActivityMonitor.entitlements",
+    },
+    {
+        "dir": "ShieldConfiguration",
+        "target": "ShieldConfigurationExtension",
+        "bundle_id": "app.familyphone.ShieldConfiguration",
+        "entitlements": "ShieldConfiguration.entitlements",
+    },
+    {
+        "dir": "ShieldAction",
+        "target": "ShieldActionExtension",
+        "bundle_id": "app.familyphone.ShieldAction",
+        "entitlements": "ShieldAction.entitlements",
+    },
+]
 
 _SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9_./]+$")
 
@@ -38,7 +63,7 @@ def q(value: str) -> str:
 
 def _build_group_tree(root_dir: Path, base_rel: str, file_refs: dict[str, str], comments: dict[str, str]):
     """Recursively construct PBXGroup entries mirroring directories under root_dir."""
-    groups: list[tuple[str, str, list[str], str]] = []  # (gid, name, children_ids, path_attr)
+    groups: list[tuple[str, str, list[str], str]] = []
 
     def walk(current: Path, rel_from_ios: str) -> str:
         gid = pbx_id(f"group:{rel_from_ios}")
@@ -46,7 +71,6 @@ def _build_group_tree(root_dir: Path, base_rel: str, file_refs: dict[str, str], 
         comments[gid] = name
         children: list[str] = []
 
-        # Subdirectories (excluding Assets.xcassets which is a file reference, not a group)
         subdirs = sorted(
             [p for p in current.iterdir() if p.is_dir() and not p.name.endswith(".xcassets") and not p.name.startswith(".")],
             key=lambda p: p.name.lower(),
@@ -54,7 +78,6 @@ def _build_group_tree(root_dir: Path, base_rel: str, file_refs: dict[str, str], 
         for sd in subdirs:
             children.append(walk(sd, f"{rel_from_ios}/{sd.name}"))
 
-        # Files directly inside this directory
         files = sorted(
             [
                 p
@@ -66,8 +89,8 @@ def _build_group_tree(root_dir: Path, base_rel: str, file_refs: dict[str, str], 
         )
         for f in files:
             f_rel = f"{rel_from_ios}/{f.name}"
-            fid = file_refs[f_rel]
-            children.append(fid)
+            if f_rel in file_refs:
+                children.append(file_refs[f_rel])
 
         groups.append((gid, name, children, name))
         return gid
@@ -78,21 +101,33 @@ def _build_group_tree(root_dir: Path, base_rel: str, file_refs: dict[str, str], 
 
 def generate_project(ios_dir: Path) -> dict:
     app_dir = ios_dir / APP_TARGET_NAME
+    shared_dir = ios_dir / SHARED_DIR_NAME
+    extensions_root = ios_dir / EXTENSIONS_DIR_NAME
     test_dir = ios_dir / TEST_TARGET_NAME
     xcodeproj_dir = ios_dir / f"{APP_TARGET_NAME}.xcodeproj"
     schemes_dir = xcodeproj_dir / "xcshareddata" / "xcschemes"
     schemes_dir.mkdir(parents=True, exist_ok=True)
 
-    app_swift = sorted(
-        p.relative_to(ios_dir).as_posix()
-        for p in app_dir.rglob("*.swift")
-        if p.is_file()
-    )
-    test_swift = sorted(
-        p.relative_to(ios_dir).as_posix()
-        for p in test_dir.rglob("*.swift")
-        if p.is_file()
-    ) if test_dir.exists() else []
+    app_swift = sorted(p.relative_to(ios_dir).as_posix() for p in app_dir.rglob("*.swift") if p.is_file())
+    shared_swift = sorted(p.relative_to(ios_dir).as_posix() for p in shared_dir.rglob("*.swift") if p.is_file()) if shared_dir.is_dir() else []
+    test_swift = sorted(p.relative_to(ios_dir).as_posix() for p in test_dir.rglob("*.swift") if p.is_file()) if test_dir.is_dir() else []
+
+    active_extensions: list[dict] = []
+    for spec in EXTENSIONS:
+        ext_dir = extensions_root / spec["dir"]
+        if not ext_dir.is_dir():
+            continue
+        ext_swift = sorted(p.relative_to(ios_dir).as_posix() for p in ext_dir.rglob("*.swift") if p.is_file())
+        info_rel = f"{EXTENSIONS_DIR_NAME}/{spec['dir']}/Info.plist"
+        ent_rel = f"{EXTENSIONS_DIR_NAME}/{spec['dir']}/{spec['entitlements']}"
+        active_extensions.append({
+            **spec,
+            "path": ext_dir,
+            "rel_dir": f"{EXTENSIONS_DIR_NAME}/{spec['dir']}",
+            "swift": ext_swift,
+            "info_rel": info_rel if (ios_dir / info_rel).is_file() else None,
+            "ent_rel": ent_rel if (ios_dir / ent_rel).is_file() else None,
+        })
 
     info_plist_rel = f"{APP_TARGET_NAME}/Info.plist"
     entitlements_rel = f"{APP_TARGET_NAME}/{APP_TARGET_NAME}.entitlements"
@@ -115,6 +150,7 @@ def generate_project(ios_dir: Path) -> dict:
     id_app_sources_phase = pbx_id("phase:FamilyPhone:sources")
     id_app_frameworks_phase = pbx_id("phase:FamilyPhone:frameworks")
     id_app_resources_phase = pbx_id("phase:FamilyPhone:resources")
+    id_app_embed_phase = pbx_id("phase:FamilyPhone:embedExtensions")
 
     id_test_sources_phase = pbx_id("phase:FamilyPhoneTests:sources")
     id_test_frameworks_phase = pbx_id("phase:FamilyPhoneTests:frameworks")
@@ -144,68 +180,72 @@ def generate_project(ios_dir: Path) -> dict:
     }
 
     file_refs: dict[str, str] = {}
-    build_files_app_sources: list[tuple[str, str, str]] = []
-    build_files_test_sources: list[tuple[str, str, str]] = []
-    build_files_app_resources: list[tuple[str, str, str]] = []
     file_ref_lines: list[tuple[str, str]] = []
+    all_build_files: list[tuple[str, str, str, str, str | None]] = []  # (bid, fid, fname, phase, settings)
+    build_files_app_sources: list[tuple[str, str]] = []
+    build_files_test_sources: list[tuple[str, str]] = []
+    build_files_app_resources: list[tuple[str, str]] = []
+    build_files_app_embed: list[tuple[str, str]] = []
 
-    for rel in app_swift:
+    def add_swift_ref(rel: str) -> str:
+        if rel in file_refs:
+            return file_refs[rel]
         fid = pbx_id(f"fileref:{rel}")
-        bid = pbx_id(f"buildfile:app:{rel}")
         fname = Path(rel).name
         file_refs[rel] = fid
         comments[fid] = fname
-        build_files_app_sources.append((bid, fid, fname))
         file_ref_lines.append(
             (
                 fid,
                 f"\t\t{fid} /* {fname} */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {q(fname)}; sourceTree = \"<group>\"; }};",
             )
         )
+        return fid
+
+    for rel in app_swift:
+        fid = add_swift_ref(rel)
+        fname = Path(rel).name
+        bid = pbx_id(f"buildfile:app:{rel}")
+        build_files_app_sources.append((bid, fname))
+        all_build_files.append((bid, fid, fname, "Sources", None))
+
+    for rel in shared_swift:
+        fid = add_swift_ref(rel)
+        fname = Path(rel).name
+        bid = pbx_id(f"buildfile:app:{rel}")
+        build_files_app_sources.append((bid, fname))
+        all_build_files.append((bid, fid, fname, "Sources", None))
 
     for rel in test_swift:
-        fid = pbx_id(f"fileref:{rel}")
+        fid = add_swift_ref(rel)
+        fname = Path(rel).name
         bid = pbx_id(f"buildfile:test:{rel}")
+        build_files_test_sources.append((bid, fname))
+        all_build_files.append((bid, fid, fname, "Sources", None))
+
+    def add_plist_ref(rel: str, file_type: str):
+        fid = pbx_id(f"fileref:{rel}")
         fname = Path(rel).name
         file_refs[rel] = fid
         comments[fid] = fname
-        build_files_test_sources.append((bid, fid, fname))
         file_ref_lines.append(
             (
                 fid,
-                f"\t\t{fid} /* {fname} */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {q(fname)}; sourceTree = \"<group>\"; }};",
+                f"\t\t{fid} /* {fname} */ = {{isa = PBXFileReference; lastKnownFileType = {file_type}; path = {q(fname)}; sourceTree = \"<group>\"; }};",
             )
         )
 
     if has_info_plist:
-        fid = pbx_id(f"fileref:{info_plist_rel}")
-        file_refs[info_plist_rel] = fid
-        comments[fid] = "Info.plist"
-        file_ref_lines.append(
-            (
-                fid,
-                f"\t\t{fid} /* Info.plist */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = \"<group>\"; }};",
-            )
-        )
-
+        add_plist_ref(info_plist_rel, "text.plist.xml")
     if has_entitlements:
-        ent_name = f"{APP_TARGET_NAME}.entitlements"
-        fid = pbx_id(f"fileref:{entitlements_rel}")
-        file_refs[entitlements_rel] = fid
-        comments[fid] = ent_name
-        file_ref_lines.append(
-            (
-                fid,
-                f"\t\t{fid} /* {ent_name} */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = {q(ent_name)}; sourceTree = \"<group>\"; }};",
-            )
-        )
-
+        add_plist_ref(entitlements_rel, "text.plist.entitlements")
     if has_assets:
         fid = pbx_id(f"fileref:{assets_rel}")
         bid = pbx_id(f"buildfile:app:{assets_rel}")
         file_refs[assets_rel] = fid
         comments[fid] = "Assets.xcassets"
-        build_files_app_resources.append((bid, fid, "Assets.xcassets"))
+        build_files_app_resources.append((bid, "Assets.xcassets"))
+        all_build_files.append((bid, fid, "Assets.xcassets", "Resources", None))
         file_ref_lines.append(
             (
                 fid,
@@ -213,7 +253,83 @@ def generate_project(ios_dir: Path) -> dict:
             )
         )
 
+    # Extension metadata
+    ext_records: list[dict] = []
+    product_lines: list[tuple[str, str]] = [
+        (
+            id_app_product,
+            f"\t\t{id_app_product} /* {APP_TARGET_NAME}.app */ = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = {APP_TARGET_NAME}.app; sourceTree = BUILT_PRODUCTS_DIR; }};",
+        ),
+        (
+            id_test_product,
+            f"\t\t{id_test_product} /* {TEST_TARGET_NAME}.xctest */ = {{isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = {TEST_TARGET_NAME}.xctest; sourceTree = BUILT_PRODUCTS_DIR; }};",
+        ),
+    ]
+
+    for ext in active_extensions:
+        tname = ext["target"]
+        prod_name = f"{tname}.appex"
+        tid = pbx_id(f"target:{tname}")
+        pid = pbx_id(f"product:{prod_name}")
+        src_ph = pbx_id(f"phase:{tname}:sources")
+        fw_ph = pbx_id(f"phase:{tname}:frameworks")
+        res_ph = pbx_id(f"phase:{tname}:resources")
+        cfg_list = pbx_id(f"cfglist:{tname}")
+        cfg_dbg = pbx_id(f"cfg:{tname}:Debug")
+        cfg_rel = pbx_id(f"cfg:{tname}:Release")
+        proxy_id = pbx_id(f"proxy:{APP_TARGET_NAME}->{tname}")
+        dep_id = pbx_id(f"dep:{APP_TARGET_NAME}->{tname}")
+        embed_bid = pbx_id(f"buildfile:embed:{tname}")
+
+        comments[tid] = tname
+        comments[pid] = prod_name
+        product_lines.append(
+            (
+                pid,
+                f'\t\t{pid} /* {prod_name} */ = {{isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = {q(prod_name)}; sourceTree = BUILT_PRODUCTS_DIR; }};',
+            )
+        )
+        build_files_app_embed.append((embed_bid, prod_name))
+        all_build_files.append((embed_bid, pid, prod_name, "Embed Foundation Extensions", "settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; "))
+
+        src_entries: list[tuple[str, str]] = []
+        for rel in ext["swift"]:
+            fid = add_swift_ref(rel)
+            fname = Path(rel).name
+            bid = pbx_id(f"buildfile:{tname}:{rel}")
+            src_entries.append((bid, fname))
+            all_build_files.append((bid, fid, fname, "Sources", None))
+        for rel in shared_swift:
+            fid = add_swift_ref(rel)
+            fname = Path(rel).name
+            bid = pbx_id(f"buildfile:{tname}:{rel}")
+            src_entries.append((bid, fname))
+            all_build_files.append((bid, fid, fname, "Sources", None))
+
+        if ext["info_rel"]:
+            add_plist_ref(ext["info_rel"], "text.plist.xml")
+        if ext["ent_rel"]:
+            add_plist_ref(ext["ent_rel"], "text.plist.entitlements")
+
+        ext_records.append({
+            **ext,
+            "tid": tid,
+            "pid": pid,
+            "prod_name": prod_name,
+            "src_ph": src_ph,
+            "fw_ph": fw_ph,
+            "res_ph": res_ph,
+            "cfg_list": cfg_list,
+            "cfg_dbg": cfg_dbg,
+            "cfg_rel": cfg_rel,
+            "proxy_id": proxy_id,
+            "dep_id": dep_id,
+            "src_entries": src_entries,
+        })
+
     app_root_gid, app_groups = _build_group_tree(app_dir, APP_TARGET_NAME, file_refs, comments) if app_dir.is_dir() else (None, [])
+    shared_root_gid, shared_groups = _build_group_tree(shared_dir, SHARED_DIR_NAME, file_refs, comments) if shared_dir.is_dir() else (None, [])
+    ext_root_gid, ext_groups = _build_group_tree(extensions_root, EXTENSIONS_DIR_NAME, file_refs, comments) if active_extensions else (None, [])
     test_root_gid, test_groups = _build_group_tree(test_dir, TEST_TARGET_NAME, file_refs, comments) if test_dir.is_dir() else (None, [])
 
     lines: list[str] = []
@@ -228,43 +344,50 @@ def generate_project(ios_dir: Path) -> dict:
     # PBXBuildFile
     lines.append("")
     lines.append("/* Begin PBXBuildFile section */")
-    all_build_files = sorted(
-        [(bid, fid, fname, "Sources") for bid, fid, fname in build_files_app_sources]
-        + [(bid, fid, fname, "Sources") for bid, fid, fname in build_files_test_sources]
-        + [(bid, fid, fname, "Resources") for bid, fid, fname in build_files_app_resources],
-        key=lambda item: item[0],
-    )
-    for bid, fid, fname, phase in all_build_files:
+    for bid, fid, fname, phase, settings in sorted(all_build_files, key=lambda x: x[0]):
+        extra = settings or ""
         lines.append(
-            f"\t\t{bid} /* {fname} in {phase} */ = {{isa = PBXBuildFile; fileRef = {fid} /* {fname} */; }};"
+            f"\t\t{bid} /* {fname} in {phase} */ = {{isa = PBXBuildFile; fileRef = {fid} /* {fname} */; {extra}}};"
         )
     lines.append("/* End PBXBuildFile section */")
 
     # PBXContainerItemProxy
     lines.append("")
     lines.append("/* Begin PBXContainerItemProxy section */")
-    lines.append(f"\t\t{id_test_container_proxy} /* PBXContainerItemProxy */ = {{")
-    lines.append("\t\t\tisa = PBXContainerItemProxy;")
-    lines.append(f"\t\t\tcontainerPortal = {id_project} /* Project object */;")
-    lines.append("\t\t\tproxyType = 1;")
-    lines.append(f"\t\t\tremoteGlobalIDString = {id_app_target};")
-    lines.append(f"\t\t\tremoteInfo = {q(APP_TARGET_NAME)};")
-    lines.append("\t\t};")
+    proxies = [(id_test_container_proxy, id_app_target, APP_TARGET_NAME)] + [
+        (e["proxy_id"], e["tid"], e["target"]) for e in ext_records
+    ]
+    for proxy_id, remote_id, remote_info in sorted(proxies, key=lambda x: x[0]):
+        lines.append(f"\t\t{proxy_id} /* PBXContainerItemProxy */ = {{")
+        lines.append("\t\t\tisa = PBXContainerItemProxy;")
+        lines.append(f"\t\t\tcontainerPortal = {id_project} /* Project object */;")
+        lines.append("\t\t\tproxyType = 1;")
+        lines.append(f"\t\t\tremoteGlobalIDString = {remote_id};")
+        lines.append(f"\t\t\tremoteInfo = {q(remote_info)};")
+        lines.append("\t\t};")
     lines.append("/* End PBXContainerItemProxy section */")
+
+    # PBXCopyFilesBuildPhase (Embed Foundation Extensions)
+    lines.append("")
+    lines.append("/* Begin PBXCopyFilesBuildPhase section */")
+    if ext_records:
+        lines.append(f"\t\t{id_app_embed_phase} /* Embed Foundation Extensions */ = {{")
+        lines.append("\t\t\tisa = PBXCopyFilesBuildPhase;")
+        lines.append("\t\t\tbuildActionMask = 2147483647;")
+        lines.append('\t\t\tdstPath = "";')
+        lines.append("\t\t\tdstSubfolderSpec = 13;")
+        lines.append("\t\t\tfiles = (")
+        for bid, pname in build_files_app_embed:
+            lines.append(f"\t\t\t\t{bid} /* {pname} in Embed Foundation Extensions */,")
+        lines.append("\t\t\t);")
+        lines.append('\t\t\tname = "Embed Foundation Extensions";')
+        lines.append("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
+        lines.append("\t\t};")
+    lines.append("/* End PBXCopyFilesBuildPhase section */")
 
     # PBXFileReference
     lines.append("")
     lines.append("/* Begin PBXFileReference section */")
-    product_lines = [
-        (
-            id_app_product,
-            f"\t\t{id_app_product} /* {APP_TARGET_NAME}.app */ = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = {APP_TARGET_NAME}.app; sourceTree = BUILT_PRODUCTS_DIR; }};",
-        ),
-        (
-            id_test_product,
-            f"\t\t{id_test_product} /* {TEST_TARGET_NAME}.xctest */ = {{isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = {TEST_TARGET_NAME}.xctest; sourceTree = BUILT_PRODUCTS_DIR; }};",
-        ),
-    ]
     for _, line in sorted(file_ref_lines + product_lines, key=lambda x: x[0]):
         lines.append(line)
     lines.append("/* End PBXFileReference section */")
@@ -272,7 +395,8 @@ def generate_project(ios_dir: Path) -> dict:
     # PBXFrameworksBuildPhase
     lines.append("")
     lines.append("/* Begin PBXFrameworksBuildPhase section */")
-    for ph_id in sorted([id_app_frameworks_phase, id_test_frameworks_phase]):
+    fw_phases = [id_app_frameworks_phase, id_test_frameworks_phase] + [e["fw_ph"] for e in ext_records]
+    for ph_id in sorted(fw_phases):
         lines.append(f"\t\t{ph_id} /* Frameworks */ = {{")
         lines.append("\t\t\tisa = PBXFrameworksBuildPhase;")
         lines.append("\t\t\tbuildActionMask = 2147483647;")
@@ -285,7 +409,7 @@ def generate_project(ios_dir: Path) -> dict:
     # PBXGroup
     lines.append("")
     lines.append("/* Begin PBXGroup section */")
-    main_children = [g for g in (app_root_gid, test_root_gid, id_products_group) if g]
+    main_children = [g for g in (app_root_gid, shared_root_gid, ext_root_gid, test_root_gid, id_products_group) if g]
     lines.append(f"\t\t{id_main_group} = {{")
     lines.append("\t\t\tisa = PBXGroup;")
     lines.append("\t\t\tchildren = (")
@@ -300,12 +424,15 @@ def generate_project(ios_dir: Path) -> dict:
     lines.append("\t\t\tchildren = (")
     lines.append(f"\t\t\t\t{id_app_product} /* {APP_TARGET_NAME}.app */,")
     lines.append(f"\t\t\t\t{id_test_product} /* {TEST_TARGET_NAME}.xctest */,")
+    for e in ext_records:
+        lines.append(f"\t\t\t\t{e['pid']} /* {e['prod_name']} */,")
     lines.append("\t\t\t);")
     lines.append("\t\t\tname = Products;")
     lines.append("\t\t\tsourceTree = \"<group>\";")
     lines.append("\t\t};")
 
-    for gid, name, children, path_attr in sorted(app_groups + test_groups, key=lambda x: x[0]):
+    all_groups = app_groups + shared_groups + ext_groups + test_groups
+    for gid, name, children, path_attr in sorted(all_groups, key=lambda x: x[0]):
         lines.append(f"\t\t{gid} /* {name} */ = {{")
         lines.append("\t\t\tisa = PBXGroup;")
         lines.append("\t\t\tchildren = (")
@@ -327,10 +454,14 @@ def generate_project(ios_dir: Path) -> dict:
     lines.append(f"\t\t\t\t{id_app_sources_phase} /* Sources */,")
     lines.append(f"\t\t\t\t{id_app_frameworks_phase} /* Frameworks */,")
     lines.append(f"\t\t\t\t{id_app_resources_phase} /* Resources */,")
+    if ext_records:
+        lines.append(f"\t\t\t\t{id_app_embed_phase} /* Embed Foundation Extensions */,")
     lines.append("\t\t\t);")
     lines.append("\t\t\tbuildRules = (")
     lines.append("\t\t\t);")
     lines.append("\t\t\tdependencies = (")
+    for e in ext_records:
+        lines.append(f"\t\t\t\t{e['dep_id']} /* PBXTargetDependency */,")
     lines.append("\t\t\t);")
     lines.append(f"\t\t\tname = {q(APP_TARGET_NAME)};")
     lines.append(f"\t\t\tproductName = {q(APP_TARGET_NAME)};")
@@ -356,6 +487,26 @@ def generate_project(ios_dir: Path) -> dict:
     lines.append(f"\t\t\tproductReference = {id_test_product} /* {TEST_TARGET_NAME}.xctest */;")
     lines.append('\t\t\tproductType = "com.apple.product-type.bundle.unit-test";')
     lines.append("\t\t};")
+
+    for e in ext_records:
+        tname = e["target"]
+        lines.append(f"\t\t{e['tid']} /* {tname} */ = {{")
+        lines.append("\t\t\tisa = PBXNativeTarget;")
+        lines.append(f"\t\t\tbuildConfigurationList = {e['cfg_list']} /* Build configuration list for PBXNativeTarget \"{tname}\" */;")
+        lines.append("\t\t\tbuildPhases = (")
+        lines.append(f"\t\t\t\t{e['src_ph']} /* Sources */,")
+        lines.append(f"\t\t\t\t{e['fw_ph']} /* Frameworks */,")
+        lines.append(f"\t\t\t\t{e['res_ph']} /* Resources */,")
+        lines.append("\t\t\t);")
+        lines.append("\t\t\tbuildRules = (")
+        lines.append("\t\t\t);")
+        lines.append("\t\t\tdependencies = (")
+        lines.append("\t\t\t);")
+        lines.append(f"\t\t\tname = {q(tname)};")
+        lines.append(f"\t\t\tproductName = {q(tname)};")
+        lines.append(f"\t\t\tproductReference = {e['pid']} /* {e['prod_name']} */;")
+        lines.append('\t\t\tproductType = "com.apple.product-type.app-extension";')
+        lines.append("\t\t};")
     lines.append("/* End PBXNativeTarget section */")
 
     # PBXProject
@@ -379,6 +530,12 @@ def generate_project(ios_dir: Path) -> dict:
     lines.append("\t\t\t\t\t\tProvisioningStyle = Automatic;")
     lines.append(f"\t\t\t\t\t\tTestTargetID = {id_app_target};")
     lines.append("\t\t\t\t\t};")
+    for e in ext_records:
+        lines.append(f"\t\t\t\t\t{e['tid']} = {{")
+        lines.append("\t\t\t\t\t\tCreatedOnToolsVersion = 16.0;")
+        lines.append(f"\t\t\t\t\t\tDevelopmentTeam = {TEAM_ID};")
+        lines.append("\t\t\t\t\t\tProvisioningStyle = Automatic;")
+        lines.append("\t\t\t\t\t};")
     lines.append("\t\t\t\t};")
     lines.append("\t\t\t};")
     lines.append(f"\t\t\tbuildConfigurationList = {id_proj_cfg_list} /* Build configuration list for PBXProject \"{APP_TARGET_NAME}\" */;")
@@ -396,6 +553,8 @@ def generate_project(ios_dir: Path) -> dict:
     lines.append("\t\t\ttargets = (")
     lines.append(f"\t\t\t\t{id_app_target} /* {APP_TARGET_NAME} */,")
     lines.append(f"\t\t\t\t{id_test_target} /* {TEST_TARGET_NAME} */,")
+    for e in ext_records:
+        lines.append(f"\t\t\t\t{e['tid']} /* {e['target']} */,")
     lines.append("\t\t\t);")
     lines.append("\t\t};")
     lines.append("/* End PBXProject section */")
@@ -407,51 +566,51 @@ def generate_project(ios_dir: Path) -> dict:
     lines.append("\t\t\tisa = PBXResourcesBuildPhase;")
     lines.append("\t\t\tbuildActionMask = 2147483647;")
     lines.append("\t\t\tfiles = (")
-    for bid, _, fname in build_files_app_resources:
+    for bid, fname in build_files_app_resources:
         lines.append(f"\t\t\t\t{bid} /* {fname} in Resources */,")
     lines.append("\t\t\t);")
     lines.append("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
     lines.append("\t\t};")
-    lines.append(f"\t\t{id_test_resources_phase} /* Resources */ = {{")
-    lines.append("\t\t\tisa = PBXResourcesBuildPhase;")
-    lines.append("\t\t\tbuildActionMask = 2147483647;")
-    lines.append("\t\t\tfiles = (")
-    lines.append("\t\t\t);")
-    lines.append("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
-    lines.append("\t\t};")
+    for rph in [id_test_resources_phase] + [e["res_ph"] for e in ext_records]:
+        lines.append(f"\t\t{rph} /* Resources */ = {{")
+        lines.append("\t\t\tisa = PBXResourcesBuildPhase;")
+        lines.append("\t\t\tbuildActionMask = 2147483647;")
+        lines.append("\t\t\tfiles = (")
+        lines.append("\t\t\t);")
+        lines.append("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
+        lines.append("\t\t};")
     lines.append("/* End PBXResourcesBuildPhase section */")
 
     # PBXSourcesBuildPhase
     lines.append("")
     lines.append("/* Begin PBXSourcesBuildPhase section */")
-    lines.append(f"\t\t{id_app_sources_phase} /* Sources */ = {{")
-    lines.append("\t\t\tisa = PBXSourcesBuildPhase;")
-    lines.append("\t\t\tbuildActionMask = 2147483647;")
-    lines.append("\t\t\tfiles = (")
-    for bid, _, fname in build_files_app_sources:
-        lines.append(f"\t\t\t\t{bid} /* {fname} in Sources */,")
-    lines.append("\t\t\t);")
-    lines.append("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
-    lines.append("\t\t};")
-    lines.append(f"\t\t{id_test_sources_phase} /* Sources */ = {{")
-    lines.append("\t\t\tisa = PBXSourcesBuildPhase;")
-    lines.append("\t\t\tbuildActionMask = 2147483647;")
-    lines.append("\t\t\tfiles = (")
-    for bid, _, fname in build_files_test_sources:
-        lines.append(f"\t\t\t\t{bid} /* {fname} in Sources */,")
-    lines.append("\t\t\t);")
-    lines.append("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
-    lines.append("\t\t};")
+    for sph, entries in [
+        (id_app_sources_phase, build_files_app_sources),
+        (id_test_sources_phase, build_files_test_sources),
+    ] + [(e["src_ph"], e["src_entries"]) for e in ext_records]:
+        lines.append(f"\t\t{sph} /* Sources */ = {{")
+        lines.append("\t\t\tisa = PBXSourcesBuildPhase;")
+        lines.append("\t\t\tbuildActionMask = 2147483647;")
+        lines.append("\t\t\tfiles = (")
+        for bid, fname in entries:
+            lines.append(f"\t\t\t\t{bid} /* {fname} in Sources */,")
+        lines.append("\t\t\t);")
+        lines.append("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
+        lines.append("\t\t};")
     lines.append("/* End PBXSourcesBuildPhase section */")
 
     # PBXTargetDependency
     lines.append("")
     lines.append("/* Begin PBXTargetDependency section */")
-    lines.append(f"\t\t{id_test_dependency} /* PBXTargetDependency */ = {{")
-    lines.append("\t\t\tisa = PBXTargetDependency;")
-    lines.append(f"\t\t\ttarget = {id_app_target} /* {APP_TARGET_NAME} */;")
-    lines.append(f"\t\t\ttargetProxy = {id_test_container_proxy} /* PBXContainerItemProxy */;")
-    lines.append("\t\t};")
+    deps = [(id_test_dependency, id_app_target, id_test_container_proxy)] + [
+        (e["dep_id"], e["tid"], e["proxy_id"]) for e in ext_records
+    ]
+    for dep_id, target_id, proxy_id in sorted(deps, key=lambda x: x[0]):
+        lines.append(f"\t\t{dep_id} /* PBXTargetDependency */ = {{")
+        lines.append("\t\t\tisa = PBXTargetDependency;")
+        lines.append(f"\t\t\ttarget = {target_id} /* {comments.get(target_id, target_id)} */;")
+        lines.append(f"\t\t\ttargetProxy = {proxy_id} /* PBXContainerItemProxy */;")
+        lines.append("\t\t};")
     lines.append("/* End PBXTargetDependency section */")
 
     # XCBuildConfiguration
@@ -555,6 +714,7 @@ def generate_project(ios_dir: Path) -> dict:
     }
     if has_entitlements:
         app_common["CODE_SIGN_ENTITLEMENTS"] = entitlements_rel
+
     test_common: dict[str, str | list[str]] = {
         "BUNDLE_LOADER": "$(TEST_HOST)",
         "CODE_SIGN_STYLE": "Automatic",
@@ -580,6 +740,34 @@ def generate_project(ios_dir: Path) -> dict:
     emit_cfg(id_app_rel, "Release", app_common)
     emit_cfg(id_test_dbg, "Debug", test_common)
     emit_cfg(id_test_rel, "Release", test_common)
+    for e in ext_records:
+        ext_cfg: dict[str, str | list[str]] = {
+            "APPLICATION_EXTENSION_API_ONLY": "YES",
+            "CODE_SIGN_STYLE": "Automatic",
+            "CURRENT_PROJECT_VERSION": CURRENT_PROJECT_VERSION,
+            "DEVELOPMENT_TEAM": TEAM_ID,
+            "GENERATE_INFOPLIST_FILE": "NO",
+            "INFOPLIST_FILE": e["info_rel"],
+            "IPHONEOS_DEPLOYMENT_TARGET": DEPLOYMENT_TARGET,
+            "LD_RUNPATH_SEARCH_PATHS": [
+                "$(inherited)",
+                "@executable_path/Frameworks",
+                "@executable_path/../../Frameworks",
+            ],
+            "MARKETING_VERSION": MARKETING_VERSION,
+            "PRODUCT_BUNDLE_IDENTIFIER": e["bundle_id"],
+            "PRODUCT_NAME": "$(TARGET_NAME)",
+            "SKIP_INSTALL": "YES",
+            "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
+            "SUPPORTS_MACCATALYST": "NO",
+            "SWIFT_EMIT_LOC_STRINGS": "NO",
+            "SWIFT_VERSION": SWIFT_VERSION,
+            "TARGETED_DEVICE_FAMILY": "1",
+        }
+        if e["ent_rel"]:
+            ext_cfg["CODE_SIGN_ENTITLEMENTS"] = e["ent_rel"]
+        emit_cfg(e["cfg_dbg"], "Debug", ext_cfg)
+        emit_cfg(e["cfg_rel"], "Release", ext_cfg)
     lines.append("/* End XCBuildConfiguration section */")
 
     # XCConfigurationList
@@ -599,6 +787,8 @@ def generate_project(ios_dir: Path) -> dict:
     emit_cfg_list(id_proj_cfg_list, f'Build configuration list for PBXProject "{APP_TARGET_NAME}"', id_proj_dbg, id_proj_rel)
     emit_cfg_list(id_app_cfg_list, f'Build configuration list for PBXNativeTarget "{APP_TARGET_NAME}"', id_app_dbg, id_app_rel)
     emit_cfg_list(id_test_cfg_list, f'Build configuration list for PBXNativeTarget "{TEST_TARGET_NAME}"', id_test_dbg, id_test_rel)
+    for e in ext_records:
+        emit_cfg_list(e["cfg_list"], f'Build configuration list for PBXNativeTarget "{e["target"]}"', e["cfg_dbg"], e["cfg_rel"])
     lines.append("/* End XCConfigurationList section */")
 
     lines.append("\t};")
@@ -609,7 +799,7 @@ def generate_project(ios_dir: Path) -> dict:
     pbxproj_path = xcodeproj_dir / "project.pbxproj"
     pbxproj_path.write_text("\n".join(lines), encoding="utf-8")
 
-    # Shared Xcode scheme including FamilyPhoneTests under TestAction
+    # Shared Xcode scheme
     scheme_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
 <Scheme
    LastUpgradeVersion = "1600"
@@ -707,7 +897,10 @@ def generate_project(ios_dir: Path) -> dict:
     return {
         "projectPath": str(pbxproj_path),
         "schemePath": str(scheme_path),
+        "marketingVersion": MARKETING_VERSION,
         "appSwiftCount": len(app_swift),
+        "sharedSwiftCount": len(shared_swift),
+        "extensionTargets": [e["target"] for e in ext_records],
         "testSwiftCount": len(test_swift),
         "hasInfoPlist": has_info_plist,
         "hasAssetsCatalog": has_assets,

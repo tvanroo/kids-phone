@@ -28,9 +28,16 @@
 	<array>
 		<string>app.familyphone.refresh</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Family Phone uses the camera in Child Mode to scan your parent's pairing QR code.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Family Phone uses your child's location in Child Mode to show their live position on your household's Family Map and support optional School Hours arrival alerts.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Family Phone uses background location in Child Mode so parents can see live location, 90-day route history, and optional School Hours departure alerts even when the app is closed.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<string>location</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict>

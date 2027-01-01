@@ -12,6 +12,7 @@ public final class ParentNotificationManager: NSObject, UNUserNotificationCenter
     nonisolated public static let backgroundRefreshIdentifier = "app.familyphone.refresh"
 
     private weak var store: FamilyPhoneStore?
+    private weak var childStore: ChildModeStore?
     private var didPrepareDelegate = false
     private var didRegisterBackgroundTask = false
     private var pendingLiveMapChild: String?
@@ -47,9 +48,10 @@ public final class ParentNotificationManager: NSObject, UNUserNotificationCenter
         center.setNotificationCategories([schoolCategory])
     }
 
-    public func configure(store: FamilyPhoneStore) {
+    public func configure(store: FamilyPhoneStore, childStore: ChildModeStore? = nil) {
         prepare()
         self.store = store
+        self.childStore = childStore
         store.onStateUpdated = { [weak self] state in
             self?.syncNotifications(for: state)
         }
@@ -255,6 +257,13 @@ public final class ParentNotificationManager: NSObject, UNUserNotificationCenter
         scheduleBackgroundRefresh()
 
         let work = Task {
+            if DeviceRoleStore.currentRole() == .child {
+                if let cs = childStore, cs.deviceId != nil {
+                    await cs.syncNow(silent: true)
+                }
+                task.setTaskCompleted(success: true)
+                return
+            }
             guard KeychainStore.sessionToken != nil else {
                 task.setTaskCompleted(success: true)
                 return
