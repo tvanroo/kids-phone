@@ -1323,7 +1323,7 @@ private struct PhoneHealthSheet: View {
                     startAckPolling(for: phone.id, phoneLabel: phoneLabel, command: "unlock_parent_mode")
                 } else {
                     triggerHaptic(.error)
-                    unlockError = store.banner ?? "Could not unlock phone. Check your passphrase and try again."
+                    unlockError = store.banner ?? "Could not unlock phone. Check your password and try again."
                 }
             }
         }
@@ -1362,8 +1362,11 @@ private struct PhoneHealthSheet: View {
                 }
                 .listRowBackground(FamilyTheme.surface)
 
-                Section("Confirm with Parent Passphrase") {
-                    SecureField("Enter parent passphrase", text: $unlockPhrase)
+                Section("Confirm with Parent Password") {
+                    SecureField(text: $unlockPhrase, prompt: Text("Enter parent password").foregroundColor(FamilyTheme.muted)) {
+                        EmptyView()
+                    }
+                    .foregroundColor(FamilyTheme.ink)
                         .textContentType(.password)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()

@@ -251,7 +251,7 @@ public struct RequestsTabView: View {
         if item.kind == "quarantine" {
             parts.append("Blocked until approved")
         } else if item.kind == "unlock" {
-            parts.append("Requires account passphrase")
+            parts.append("Requires account password")
         } else if let scope = item.scope, !scope.isEmpty {
             parts.append(scope)
         }
@@ -356,7 +356,7 @@ public struct RequestsTabView: View {
     }
 }
 
-// MARK: - Unlock Passphrase Sheet
+// MARK: - Unlock Password Sheet
 
 private struct UnlockConfirmSheet: View {
     let child: String
@@ -372,12 +372,15 @@ private struct UnlockConfirmSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Enter your account passphrase to approve Parent Mode for \(child) (\(minutes) min).")
+                    Text("Enter your account password to approve Parent Mode for \(child) (\(minutes) min).")
                         .font(.subheadline)
                         .foregroundColor(FamilyTheme.muted)
                 }
-                Section("Account Passphrase") {
-                    SecureField("Passphrase", text: $phrase)
+                Section("Account Password") {
+                    SecureField(text: $phrase, prompt: Text("Password").foregroundColor(FamilyTheme.muted)) {
+                        EmptyView()
+                    }
+                    .foregroundColor(FamilyTheme.ink)
                         .textContentType(.password)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)

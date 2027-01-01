@@ -1024,6 +1024,25 @@ def test_landing_media_route_serves_png_and_rejects_traversal(tmp_path):
     asyncio.run(check())
 
 
+def test_no_user_facing_passphrase_jargon():
+    """Ensure plain language 'password' is used across Web, iOS, and Android UI."""
+    files = [
+        ROOT / "hosted" / "index.html",
+        ROOT / "hosted" / "app.js",
+        ROOT / "hosted" / "delete-account.html",
+        ROOT / "ios" / "FamilyPhone" / "Core" / "FamilyPhoneModels.swift",
+    ]
+    files += sorted((ROOT / "ios" / "FamilyPhone" / "Views").glob("*.swift"))
+    files += sorted((ROOT / "android" / "app" / "src" / "main" / "java" / "app" / "familyphone").glob("*.kt"))
+    offenders = []
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r"passphrase", text, re.IGNORECASE):
+            line_no = text[: m.start()].count("\n") + 1
+            offenders.append(f"{path.relative_to(ROOT)}:{line_no}")
+    assert not offenders, f"User-facing 'passphrase' copy found (use 'password'): {offenders}"
+
+
 
 
 

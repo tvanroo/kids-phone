@@ -446,7 +446,7 @@ final class FamilyPhoneTests: XCTestCase {
             "Access denied or session expired. Please sign in again."
         )
         XCTAssertTrue(
-            FamilyPhoneHelpers.formatApiError(op: "login", code: 400).contains("Forgot passphrase")
+            FamilyPhoneHelpers.formatApiError(op: "login", code: 400).contains("Forgot password")
         )
         XCTAssertTrue(
             FamilyPhoneHelpers.formatApiError(op: "register", code: 400).contains("already registered")

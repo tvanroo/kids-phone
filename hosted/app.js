@@ -1483,7 +1483,7 @@ function openDeviceActionModal({ title, desc, submitLabel, pinMode = false, init
     el("deviceActionError").textContent = "";
     const phrase = el("deviceActionPhrase").value;
     if (!phrase || phrase.length < 8) {
-      el("deviceActionError").textContent = "Enter your account passphrase.";
+      el("deviceActionError").textContent = "Enter your account password.";
       return;
     }
     if (pinMode) {
@@ -1506,14 +1506,14 @@ function openDeviceActionModal({ title, desc, submitLabel, pinMode = false, init
         el("deviceActionPhrase").value = "";
         dlg.close();
       } else {
-        el("deviceActionError").textContent = el("error").textContent || "Check your passphrase and try again.";
+        el("deviceActionError").textContent = el("error").textContent || "Check your password and try again.";
       }
     } else {
       if (await onSubmit({ phrase })) {
         el("deviceActionPhrase").value = "";
         dlg.close();
       } else {
-        el("deviceActionError").textContent = el("error").textContent || "Check your passphrase and try again.";
+        el("deviceActionError").textContent = el("error").textContent || "Check your password and try again.";
       }
     }
   };
@@ -2584,8 +2584,8 @@ function render(s) {
     : savedEmail
       ? "Reset email ready ✓ (" + savedEmail + ") · add your mobile number above to sign in by phone too"
       : savedPhone
-        ? "Mobile sign-in ready ✓ (" + displayNumber(savedPhone) + ") · add a recovery email above for passphrase resets"
-        : "Add your email address and mobile number above to sign in or reset your passphrase anytime";
+        ? "Mobile sign-in ready ✓ (" + displayNumber(savedPhone) + ") · add a recovery email above for password resets"
+        : "Add your email address and mobile number above to sign in or reset your password anytime";
   if (el("recoveryEmailForm") && !el("recoveryEmailForm").contains(document.activeElement) && !dirty) {
     if (el("recoveryEmailInput")) el("recoveryEmailInput").value = savedEmail;
     if (el("recoveryPhoneInput")) el("recoveryPhoneInput").value = savedPhone ? displayNumber(savedPhone) : "";
@@ -2804,9 +2804,9 @@ async function send(op, fields = {}) {
     const msg = op === "scheduleDecision" || op === "requestDecision" || op === "quarantineDecision"
       ? "Decision could not be confirmed. Refresh to check the latest request status."
       : op === "parentAccess"
-        ? "Approval wasn’t confirmed. Verify your passphrase and check that the request hasn’t expired."
+        ? "Approval wasn’t confirmed. Verify your password and check that the request hasn’t expired."
         : ["register", "join", "login", "recover", "completeRecovery"].includes(op)
-          ? (op === "completeRecovery" ? "This reset link is invalid or expired. Request a new reset link." : "Check your username, email, phone, or passphrase and try again.")
+          ? (op === "completeRecovery" ? "This reset link is invalid or expired. Request a new reset link." : "Check your username, email, phone, or password and try again.")
           : ["child", "editChild", "parentContact", "contact"].includes(op)
             ? "Check for a duplicate name or number, and include a valid phone or email."
             : "Couldn’t confirm this change. Refresh and try again.";
@@ -2853,7 +2853,7 @@ el("resetForm").onsubmit = async e => {
   const confirmVal = el("resetConfirm").value;
   el("resetError").textContent = "";
   if (phrase.length < 8) { el("resetError").textContent = "Use at least 8 characters."; return; }
-  if (phrase !== confirmVal) { el("resetError").textContent = "Passphrases do not match."; return; }
+  if (phrase !== confirmVal) { el("resetError").textContent = "Passwords do not match."; return; }
   if (await send("completeRecovery", { token: resetToken, phrase })) {
     resetToken = "";
     el("resetForm").reset();

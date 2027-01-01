@@ -1025,11 +1025,11 @@ class ParentConsoleActivity : ComponentActivity() {
                 title = { Text("Confirm Parent Mode") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Enter your passphrase to approve Parent Mode for ${target.child}.")
+                        Text("Enter your password to approve Parent Mode for ${target.child}.")
                         OutlinedTextField(
                             value = unlockPhrase,
                             onValueChange = { unlockPhrase = it },
-                            label = { Text("Passphrase") },
+                            label = { Text("Password") },
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Password,
@@ -2681,7 +2681,7 @@ class ParentConsoleActivity : ComponentActivity() {
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            "Sign in with your email, mobile number, or username. Email is also used for 15-minute passphrase reset links.",
+                            "Sign in with your email, mobile number, or username. Email is also used for 15-minute password reset links.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         OutlinedTextField(
@@ -3322,7 +3322,7 @@ private fun AuthScreen(
                 OutlinedTextField(
                     value = phrase,
                     onValueChange = { phrase = it },
-                    label = { Text(if (isJoining) "Create or enter passphrase (8+ chars)" else "Passphrase (8+ characters)") },
+                    label = { Text(if (isJoining) "Create or enter password (8+ chars)" else "Password (8+ characters)") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Password,
@@ -3401,7 +3401,7 @@ private fun AuthScreen(
                         enabled = !busy && username.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { onForgot(username) },
-                    ) { Text("Forgot passphrase? Email reset link", maxLines = 1, softWrap = false) }
+                    ) { Text("Forgot password? Email reset link", maxLines = 1, softWrap = false) }
                 }
             }
         }

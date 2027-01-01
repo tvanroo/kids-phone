@@ -27,7 +27,7 @@ public struct AuthView: View {
     @State private var email: String = ""
     @State private var phone: String = ""
     @State private var inviteCode: String = ""
-    @State private var passphrase: String = ""
+    @State private var password: String = ""
     @State private var showRecoverySheet: Bool = false
     @State private var recoveryIdentifier: String = ""
     @FocusState private var focusedField: Field?
@@ -59,7 +59,7 @@ public struct AuthView: View {
                         .pickerStyle(.segmented)
                         .onChange(of: mode) { _, _ in
                             store.banner = nil
-                            passphrase = ""
+                            password = ""
                         }
 
                         switch mode {
@@ -182,8 +182,8 @@ public struct AuthView: View {
                     .onSubmit { focusedField = .password }
             }
 
-            labeledField("Passphrase") {
-                SecureField("Enter passphrase", text: $passphrase)
+            labeledField("Password") {
+                SecureField("Enter password", text: $password)
                     .textContentType(.password)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -196,7 +196,7 @@ public struct AuthView: View {
 
             HStack {
                 Spacer()
-                Button("Forgot passphrase?") {
+                Button("Forgot password?") {
                     recoveryIdentifier = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
                     showRecoverySheet = true
                 }
@@ -253,8 +253,8 @@ public struct AuthView: View {
                     .onSubmit { focusedField = .password }
             }
 
-            labeledField("Passphrase (min 8 characters)") {
-                SecureField("Create a passphrase", text: $passphrase)
+            labeledField("Password (min 8 characters)") {
+                SecureField("Create a password", text: $password)
                     .textContentType(.newPassword)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -263,7 +263,7 @@ public struct AuthView: View {
                     .onSubmit { submitCreate() }
             }
 
-            if !passphrase.isEmpty && passphrase.count < 8 {
+            if !password.isEmpty && password.count < 8 {
                 Text("Use at least 8 characters.")
                     .font(.caption)
                     .foregroundColor(FamilyTheme.danger)
@@ -295,8 +295,8 @@ public struct AuthView: View {
                     .onSubmit { focusedField = .password }
             }
 
-            labeledField("Passphrase") {
-                SecureField("Create or enter passphrase", text: $passphrase)
+            labeledField("Password") {
+                SecureField("Create or enter password", text: $password)
                     .textContentType(.password)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -312,7 +312,7 @@ public struct AuthView: View {
     private var recoverySheet: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Enter the username, email, or phone number linked to your account. If an email is on file, we will send a passphrase reset link.")
+                Text("Enter the username, email, or phone number linked to your account. If an email is on file, we will send a password reset link.")
                     .font(.subheadline)
                     .foregroundColor(FamilyTheme.muted)
 
@@ -336,7 +336,7 @@ public struct AuthView: View {
             }
             .padding(20)
             .background(FamilyTheme.background)
-            .navigationTitle("Forgot Passphrase")
+            .navigationTitle("Forgot Password")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -388,23 +388,23 @@ public struct AuthView: View {
     }
 
     private var canSignIn: Bool {
-        !identifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !passphrase.isEmpty
+        !identifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !password.isEmpty
     }
 
     private var canCreate: Bool {
-        !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && passphrase.count >= 8
+        !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && password.count >= 8
     }
 
     private var canJoin: Bool {
         !inviteCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !identifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !passphrase.isEmpty
+            && !password.isEmpty
     }
 
     private func submitSignIn() {
         guard canSignIn, !store.busy else { return }
         let id = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pw = passphrase
+        let pw = password
         Task { await store.login(identifier: id, phrase: pw) }
     }
 
@@ -413,7 +413,7 @@ public struct AuthView: View {
         let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
         let em = email.trimmingCharacters(in: .whitespacesAndNewlines)
         let ph = phone.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pw = passphrase
+        let pw = password
         Task { await store.register(name: name, phrase: pw, email: em, phone: ph) }
     }
 
@@ -421,7 +421,7 @@ public struct AuthView: View {
         guard canJoin, !store.busy else { return }
         let id = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
         let code = inviteCode.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pw = passphrase
+        let pw = password
         Task { await store.join(identifier: id, phrase: pw, code: code) }
     }
 

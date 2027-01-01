@@ -25,9 +25,12 @@ public struct ChildParentUnlockSheet: View {
             Form {
                 Section {
                     SecureField(
-                        ChildKeychainStore.anyParentUsesPassword ? "Parent PIN or password" : "Parent PIN",
-                        text: $passcodeInput
-                    )
+                        text: $passcodeInput,
+                        prompt: Text(ChildKeychainStore.anyParentUsesPassword ? "Parent PIN or password" : "Parent PIN").foregroundColor(FamilyTheme.muted)
+                    ) {
+                        EmptyView()
+                    }
+                    .foregroundColor(FamilyTheme.ink)
                     .keyboardType(ChildKeychainStore.anyParentUsesPassword ? .default : .numberPad)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()

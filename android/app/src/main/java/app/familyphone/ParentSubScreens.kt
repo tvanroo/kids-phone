@@ -3445,7 +3445,7 @@ internal fun NativePhoneHealthScreen(
                     OutlinedTextField(
                         value = accountPhrase,
                         onValueChange = { accountPhrase = it },
-                        label = { Text("Your account passphrase") },
+                        label = { Text("Your account password") },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Password,
@@ -3467,7 +3467,7 @@ internal fun NativePhoneHealthScreen(
         )
     }
 
-    // Passphrase Confirmation Dialog for Sensitive Remote Actions
+    // Password Confirmation Dialog for Sensitive Remote Actions
     phraseConfirmAction?.let { (dlgTitle, dlgBody, onConfirmed) ->
         var phrase by remember { mutableStateOf("") }
         val submit = {
@@ -3486,7 +3486,7 @@ internal fun NativePhoneHealthScreen(
                     OutlinedTextField(
                         value = phrase,
                         onValueChange = { phrase = it },
-                        label = { Text("Your account passphrase") },
+                        label = { Text("Your account password") },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Password,

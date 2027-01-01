@@ -106,7 +106,7 @@ internal fun formatRequestSubtitle(
 internal fun formatApiError(op: String, code: Int): String = when {
     code == 429 -> "Too many attempts. Please wait 5 minutes and try again."
     code == 403 -> "Access denied or session expired. Please sign in again."
-    code == 400 && op == "login" -> "Incorrect username, email, phone, or passphrase. Try again or tap Forgot passphrase."
+    code == 400 && op == "login" -> "Incorrect username, email, phone, or password. Try again or tap Forgot password."
     code == 400 && op == "register" -> "That username, email, or phone is already registered or invalid. Tap Sign in if you already have an account."
     code == 400 && op == "requestRecovery" -> "Enter a valid username, email, or phone number to request a reset link."
     else -> "Could not complete request (HTTP $code). Please try again."

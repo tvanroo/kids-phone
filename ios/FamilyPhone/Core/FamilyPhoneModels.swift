@@ -619,7 +619,7 @@ public enum FamilyPhoneHelpers {
         if code == 429 { return "Too many attempts. Please wait 5 minutes and try again." }
         if code == 403 { return "Access denied or session expired. Please sign in again." }
         if code == 400 && op == "login" {
-            return "Incorrect username, email, phone, or passphrase. Try again or tap Forgot passphrase."
+            return "Incorrect username, email, phone, or password. Try again or tap Forgot password."
         }
         if code == 400 && op == "register" {
             return "That username, email, or phone is already registered or invalid."

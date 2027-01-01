@@ -537,12 +537,15 @@ private struct DeleteAccountSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Deleting your account permanently removes your household profile and signs you out of this device. Enter your account passphrase to confirm.")
+                    Text("Deleting your account permanently removes your household profile and signs you out of this device. Enter your account password to confirm.")
                         .font(.subheadline)
                         .foregroundColor(FamilyTheme.muted)
                 }
-                Section("Confirm Passphrase") {
-                    SecureField("Account passphrase", text: $phrase)
+                Section("Confirm Password") {
+                    SecureField(text: $phrase, prompt: Text("Account password").foregroundColor(FamilyTheme.muted)) {
+                        EmptyView()
+                    }
+                    .foregroundColor(FamilyTheme.ink)
                         .textContentType(.password)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
@@ -612,11 +615,23 @@ private struct ParentUnlockPinSheet: View {
                         errorText = nil
                     }
 
-                    SecureField(usePassword ? "New password" : "New 4–16 digit PIN", text: $newCode)
-                        .keyboardType(usePassword ? .default : .numberPad)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    SecureField(usePassword ? "Confirm password" : "Confirm PIN", text: $confirmCode)
+                    SecureField(
+                        text: $newCode,
+                        prompt: Text(usePassword ? "New password" : "New 4–16 digit PIN").foregroundColor(FamilyTheme.muted)
+                    ) {
+                        EmptyView()
+                    }
+                    .foregroundColor(FamilyTheme.ink)
+                    .keyboardType(usePassword ? .default : .numberPad)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    SecureField(
+                        text: $confirmCode,
+                        prompt: Text(usePassword ? "Confirm password" : "Confirm PIN").foregroundColor(FamilyTheme.muted)
+                    ) {
+                        EmptyView()
+                    }
+                    .foregroundColor(FamilyTheme.ink)
                         .keyboardType(usePassword ? .default : .numberPad)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -627,8 +642,11 @@ private struct ParentUnlockPinSheet: View {
                 }
                 .listRowBackground(FamilyTheme.surface)
 
-                Section("Confirm with Account Passphrase") {
-                    SecureField("Enter your passphrase", text: $phrase)
+                Section("Confirm with Account Password") {
+                    SecureField(text: $phrase, prompt: Text("Enter your password").foregroundColor(FamilyTheme.muted)) {
+                        EmptyView()
+                    }
+                    .foregroundColor(FamilyTheme.ink)
                         .textContentType(.password)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -717,14 +735,14 @@ private struct ParentUnlockPinSheet: View {
                 dismiss()
             } else {
                 triggerHaptic(.error)
-                errorText = store.banner ?? "Could not save Unlock PIN. Check your passphrase and try again."
+                errorText = store.banner ?? "Could not save Unlock PIN. Check your password and try again."
             }
         }
     }
 
     private func removePin() {
         guard !phrase.isEmpty, !store.busy else {
-            errorText = "Enter your account passphrase to remove your PIN."
+            errorText = "Enter your account password to remove your PIN."
             return
         }
         errorText = nil
@@ -736,7 +754,7 @@ private struct ParentUnlockPinSheet: View {
                 dismiss()
             } else {
                 triggerHaptic(.error)
-                errorText = store.banner ?? "Could not remove PIN. Check your passphrase and try again."
+                errorText = store.banner ?? "Could not remove PIN. Check your password and try again."
             }
         }
     }
