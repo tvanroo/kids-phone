@@ -389,6 +389,28 @@ public final class ChildModeStore: ObservableObject {
 
     // MARK: - Parent Offline Controls
 
+    public func unlockOfflineWithPinAsync(candidateCode: String, minutes: Int = 15) async -> (ok: Bool, error: String?) {
+        let nowSec = Int64(Date().timeIntervalSince1970)
+        guard nowSec >= lockoutUntil else {
+            let msg = "Too many attempts. Wait \(lockoutUntil - nowSec)s before trying again."
+            banner = msg
+            return (false, msg)
+        }
+        guard let salt = ChildKeychainStore.recoverySalt,
+              let verifier = ChildKeychainStore.recoveryVerifier else {
+            return (false, "No Parent Unlock PIN is set on this iPhone yet.")
+        }
+        let trimmed = candidateCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ok = await Task.detached(priority: .userInitiated) {
+            RecoveryPinVerifier.verify(
+                candidateCode: trimmed,
+                salt: salt,
+                expectedBase64: verifier
+            )
+        }.value
+        return applyUnlockVerificationResult(ok: ok, minutes: minutes, nowSec: Int64(Date().timeIntervalSince1970))
+    }
+
     public func unlockOfflineWithPin(candidateCode: String, minutes: Int = 15) -> Bool {
         let nowSec = Int64(Date().timeIntervalSince1970)
         guard nowSec >= lockoutUntil else {
@@ -399,11 +421,16 @@ public final class ChildModeStore: ObservableObject {
               let verifier = ChildKeychainStore.recoveryVerifier else {
             return false
         }
+        let trimmed = candidateCode.trimmingCharacters(in: .whitespacesAndNewlines)
         let ok = RecoveryPinVerifier.verify(
-            candidateCode: candidateCode,
+            candidateCode: trimmed,
             salt: salt,
             expectedBase64: verifier
         )
+        return applyUnlockVerificationResult(ok: ok, minutes: minutes, nowSec: nowSec).ok
+    }
+
+    private func applyUnlockVerificationResult(ok: Bool, minutes: Int, nowSec: Int64) -> (ok: Bool, error: String?) {
         if ok {
             failedPinAttempts = 0
             lockoutUntil = 0
@@ -420,17 +447,21 @@ public final class ChildModeStore: ObservableObject {
             screenTimeManager.applyEnforcement(snapshot: snap)
             enqueueAudit(event: "offline_unlock_success", detail: "\(minutes)m offline unlock")
             Task { await syncNow(silent: true) }
-            return true
+            return (true, nil)
         } else {
             failedPinAttempts += 1
             enqueueAudit(event: "offline_unlock_failed", detail: "attempt \(failedPinAttempts)")
+            let msg: String
             if failedPinAttempts >= 5 {
                 lockoutUntil = nowSec + 60
                 failedPinAttempts = 0
-                banner = "Locked for 60 seconds after 5 incorrect attempts."
+                msg = "Locked for 60 seconds after 5 incorrect attempts."
+                banner = msg
+            } else {
+                msg = "Incorrect Parent Unlock PIN."
             }
             Task { await syncNow(silent: true) }
-            return false
+            return (false, msg)
         }
     }
 

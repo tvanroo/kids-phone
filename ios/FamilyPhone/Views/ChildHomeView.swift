@@ -92,7 +92,9 @@ public struct ChildHomeView: View {
                     .tint(FamilyTheme.primary)
                 }
             }
-            .sheet(isPresented: $showParentSheet) {
+            .sheet(isPresented: $showParentSheet, onDismiss: {
+                isParentUnlocked = false
+            }) {
                 if isParentUnlocked {
                     ChildParentControlsSheet(childStore: childStore)
                 } else {

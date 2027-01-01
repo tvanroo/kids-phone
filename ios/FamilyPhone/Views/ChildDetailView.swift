@@ -832,9 +832,14 @@ private struct PhoneHealthSheet: View {
     @State private var confirmCodes: [String: String] = [:]
     @State private var phoneToUnpair: PhoneSummary?
     @State private var phoneToUnlock: PhoneSummary?
+    @State private var phoneToSetPin: PhoneSummary?
     @State private var unlockPhrase: String = ""
     @State private var unlockMinutes: Int = 15
     @State private var unlockError: String?
+    @State private var newPinValue: String = ""
+    @State private var newPinConfirm: String = ""
+    @State private var pinPhrase: String = ""
+    @State private var pinError: String?
     @State private var commandAck: CommandAck?
     @State private var commandError: String?
     @State private var ackPollTask: Task<Void, Never>?
@@ -929,6 +934,9 @@ private struct PhoneHealthSheet: View {
             }
             .sheet(item: $phoneToUnlock) { target in
                 unlockParentModeSheet(for: target)
+            }
+            .sheet(item: $phoneToSetPin) { target in
+                setRecoveryPinSheet(for: target)
             }
             .onDisappear {
                 ackPollTask?.cancel()
@@ -1272,6 +1280,32 @@ private struct PhoneHealthSheet: View {
                         .disabled(store.busy)
                     }
 
+                    Button {
+                        newPinValue = ""
+                        newPinConfirm = ""
+                        pinPhrase = ""
+                        pinError = nil
+                        commandError = nil
+                        phoneToSetPin = phone
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "key.fill")
+                                .font(.caption2)
+                            Text("Set Unlock PIN")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(FamilyTheme.fieldBg)
+                        .foregroundColor(FamilyTheme.primary)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(FamilyTheme.border, lineWidth: 1)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .disabled(store.busy)
+
                     Button(role: .destructive) {
                         phoneToUnpair = phone
                     } label: {
@@ -1295,7 +1329,7 @@ private struct PhoneHealthSheet: View {
     }
 
     private func unlockParentModeSheet(for phone: PhoneSummary) -> some View {
-        let phoneLabel = phone.model.isEmpty ? "Android Phone" : phone.model
+        let phoneLabel = phone.model.isEmpty ? (phone.platform == "ios" ? "iPhone" : "Android Phone") : phone.model
         let submitUnlock = {
             let pw = unlockPhrase
             let mins = unlockMinutes
@@ -1391,6 +1425,115 @@ private struct PhoneHealthSheet: View {
                         }
                     }
                     .disabled(unlockPhrase.isEmpty || store.busy)
+                }
+            }
+        }
+        .tint(FamilyTheme.primary)
+        .presentationDetents([.medium])
+    }
+
+    private func setRecoveryPinSheet(for phone: PhoneSummary) -> some View {
+        let phoneLabel = phone.model.isEmpty ? (phone.platform == "ios" ? "iPhone" : "Android Phone") : phone.model
+        let submitPin = {
+            let trimmed = newPinValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let confirm = newPinConfirm.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard (4...16).contains(trimmed.count), trimmed.allSatisfy(\.isNumber) else {
+                pinError = "Enter a 4–16 digit PIN."
+                return
+            }
+            guard trimmed == confirm else {
+                pinError = "PINs do not match."
+                return
+            }
+            guard !pinPhrase.isEmpty, !store.busy else { return }
+            pinError = nil
+            let pw = pinPhrase
+            Task {
+                let ok = await store.sendDeviceCommand(
+                    child: childName,
+                    device: phone.id,
+                    command: "set_recovery_pin",
+                    extraFields: ["value": trimmed, "isPassword": false, "phrase": pw]
+                )
+                if ok {
+                    triggerHaptic(.success)
+                    commandAck = CommandAck(
+                        phoneId: phone.id,
+                        phoneLabel: phoneLabel,
+                        command: "set_recovery_pin",
+                        minutes: nil,
+                        confirmed: true,
+                        title: "New Parent Unlock PIN sent to \(phoneLabel)",
+                        message: "Applies on the phone's next check-in (usually within 15–30 sec)."
+                    )
+                    phoneToSetPin = nil
+                } else {
+                    triggerHaptic(.error)
+                    pinError = store.banner ?? "Could not update Unlock PIN. Check your passphrase and try again."
+                }
+            }
+        }
+
+        return NavigationStack {
+            Form {
+                if let err = pinError {
+                    Section {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(FamilyTheme.danger)
+                            Text(err)
+                                .font(.footnote.weight(.medium))
+                                .foregroundColor(FamilyTheme.danger)
+                        }
+                    }
+                    .listRowBackground(FamilyTheme.dangerSoft)
+                }
+
+                Section {
+                    SecureField("New 4–16 digit PIN", text: $newPinValue)
+                        .keyboardType(.numberPad)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    SecureField("Confirm PIN", text: $newPinConfirm)
+                        .keyboardType(.numberPad)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text("Parent Unlock PIN")
+                } footer: {
+                    Text("Sets the offline unlock PIN stored on \(phoneLabel).")
+                }
+                .listRowBackground(FamilyTheme.surface)
+
+                Section("Confirm with Parent Passphrase") {
+                    SecureField("Enter parent passphrase", text: $pinPhrase)
+                        .textContentType(.password)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .onSubmit { submitPin() }
+                }
+                .listRowBackground(FamilyTheme.surface)
+            }
+            .scrollContentBackground(.hidden)
+            .background(FamilyTheme.background)
+            .navigationTitle("Set Unlock PIN")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { phoneToSetPin = nil }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(action: submitPin) {
+                        if store.busy {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Text("Save")
+                                .fontWeight(.semibold)
+                        }
+                    }
+                    .disabled(newPinValue.count < 4 || newPinConfirm.count < 4 || pinPhrase.isEmpty || store.busy)
                 }
             }
         }

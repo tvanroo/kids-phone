@@ -13,6 +13,7 @@ public struct ChildParentUnlockSheet: View {
 
     @State private var passcodeInput: String = ""
     @State private var errorText: String?
+    @State private var verifying: Bool = false
 
     public init(childStore: ChildModeStore, onUnlocked: @escaping () -> Void) {
         self.childStore = childStore
@@ -30,6 +31,7 @@ public struct ChildParentUnlockSheet: View {
                     .keyboardType(ChildKeychainStore.recoveryIsPassword ? .default : .numberPad)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .disabled(verifying)
                 } header: {
                     Text("Enter Parent Unlock Code")
                 } footer: {
@@ -49,19 +51,42 @@ public struct ChildParentUnlockSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .disabled(verifying)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Unlock") {
-                        if childStore.unlockOfflineWithPin(candidateCode: passcodeInput, minutes: 15) {
-                            passcodeInput = ""
-                            errorText = nil
-                            onUnlocked()
+                    Button {
+                        guard !verifying, passcodeInput.count >= 4 else { return }
+                        let candidate = passcodeInput
+                        verifying = true
+                        errorText = nil
+                        Task {
+                            let res = await childStore.unlockOfflineWithPinAsync(candidateCode: candidate, minutes: 15)
+                            verifying = false
+                            if res.ok {
+                                passcodeInput = ""
+                                errorText = nil
+                                onUnlocked()
+                            } else {
+                                errorText = res.error ?? "Incorrect Parent Unlock PIN."
+                            }
+                        }
+                    } label: {
+                        if verifying {
+                            ProgressView()
+                                .controlSize(.small)
                         } else {
-                            errorText = childStore.banner ?? "Incorrect passcode."
+                            Text("Unlock")
+                                .fontWeight(.semibold)
                         }
                     }
-                    .fontWeight(.semibold)
-                    .disabled(passcodeInput.count < 4)
+                    .disabled(passcodeInput.count < 4 || verifying)
+                }
+            }
+            .onChange(of: childStore.snapshot?.parentModeUntil ?? 0) { _, _ in
+                if childStore.isInParentMode {
+                    passcodeInput = ""
+                    errorText = nil
+                    onUnlocked()
                 }
             }
         }
@@ -91,6 +116,19 @@ public struct ChildParentControlsSheet: View {
     public var body: some View {
         NavigationStack {
             Form {
+                if !childStore.hasLocalPin {
+                    Section {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "info.circle.fill")
+                                .foregroundColor(FamilyTheme.primary)
+                            Text("No Parent Unlock PIN set yet — set one below or push one from the parent app to protect these controls.")
+                                .font(.footnote)
+                                .foregroundColor(FamilyTheme.ink)
+                        }
+                    }
+                    .listRowBackground(FamilyTheme.primarySoft)
+                }
+
                 Section("Screen Time Authorization") {
                     HStack {
                         Text("Status")
