@@ -5,6 +5,7 @@ public struct SettingsTabView: View {
     @ObservedObject var store: FamilyPhoneStore
 
     @State private var showEditContact = false
+    @State private var showPinSheet = false
     @State private var showInviteSheet = false
     @State private var showDeleteSheet = false
     @State private var removeTarget: FamilyMember?
@@ -98,6 +99,14 @@ public struct SettingsTabView: View {
                     }
                 }
             }
+            .sheet(isPresented: $showPinSheet) {
+                if let state {
+                    ParentUnlockPinSheet(
+                        store: store,
+                        existingInfo: state.myPinInfo
+                    )
+                }
+            }
             .sheet(isPresented: $showInviteSheet) {
                 InviteMemberSheet(busy: store.busy) { role, fullName, email, phone in
                     let ok = await store.inviteMember(
@@ -171,6 +180,24 @@ public struct SettingsTabView: View {
                     .foregroundColor(state.accountPhone.isEmpty ? FamilyTheme.muted : FamilyTheme.ink)
                     .multilineTextAlignment(.trailing)
             }
+            if state.role == "owner" || state.role == "parent" {
+                let pinInfo = state.myPinInfo
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Parent Unlock PIN")
+                            .foregroundColor(FamilyTheme.ink)
+                        Text(pinInfo.map { $0.pinKind == "password" ? "Set (Password) · syncs to kids' phones" : "Set (PIN) · syncs to kids' phones" } ?? "Not set · unlocks any kid's phone offline")
+                            .font(.caption)
+                            .foregroundColor(FamilyTheme.muted)
+                    }
+                    Spacer()
+                    Button(pinInfo == nil ? "Set" : "Change") {
+                        showPinSheet = true
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(FamilyTheme.primary)
+                }
+            }
         }
     }
 
@@ -187,9 +214,14 @@ public struct SettingsTabView: View {
                 ForEach(state.members) { member in
                     HStack(alignment: .center, spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(member.fullName.isEmpty ? member.name : member.fullName)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundColor(FamilyTheme.ink)
+                            HStack(spacing: 6) {
+                                Text(member.fullName.isEmpty ? member.name : member.fullName)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(FamilyTheme.ink)
+                                if state.parentPinStatus[member.name]?.hasPin == true {
+                                    StatusPill("PIN", kind: "ok")
+                                }
+                            }
                             let subtitleParts = [member.name, roleLabel(member.role), member.email, member.phone]
                                 .filter { !$0.isEmpty }
                             Text(subtitleParts.joined(separator: " · "))
@@ -536,5 +568,176 @@ private struct DeleteAccountSheet: View {
         }
         .tint(FamilyTheme.primary)
         .presentationDetents([.medium])
+    }
+}
+
+// MARK: - Per-Parent Unlock PIN Sheet
+
+private struct ParentUnlockPinSheet: View {
+    @ObservedObject var store: FamilyPhoneStore
+    let existingInfo: ParentPinInfo?
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var usePassword = false
+    @State private var newCode = ""
+    @State private var confirmCode = ""
+    @State private var phrase = ""
+    @State private var errorText: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let err = errorText {
+                    Section {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(FamilyTheme.danger)
+                            Text(err)
+                                .font(.footnote.weight(.medium))
+                                .foregroundColor(FamilyTheme.danger)
+                        }
+                    }
+                    .listRowBackground(FamilyTheme.dangerSoft)
+                }
+
+                Section {
+                    Picker("Type", selection: $usePassword) {
+                        Text("PIN (4–16 digits)").tag(false)
+                        Text("Password").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: usePassword) { _, _ in
+                        newCode = ""
+                        confirmCode = ""
+                        errorText = nil
+                    }
+
+                    SecureField(usePassword ? "New password" : "New 4–16 digit PIN", text: $newCode)
+                        .keyboardType(usePassword ? .default : .numberPad)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    SecureField(usePassword ? "Confirm password" : "Confirm PIN", text: $confirmCode)
+                        .keyboardType(usePassword ? .default : .numberPad)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text("Your Personal Unlock Code")
+                } footer: {
+                    Text("Every parent in your household can set their own PIN. All parents' PINs sync automatically to every paired kid's phone for offline unlock.")
+                }
+                .listRowBackground(FamilyTheme.surface)
+
+                Section("Confirm with Account Passphrase") {
+                    SecureField("Enter your passphrase", text: $phrase)
+                        .textContentType(.password)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .onSubmit { savePin() }
+                }
+                .listRowBackground(FamilyTheme.surface)
+
+                if existingInfo != nil {
+                    Section {
+                        Button(role: .destructive) {
+                            removePin()
+                        } label: {
+                            HStack {
+                                Spacer()
+                                Text("Remove My PIN")
+                                    .fontWeight(.semibold)
+                                Spacer()
+                            }
+                        }
+                        .disabled(phrase.isEmpty || store.busy)
+                    }
+                    .listRowBackground(FamilyTheme.surface)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(FamilyTheme.background)
+            .navigationTitle(existingInfo == nil ? "Set Unlock PIN" : "Change Unlock PIN")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(action: savePin) {
+                        if store.busy {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text("Save").fontWeight(.semibold)
+                        }
+                    }
+                    .disabled(newCode.count < 4 || confirmCode.count < 4 || phrase.isEmpty || store.busy)
+                }
+            }
+            .onAppear {
+                if existingInfo?.pinKind == "password" {
+                    usePassword = true
+                }
+            }
+        }
+        .tint(FamilyTheme.primary)
+        .presentationDetents([.large])
+    }
+
+    private func triggerHaptic(_ type: UINotificationFeedbackGenerator.FeedbackType) {
+        let gen = UINotificationFeedbackGenerator()
+        gen.prepare()
+        gen.notificationOccurred(type)
+    }
+
+    private func savePin() {
+        let trimmed = newCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        let confirm = confirmCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        if usePassword {
+            guard (4...64).contains(trimmed.count), trimmed.contains(where: \.isLetter) else {
+                errorText = "Password must be 4–64 characters and include a letter."
+                return
+            }
+        } else {
+            guard (4...16).contains(trimmed.count), trimmed.allSatisfy(\.isNumber) else {
+                errorText = "PIN must be 4–16 digits."
+                return
+            }
+        }
+        guard trimmed == confirm else {
+            errorText = "Codes do not match."
+            return
+        }
+        guard !phrase.isEmpty, !store.busy else { return }
+        errorText = nil
+        let pw = phrase
+        Task {
+            let ok = await store.setParentPin(value: trimmed, isPassword: usePassword, phrase: pw)
+            if ok {
+                triggerHaptic(.success)
+                dismiss()
+            } else {
+                triggerHaptic(.error)
+                errorText = store.banner ?? "Could not save Unlock PIN. Check your passphrase and try again."
+            }
+        }
+    }
+
+    private func removePin() {
+        guard !phrase.isEmpty, !store.busy else {
+            errorText = "Enter your account passphrase to remove your PIN."
+            return
+        }
+        errorText = nil
+        let pw = phrase
+        Task {
+            let ok = await store.clearParentPin(phrase: pw)
+            if ok {
+                triggerHaptic(.success)
+                dismiss()
+            } else {
+                triggerHaptic(.error)
+                errorText = store.banner ?? "Could not remove PIN. Check your passphrase and try again."
+            }
+        }
     }
 }

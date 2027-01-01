@@ -78,6 +78,10 @@ public final class ChildModeStore: ObservableObject {
         ChildKeychainStore.hasRecoveryPasscode
     }
 
+    public var syncedParentPinNames: [String] {
+        ChildKeychainStore.parentPins.map(\.parent)
+    }
+
     // MARK: - Polling
 
     public func startPolling() {
@@ -196,7 +200,7 @@ public final class ChildModeStore: ObservableObject {
         ]
 
         let policyName = activePolicy?.name ?? snapshot?.activePolicyName ?? "Everyday"
-        let pinKind = ChildKeychainStore.recoveryIsPassword ? "password" : "pin"
+        let pinKind = ChildKeychainStore.anyParentUsesPassword ? "password" : "pin"
 
         do {
             let reply = try await ChildSyncAPI.shared.sync(
@@ -270,6 +274,14 @@ public final class ChildModeStore: ObservableObject {
         }
         if let rev = reply.revision {
             revision = rev
+        }
+        if let syncedPins = reply.parentPins {
+            ChildKeychainStore.parentPins = syncedPins
+            if !syncedPins.isEmpty {
+                ChildKeychainStore.recoverySalt = nil
+                ChildKeychainStore.recoveryVerifier = nil
+                ChildKeychainStore.recoveryIsPassword = false
+            }
         }
         if let mins = reply.onlineMinutes, mins > 0 {
             onlineMinutes = mins
@@ -396,11 +408,23 @@ public final class ChildModeStore: ObservableObject {
             banner = msg
             return (false, msg)
         }
+        let creds = ChildKeychainStore.parentPins
+        let trimmed = candidateCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !creds.isEmpty {
+            let matchedParent = await Task.detached(priority: .userInitiated) {
+                RecoveryPinVerifier.matchParent(candidateCode: trimmed, credentials: creds)
+            }.value
+            return applyUnlockVerificationResult(
+                ok: matchedParent != nil,
+                matchedParent: matchedParent,
+                minutes: minutes,
+                nowSec: Int64(Date().timeIntervalSince1970)
+            )
+        }
         guard let salt = ChildKeychainStore.recoverySalt,
               let verifier = ChildKeychainStore.recoveryVerifier else {
-            return (false, "No Parent Unlock PIN is set on this iPhone yet.")
+            return (false, "No Parent Unlock PIN is set yet. Set yours in the Parent App under Settings → Account & Sign-In.")
         }
-        let trimmed = candidateCode.trimmingCharacters(in: .whitespacesAndNewlines)
         let ok = await Task.detached(priority: .userInitiated) {
             RecoveryPinVerifier.verify(
                 candidateCode: trimmed,
@@ -408,7 +432,7 @@ public final class ChildModeStore: ObservableObject {
                 expectedBase64: verifier
             )
         }.value
-        return applyUnlockVerificationResult(ok: ok, minutes: minutes, nowSec: Int64(Date().timeIntervalSince1970))
+        return applyUnlockVerificationResult(ok: ok, matchedParent: nil, minutes: minutes, nowSec: Int64(Date().timeIntervalSince1970))
     }
 
     public func unlockOfflineWithPin(candidateCode: String, minutes: Int = 15) -> Bool {
@@ -417,20 +441,25 @@ public final class ChildModeStore: ObservableObject {
             banner = "Too many attempts. Wait \(lockoutUntil - nowSec)s before trying again."
             return false
         }
+        let creds = ChildKeychainStore.parentPins
+        let trimmed = candidateCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !creds.isEmpty {
+            let matched = RecoveryPinVerifier.matchParent(candidateCode: trimmed, credentials: creds)
+            return applyUnlockVerificationResult(ok: matched != nil, matchedParent: matched, minutes: minutes, nowSec: nowSec).ok
+        }
         guard let salt = ChildKeychainStore.recoverySalt,
               let verifier = ChildKeychainStore.recoveryVerifier else {
             return false
         }
-        let trimmed = candidateCode.trimmingCharacters(in: .whitespacesAndNewlines)
         let ok = RecoveryPinVerifier.verify(
             candidateCode: trimmed,
             salt: salt,
             expectedBase64: verifier
         )
-        return applyUnlockVerificationResult(ok: ok, minutes: minutes, nowSec: nowSec).ok
+        return applyUnlockVerificationResult(ok: ok, matchedParent: nil, minutes: minutes, nowSec: nowSec).ok
     }
 
-    private func applyUnlockVerificationResult(ok: Bool, minutes: Int, nowSec: Int64) -> (ok: Bool, error: String?) {
+    private func applyUnlockVerificationResult(ok: Bool, matchedParent: String?, minutes: Int, nowSec: Int64) -> (ok: Bool, error: String?) {
         if ok {
             failedPinAttempts = 0
             lockoutUntil = 0
@@ -445,7 +474,11 @@ public final class ChildModeStore: ObservableObject {
             snapshot = snap
             SharedChildStore.saveSnapshot(snap)
             screenTimeManager.applyEnforcement(snapshot: snap)
-            enqueueAudit(event: "offline_unlock_success", detail: "\(minutes)m offline unlock")
+            let detail = matchedParent.map { "\(minutes)m offline unlock by \($0)" } ?? "\(minutes)m offline unlock"
+            enqueueAudit(event: "offline_unlock_success", detail: detail)
+            if let p = matchedParent {
+                banner = "Unlocked by \(p) for \(minutes)m."
+            }
             Task { await syncNow(silent: true) }
             return (true, nil)
         } else {

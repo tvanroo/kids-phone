@@ -145,6 +145,12 @@ public struct FamilyMember: Sendable, Equatable, Identifiable {
     public let fullName: String
 }
 
+public struct ParentPinInfo: Sendable, Equatable {
+    public let hasPin: Bool
+    public let pinKind: String
+    public let updatedAt: Int64
+}
+
 public struct PairingOffer: Sendable, Equatable {
     public let child: String
     public let payload: String
@@ -180,6 +186,7 @@ public struct HouseholdState: Sendable {
     public let catalog: [String: String]
     public let iconDigests: [String: String]
     public let members: [FamilyMember]
+    public let parentPinStatus: [String: ParentPinInfo]
     public let lastPairingOffer: PairingOffer?
     public let lastInvitationCode: String?
     public let lastInvitePhone: String
@@ -190,6 +197,7 @@ public struct HouseholdState: Sendable {
     public var canEdit: Bool { available && role != "viewer" }
     public var isOwner: Bool { role == "owner" }
     public var is24h: Bool { timeFormat == "24h" }
+    public var myPinInfo: ParentPinInfo? { parentPinStatus[user] }
     public var activeSchoolAlerts: [SchoolAlert] { schoolAlerts.filter { $0.state == "active" } }
     public var childNames: [String] { children.map(\.name) }
 
@@ -647,6 +655,7 @@ public enum FamilyPhoneHelpers {
                 weeklyPolicies: [:], schoolZones: [:], schoolAlerts: [],
                 pendingRequests: [], auditLog: [], latestLocations: [:],
                 catalog: [:], iconDigests: [:], members: [],
+                parentPinStatus: [:],
                 lastPairingOffer: nil, lastInvitationCode: nil,
                 lastInvitePhone: "", lastInviteEmail: "",
                 rawDict: dict, signedOut: true
@@ -883,6 +892,16 @@ public enum FamilyPhoneHelpers {
         }
 
         let invMeta = dict["inviteMeta"] as? [String: Any]
+        var pinStatusMap: [String: ParentPinInfo] = [:]
+        if let rawPins = dict["parentPinStatus"] as? [String: [String: Any]] {
+            for (pName, obj) in rawPins where (obj["hasPin"] as? Bool) == true {
+                pinStatusMap[pName] = ParentPinInfo(
+                    hasPin: true,
+                    pinKind: (obj["pinKind"] as? String) ?? "pin",
+                    updatedAt: int64Value(obj["updatedAt"]) ?? 0
+                )
+            }
+        }
         return HouseholdState(
             user: user,
             role: role,
@@ -905,6 +924,7 @@ public enum FamilyPhoneHelpers {
             catalog: catalog,
             iconDigests: iconDigests,
             members: members,
+            parentPinStatus: pinStatusMap,
             lastPairingOffer: pairOffer,
             lastInvitationCode: dict["invitation"] as? String,
             lastInvitePhone: (invMeta?["phone"] as? String) ?? "",

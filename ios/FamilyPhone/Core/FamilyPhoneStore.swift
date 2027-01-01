@@ -358,6 +358,25 @@ public final class FamilyPhoneStore: ObservableObject {
         }
     }
 
+    public func setParentPin(value: String, isPassword: Bool, phrase: String) async -> Bool {
+        await perform("Parent Unlock PIN saved. It will sync to all paired kids' phones.") {
+            try await FamilyPhoneAPI.shared.call(op: "setParentPin", state: state, extra: [
+                "value": value,
+                "isPassword": isPassword,
+                "phrase": phrase,
+            ])
+        }
+    }
+
+    public func clearParentPin(phrase: String) async -> Bool {
+        await perform("Parent Unlock PIN removed.") {
+            try await FamilyPhoneAPI.shared.call(op: "setParentPin", state: state, extra: [
+                "clear": true,
+                "phrase": phrase,
+            ])
+        }
+    }
+
     public func inviteMember(role: String, fullName: String, email: String, phone: String) async -> Bool {
         var extra: [String: Any] = ["role": role]
         if !fullName.isEmpty { extra["fullName"] = fullName }

@@ -316,3 +316,76 @@ def test_ios_child_device_lifecycle(tmp_path):
     assert expired_reply["subscriptionEnded"] is True
     assert expired_reply["releaseKiosk"] is True
 
+
+def test_multi_parent_pins_flow_and_revoke(tmp_path):
+    import base64
+    import hashlib
+    import json
+    import time
+    from hosted.identity import dispatch, initialize
+    from hosted.phones import sync
+
+    db = tmp_path / "multi_pin.sqlite"
+    initialize(db)
+    hosts = ["https://familyphone.app"]
+    now = int(time.time())
+
+    owner_phrase = "correct horse battery staple"
+    co_phrase = "another strong test passphrase"
+    reg, owner_cookie = dispatch(
+        db, "", {"op": "register", "name": "owner_one", "phrase": owner_phrase}, now, hosts
+    )
+    period = reg["plan"]["id"]
+    added, _ = dispatch(
+        db, owner_cookie, {"op": "child", "period": period, "revision": reg["revision"], "name": "Sam", "profile": "Older Kids"}, now, hosts
+    )
+    pair_resp, _ = dispatch(
+        db, owner_cookie, {"op": "pair", "period": period, "revision": added["revision"], "child": "Sam"}, now, hosts
+    )
+    ticket_val = json.loads(pair_resp["action"]["payload"])["ticket"]
+    device_id = "c" * 32
+    proof = "d" * 64
+    enroll = sync(db, device_id, proof, {"ticket": ticket_val, "platform": "ios", "deviceModel": "iPhone SE"}, now)
+    confirmed, _ = dispatch(
+        db, owner_cookie, {"op": "confirm", "period": period, "revision": added["revision"], "device": device_id, "confirmation": enroll["confirmation"]}, now, hosts
+    )
+
+    # Owner sets their own unlock PIN (requires passphrase)
+    with pytest.raises((ValueError, KeyError)):
+        dispatch(db, owner_cookie, {"op": "setParentPin", "value": "1357", "isPassword": False}, now, hosts)
+    st1, _ = dispatch(
+        db, owner_cookie, {"op": "setParentPin", "value": "1357", "isPassword": False, "phrase": owner_phrase}, now, hosts
+    )
+    assert st1["parentPinStatus"]["owner_one"]["hasPin"] is True
+    assert "verifier" not in str(st1["parentPinStatus"])
+    assert "salt" not in str(st1["parentPinStatus"])
+
+    # Invite and join a co-parent who sets a different PIN
+    inv, _ = dispatch(db, owner_cookie, {"op": "invite", "role": "parent", "fullName": "Co Parent", "email": "coparent@example.com"}, now, hosts)
+    _, co_cookie = dispatch(
+        db, "", {"op": "join", "name": "parent_two", "phrase": co_phrase, "code": inv["invitation"]}, now, hosts
+    )
+    st2, _ = dispatch(
+        db, co_cookie, {"op": "setParentPin", "value": "2468", "isPassword": False, "phrase": co_phrase}, now, hosts
+    )
+    assert sorted(st2["parentPinStatus"].keys()) == ["owner_one", "parent_two"]
+
+    # Child phone receives BOTH parents' verifiers on sync
+    s_reply = sync(db, device_id, proof, {"status": {"revision": st2["revision"], "managed": True, "parent": False}}, now)
+    pins_by_parent = {p["parent"]: p for p in s_reply["parentPins"]}
+    assert sorted(pins_by_parent.keys()) == ["owner_one", "parent_two"]
+
+    def check_pin(entry, candidate):
+        dk = hashlib.pbkdf2_hmac("sha256", candidate.encode("utf-8"), entry["salt"].encode("utf-8"), 600_000, dklen=32)
+        return base64.b64encode(dk).decode("ascii") == entry["verifier"]
+
+    assert check_pin(pins_by_parent["owner_one"], "1357")
+    assert check_pin(pins_by_parent["parent_two"], "2468")
+    assert not check_pin(pins_by_parent["owner_one"], "2468")
+
+    # Removing co-parent revokes their PIN immediately on the child's next sync
+    st3, _ = dispatch(db, owner_cookie, {"op": "remove", "name": "parent_two"}, now, hosts)
+    s_reply2 = sync(db, device_id, proof, {"status": {"revision": st3["revision"], "managed": True, "parent": False}}, now)
+    assert [p["parent"] for p in s_reply2["parentPins"]] == ["owner_one"]
+    assert list(st3["parentPinStatus"].keys()) == ["owner_one"]
+

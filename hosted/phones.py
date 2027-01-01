@@ -212,6 +212,30 @@ def sync(db, device, proof, body, now):
             reply["playStoreMode"] = mode if mode in ("blocked", "quarantine") else "quarantine"
             time_fmt = (state["home"].get("preferences") or {}).get("timeFormat", "12h")
             reply["timeFormat"] = time_fmt if time_fmt in ("12h", "24h") else "12h"
+            active_parents = {
+                r[0]
+                for r in con.execute(
+                    "SELECT name FROM parents WHERE tenant=? AND role IN ('owner','parent')",
+                    (tenant,),
+                ).fetchall()
+            }
+            parent_pins_raw = state["home"].get("parentPins") or {}
+            reply["parentPins"] = [
+                {
+                    "parent": pname,
+                    "salt": entry["salt"],
+                    "verifier": entry["verifier"],
+                    "isPassword": bool(entry.get("isPassword", False)),
+                    "updatedAt": int(entry.get("updatedAt") or 0),
+                }
+                for pname, entry in sorted(parent_pins_raw.items())
+                if pname in active_parents
+                and isinstance(entry, dict)
+                and isinstance(entry.get("salt"), str)
+                and entry["salt"]
+                and isinstance(entry.get("verifier"), str)
+                and entry["verifier"]
+            ]
             from .service import default_weekly_policies
             child_rec = state["home"]["children"].get(child)
             eff_apps = {}

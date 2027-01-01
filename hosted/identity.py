@@ -397,7 +397,7 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                         "network","parentContact","country","preferences","assign","policy","period",
                         "groups","addGroup","listing","parentAccess","withdrawAccess","scheduleDecision",
                         "requestDecision","quarantineDecision","saveWeeklyPolicies","deviceCommand",
-                        "locateNow","copyChildSettings","setSchoolZone","dismissSchoolAlert",
+                        "locateNow","copyChildSettings","setSchoolZone","dismissSchoolAlert","setParentPin",
                     )
                 )
             )
@@ -405,6 +405,7 @@ def dispatch(db, cookie, data, now, hosts=(), *, mailer=None, play_verifier=None
                 require(role == "owner")
             needs_phrase = (
                 (op == "parentAccess" and data.get("approve") is True)
+                or op == "setParentPin"
                 or (op == "deviceCommand" and data.get("command") in ("unlock_parent_mode", "set_recovery_pin", "release_kiosk", "remove_device_owner"))
             )
             if needs_phrase:

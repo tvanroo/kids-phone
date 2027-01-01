@@ -25,17 +25,17 @@ public struct ChildParentUnlockSheet: View {
             Form {
                 Section {
                     SecureField(
-                        ChildKeychainStore.recoveryIsPassword ? "Parent password" : "Parent PIN",
+                        ChildKeychainStore.anyParentUsesPassword ? "Parent PIN or password" : "Parent PIN",
                         text: $passcodeInput
                     )
-                    .keyboardType(ChildKeychainStore.recoveryIsPassword ? .default : .numberPad)
+                    .keyboardType(ChildKeychainStore.anyParentUsesPassword ? .default : .numberPad)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .disabled(verifying)
                 } header: {
                     Text("Enter Parent Unlock Code")
                 } footer: {
-                    Text("Unlocks Parent Controls on this iPhone and pauses Screen Time shields for 15 minutes.")
+                    Text("Enter any parent's Family Phone unlock PIN (works offline).")
                 }
 
                 if let err = errorText {
@@ -103,7 +103,6 @@ public struct ChildParentControlsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var showLocationDisclosure: Bool = false
-    @State private var showSetPinSheet: Bool = false
     @State private var confirmUnpair: Bool = false
     @State private var selectedPolicyForPicker: SharedWeeklyPolicy?
 
@@ -121,7 +120,7 @@ public struct ChildParentControlsSheet: View {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: "info.circle.fill")
                                 .foregroundColor(FamilyTheme.primary)
-                            Text("No Parent Unlock PIN set yet — set one below or push one from the parent app to protect these controls.")
+                            Text("No parent PIN set — set yours in the Parent App under Settings → Account & Sign-In.")
                                 .font(.footnote)
                                 .foregroundColor(FamilyTheme.ink)
                         }
@@ -237,16 +236,28 @@ public struct ChildParentControlsSheet: View {
                     }
                 }
 
-                Section("Offline Parent Unlock") {
-                    Button {
-                        showSetPinSheet = true
-                    } label: {
-                        HStack {
-                            Text(childStore.hasLocalPin ? "Change Local Parent PIN" : "Set Local Parent PIN")
-                                .foregroundColor(FamilyTheme.ink)
+                Section("Parent Unlock PINs") {
+                    let names = childStore.syncedParentPinNames
+                    if names.isEmpty {
+                        Text("No parent PINs synced yet. Each parent sets their own unlock PIN in the Parent App under Settings → Account & Sign-In.")
+                            .font(.caption)
+                            .foregroundColor(FamilyTheme.muted)
+                    } else {
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Synced for \(names.count) \(names.count == 1 ? "parent" : "parents")")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(FamilyTheme.ink)
+                                Text(names.joined(separator: ", "))
+                                    .font(.caption)
+                                    .foregroundColor(FamilyTheme.muted)
+                            }
                             Spacer()
-                            StatusPill(childStore.hasLocalPin ? "Set" : "Not Set", kind: childStore.hasLocalPin ? "ok" : "warn")
+                            StatusPill("Active", kind: "ok")
                         }
+                        Text("Any parent's PIN can unlock this iPhone offline. Manage PINs in the Parent App under Settings → Account & Sign-In.")
+                            .font(.caption2)
+                            .foregroundColor(FamilyTheme.muted)
                     }
                 }
 
@@ -276,9 +287,6 @@ public struct ChildParentControlsSheet: View {
             .sheet(isPresented: $showLocationDisclosure) {
                 ChildLocationDisclosureView(locationManager: locationManager)
             }
-            .sheet(isPresented: $showSetPinSheet) {
-                SetLocalPinSheet(childStore: childStore)
-            }
             .sheet(item: $selectedPolicyForPicker) { policy in
                 PolicyActivityPickerSheet(childStore: childStore, policy: policy)
             }
@@ -292,61 +300,6 @@ public struct ChildParentControlsSheet: View {
                 Text("This clears all Screen Time shields, stops location sharing, and returns this iPhone to setup.")
             }
         }
-    }
-}
-
-private struct SetLocalPinSheet: View {
-    @ObservedObject var childStore: ChildModeStore
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var firstCode: String = ""
-    @State private var confirmCode: String = ""
-    @State private var errorText: String?
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Create Offline Parent PIN (4–16 digits)") {
-                    SecureField("Enter PIN", text: $firstCode)
-                        .keyboardType(.numberPad)
-                    SecureField("Confirm PIN", text: $confirmCode)
-                        .keyboardType(.numberPad)
-                }
-                if let err = errorText {
-                    Section {
-                        Text(err)
-                            .font(.caption)
-                            .foregroundColor(FamilyTheme.danger)
-                    }
-                }
-            }
-            .navigationTitle("Local Parent PIN")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        guard firstCode.count >= 4, firstCode.allSatisfy(\.isNumber) else {
-                            errorText = "Use at least 4 digits."
-                            return
-                        }
-                        guard firstCode == confirmCode else {
-                            errorText = "PINs do not match."
-                            return
-                        }
-                        if childStore.setLocalRecoveryPasscode(firstCode, isPassword: false) {
-                            dismiss()
-                        } else {
-                            errorText = "Could not save PIN."
-                        }
-                    }
-                    .fontWeight(.semibold)
-                }
-            }
-        }
-        .presentationDetents([.medium])
     }
 }
 

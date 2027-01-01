@@ -122,6 +122,7 @@ public struct ChildSyncReply: Sendable {
     public let unlockRequestsEnabled: Bool
     public let weeklyPolicies: [SharedWeeklyPolicy]
     public let deviceCommands: [ChildRemoteCommand]
+    public let parentPins: [ParentPinCredential]?
     public let ackedLocationAt: Int64
     public let ackedAuditIds: [String]
     public let timeGrant: ChildGrant?
@@ -252,6 +253,26 @@ public final class ChildSyncAPI: @unchecked Sendable {
             )
         }
 
+        let parsedParentPins: [ParentPinCredential]? = {
+            guard let rawList = dict["parentPins"] as? [[String: Any]] else {
+                return nil
+            }
+            return rawList.compactMap { row in
+                guard let parent = row["parent"] as? String, !parent.isEmpty,
+                      let salt = row["salt"] as? String, !salt.isEmpty,
+                      let verifier = row["verifier"] as? String, !verifier.isEmpty else {
+                    return nil
+                }
+                return ParentPinCredential(
+                    parent: parent,
+                    salt: salt,
+                    verifier: verifier,
+                    isPassword: (row["isPassword"] as? Bool) ?? false,
+                    updatedAt: FamilyPhoneHelpers.int64Value(row["updatedAt"]) ?? 0
+                )
+            }
+        }()
+
         return ChildSyncReply(
             pending: (dict["pending"] as? Bool) ?? false,
             confirmation: dict["confirmation"] as? String,
@@ -270,6 +291,7 @@ public final class ChildSyncAPI: @unchecked Sendable {
             unlockRequestsEnabled: (unlockRule?["enabled"] as? Bool) ?? true,
             weeklyPolicies: weeklyPolicies,
             deviceCommands: commands,
+            parentPins: parsedParentPins,
             ackedLocationAt: FamilyPhoneHelpers.int64Value(dict["ackedLocationAt"]) ?? 0,
             ackedAuditIds: (dict["ackedAuditIds"] as? [String]) ?? [],
             timeGrant: timeGrant,

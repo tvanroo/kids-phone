@@ -185,4 +185,29 @@ final class ChildModeTests: XCTestCase {
         XCTAssertEqual(state.friendlyDeviceLabel("dev-ios"), "Sam's iPhone")
         XCTAssertEqual(state.phones.first?.platform, "ios")
     }
+
+    // MARK: - Multi-Parent Unlock PIN Matching
+
+    func testMultiParentPinMatchAndSyncParsing() {
+        let saltA = "11112222333344445555666677778888"
+        let saltB = "aaaabbbbccccddddeeeeffff00001111"
+        let vA = RecoveryPinVerifier.deriveKeyBase64(candidateCode: "1357", salt: saltA, iterations: 1000)!
+        let vB = RecoveryPinVerifier.deriveKeyBase64(candidateCode: "2468", salt: saltB, iterations: 1000)!
+
+        let reply = ChildSyncAPI.parseSyncReply([
+            "parentPins": [
+                ["parent": "parent_a", "salt": saltA, "verifier": vA, "isPassword": false, "updatedAt": 100],
+                ["parent": "parent_b", "salt": saltB, "verifier": vB, "isPassword": false, "updatedAt": 200],
+            ],
+        ])
+        let creds = reply.parentPins ?? []
+        XCTAssertEqual(creds.count, 2)
+        XCTAssertEqual(RecoveryPinVerifier.matchParent(candidateCode: "1357", credentials: creds, iterations: 1000), "parent_a")
+        XCTAssertEqual(RecoveryPinVerifier.matchParent(candidateCode: "2468", credentials: creds, iterations: 1000), "parent_b")
+        XCTAssertNil(RecoveryPinVerifier.matchParent(candidateCode: "9999", credentials: creds, iterations: 1000))
+
+        // Empty array in reply is preserved (not nil) so revoking all PINs clears local cache
+        let emptyReply = ChildSyncAPI.parseSyncReply(["parentPins": []])
+        XCTAssertEqual(emptyReply.parentPins, [])
+    }
 }

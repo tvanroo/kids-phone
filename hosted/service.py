@@ -392,6 +392,42 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
             }
         ])
         action = {"dismissedAlert": dismissed}
+    elif op == "setParentPin":
+        import base64
+        import hashlib
+        require(actor in parents and plan and active(plan, now))
+        if "period" in data:
+            require(data["period"] == plan["id"])
+        parent_pins = dict(home.get("parentPins") or {})
+        if bool(data.get("clear", False)):
+            parent_pins.pop(actor, None)
+            home["parentPins"] = parent_pins
+            phones.ingest_audit_events(home, "account", actor, [
+                {"id": "pp-" + secrets.token_hex(8), "at": now, "event": "recovery_pin_updated", "detail": f"parent unlock PIN cleared by {actor}"}
+            ])
+        else:
+            is_pw = bool(data.get("isPassword", False))
+            val = data.get("value")
+            require(isinstance(val, str))
+            if is_pw:
+                require(4 <= len(val) <= 64 and any(ch.isalpha() for ch in val) and all(ord(ch) >= 32 and not (0xD800 <= ord(ch) <= 0xDFFF) for ch in val))
+            else:
+                require(4 <= len(val) <= 16 and all("0" <= ch <= "9" for ch in val))
+            salt_hex = secrets.token_hex(16)
+            dk = hashlib.pbkdf2_hmac("sha256", val.encode("utf-8"), salt_hex.encode("utf-8"), 600_000, dklen=32)
+            verifier_b64 = base64.b64encode(dk).decode("ascii")
+            parent_pins[actor] = {
+                "parent": actor,
+                "salt": salt_hex,
+                "verifier": verifier_b64,
+                "isPassword": is_pw,
+                "updatedAt": now,
+            }
+            home["parentPins"] = parent_pins
+            phones.ingest_audit_events(home, "account", actor, [
+                {"id": "pp-" + secrets.token_hex(8), "at": now, "event": "recovery_pin_updated", "detail": f"parent unlock PIN updated by {actor}"}
+            ])
+        home["revision"] += 1
     else:
         require(plan and data["period"] == plan["id"])
         if op == "subscribe":
@@ -1003,9 +1039,19 @@ def transact(con, tenant, data, now, hosts=(), *, parents=(), removed=None, acto
                 relevant_pkgs.add(req_item["package"])
         icon_digests = app_icons.digests_for_packages(con, relevant_pkgs)
     icon_packages = sorted(icon_digests)
+    parent_pins_raw = home.get("parentPins") or {}
+    parent_pin_status = {
+        pname: {
+            "hasPin": True,
+            "pinKind": "password" if entry.get("isPassword") else "pin",
+            "updatedAt": int(entry.get("updatedAt") or 0),
+        }
+        for pname, entry in parent_pins_raw.items()
+        if pname in parents and isinstance(entry, dict) and entry.get("verifier")
+    }
     return dict(scheduleRequests=exceptions,pendingRequests=pending_reqs,unlocks=pending,unlockApprovals=approvals,studio=home.get("studio") or studio.defaults(), catalog=studio.CATALOG,
                 installedApps=installed_apps, iconPackages=icon_packages, iconDigests=icon_digests, auditLog=audit_log, weeklyPolicies=weekly_policies, latestLocations=latest_locations,
-                schoolZones=school_zones, schoolAlerts=school_alerts,
+                schoolZones=school_zones, schoolAlerts=school_alerts, parentPinStatus=parent_pin_status,
                 controls=studio.CONTROLS,groups=studio.book(home)["groups"],canRestore=can_restore, familyCards=family.roster(home, parents), rules=rules, action=action, phones=phones.summary(home,now), enrollment=bool(hosts),
                 suggestions=home.get("suggestions",{}), plan=plan, available=bool(plan and active(plan, now)), quote=quote(plan, now) if plan else 0,
                 price=ANNUAL, annualPrice=ANNUAL, monthlyPrice=MONTHLY, trialDays=TRIAL_DAYS, profiles=PRESETS, events=events, revision=home["revision"],

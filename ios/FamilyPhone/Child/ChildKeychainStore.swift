@@ -43,6 +43,22 @@ public enum DeviceRoleStore {
 
 // MARK: - Child Mode Keychain Storage
 
+public struct ParentPinCredential: Codable, Equatable, Sendable {
+    public let parent: String
+    public let salt: String
+    public let verifier: String
+    public let isPassword: Bool
+    public let updatedAt: Int64
+
+    public init(parent: String, salt: String, verifier: String, isPassword: Bool, updatedAt: Int64 = 0) {
+        self.parent = parent
+        self.salt = salt
+        self.verifier = verifier
+        self.isPassword = isPassword
+        self.updatedAt = updatedAt
+    }
+}
+
 public enum ChildKeychainStore {
     private static let service = "app.familyphone.child"
     private static let deviceIdAccount = "device_id"
@@ -51,6 +67,7 @@ public enum ChildKeychainStore {
     private static let childNameAccount = "child_name"
     private static let recoverySaltAccount = "recovery_salt"
     private static let recoveryVerifierAccount = "recovery_verifier"
+    private static let parentPinsAccount = "parent_pins"
     private static let confirmedKey = "child_device_confirmed"
     private static let recoveryIsPasswordKey = "child_recovery_is_password"
 
@@ -102,7 +119,37 @@ public enum ChildKeychainStore {
         set { UserDefaults.standard.set(newValue, forKey: recoveryIsPasswordKey) }
     }
 
+    public static var parentPins: [ParentPinCredential] {
+        get {
+            guard let raw = readString(account: parentPinsAccount),
+                  let data = raw.data(using: .utf8),
+                  let decoded = try? JSONDecoder().decode([ParentPinCredential].self, from: data) else {
+                return []
+            }
+            return decoded
+        }
+        set {
+            if newValue.isEmpty {
+                delete(account: parentPinsAccount)
+            } else if let data = try? JSONEncoder().encode(newValue),
+                      let text = String(data: data, encoding: .utf8) {
+                saveString(text, account: parentPinsAccount)
+            }
+        }
+    }
+
+    public static var anyParentUsesPassword: Bool {
+        let pins = parentPins
+        if !pins.isEmpty {
+            return pins.contains(where: \.isPassword)
+        }
+        return recoveryIsPassword
+    }
+
     public static var hasRecoveryPasscode: Bool {
+        if !parentPins.isEmpty {
+            return true
+        }
         guard let s = recoverySalt, !s.isEmpty,
               let v = recoveryVerifier, !v.isEmpty else {
             return false
@@ -124,6 +171,7 @@ public enum ChildKeychainStore {
             childNameAccount,
             recoverySaltAccount,
             recoveryVerifierAccount,
+            parentPinsAccount,
         ] {
             delete(account: account)
         }
@@ -237,5 +285,23 @@ public enum RecoveryPinVerifier {
             diff |= (a ^ b)
         }
         return diff == 0
+    }
+
+    public static func matchParent(
+        candidateCode: String,
+        credentials: [ParentPinCredential],
+        iterations: UInt32 = defaultIterations
+    ) -> String? {
+        for cred in credentials {
+            if verify(
+                candidateCode: candidateCode,
+                salt: cred.salt,
+                expectedBase64: cred.verifier,
+                iterations: iterations
+            ) {
+                return cred.parent
+            }
+        }
+        return nil
     }
 }
