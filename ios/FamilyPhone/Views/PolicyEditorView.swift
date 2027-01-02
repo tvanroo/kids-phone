@@ -147,7 +147,7 @@ public struct PolicyEditorView: View {
                         Button(role: .destructive) {
                             showDeleteConfirm = true
                         } label: {
-                            Text("Delete Policy")
+                            Text("Delete Schedule")
                                 .font(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 13)
@@ -165,7 +165,7 @@ public struct PolicyEditorView: View {
                 .padding(16)
             }
             .background(FamilyTheme.background.ignoresSafeArea())
-            .navigationTitle(editingPolicy == nil ? "Add Policy" : "Edit Policy")
+            .navigationTitle(editingPolicy == nil ? "Add Schedule" : "Edit Schedule")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -187,16 +187,16 @@ public struct PolicyEditorView: View {
                 }
             }
             .confirmationDialog(
-                "Delete \(name.isEmpty ? "Policy" : name)?",
+                "Delete \(name.isEmpty ? "Schedule" : name)?",
                 isPresented: $showDeleteConfirm,
                 titleVisibility: .visible
             ) {
-                Button("Delete Policy", role: .destructive) {
+                Button("Delete Schedule", role: .destructive) {
                     deletePolicy()
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This removes the policy from \(childName)'s weekly schedule.")
+                Text("This removes the schedule from \(childName)'s weekly calendar.")
             }
             .sheet(isPresented: $showPinPicker) {
                 let fallbackInfo = initialPickerFallback
@@ -245,7 +245,7 @@ public struct PolicyEditorView: View {
     private var policyBasicsCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Policy Name")
+                Text("Schedule Name")
                     .font(.caption.weight(.semibold))
                     .foregroundColor(FamilyTheme.muted)
                 TextField("e.g. School Hours, Bedtime", text: $name)
@@ -482,7 +482,7 @@ public struct PolicyEditorView: View {
                     Text("School Location & Alert")
                         .font(.headline)
                         .foregroundColor(FamilyTheme.ink)
-                    Text("Alert parents if \(childName) leaves school during this policy")
+                    Text("Alert parents if \(childName) leaves school during School Hours")
                         .font(.caption)
                         .foregroundColor(FamilyTheme.muted)
                 }
@@ -597,7 +597,7 @@ public struct PolicyEditorView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Radius (100–2000 m)")
+                    Text("Distance from school (100–2000 m)")
                         .font(.caption.weight(.semibold))
                         .foregroundColor(FamilyTheme.muted)
                     HStack(spacing: 8) {
@@ -628,7 +628,7 @@ public struct PolicyEditorView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Grace period (0–60 min)")
+                    Text("Wait before alerting (0–60 min)")
                         .font(.caption.weight(.semibold))
                         .foregroundColor(FamilyTheme.muted)
                     TextField("10", text: $zoneGraceText)
@@ -780,7 +780,7 @@ public struct PolicyEditorView: View {
 
     private func applyToSiblingsCard(siblings: [String]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Also update this policy for")
+            Text("Also update this schedule for")
                 .font(.subheadline.weight(.semibold))
                 .foregroundColor(FamilyTheme.ink)
             ForEach(siblings, id: \.self) { sibling in
@@ -835,7 +835,7 @@ public struct PolicyEditorView: View {
         validationError = nil
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else {
-            validationError = "Enter a policy name."
+            validationError = "Enter a schedule name."
             return
         }
 
@@ -854,13 +854,13 @@ public struct PolicyEditorView: View {
                 guard let radius = Int(zoneRadiusText.trimmingCharacters(in: .whitespacesAndNewlines)),
                       (100...2000).contains(radius)
                 else {
-                    validationError = "Radius must be between 100 and 2000 meters."
+                    validationError = "Distance from school must be between 100 and 2000 meters."
                     return
                 }
                 guard let grace = Int(zoneGraceText.trimmingCharacters(in: .whitespacesAndNewlines)),
                       (0...60).contains(grace)
                 else {
-                    validationError = "Grace period must be between 0 and 60 minutes."
+                    validationError = "Wait before alerting must be between 0 and 60 minutes."
                     return
                 }
                 let trimmedLabel = zoneLabel.trimmingCharacters(in: .whitespacesAndNewlines)

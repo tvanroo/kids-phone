@@ -142,7 +142,7 @@ public struct SettingsTabView: View {
                     removeTarget = nil
                 }
             } message: {
-                Text("They will lose access to this household immediately.")
+                Text("They will lose access to your family account immediately.")
             }
         }
         .tint(FamilyTheme.primary)
@@ -184,7 +184,7 @@ public struct SettingsTabView: View {
                 let pinInfo = state.myPinInfo
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Parent Unlock PIN")
+                        Text("Backup PIN")
                             .foregroundColor(FamilyTheme.ink)
                         Text(pinInfo.map { $0.pinKind == "password" ? "Set (Password) · syncs to kids' phones" : "Set (PIN) · syncs to kids' phones" } ?? "Not set · unlocks any kid's phone offline")
                             .font(.caption)
@@ -294,7 +294,7 @@ public struct SettingsTabView: View {
         let effectiveSavedTz = state.timezone.isEmpty ? TimeZone.current.identifier : state.timezone
         let dirty = selectedTimezone != effectiveSavedTz || selectedTimeFormat != state.timeFormat
 
-        return Section("Household Preferences") {
+        return Section("Family Settings") {
             Picker("Timezone", selection: $selectedTimezone) {
                 ForEach(timezoneOptions, id: \.self) { tz in
                     Text(tz.replacingOccurrences(of: "_", with: " ")).tag(tz)
@@ -349,7 +349,7 @@ public struct SettingsTabView: View {
                         .foregroundColor(FamilyTheme.muted)
                 }
 
-                Text("Managed with your Family Phone household account.")
+                Text("One price for your whole family — unlimited phones.")
                     .font(.caption)
                     .foregroundColor(FamilyTheme.muted)
                     .padding(.top, 2)
@@ -537,7 +537,7 @@ private struct DeleteAccountSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Deleting your account permanently removes your household profile and signs you out of this device. Enter your account password to confirm.")
+                    Text("Deleting your account permanently removes your family account and signs you out of this device. Enter your password to confirm.")
                         .font(.subheadline)
                         .foregroundColor(FamilyTheme.muted)
                 }
@@ -638,7 +638,7 @@ private struct ParentUnlockPinSheet: View {
                 } header: {
                     Text("Your Personal Unlock Code")
                 } footer: {
-                    Text("Every parent in your household can set their own PIN. All parents' PINs sync automatically to every paired kid's phone for offline unlock.")
+                    Text("Every parent can set their own Backup PIN. It works even without internet on every connected kid's phone.")
                 }
                 .listRowBackground(FamilyTheme.surface)
 
@@ -674,7 +674,7 @@ private struct ParentUnlockPinSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(FamilyTheme.background)
-            .navigationTitle(existingInfo == nil ? "Set Unlock PIN" : "Change Unlock PIN")
+            .navigationTitle(existingInfo == nil ? "Set Backup PIN" : "Change Backup PIN")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -735,7 +735,7 @@ private struct ParentUnlockPinSheet: View {
                 dismiss()
             } else {
                 triggerHaptic(.error)
-                errorText = store.banner ?? "Could not save Unlock PIN. Check your password and try again."
+                errorText = store.banner ?? "Could not save Backup PIN. Check your password and try again."
             }
         }
     }

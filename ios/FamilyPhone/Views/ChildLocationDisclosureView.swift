@@ -36,12 +36,12 @@ public struct ChildLocationDisclosureView: View {
                         disclosureRow(
                             icon: "map.fill",
                             title: "Live Family Map",
-                            body: "Shows parents where this iPhone is on the private household map."
+                            body: "Shows parents where this iPhone is on the private Family Map."
                         )
                         disclosureRow(
                             icon: "clock.arrow.circlepath",
                             title: "90-Day Route History",
-                            body: "Saves offline-buffered location points so parents can review past trips. History auto-deletes after 90 days."
+                            body: "Saves recent trips so parents can review past locations. Location history clears after 90 days."
                         )
                         disclosureRow(
                             icon: "bell.badge.fill",
@@ -50,7 +50,7 @@ public struct ChildLocationDisclosureView: View {
                         )
                         disclosureRow(
                             icon: "hand.raised.fill",
-                            title: "Private to Your Household",
+                            title: "Private to Your Family",
                             body: "Zero ads and zero data brokers. Only signed-in parents in this family account can view location."
                         )
                     }

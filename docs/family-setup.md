@@ -1,5 +1,7 @@
 # Setting up a family phone in staging
 
+> **Terminology note:** User-facing Family Phone screens call kiosk lock **Child Lock**, the kid home screen **Kid Mode**, and policy/quarantine features **Schedules & Apps** and **Blocked until approved**.
+
 Start with one test phone and a parent in Home Assistant. A family can use Kids Phone without a Workspace domain. Keep the phone with a parent during testing.
 
 1. Choose a child and pair the phone from Family. This QR connects the Agent to Home Assistant. It cannot grant Android Device Owner privileges.

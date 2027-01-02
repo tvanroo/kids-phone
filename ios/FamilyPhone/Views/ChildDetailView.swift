@@ -154,7 +154,7 @@ public struct ChildDetailView: View {
                     quickButton(title: "Edit", icon: "pencil", primary: false) {
                         showEditChildSheet = true
                     }
-                    quickButton(title: "+ Policy", icon: "plus", primary: true) {
+                    quickButton(title: "+ Add Schedule", icon: "plus", primary: true) {
                         activePolicySheet = .new
                     }
                 }
@@ -228,7 +228,7 @@ public struct ChildDetailView: View {
     private func policiesCard(state: HouseholdState, child: ChildProfile, policies: [WeeklyPolicy]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                Text("Policies & Weekly Schedule")
+                Text("Schedules & Apps")
                     .font(.headline)
                     .foregroundColor(FamilyTheme.ink)
                 Spacer()
@@ -256,7 +256,7 @@ public struct ChildDetailView: View {
             }
 
             if policies.isEmpty {
-                Text("No policies configured yet.")
+                Text("No schedules configured yet.")
                     .font(.subheadline)
                     .foregroundColor(FamilyTheme.muted)
             } else {
@@ -376,8 +376,8 @@ public struct ChildDetailView: View {
                     Text(hasIosOnly
                          ? "Applies to paired Android phones"
                          : (quarantineEnabled
-                            ? "Auto-Quarantine · new downloads wait for approval"
-                            : "Blocked in Kids Mode"))
+                            ? "Allowed · Block new apps until approved"
+                            : "Blocked in Kid Mode"))
                         .font(.caption)
                         .foregroundColor(FamilyTheme.muted)
                 }
@@ -392,7 +392,7 @@ public struct ChildDetailView: View {
             } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Web & DNS Safety")
+                        Text("Web Filter")
                             .font(.subheadline.weight(.semibold))
                             .foregroundColor(FamilyTheme.ink)
                         Text(dnsDescription(child.dns))
@@ -423,7 +423,7 @@ public struct ChildDetailView: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundColor(FamilyTheme.ink)
                         if let zone = zone, zone.enabled {
-                            Text("\(zone.label) · \(zone.radiusMeters)m · \(zone.graceMinutes)m grace")
+                            Text("\(zone.label) · \(zone.radiusMeters)m · \(zone.graceMinutes)m wait")
                                 .font(.caption)
                                 .foregroundColor(FamilyTheme.muted)
                         } else {
@@ -456,9 +456,9 @@ public struct ChildDetailView: View {
         case "family.cloudflare-dns.com":
             return "Cloudflare Families · malware & adult content"
         case "security.cloudflare-dns.com":
-            return "Cloudflare Security · malware only"
+            return "Block unsafe sites only"
         case "":
-            return "Standard · default device DNS"
+            return "No web filtering"
         default:
             return dns
         }
@@ -578,7 +578,7 @@ private struct EditChildSheet: View {
                     }
                 }
             } message: {
-                Text("This removes \(child.name)'s profile and schedule from your household.")
+                Text("This removes \(child.name)'s profile and schedule from your family.")
             }
         }
     }
@@ -630,15 +630,15 @@ private struct CopySettingsSheet: View {
                 Section {
                     Toggle("Weekly Schedule & Apps", isOn: $includeScheduleAndApps)
                         .tint(FamilyTheme.primary)
-                    Toggle("Web & DNS Safety", isOn: $includeWebDnsSafety)
+                    Toggle("Web Filter", isOn: $includeWebDnsSafety)
                         .tint(FamilyTheme.primary)
-                    Toggle("Play Store Auto-Quarantine", isOn: $includePlayStore)
+                    Toggle("Block new apps until approved", isOn: $includePlayStore)
                         .tint(FamilyTheme.primary)
                 } header: {
                     Text("What to copy")
                 } footer: {
                     if includeWebDnsSafety != includePlayStore {
-                        Text("Web & DNS Safety and Play Store Auto-Quarantine are synced together as household safety settings.")
+                        Text("Web Filter and app approvals copy together as family safety settings.")
                     }
                 }
             }
@@ -715,7 +715,7 @@ private struct DnsSafetySheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("DNS Protection") {
+                Section("Web Filter") {
                     ForEach(Preset.allCases) { option in
                         Button {
                             preset = option
@@ -741,7 +741,7 @@ private struct DnsSafetySheet: View {
                 }
 
                 if preset == .custom {
-                    Section("Custom DNS Hostname") {
+                    Section("Custom Filter Hostname (Advanced)") {
                         TextField("dns.example.com", text: $customDns)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -750,14 +750,14 @@ private struct DnsSafetySheet: View {
                 }
 
                 if preset != .standard {
-                    Section("Optional VPN App Package") {
+                    Section("Optional VPN App (Advanced)") {
                         TextField("e.g. com.example.vpn", text: $vpnPackage)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                     }
                 }
             }
-            .navigationTitle("Web & DNS Safety")
+            .navigationTitle("Web Filter")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -805,8 +805,8 @@ private struct DnsSafetySheet: View {
     private func subtitle(for preset: Preset) -> String {
         switch preset {
         case .families: return "Blocks malware and adult content"
-        case .security: return "Blocks malware only"
-        case .standard: return "Uses the device's default DNS"
+        case .security: return "Blocks unsafe sites only"
+        case .standard: return "No web filtering"
         case .custom: return "Specify a Private DNS hostname"
         }
     }
@@ -859,7 +859,7 @@ private struct PhoneHealthSheet: View {
                                 HStack(spacing: 8) {
                                     Image(systemName: "qrcode")
                                         .font(.subheadline.weight(.semibold))
-                                    Text("Pair Phone")
+                                    Text("Connect Phone")
                                         .font(.subheadline.weight(.semibold))
                                 }
                                 .frame(maxWidth: .infinity)
@@ -883,7 +883,7 @@ private struct PhoneHealthSheet: View {
                                 Text("No phones paired yet")
                                     .font(.headline)
                                     .foregroundColor(FamilyTheme.ink)
-                                Text("Tap Pair Phone to display a QR code and link \(childName)'s iPhone or Android phone.")
+                                Text("Tap Connect Phone to show a QR code and connect \(childName)'s phone.")
                                     .font(.caption)
                                     .foregroundColor(FamilyTheme.muted)
                                     .multilineTextAlignment(.center)
@@ -913,19 +913,19 @@ private struct PhoneHealthSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .alert("Unpair Phone?", isPresented: Binding(
+            .alert("Disconnect Phone?", isPresented: Binding(
                 get: { phoneToUnpair != nil },
                 set: { if !$0 { phoneToUnpair = nil } }
             )) {
                 Button("Cancel", role: .cancel) { phoneToUnpair = nil }
-                Button("Unpair", role: .destructive) {
+                Button("Disconnect", role: .destructive) {
                     if let target = phoneToUnpair {
                         Task { _ = await store.revokeDevice(target.id) }
                     }
                     phoneToUnpair = nil
                 }
             } message: {
-                Text("This phone will be disconnected from \(childName)'s household profile.")
+                Text("This phone will be disconnected from \(childName)'s profile.")
             }
             .sheet(item: $phoneToUnlock) { target in
                 unlockParentModeSheet(for: target)
@@ -1057,8 +1057,8 @@ private struct PhoneHealthSheet: View {
                             command: command,
                             minutes: nil,
                             confirmed: true,
-                            title: "Kids Mode active on \(phoneLabel)",
-                            message: "The phone has checked in and locked back into Kids Mode."
+                            title: "Kid Mode active on \(phoneLabel)",
+                            message: "The phone checked in and returned to Kid Mode."
                         )
                         triggerHaptic(.success)
                         return
@@ -1127,10 +1127,23 @@ private struct PhoneHealthSheet: View {
                         .foregroundColor(FamilyTheme.muted)
                 }
                 Spacer()
-                StatusPill(
-                    phone.confirmed ? (phone.status.isEmpty ? "Paired" : phone.status) : "Confirm Code",
-                    kind: phone.confirmed && (phone.status.lowercased().contains("locked") || phone.status.lowercased().contains("screen time protected")) ? "ok" : "warn"
+                let statusLower = phone.status.lowercased()
+                let displayStatus: String = {
+                    if !phone.confirmed { return "Confirm Code" }
+                    if phone.status.isEmpty { return "Paired" }
+                    return phone.status
+                        .replacingOccurrences(of: "Phone reported a locked kiosk", with: "Child Lock On", options: .caseInsensitive)
+                        .replacingOccurrences(of: "Kiosk safeguards unconfirmed", with: "Child Lock not confirmed", options: .caseInsensitive)
+                        .replacingOccurrences(of: "Screen Time protected", with: "Child Lock On", options: .caseInsensitive)
+                        .replacingOccurrences(of: "Kiosk pause queued", with: "Unlock queued", options: .caseInsensitive)
+                        .replacingOccurrences(of: "Protection removal queued", with: "Turn off Child Lock queued", options: .caseInsensitive)
+                }()
+                let statusOk = phone.confirmed && (
+                    statusLower.contains("locked")
+                    || statusLower.contains("child lock")
+                    || statusLower.contains("screen time protected")
                 )
+                StatusPill(displayStatus, kind: statusOk ? "ok" : "warn")
             }
 
             HStack(spacing: 8) {
@@ -1142,7 +1155,7 @@ private struct PhoneHealthSheet: View {
                     let netLabel = phone.network.isEmpty ? "Network: unknown" : "Network: \(phone.network)"
                     StatusPill(netLabel, kind: netKind)
                     if phone.isOwner {
-                        StatusPill("Device Owner", kind: "info")
+                        StatusPill("Child Lock", kind: "info")
                     }
                 }
                 if !phone.locationAccess.isEmpty {
@@ -1230,8 +1243,8 @@ private struct PhoneHealthSheet: View {
                                         command: "lock_kids_mode",
                                         minutes: nil,
                                         confirmed: false,
-                                        title: "Lock Kids Mode sent to \(phoneLabel)",
-                                        message: "Waiting for phone to check in and lock into Kids Mode…"
+                                        title: "Return to Kid Mode sent to \(phoneLabel)",
+                                        message: "Waiting for phone to check in and return to Kid Mode…"
                                     )
                                     startAckPolling(for: phone.id, phoneLabel: phoneLabel, command: "lock_kids_mode")
                                 } else {
@@ -1240,7 +1253,7 @@ private struct PhoneHealthSheet: View {
                                 }
                             }
                         } label: {
-                            Text("Lock Kids Mode")
+                            Text("Return to Kid Mode")
                                 .font(.caption.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 9)
@@ -1275,7 +1288,7 @@ private struct PhoneHealthSheet: View {
                     Button(role: .destructive) {
                         phoneToUnpair = phone
                     } label: {
-                        Text("Unpair Phone")
+                        Text("Disconnect Phone")
                             .font(.caption.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)

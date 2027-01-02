@@ -56,7 +56,7 @@ class ParentApiTest {
         )
         assertEquals("Sam downloaded Subway Surfers", formatRequestTitle(qItem))
         assertEquals(
-            "Paused & hidden on Sam's Galaxy S22+ until you decide.",
+            "Blocked on Sam's Galaxy S22+ until you approve it.",
             formatRequestSubtitle(qItem, nowEpochSec = 1000L, deviceNames = mapOf("012345abcdef" to "Sam's Galaxy S22+")),
         )
     }
@@ -72,7 +72,7 @@ class ParentApiTest {
     @Test
     fun formatApiErrorMatchesAuthAndRateLimitCodes() {
         assertEquals(
-            "Incorrect username, email, phone, or passphrase. Try again or tap Forgot passphrase.",
+            "Incorrect username, email, phone, or password. Try again or tap Forgot password.",
             formatApiError("login", 400),
         )
         assertEquals(
@@ -180,7 +180,7 @@ class ParentApiTest {
         assertEquals("0.6 mi away", formatSchoolAlertDistance(alert.distanceMeters))
         assertEquals("140 m away", formatSchoolAlertDistance(140))
         assertEquals(
-            "Outside School Hours zone · 0.6 mi away · Tap to view live map",
+            "Left school during School Hours · 0.6 mi away · Tap to view live map",
             formatSchoolAlertSubtitle(alert),
         )
         assertEquals(setOf("sa-new"), diffNewSchoolAlertIds(setOf("sa-old", "sa-new"), setOf("sa-old")))

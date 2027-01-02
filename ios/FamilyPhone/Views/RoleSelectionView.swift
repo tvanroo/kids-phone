@@ -55,8 +55,8 @@ public struct RoleSelectionView: View {
                         roleCard(
                             icon: "iphone.gen3",
                             title: "This is a Child's iPhone",
-                            subtitle: "Pair with your family household to enforce Screen Time schedules, share location on the Family Map, and request extra time.",
-                            badge: "Child Mode · Screen Time",
+                            subtitle: "Connect to your family to use Kid Mode schedules, share location on the Family Map, and ask for extra time.",
+                            badge: "Kid Mode",
                             isPrimary: false,
                             action: onSelectChild
                         )

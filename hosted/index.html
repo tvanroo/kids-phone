@@ -4,25 +4,25 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Family Phone">
 <meta name="theme-color" content="#004541">
-<title>Family Phone — Turn Any Android Into a Calm Kids Phone</title>
-<meta name="description" content="Turn an old Android 12+ into a locked kids phone with approved apps, 1-tap Play Store approvals, and a live family map. $2.99/mo whole family. 14-day trial.">
+<title>Family Phone — Calm Kid Mode &amp; Child Lock for Android</title>
+<meta name="description" content="Turn an old Android 12+ into a calm kid phone with Kid Mode, Child Lock, approved apps, and a Family Map. One price for your whole family — $2.99/month, unlimited phones.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Family Phone">
 <meta property="og:url" content="https://familyphone.app/">
-<meta property="og:title" content="Family Phone — Kids Mode for Any Android">
-<meta property="og:description" content="Turn an old Android 12+ into a locked kids phone (no new hardware, no ads). Manage from iPhone, Android, or web. $2.99/mo whole family.">
+<meta property="og:title" content="Family Phone — Calm Kid Mode &amp; Child Lock">
+<meta property="og:description" content="Turn an old Android 12+ into a calm kid phone. No ads, never sold to data brokers. One price for your whole family — $2.99/month, unlimited phones.">
 <meta property="og:image" content="https://familyphone.app/og-family-phone-1200x630.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A cluttered Android phone transforming into a calm Family Phone kids screen showing Phone, Messages, Camera, Clock, and approved apps alongside a live Family Map preview.">
+<meta property="og:image:alt" content="A cluttered Android phone transforming into a calm Family Phone Kid Mode screen showing Phone, Messages, Camera, Clock, and approved apps alongside a live Family Map preview.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Family Phone — Kids Mode for Any Android">
-<meta name="twitter:description" content="Turn an old Android 12+ into a locked kids phone (no new hardware, no ads). Manage from iPhone, Android, or web. $2.99/mo whole family.">
+<meta name="twitter:title" content="Family Phone — Calm Kid Mode &amp; Child Lock">
+<meta name="twitter:description" content="Turn an old Android 12+ into a calm kid phone. No ads, never sold to data brokers. One price for your whole family — $2.99/month, unlimited phones.">
 <meta name="twitter:image" content="https://familyphone.app/og-family-phone-1200x630.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/favicon.svg">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<link rel="stylesheet" href="style.css?v=8"><script defer src="phone.js?v=8"></script><script defer src="studio.js?v=8"></script><script defer src="map.js?v=8"></script><script defer src="landing-map.js?v=8"></script><script defer src="app.js?v=8"></script></head>
+<link rel="stylesheet" href="style.css?v=9"><script defer src="phone.js?v=9"></script><script defer src="studio.js?v=9"></script><script defer src="map.js?v=9"></script><script defer src="landing-map.js?v=9"></script><script defer src="app.js?v=9"></script></head>
 <body>
 <header id="welcomeHeader" class="topBrand">
   <div class="brandLockup"><span class="brandMark" aria-hidden="true"></span><div><strong>Family Phone</strong><span class="brandSub">familyphone.app</span></div></div>
@@ -39,16 +39,16 @@
   <div class="landingHero">
     <div class="heroShowcase">
       <div class="heroPillRow">
-        <span class="pill ok">Android 12+ Kids Mode</span>
+        <span class="pill ok">Kid Mode + Child Lock</span>
         <span class="pill mutedPill">No $300+ Kids Hardware</span>
-        <span class="pill mutedPill">$2.99/mo · Whole Family</span>
+        <span class="pill mutedPill">$2.99/mo · Whole family · Unlimited phones</span>
       </div>
-      <h1 class="heroTitle">Turn any old Android into a calm, locked kids phone.</h1>
-      <p class="heroLead">Skip expensive specialty kids phones and per-child fees. Lock a hand-me-down Android 12+ to calls, camera, and the apps you approve — with 1-tap Google Play approvals, optional School Hours departure alerts, and a live Family Map you can manage from the iPhone or Android parent app, or any browser.</p>
+      <h1 class="heroTitle">Turn any old Android into a calm, simple phone for your kid.</h1>
+      <p class="heroLead">Skip expensive specialty kids phones and per-phone fees. With <strong>Kid Mode</strong> and <strong>Child Lock</strong>, only the apps you choose show up — new apps stay blocked until you approve them, optional School Hours alerts tell you if they leave campus early, and one Family Map keeps you in the loop from iPhone, Android, or any browser.</p>
       <div class="heroActionStrip">
         <a href="#walkthrough" class="pillBtn navPill">Watch Demo Video</a>
         <a href="/setup" class="pill mutedPill navPill">2-Minute Setup Guide</a>
-        <span class="heroTrustMeta">Zero ads · No data brokers · Auto-releases on cancel</span>
+        <span class="heroTrustMeta">No ads · Never sold to data brokers · Phones go back to normal if you cancel</span>
       </div>
 
       <figure class="scrubShowcaseCard" id="heroInteractiveMap">
@@ -71,7 +71,7 @@
         <div id="demoMapAlert" class="demoAlertBar" hidden>
           <div class="demoAlertCopy">
             <strong>Noah left Lincoln High</strong>
-            <span>Outside 250m School Hours zone · 0.6 mi away</span>
+            <span>Left school during School Hours · 0.6 mi away</span>
           </div>
           <div class="demoAlertBtns">
             <button type="button" id="demoMapAlertFocus" class="demoAlertPrimary">Focus Noah</button>
@@ -138,7 +138,7 @@
         </div>
 
         <figcaption class="scrubCaption">
-          <strong>Slide back through the day:</strong> Drag the timeline across 6h, 24h, 7d, or 30d to retrace routes from school and practice — even across cell dead zones. Route history auto-deletes after 90 days.
+          <strong>Slide back through the day:</strong> Drag the timeline across 6h, 24h, 7d, or 30d to retrace routes from school and practice. Optional alert if they leave school early. Location history clears after 90 days.
         </figcaption>
       </figure>
     </div>
@@ -163,7 +163,7 @@
           <div id="signInExtras" class="authExtras">
             <details id="forgotBox" class="subDisclosure"><summary>Forgot password? Email reset link</summary>
               <p class="muted">Enter your username, email, or mobile number. We’ll email a 15-minute reset link if an email is on file.</p>
-              <label>Account identifier<input id="forgotInput" type="text" maxlength="254" autocomplete="username" placeholder="alex.rivera, email, or phone"></label>
+              <label>Email, phone, or username<input id="forgotInput" type="text" maxlength="254" autocomplete="username" placeholder="alex.rivera, email, or phone"></label>
               <div class="btnRow">
                 <button type="button" id="forgotSend" class="quiet">Send reset link</button>
               </div>
@@ -178,7 +178,7 @@
             </details>
           </div>
         </form>
-        <p id="trialPriceNote" class="priceNote" hidden>$2.99/month or $19.99/year after your 14-day free trial. Cancel anytime; access continues through the end of your billing period. Refunds follow Google Play’s refund policy.</p>
+        <p id="trialPriceNote" class="priceNote" hidden>One price for your whole family — $2.99/month, unlimited phones (or $19.99/year) after your 14-day free trial. Cancel anytime; phones go back to normal after your billing period ends. Refunds follow Google Play’s refund policy.</p>
       </div>
       <div id="resetCard" class="welcomeCard" hidden>
         <span class="eyebrow">ACCOUNT RECOVERY</span>
@@ -196,8 +196,8 @@
       </div>
 
       <div class="heroPlatformNote">
-        <strong>Parent apps for iPhone &amp; Android · Kids Mode on Android 12+</strong>
-        <p class="mutedSmall mtSm">Child phones require Android 12+ (not compatible with Google Family Link Device Owner). Parents can manage from the native <strong>iPhone Parent Companion</strong> app (TestFlight beta), the Android app, or any browser at <code>familyphone.app</code>.</p>
+        <strong>Parent apps for iPhone &amp; Android · Kid Mode on Android 12+</strong>
+        <p class="mutedSmall mtSm">Child phones use Android 12+ (not compatible with Google Family Link). Parents can manage from the iPhone app (TestFlight beta), the Android app, or any browser at <code>familyphone.app</code>.</p>
       </div>
     </div>
   </div>
@@ -205,7 +205,7 @@
   <section id="features" class="landingSection" aria-labelledby="featuresHeading">
     <div class="landingSectionHead">
       <span class="eyebrow">MADE FOR EVERYDAY FAMILY LIFE</span>
-      <h2 id="featuresHeading">Simple enough to set up tonight. Thoughtful enough to grow with your kids.</h2>
+      <h2 id="featuresHeading">Easy to set up in minutes. Built to grow with your kids.</h2>
     </div>
 
     <div class="featureGrid">
@@ -213,15 +213,15 @@
         <div class="featureIconWrap" aria-hidden="true">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
         </div>
-        <h3>Live Family Map, Route Replay &amp; School Zone Alerts</h3>
-        <p class="muted">See every child’s live GPS location and battery on one map, drag the timeline across 6h, 24h, 7d, or 30d to retrace routes, and set optional <strong>School Hours alerts</strong> that notify parents if a child leaves campus — tap to open the live map or dismiss. Offline dead zones fill in automatically; history auto-deletes after 90 days.</p>
+        <h3>Family Map &amp; School Alerts</h3>
+        <p class="muted">See every child’s live location and battery on one map, drag the timeline across 6h, 24h, 7d, or 30d to retrace routes, and turn on optional <strong>School Hours alerts</strong> if a child leaves campus early — tap to open the live map or dismiss. Location history clears after 90 days.</p>
         <div class="featureMedia">
           <img src="/media/slide-v2-03.png" loading="lazy" alt="Family Map showing live locations for Sam, Mia, and Noah with a School Hours alert banner">
         </div>
         <div class="miniUiPreview">
           <span class="pill ok">Live Map</span>
           <span class="miniUiChip">Sam · Home · 94%</span>
-          <span class="miniUiChip warm">School Zone Alert</span>
+          <span class="miniUiChip warm">School Alert</span>
         </div>
       </article>
 
@@ -229,10 +229,10 @@
         <div class="featureIconWrap" aria-hidden="true">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
         </div>
-        <h3>Set Rules Once, Copy to Every Sibling</h3>
-        <p class="muted">Start with ready-to-go <strong>Everyday</strong>, <strong>School Hours</strong>, and <strong>Bedtime</strong> schedules on a visual weekly calendar. Setting up a sibling’s phone? Copy schedules, approved apps, and web filtering in one tap — then customize bedtime or apps per child anytime.</p>
+        <h3>Set Schedules Once, Copy to Every Sibling</h3>
+        <p class="muted">Start with ready-to-go <strong>Everyday</strong>, <strong>School Hours</strong>, and <strong>Bedtime</strong> schedules on a visual weekly calendar. Setting up a sibling’s phone? Copy schedules, approved apps, and the web filter in one tap — then customize bedtime or apps per child anytime.</p>
         <div class="featureMedia">
-          <img src="/media/slide-v2-04.png" loading="lazy" alt="Weekly Rules calendar showing Everyday, School Hours, and Bedtime schedules with Copy to Kids">
+          <img src="/media/slide-v2-04.png" loading="lazy" alt="Weekly Schedules calendar showing Everyday, School Hours, and Bedtime with Copy to Kids">
         </div>
         <div class="miniUiPreview">
           <span class="pill actionPill">Matches Siblings</span>
@@ -245,12 +245,12 @@
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
         </div>
         <h3>Google Play Store Without Surprise Apps</h3>
-        <p class="muted">Turn Google Play off completely in Kids Mode, or leave it on so every newly downloaded app stays paused and hidden before first launch until you tap <strong>Approve App</strong>. Built-in web filtering blocks adult sites and malware via domain lookups only — never saving browsing history.</p>
+        <p class="muted">Turn Google Play off completely in Kid Mode, or leave it on so any newly downloaded app stays blocked until you tap <strong>Approve App</strong>. The built-in <strong>Web Filter</strong> blocks adult and unsafe sites automatically.</p>
         <div class="featureMedia">
-          <img src="/media/slide-v2-02.png" loading="lazy" alt="Requests and Activity screen showing a held Play Store download waiting for 1-tap approval">
+          <img src="/media/slide-v2-02.png" loading="lazy" alt="Requests and Activity screen showing a new Play Store app blocked until approved">
         </div>
         <div class="miniUiPreview">
-          <span class="pill warn">1 New Download Waiting</span>
+          <span class="pill warn">1 New App Waiting</span>
           <span class="miniUiChip">Approve App</span>
         </div>
       </article>
@@ -260,12 +260,12 @@
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         </div>
         <h3>Co-Parent Together From Any Phone</h3>
-        <p class="muted">Invite a spouse, co-parent, or grandparent by text or email — no username required upfront. Manage from the iPhone or Android parent app, or any browser. Preview any child’s exact home screen and check Parent PIN unlock logs anytime.</p>
+        <p class="muted">Invite a spouse, co-parent, or grandparent by text or email — no username required upfront. Manage from the iPhone or Android parent app, or any browser. Preview any child’s home screen and check Activity History anytime.</p>
         <div class="featureMedia">
-          <img src="/media/slide-v2-01.png" loading="lazy" alt="Calm locked Android kids screen showing Phone, Messages, Camera, Clock, Photos, and Duolingo">
+          <img src="/media/slide-v2-01.png" loading="lazy" alt="Calm Kid Mode Android screen showing Phone, Messages, Camera, Clock, Photos, and Duolingo">
         </div>
         <div class="miniUiPreview">
-          <span class="pill ok">One Family Plan</span>
+          <span class="pill ok">Unlimited Phones</span>
           <span class="miniUiChip">Text &amp; Email Invites</span>
         </div>
       </article>
@@ -279,32 +279,32 @@
     </div>
     <div class="screenGalleryStrip">
       <figure class="screenGalleryCard">
-        <img src="/media/slide-v2-01.png" loading="lazy" alt="Calm Kids Mode home screen on Android 12+">
-        <figcaption><strong>Kids Mode Home</strong><span>Only approved apps, zero ads</span></figcaption>
+        <img src="/media/slide-v2-01.png" loading="lazy" alt="Calm Kid Mode home screen on Android 12+">
+        <figcaption><strong>Kid Mode Home</strong><span>Only approved apps, no ads</span></figcaption>
       </figure>
       <figure class="screenGalleryCard">
-        <img src="/media/slide-v2-02.png" loading="lazy" alt="One-tap Google Play Store download approval screen">
-        <figcaption><strong>1-Tap Approvals</strong><span>New downloads pause before launch</span></figcaption>
+        <img src="/media/slide-v2-02.png" loading="lazy" alt="One-tap Google Play Store app approval screen">
+        <figcaption><strong>1-Tap Approvals</strong><span>New apps stay blocked until you approve them</span></figcaption>
       </figure>
       <figure class="screenGalleryCard">
         <img src="/media/slide-v2-03.png" loading="lazy" alt="Live Family Map and School Hours departure alert">
-        <figcaption><strong>Family Map &amp; Replay</strong><span>All kids on one map, 90-day history</span></figcaption>
+        <figcaption><strong>Family Map &amp; Replay</strong><span>All kids on one map, clears after 90 days</span></figcaption>
       </figure>
       <figure class="screenGalleryCard">
-        <img src="/media/slide-v2-04.png" loading="lazy" alt="Weekly Rules calendar with Everyday, School Hours, and Bedtime">
-        <figcaption><strong>Weekly Schedules</strong><span>Copy rules across siblings in one tap</span></figcaption>
+        <img src="/media/slide-v2-04.png" loading="lazy" alt="Weekly Schedules calendar with Everyday, School Hours, and Bedtime">
+        <figcaption><strong>Weekly Schedules</strong><span>Copy schedules across siblings in one tap</span></figcaption>
       </figure>
       <figure class="screenGalleryCard">
         <img src="/media/slide-v2-05.png" loading="lazy" alt="Lock screen School Hours departure alert notification">
-        <figcaption><strong>School Zone Alerts</strong><span>Quiet until needed, tap for live map</span></figcaption>
+        <figcaption><strong>School Alerts</strong><span>Quiet until needed, tap for live map</span></figcaption>
       </figure>
       <figure class="screenGalleryCard">
-        <img src="/media/slide-v2-06.png" loading="lazy" alt="Two-minute kiosk lock setup guide">
-        <figcaption><strong>2-Minute Setup</strong><span>1-click USB keeps photos, or 6-tap QR</span></figcaption>
+        <img src="/media/slide-v2-06.png" loading="lazy" alt="Two-minute Child Lock setup guide">
+        <figcaption><strong>2-Minute Setup</strong><span>Turn on Child Lock in Chrome or with a QR code</span></figcaption>
       </figure>
       <figure class="screenGalleryCard">
-        <img src="/media/slide-v2-07.png" loading="lazy" alt="Privacy by Design summary showing zero ads and domain-only DNS">
-        <figcaption><strong>Private by Design</strong><span>No ads, no brokers, auto-release on cancel</span></figcaption>
+        <img src="/media/slide-v2-07.png" loading="lazy" alt="No ads and never sold to data brokers summary">
+        <figcaption><strong>No ads. Never sold to data brokers.</strong><span>Cancel anytime and phones go back to normal.</span></figcaption>
       </figure>
     </div>
   </section>
@@ -319,16 +319,16 @@
         <source src="/demo.mp4" type="video/mp4">
         Your browser does not support embedded video. <a href="/demo.mp4">Download the walkthrough video</a>.
       </video>
-      <p class="mutedSmall mtSm">Walkthrough recorded on real Android 16: Kids Mode Home Screen preview, Family Map timeline replay, School Hours zone &amp; sibling schedules, 1-tap Play Store approvals, co-parent invites, and whole-family pricing.</p>
+      <p class="mutedSmall mtSm">Walkthrough recorded on real Android 16: Kid Mode Home Screen preview, Family Map timeline replay, School Hours alerts &amp; sibling schedules, 1-tap Play Store approvals, co-parent invites, and whole-family pricing.</p>
     </div>
   </section>
 
   <section id="pricing" class="landingSection" aria-labelledby="pricingHeading">
     <div class="pricingBannerCard">
       <div>
-        <span class="eyebrow">ONE SIMPLE PLAN FOR YOUR WHOLE FAMILY</span>
-        <h2 id="pricingHeading">14 days free, then $2.99/month or $19.99/year</h2>
-        <p class="muted mtSm">Covers every child’s phone and every parent in your home — no per-child fees, zero ads, and never sold to data brokers. <strong>Web trials require no card and won’t auto-charge.</strong> Google Play subscriptions auto-renew unless canceled in Google Play before the trial ends. When a plan ends, paired kids’ phones automatically release kiosk restrictions on the next sync.</p>
+        <span class="eyebrow">ONE PRICE FOR YOUR WHOLE FAMILY</span>
+        <h2 id="pricingHeading">One price for your whole family — $2.99/month, unlimited phones</h2>
+        <p class="muted mtSm">Start with a 14-day free trial, then <strong>$2.99/month or $19.99/year</strong> — unlimited phones and every parent in your family. No ads. Never sold to data brokers. <strong>Web trials require no card and won’t auto-charge.</strong> Google Play subscriptions auto-renew unless canceled in Google Play before the trial ends. Cancel anytime and phones go back to normal automatically.</p>
       </div>
       <div class="pricingCtaCol">
         <a href="#welcomeCard" class="pillBtn navPill">Try 14 Days Free</a>
@@ -345,23 +345,23 @@
     <div class="faqList">
       <details class="faqItem" open>
         <summary>Is there an iPhone app?</summary>
-        <p class="muted">Yes — the native <strong>iPhone Parent Companion</strong> app is built and in TestFlight beta for parents (managing kids, weekly schedules, 1-tap approvals, the live Family Map, and School Hours alerts). You can also use <strong>familyphone.app</strong> in any browser or add it to your Home Screen. Child phones require Android 12 or newer for Durable Kiosk Mode.</p>
+        <p class="muted">Yes — the iPhone app is built and in TestFlight beta for parents (managing kids, weekly schedules, 1-tap approvals, the Family Map, and School Hours alerts). You can also use <strong>familyphone.app</strong> in any browser or add it to your Home Screen. Child phones use Android 12 or newer for Child Lock.</p>
       </details>
       <details class="faqItem">
         <summary>Does it work with Google Family Link?</summary>
-        <p class="muted">No. Android allows only one Device Owner per device, so a Google Family Link supervised account cannot share a phone with Family Phone Durable Kiosk Mode. Use a standard parent or dedicated Google account for Play Store downloads, or keep Play Store turned off in Kids Mode.</p>
+        <p class="muted">No. Android only allows one management app per phone, so a Google Family Link supervised account cannot share a phone with Family Phone Child Lock. Use a standard parent or dedicated Google account for Play Store downloads, or keep Play Store turned off in Kid Mode.</p>
       </details>
       <details class="faqItem">
         <summary>Will setup wipe my child’s photos or text messages?</summary>
-        <p class="muted">No on Option A (1-click USB setup in Chrome or Edge): all apps, messages, and photos stay on the phone. Android briefly pauses signed-in accounts for about 60 seconds during enrollment and locks USB debugging back off afterward. Option B (6-tap Welcome QR) is for new or factory-reset phones.</p>
+        <p class="muted">No — when you set up a phone they already use in Chrome or Edge, all apps, messages, and photos stay right where they are. Android asks you to re-add signed-in accounts after about 60 seconds and locks setup back off afterward. The QR code option is for new or factory-reset phones.</p>
       </details>
       <details class="faqItem">
         <summary>Can a child uninstall or bypass Family Phone?</summary>
-        <p class="muted">On standard Play installs, Family Phone runs as a kid-friendly launcher. Enabling one-time Durable Kiosk Mode (Device Owner) blocks uninstalls, system settings detours, and unapproved apps. No parental-control software can guarantee 100% bypass prevention, so pair clear family rules with a saved offline backup PIN.</p>
+        <p class="muted">On a standard install, Family Phone runs as a Kid Mode home screen. Turning on one-time <strong>Child Lock</strong> stops uninstalls, system settings detours, and unapproved apps. No software can guarantee 100% prevention, so pair clear family rules with a saved Backup PIN.</p>
       </details>
       <details class="faqItem">
         <summary>What data does Family Phone collect — and what happens if I cancel?</summary>
-        <p class="muted">Zero ads, no AD_ID, and never sold to data brokers — your family’s settings and location history stay private to your household. Child-mode background location powers only your family’s map, School Hours alerts, and 90-day auto-deleted route history — never collected on parent phones. Cancel anytime; phones return to normal automatically on the next sync after your billing period ends.</p>
+        <p class="muted">No ads. Never sold to data brokers. Your family’s settings and location history stay private to your family. Child-mode background location powers only your family’s map, School Hours alerts, and 90-day location history — never collected on parent phones. Cancel anytime and phones go back to normal automatically after your billing period ends.</p>
       </details>
     </div>
   </section>
@@ -464,15 +464,15 @@
         <form id="policyEditorForm" class="cleanForm policyPageForm">
           <div class="sheetTopBar policyPageBar">
             <button type="button" class="quiet smallBtn" id="wpCancelBtn">Cancel</button>
-            <h2 id="policyEditorTitle">Edit Policy</h2>
+            <h2 id="policyEditorTitle">Edit Schedule</h2>
             <button type="submit" class="pillBtn smallBtn">Save</button>
           </div>
           <p id="wpError" class="inlineError" role="alert"></p>
           <div class="panelCard">
-            <label>Policy Name<input id="wpName" required maxlength="40" placeholder="School Hours"></label>
+            <label>Schedule Name<input id="wpName" required maxlength="40" placeholder="School Hours"></label>
             <div class="fieldGroup mbZero">
               <label>Color</label>
-              <div id="wpColors" class="wpColorRow" role="radiogroup" aria-label="Policy color"></div>
+              <div id="wpColors" class="wpColorRow" role="radiogroup" aria-label="Schedule color"></div>
             </div>
           </div>
           <div id="wpScheduleSection" class="panelCard">
@@ -488,13 +488,13 @@
           </div>
           <div id="wpDefaultNote" class="panelCard" hidden>
             <strong>When It Applies</strong>
-            <p class="mutedSmall mtSm">Default fallback policy — active whenever no other scheduled policy applies.</p>
+            <p class="mutedSmall mtSm">Default schedule — active whenever no other schedule applies.</p>
           </div>
           <div id="wpSchoolZoneSection" class="panelCard" hidden>
             <div class="schoolZoneHead">
               <div>
                 <strong>School Location &amp; Alert</strong>
-                <p class="mutedSmall">Alert parents if this child is outside the school zone during School Hours.</p>
+                <p class="mutedSmall">Alert parents if this child leaves school during School Hours.</p>
               </div>
               <label class="inlineCheckRow"><input type="checkbox" id="wpSchoolEnabled"><span>On</span></label>
             </div>
@@ -503,32 +503,35 @@
               <button type="button" id="wpSchoolUseCurrentBtn" class="quiet smallBtn mtSm">Use child’s current GPS location</button>
               <p id="wpSchoolLocHint" class="mutedSmall mtSm"></p>
               <div class="fieldGrid2 mtSm">
-                <label>Latitude<input id="wpSchoolLat" type="number" step="any" placeholder="47.6612"></label>
-                <label>Longitude<input id="wpSchoolLon" type="number" step="any" placeholder="-122.3421"></label>
+                <label>Distance from school (meters)<input id="wpSchoolRadius" type="number" min="100" max="2000" value="250"></label>
+                <label>Wait before alerting (minutes)<input id="wpSchoolGrace" type="number" min="0" max="60" value="10"></label>
               </div>
-              <div class="fieldGrid2 mtSm">
-                <label>Radius (meters)<input id="wpSchoolRadius" type="number" min="100" max="2000" value="250"></label>
-                <label>Geofence delay (minutes)<input id="wpSchoolGrace" type="number" min="0" max="60" value="10"></label>
-              </div>
+              <details id="advancedCoordsDetails" class="subDisclosure mtSm">
+                <summary>Advanced coordinates</summary>
+                <div class="fieldGrid2 mtSm">
+                  <label>Latitude<input id="wpSchoolLat" type="number" step="any" placeholder="47.6612"></label>
+                  <label>Longitude<input id="wpSchoolLon" type="number" step="any" placeholder="-122.3421"></label>
+                </div>
+              </details>
             </div>
           </div>
           <div class="panelCard">
             <div class="wpAppsHead">
               <div>
                 <label class="mbZero">Allowed Apps</label>
-                <p id="wpAppsHint" class="mutedSmall">Tap apps allowed during this policy.</p>
+                <p id="wpAppsHint" class="mutedSmall">Tap apps allowed during this schedule.</p>
               </div>
               <input id="wpAppSearch" type="search" class="wpAppSearchInput" placeholder="Search apps…" aria-label="Search apps" hidden>
             </div>
             <div id="wpAppsGrid" class="wpAppGrid mtMd"></div>
           </div>
           <div id="wpAlsoApplyWrap" class="panelCard" hidden>
-            <strong>Also update this policy for</strong>
-            <p class="mutedSmall mtSm">Keep unchecked to edit only this child, or select siblings to apply the same policy together.</p>
+            <strong>Also update this schedule for</strong>
+            <p class="mutedSmall mtSm">Keep unchecked to edit only this child, or select siblings to apply the same schedule together.</p>
             <div id="wpAlsoApplyList" class="weeklyPolicyPills mtSm"></div>
           </div>
           <div class="sheetDeleteRow">
-            <button type="button" class="danger quiet smallBtn" id="wpDeleteBtn" hidden>Delete Policy</button>
+            <button type="button" class="danger quiet smallBtn" id="wpDeleteBtn" hidden>Delete Schedule</button>
           </div>
         </form>
       </div>
@@ -537,8 +540,8 @@
         <div class="policyPageForm">
           <div class="sheetTopBar policyPageBar">
             <button type="button" class="quiet smallBtn" id="closePhoneHealth">‹ Back</button>
-            <h2 id="phoneHealthTitle">Phone Health</h2>
-            <span id="phoneHealthPill" class="pill mutedPill">Not paired</span>
+            <h2 id="phoneHealthTitle">Phone Status</h2>
+            <span id="phoneHealthPill" class="pill mutedPill">Not connected</span>
           </div>
           <div id="phoneHealthBody" class="sheetStack"></div>
         </div>
@@ -577,8 +580,8 @@
           <canvas id="familyMapCanvas" aria-label="Family GPS map"></canvas>
           <div id="mapEmptyOverlay" class="mapEmptyOverlay" hidden>
             <strong>Waiting for first GPS check-in</strong>
-            <p class="mutedSmall">Paired child phones report GPS locations automatically and buffer movements offline.</p>
-            <button type="button" id="mapEmptyLocateBtn" class="smallBtn mtSm">Request Live GPS Now</button>
+            <p class="mutedSmall">Connected child phones report location automatically so you can check in anytime.</p>
+            <button type="button" id="mapEmptyLocateBtn" class="smallBtn mtSm">Locate now</button>
           </div>
         </div>
 
@@ -613,7 +616,7 @@
       <h2 id="pendingHeading" class="groupLabel">Needs Your Approval</h2>
       <div id="pending" class="requestsStack"></div>
 
-      <h2 class="groupLabel mtLg">Security &amp; Unlock Log</h2>
+      <h2 class="groupLabel mtLg">Activity History</h2>
       <div id="auditLogList" class="settingsGroupCard"></div>
     </section>
 
@@ -653,10 +656,10 @@
         </div>
         <div class="settingsRow staticRow">
           <div>
-            <strong>Web Portal Link</strong>
+            <strong>Website Link</strong>
             <span class="rowSub">Keep familyphone.app handy on your phone</span>
           </div>
-          <a id="textPortalLink" class="pill actionPill navPill" href="sms:?body=Family%20Phone%20web%20console%3A%20https%3A%2F%2Ffamilyphone.app%2F">Text Link to Phone</a>
+          <a id="textPortalLink" class="pill actionPill navPill" href="sms:?body=Family%20Phone%20website%3A%20https%3A%2F%2Ffamilyphone.app%2F">Text Link to Phone</a>
         </div>
         <div class="settingsRow staticRow">
           <div>
@@ -667,20 +670,20 @@
         </div>
       </div>
 
-      <h2 class="groupLabel">Family &amp; Guardians</h2>
+      <h2 class="groupLabel">Family</h2>
       <div class="settingsGroupCard">
         <details id="guardiansDetails" class="settingsRowDetails">
           <summary class="settingsRow">
             <div>
               <strong>Parents &amp; Co-Parents</strong>
-              <span id="guardiansSub" class="rowSub">1 guardian</span>
+              <span id="guardiansSub" class="rowSub">1 parent</span>
             </div>
             <span id="invitePillBadge" class="pill actionPill">+ Invite</span>
           </summary>
           <div class="settingsRowBody">
             <div id="members" class="memberList"></div>
             <form id="invite" class="cleanForm mtMd">
-              <h3>Invite another parent or guardian</h3>
+              <h3>Invite another parent</h3>
               <p class="mutedSmall">Invite by email address or mobile number — they don’t need an existing Family Phone username.</p>
               <div class="fieldGrid2 mtSm">
                 <label>Email or mobile number<input name="name" required maxlength="254" placeholder="parent@example.com or 206-555-0142"></label>
@@ -719,7 +722,7 @@
         <details id="localeSettings" class="settingsRowDetails">
           <summary class="settingsRow" id="localeRowSummary">
             <div>
-              <strong>Household Preferences</strong>
+              <strong>Family Settings</strong>
               <span id="localeSummary" class="rowSub">United States · Pacific Time · 12-hour</span>
             </div>
             <span class="rowChevron" aria-hidden="true">›</span>
@@ -795,7 +798,7 @@
         <summary>Advanced · Backups &amp; Account Deletion</summary>
         <div>
           <h3>Encrypted Family Backup</h3>
-          <p class="muted mtSm">Export children, schedules, policies, network settings and household preferences. Keep the backup password separately.</p>
+          <p class="muted mtSm">Export children, schedules, web filter settings and family preferences. Keep the backup password separately.</p>
           <label class="mtSm">Backup password (15 characters minimum)<input id="archivePhrase" type="password" autocomplete="new-password" minlength="15" maxlength="256"></label>
           <div class="btnRow"><button type="button" id="export" class="quiet">Download encrypted backup</button></div>
           <p id="restoreHelp" class="mutedSmall mtSm">Restore requires an empty family with no saved children or phone enrollments.</p>
@@ -817,10 +820,10 @@
         </div>
         <div id="deleteFamily">
           <hr class="subDivider">
-          <h3>Delete Household</h3>
+          <h3>Delete Family Account</h3>
           <p class="mutedSmall mtSm">Download a backup first. This removes all family settings and signs out every parent.</p>
-          <label class="mtSm">Current owner password<input id="verifyOwner" type="password" autocomplete="current-password"></label>
-          <div class="btnRow"><button type="button" class="danger" id="erase">Delete household</button></div>
+          <label class="mtSm">Your password<input id="verifyOwner" type="password" autocomplete="current-password"></label>
+          <div class="btnRow"><button type="button" class="danger" id="erase">Delete family account</button></div>
         </div>
       </details>
     </section>
@@ -858,22 +861,25 @@
 </dialog>
 
 <dialog id="network" aria-labelledby="networkTitle"><form id="networkForm" class="cleanForm">
-  <span class="eyebrow">WEB &amp; DNS SAFETY</span><h2 id="networkTitle"></h2>
-  <label>Private DNS provider<select id="resolver">
-    <option value="">Cloudflare Families (Default · Malware &amp; adult blocked)</option>
-    <option value="family.cloudflare-dns.com">Cloudflare Families · Malware and adult content</option>
-    <option value="security.cloudflare-dns.com">Cloudflare · Malware only</option>
-    <option value="one.one.one.one">Cloudflare · No content filtering</option>
-    <option value="custom">Custom provider</option>
-  </select></label>
-  <p id="dnsHint" class="mutedSmall"></p>
-  <label id="customResolver" hidden>Private DNS hostname<input id="dnsHost" maxlength="253" placeholder="dns.example.org" autocapitalize="none" spellcheck="false" autocomplete="off"></label>
-  <details id="vpnOptions" class="subDisclosure"><summary>Optional VPN lockdown</summary>
-    <p class="mutedSmall">Install a trusted filtering VPN on the phone first. If it disconnects, Android blocks ordinary app traffic.</p>
-    <label>VPN package name<input id="vpnPackage" maxlength="255" placeholder="org.example.filter" autocapitalize="none" spellcheck="false" autocomplete="off"></label>
+  <span class="eyebrow">WEB FILTER</span><h2 id="networkTitle"></h2>
+  <p class="mutedSmall">Block adult and unsafe websites automatically. Cloudflare Families is turned on by default.</p>
+  <details id="advancedWebFilterDetails" class="subDisclosure mtSm"><summary>Advanced web filter (custom DNS &amp; VPN)</summary>
+    <label class="mtSm">Private DNS provider<select id="resolver">
+      <option value="">Cloudflare Families (Default · Block adult &amp; unsafe sites)</option>
+      <option value="family.cloudflare-dns.com">Cloudflare Families · Adult &amp; unsafe sites</option>
+      <option value="security.cloudflare-dns.com">Cloudflare · Unsafe sites only</option>
+      <option value="one.one.one.one">Cloudflare · No content filtering</option>
+      <option value="custom">Custom provider</option>
+    </select></label>
+    <p id="dnsHint" class="mutedSmall"></p>
+    <label id="customResolver" hidden>Private DNS hostname<input id="dnsHost" maxlength="253" placeholder="dns.example.org" autocapitalize="none" spellcheck="false" autocomplete="off"></label>
+    <details id="vpnOptions" class="subDisclosure"><summary>Optional VPN lockdown</summary>
+      <p class="mutedSmall">Install a trusted filtering VPN on the phone first. If it disconnects, Android blocks ordinary app traffic.</p>
+      <label>VPN package name<input id="vpnPackage" maxlength="255" placeholder="org.example.filter" autocapitalize="none" spellcheck="false" autocomplete="off"></label>
+    </details>
   </details>
   <p role="alert" id="networkError" class="inlineError"></p>
-  <div class="btnRow"><button type="submit">Save Web Safety</button><button type="button" class="quiet" id="cancelNetwork">Cancel</button></div>
+  <div class="btnRow"><button type="submit">Save Web Filter</button><button type="button" class="quiet" id="cancelNetwork">Cancel</button></div>
 </form></dialog>
 
 <dialog id="editor" aria-labelledby="editorTitle"><form id="person" class="cleanForm">
@@ -884,7 +890,7 @@
   </div>
   <label>Name<input name="name" required maxlength="64"></label>
   <label id="profileLabel">Profile<select name="profile"></select></label>
-  <p id="keepOverrides" class="mutedSmall">Your weekly policies stay in place when you change profiles.</p>
+  <p id="keepOverrides" class="mutedSmall">Your weekly schedules stay in place when you change profiles.</p>
   <label>Phone (optional)<input name="number" type="tel" maxlength="32" placeholder="206-555-0142"></label>
   <label>Email (optional)<input name="email" type="email" maxlength="254"></label>
   <label>Address (optional)<input name="address" maxlength="160" autocomplete="off"></label>
@@ -916,9 +922,9 @@
   <div class="fieldGroup">
     <label>Settings to copy</label>
     <div class="sheetStack mtSm">
-      <label class="inlineCheckRow"><input type="checkbox" id="copyIncPolicies" checked><span>Weekly Schedule &amp; Approved Apps</span></label>
-      <label class="inlineCheckRow"><input type="checkbox" id="copyIncNetwork" checked><span>Web &amp; DNS Safety</span></label>
-      <label class="inlineCheckRow"><input type="checkbox" id="copyIncPlayStore" checked><span>Google Play Store Auto-Quarantine</span></label>
+      <label class="inlineCheckRow"><input type="checkbox" id="copyIncPolicies" checked><span>Weekly Schedules &amp; Approved Apps</span></label>
+      <label class="inlineCheckRow"><input type="checkbox" id="copyIncNetwork" checked><span>Web Filter</span></label>
+      <label class="inlineCheckRow"><input type="checkbox" id="copyIncPlayStore" checked><span>Block new apps until approved</span></label>
     </div>
   </div>
   <p id="copySettingsError" class="inlineError" role="alert"></p>

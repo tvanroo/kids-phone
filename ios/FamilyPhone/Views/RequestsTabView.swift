@@ -13,19 +13,19 @@ public struct RequestsTabView: View {
     private var state: HouseholdState? { store.state }
 
     private static let auditLabels: [String: String] = [
-        "offline_unlock_success": "Parent Mode unlocked (Offline PIN)",
-        "offline_unlock_failed": "Failed Parent PIN attempt",
+        "offline_unlock_success": "Parent Mode unlocked (Backup PIN)",
+        "offline_unlock_failed": "Failed Backup PIN attempt",
         "online_unlock_approved": "Parent Mode approved remotely",
-        "recovery_pin_updated": "Parent Unlock PIN updated",
-        "kiosk_released": "Kiosk lock released",
-        "kiosk_interrupted": "Kiosk lock interrupted",
-        "device_owner_removed": "Device Owner protection removed",
-        "network_restored": "Managed DNS settings restored",
-        "subscription_released": "Kiosk auto-released (plan ended)",
-        "parent_mode_ended": "Locked back into Kids Mode",
-        "app_quarantined": "New Play Store download quarantined",
-        "quarantine_approved": "Quarantined app approved",
-        "quarantine_uninstall": "Quarantined app removed",
+        "recovery_pin_updated": "Backup PIN updated",
+        "kiosk_released": "Child Lock turned off",
+        "kiosk_interrupted": "Child Lock stopped",
+        "device_owner_removed": "Child Lock turned off (uninstall allowed)",
+        "network_restored": "Web filter turned back on",
+        "subscription_released": "Phone unlocked (plan ended)",
+        "parent_mode_ended": "Returned to Kid Mode",
+        "app_quarantined": "New app needs approval",
+        "quarantine_approved": "App approved",
+        "quarantine_uninstall": "App removed",
         "school_alert_dismissed": "School alert dismissed",
     ]
 
@@ -182,7 +182,7 @@ public struct RequestsTabView: View {
                         .fixedSize(horizontal: false, vertical: true)
 
                     if isQuarantine {
-                        StatusPill("Quarantined", kind: "warn")
+                        StatusPill("Blocked", kind: "warn")
                             .padding(.top, 2)
                     }
                 }
@@ -264,13 +264,13 @@ public struct RequestsTabView: View {
     private func auditLogSection(_ state: HouseholdState) -> some View {
         let entries = Array(state.auditLog.prefix(30))
         VStack(alignment: .leading, spacing: 10) {
-            Text("Security & Unlock Log")
+            Text("Activity History")
                 .font(.subheadline.weight(.semibold))
                 .foregroundColor(FamilyTheme.muted)
 
             VStack(spacing: 0) {
                 if entries.isEmpty {
-                    Text("No Parent Mode unlocks or security events recorded yet.")
+                    Text("No unlocks or alerts yet.")
                         .font(.subheadline)
                         .foregroundColor(FamilyTheme.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)

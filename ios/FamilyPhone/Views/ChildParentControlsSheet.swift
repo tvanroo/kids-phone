@@ -38,7 +38,7 @@ public struct ChildParentUnlockSheet: View {
                 } header: {
                     Text("Enter Parent Unlock Code")
                 } footer: {
-                    Text("Enter any parent's Family Phone unlock PIN (works offline).")
+                    Text("Enter any parent's Backup PIN (works even without internet).")
                 }
 
                 if let err = errorText {
@@ -70,7 +70,7 @@ public struct ChildParentUnlockSheet: View {
                                 errorText = nil
                                 onUnlocked()
                             } else {
-                                errorText = res.error ?? "Incorrect Parent Unlock PIN."
+                                errorText = res.error ?? "Incorrect Backup PIN."
                             }
                         }
                     } label: {
@@ -194,9 +194,9 @@ public struct ChildParentControlsSheet: View {
                             }
                         }
                     } header: {
-                        Text("Apps per Policy")
+                        Text("Apps per Schedule")
                     } footer: {
-                        Text("iOS keeps app lists private on-device. Pick allowed or blocked apps for each weekly schedule policy here.")
+                        Text("iOS keeps app lists private on this phone. Pick allowed or blocked apps for each schedule here.")
                     }
                 }
 
@@ -239,10 +239,10 @@ public struct ChildParentControlsSheet: View {
                     }
                 }
 
-                Section("Parent Unlock PINs") {
+                Section("Backup PINs") {
                     let names = childStore.syncedParentPinNames
                     if names.isEmpty {
-                        Text("No parent PINs synced yet. Each parent sets their own unlock PIN in the Parent App under Settings → Account & Sign-In.")
+                        Text("No Backup PINs yet. Each parent sets their own in Settings → Account & Sign-In.")
                             .font(.caption)
                             .foregroundColor(FamilyTheme.muted)
                     } else {
@@ -258,7 +258,7 @@ public struct ChildParentControlsSheet: View {
                             Spacer()
                             StatusPill("Active", kind: "ok")
                         }
-                        Text("Any parent's PIN can unlock this iPhone offline. Manage PINs in the Parent App under Settings → Account & Sign-In.")
+                        Text("Any parent's Backup PIN unlocks this iPhone even without internet. Manage PINs in Settings → Account & Sign-In.")
                             .font(.caption2)
                             .foregroundColor(FamilyTheme.muted)
                     }
@@ -269,14 +269,14 @@ public struct ChildParentControlsSheet: View {
                         childStore.lockKidsModeNow()
                         dismiss()
                     } label: {
-                        Label("Lock Kids Mode Now", systemImage: "lock.fill")
+                        Label("Return to Kid Mode Now", systemImage: "lock.fill")
                             .fontWeight(.semibold)
                     }
 
                     Button(role: .destructive) {
                         confirmUnpair = true
                     } label: {
-                        Label("Unpair This iPhone", systemImage: "link.badge.minus")
+                        Label("Disconnect This iPhone", systemImage: "link.badge.minus")
                     }
                 }
             }
@@ -293,9 +293,9 @@ public struct ChildParentControlsSheet: View {
             .sheet(item: $selectedPolicyForPicker) { policy in
                 PolicyActivityPickerSheet(childStore: childStore, policy: policy)
             }
-            .alert("Unpair This iPhone?", isPresented: $confirmUnpair) {
+            .alert("Disconnect This iPhone?", isPresented: $confirmUnpair) {
                 Button("Cancel", role: .cancel) {}
-                Button("Unpair", role: .destructive) {
+                Button("Disconnect", role: .destructive) {
                     dismiss()
                     childStore.unpairAndExitChildMode()
                 }

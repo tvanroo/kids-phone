@@ -50,6 +50,8 @@ tmp_backups/
 *.tgz
 # Generated iOS artifacts & AppIcon PNG
 ios/FamilyPhone/Assets.xcassets/AppIcon.appiconset/*.png
+ios/FamilyPhone.xcodeproj/project.xcworkspace/
+ios/FamilyPhone.xcodeproj/xcuserdata/
 ios/build/
 ios/*.xcarchive
 ios/*.ipa

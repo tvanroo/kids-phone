@@ -115,7 +115,7 @@ def run(browser, server, width):
     click("Add Child")
     expect(page.locator("#child")).to_be_hidden()
     expect(page.locator("#people")).to_contain_text("Sample · Young Kids")
-    expect(page.locator("#people")).to_contain_text("Pair Phone")
+    expect(page.locator("#people")).to_contain_text("Connect Phone")
     fits()
 
     # Preview Kid's Home Screen modal from Summary Card
@@ -128,14 +128,14 @@ def run(browser, server, width):
     expect(page.locator("#homePreviewDialog")).to_be_hidden()
 
     # Drill into Child Detail (Screen 2 Left) & Screen 3 (1-Screen Policy Editor)
-    click("Policies & Apps")
+    click("Schedules & Apps")
     expect(page.locator("#childDetail")).to_be_visible()
     expect(page.locator("#childDetail")).to_contain_text("Everyday (Default)")
     expect(page.locator("#childDetail")).to_contain_text("School Hours")
     expect(page.locator("#childDetail")).to_contain_text("Bedtime")
     fits()
 
-    click("+ Add Policy")
+    click("+ Add Schedule")
     expect(page.locator("#policyEditorPage")).to_be_visible()
     expect(page.locator("#childDetail")).to_be_hidden()
     page.locator("#wpName").fill("After School")
@@ -194,10 +194,10 @@ def run(browser, server, width):
     page.locator('#child input[name="name"]').fill("Demo")
     click("Add Child")
     expect(page.locator("#people")).to_contain_text("Demo")
-    click("Policies & Apps")
+    click("Schedules & Apps")
 
     # Add a custom policy on Demo so backup/restore verifies custom weekly policies too
-    click("+ Add Policy")
+    click("+ Add Schedule")
     page.locator("#wpName").fill("Study Hour")
     page.locator("#wpStart").fill("16:00")
     page.locator("#wpEnd").fill("17:00")
@@ -208,23 +208,26 @@ def run(browser, server, width):
     play_switch = page.get_by_role("switch", name="Google Play Store")
     expect(play_switch).to_have_attribute("aria-checked", "true")
     play_switch.click()
-    expect(page.locator("#childDetail")).to_contain_text("Blocked in Kids Mode")
+    expect(page.locator("#childDetail")).to_contain_text("Blocked in Kid Mode")
     page.get_by_role("switch", name="Google Play Store").click()
-    expect(page.locator("#childDetail")).to_contain_text("Allowed · Auto-Quarantine new downloads")
+    expect(page.locator("#childDetail")).to_contain_text("Allowed · Block new apps until approved")
 
     click("Change ›")
     expect(page.locator("#network")).to_be_visible()
+    page.locator("#advancedWebFilterDetails > summary").click()
     pick(page.locator("#network"), label="Private DNS provider", option_text="Custom provider")
     page.get_by_label("Private DNS hostname").fill("safe.example.org")
     page.get_by_text("Optional VPN lockdown", exact=True).click()
     page.get_by_label("VPN package name").fill("org.example.filter")
     fits()
-    click("Save Web Safety")
+    click("Save Web Filter")
     expect(page.locator("#network")).to_be_hidden()
-    expect(page.locator("#childDetail")).to_contain_text("Custom DNS · safe.example.org")
+    expect(page.locator("#childDetail")).to_contain_text("Custom filter · safe.example.org")
     click("Change ›")
-    pick(page.locator("#network"), label="Private DNS provider", option_text="Cloudflare Families (Default · Malware & adult blocked)")
-    click("Save Web Safety")
+    if not page.locator("#advancedWebFilterDetails").evaluate("el => el.open"):
+        page.locator("#advancedWebFilterDetails > summary").click()
+    pick(page.locator("#network"), label="Private DNS provider", option_text="Cloudflare Families (Default · Block adult & unsafe sites)")
+    click("Save Web Filter")
     expect(page.locator("#network")).to_be_hidden()
 
     # Return to Kids Overview
@@ -251,7 +254,7 @@ def run(browser, server, width):
         page.locator('[data-tab="requests"]').click()
         click("Refresh")
         page.locator('[data-tab="family"]').click()
-        click("Phone Health")
+        click("Phone Status")
         health_page = page.locator("#phoneHealthPage")
         expect(health_page).to_be_visible()
         expect(health_page).to_contain_text("Demo’s Galaxy S22+")
@@ -277,14 +280,14 @@ def run(browser, server, width):
             networkSetupMatches=True,
         )
         sync(server.db, device, proof, dict(status=locked, deviceModel="Galaxy S22+", activePolicyName="Everyday", pinKind="pin"), server.clock())
-        expect(health_page).to_contain_text("✓ Locked", timeout=13000)
+        expect(health_page).to_contain_text("✓ Child Lock On", timeout=13000)
         expect(health_page).to_contain_text("✓ Ready")
-        expect(health_page).to_contain_text("✓ Strict DNS")
-        expect(health_page).to_contain_text("Parent Unlock PIN")
-        expect(health_page).to_contain_text("Unlock Parent Mode (15 min)")
+        expect(health_page).to_contain_text("✓ Web filter on")
+        expect(health_page).to_contain_text("Backup PIN")
+        expect(health_page).to_contain_text("Unlock for 15 minutes")
 
-        # Remotely set a new Offline Parent Unlock PIN right from Phone Health
-        health_page.locator(".healthControlRow").filter(has_text="Parent Unlock PIN").get_by_role("button", name="Change ›", exact=True).click()
+        # Remotely set a new Backup PIN right from Phone Status
+        health_page.locator(".healthControlRow").filter(has_text="Backup PIN").get_by_role("button", name="Change ›", exact=True).click()
         expect(page.locator("#deviceActionDialog")).to_be_visible()
         page.locator("#deviceNewSecret").fill("246810")
         page.locator("#deviceConfirmSecret").fill("246810")
@@ -306,13 +309,13 @@ def run(browser, server, width):
         expect(health_page).to_contain_text("Waiting for a recent report", timeout=13000)
         server.clock = lambda: start
         sync(server.db, device, proof, dict(status=dict(locked, revision=owner("read")["revision"])), server.clock())
-        expect(health_page).to_contain_text("✓ Locked", timeout=13000)
+        expect(health_page).to_contain_text("✓ Child Lock On", timeout=13000)
         context.set_offline(True)
         expect(health_page).to_contain_text("Phone status unavailable while offline.", timeout=13000)
         context.set_offline(False)
-        expect(health_page).to_contain_text("✓ Locked", timeout=13000)
+        expect(health_page).to_contain_text("✓ Child Lock On", timeout=13000)
         page.locator("#closePhoneHealth").click()
-        expect(page.locator("#people")).to_contain_text("Protected")
+        expect(page.locator("#people")).to_contain_text("Child Lock On")
 
         # Live Family Map + Historical Video-Scrub Timeline Replay
         sync(
@@ -361,7 +364,7 @@ def run(browser, server, width):
         expect(page.locator("#requests")).to_be_visible()
         expect(page.locator("#pending")).to_contain_text("Demo downloaded Subway Surfers")
         expect(page.locator("#pending")).to_contain_text("Demo’s Galaxy S22+")
-        expect(page.locator("#auditLogList")).to_contain_text("Parent Mode unlocked (Offline PIN)")
+        expect(page.locator("#auditLogList")).to_contain_text("Parent Mode unlocked (Backup PIN)")
         expect(page.locator("#auditLogList")).to_contain_text("Demo’s Galaxy S22+")
         fits()
 
@@ -400,7 +403,7 @@ def run(browser, server, width):
         page.locator('#child input[name="name"]').fill("Ben")
         click("Add Child")
         expect(page.locator("#people")).to_contain_text("Ben")
-        page.locator(".kidSummaryCard").filter(has_text="Ben").get_by_role("button", name="Policies & Apps", exact=True).click()
+        page.locator(".kidSummaryCard").filter(has_text="Ben").get_by_role("button", name="Schedules & Apps", exact=True).click()
         expect(page.locator("#childDetail")).to_contain_text("Matches Demo · identical schedule, apps & safety")
         expect(page.locator("#childDetail")).to_contain_text("Study Hour")
         fits()
@@ -487,7 +490,7 @@ def run(browser, server, width):
         page.locator("#advancedSettings summary").click()
     expect(page.locator("#history")).to_contain_text("refund")
     backup_phrase = secrets.token_urlsafe(24)
-    page.get_by_label("Backup passphrase").fill(backup_phrase)
+    page.get_by_label("Backup password").fill(backup_phrase)
     with page.expect_download() as download:
         click("Download encrypted backup")
     assert download.value.path().stat().st_size > 60
@@ -510,11 +513,11 @@ def run(browser, server, width):
             target.get_by_role("button", name="Done", exact=True).click()
             target.locator('[data-tab="settings"]').click()
             target.locator("#advancedSettings summary").click()
-            target.get_by_label("Backup passphrase").fill(backup_phrase)
+            target.get_by_label("Backup password").fill(backup_phrase)
             target.locator("#archive").set_input_files(download.value.path())
             target.get_by_role("button", name="Restore settings", exact=True).click()
             expect(target.locator("#people")).to_contain_text("Demo")
-            target.get_by_role("button", name="Policies & Apps", exact=True).click()
+            target.get_by_role("button", name="Schedules & Apps", exact=True).click()
             expect(target.locator("#childDetail")).to_contain_text("Everyday (Default)")
             target.locator('[data-tab="settings"]').click()
             expect(target.locator("#localeSummary")).to_contain_text("United Kingdom")

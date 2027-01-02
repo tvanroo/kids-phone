@@ -1,11 +1,13 @@
-# Kids Phone by Mac Relay
+# Family Phone Hosted Console
+
+> **Terminology note:** User-facing UI calls kiosk/Device Owner **Child Lock**, kid launcher/mode **Kid Mode**, policies **Schedules & Apps**, DNS filtering **Web Filter**, and auto-quarantine **Blocked until approved**. Pricing: **One price for your whole family — $2.99/month, unlimited phones** (or **$19.99/year**), with a **14-day free trial**. Internal wire identifiers retain legacy names for compatibility.
 
 The default path for a new family is the hosted console. No Mac, Home Assistant (HA), Workspace account or home network setup is required. Self-hosting on HA remains free. Cloud families can optionally link HA under Integrations. Use one policy model, permission vocabulary, Android contract and family workflow across both editions.
 
 ## Service promise
 
-- One household subscription at **US$19.99 annually**, with all features and no per-child, per-phone or additional parent charges. No monthly checkout or paid safety upgrades.
-- Start a 30-day full trial without a card. Notify parents before expiry. Never convert automatically. Clearly disclose when accepting the paid plan ends the trial.
+- **One price for your whole family — $2.99/month, unlimited phones** (or **$19.99/year**), with all features, no per-child fees, **no ads**, and **never sold to data brokers**.
+- Start a **14-day free trial**. Notify parents before expiry. Cancel anytime and connected phones turn off Child Lock and return to normal on their next sync.
 - Remind the payer 14 days and 48 hours before renewal. Include amount, date and a direct link. Turning renewal off keeps the full paid term. Send receipts and support self-service payment updates.
 - Show the current refund before confirmation. One confirmation immediately ends cloud service and initiates a refund to the original payment method. No survey, retention flow, support ticket, cooldown, fee or minimum balance. Target under 30 seconds. Show submission and settlement separately.
 - Use actual paid UTC period boundaries. Within the first 24 hours of purchase or 72 hours after a renewal, return the full remaining charge. Otherwise multiply paid service cents by unused seconds, divide by period seconds, round up to a cent and deduct prior credits once. Never exceed the outstanding refundable amount. At expiry no unused time remains. Handle duplicate payments automatically.

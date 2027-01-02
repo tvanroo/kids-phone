@@ -50,7 +50,7 @@ internal fun formatSchoolAlertTitle(item: SchoolAlertItem): String =
     "${item.child} is away from ${item.schoolLabel.ifBlank { "School" }}"
 
 internal fun formatSchoolAlertSubtitle(item: SchoolAlertItem): String =
-    "Outside School Hours zone · ${formatSchoolAlertDistance(item.distanceMeters)} · Tap to view live map"
+    "Left school during School Hours · ${formatSchoolAlertDistance(item.distanceMeters)} · Tap to view live map"
 
 internal data class PendingRequestItem(
     val id: String,
@@ -92,7 +92,7 @@ internal fun formatRequestSubtitle(
     val friendlyPhone = deviceNames[item.device]?.takeIf { it.isNotBlank() }
     if (item.kind == "quarantine") {
         val target = friendlyPhone ?: "${item.child}'s phone"
-        return "Paused & hidden on $target until you decide."
+        return "Blocked on $target until you approve it."
     }
     val parts = mutableListOf<String>()
     parts += friendlyPhone ?: "Phone ${item.device.takeLast(6)}"

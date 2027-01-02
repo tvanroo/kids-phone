@@ -92,7 +92,7 @@ public struct ChildPairingView: View {
             Text("Pair Child's iPhone")
                 .font(.title2.weight(.bold))
                 .foregroundColor(.white)
-            Text("Connect this iPhone to your family household")
+            Text("Connect this iPhone to your family")
                 .font(.subheadline)
                 .foregroundColor(.white.opacity(0.88))
         }
@@ -105,7 +105,7 @@ public struct ChildPairingView: View {
 
     private var pairOptionsCard: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("On your parent's phone or browser, open your child's profile, tap Phone → Pair Phone, then scan the QR code.")
+            Text("On your parent's phone or browser, open your child's profile, tap Connect Phone, then scan the QR code.")
                 .font(.subheadline)
                 .foregroundColor(FamilyTheme.muted)
 

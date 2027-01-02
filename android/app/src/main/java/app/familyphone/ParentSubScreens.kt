@@ -1107,7 +1107,7 @@ internal fun NativeChildDetailScreen(
                         shape = RoundedCornerShape(999.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         onClick = { onOpenPolicyEditor(null) },
-                    ) { Text("+ Policy", maxLines = 1, softWrap = false) }
+                    ) { Text("+ Add Schedule", maxLines = 1, softWrap = false) }
                 }
             }
 
@@ -1154,7 +1154,7 @@ internal fun NativeChildDetailScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        "Policies & Weekly Schedule",
+                        "Schedules & Apps",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
@@ -1332,7 +1332,7 @@ internal fun NativeChildDetailScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Google Play Store", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                             Text(
-                                if (playStoreQuarantine) "Allowed · Auto-Quarantine downloads" else "Blocked in Kids Mode",
+                                if (playStoreQuarantine) "Allowed · Block new apps until approved" else "Blocked in Kid Mode",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1355,7 +1355,7 @@ internal fun NativeChildDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Web & DNS Safety", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                            Text("Web Filter", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                             Text(
                                 dnsSummary,
                                 style = MaterialTheme.typography.bodySmall,
@@ -1397,7 +1397,7 @@ internal fun NativeChildDetailScreen(
                                 )
                                 Text(
                                     if (schoolZone?.enabled == true) {
-                                        "${schoolZone.label} · ${schoolZone.radiusMeters} m · ${schoolZone.graceMinutes}m grace"
+                                        "${schoolZone.label} · ${schoolZone.radiusMeters} m · ${schoolZone.graceMinutes}m wait"
                                     } else {
                                         "Off · Tap to alert if away during School Hours"
                                     },
@@ -1502,8 +1502,8 @@ internal fun NativeChildDetailScreen(
                     Text("Settings to copy", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     listOf(
                         Triple("Weekly Schedule & Approved Apps", incPols) { v: Boolean -> incPols = v },
-                        Triple("Web & DNS Safety", incNet) { v: Boolean -> incNet = v },
-                        Triple("Google Play Store Auto-Quarantine", incPlay) { v: Boolean -> incPlay = v },
+                        Triple("Web Filter", incNet) { v: Boolean -> incNet = v },
+                        Triple("Block new apps until approved", incPlay) { v: Boolean -> incPlay = v },
                     ).forEach { (lbl, checked, setter) ->
                         Row(
                             modifier = Modifier
@@ -1609,7 +1609,7 @@ internal fun NativePolicyEditorScreen(
     val handleSave: () -> Unit = save@{
         val trimmed = name.trim()
         if (trimmed.isEmpty()) {
-            localError = "Enter a policy name."
+            localError = "Enter a schedule name."
             return@save
         }
         if (!isDefault) {
@@ -1629,11 +1629,11 @@ internal fun NativePolicyEditorScreen(
             val latVal = schoolLat.trim().toDoubleOrNull()
             val lonVal = schoolLon.trim().toDoubleOrNull()
             if (rInt == null || rInt !in 100..2000) {
-                localError = "School radius must be between 100 and 2000 meters."
+                localError = "Distance from school must be between 100 and 2000 meters."
                 return@save
             }
             if (gInt == null || gInt !in 0..60) {
-                localError = "Grace period must be between 0 and 60 minutes."
+                localError = "Wait before alerting must be between 0 and 60 minutes."
                 return@save
             }
             if (schoolEnabled) {
@@ -1677,7 +1677,7 @@ internal fun NativePolicyEditorScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         CleanTopSheetBar(
             backLabel = "Cancel",
-            title = if (isNew) "Add Policy" else "Edit Policy",
+            title = if (isNew) "Add Schedule" else "Edit Schedule",
             onBack = onCancel,
             trailing = {
                 Button(
@@ -1724,7 +1724,7 @@ internal fun NativePolicyEditorScreen(
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        label = { Text("Policy Name") },
+                        label = { Text("Schedule Name") },
                         placeholder = { Text("School Hours") },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
@@ -1766,7 +1766,7 @@ internal fun NativePolicyEditorScreen(
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("When It Applies", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
-                            "Default fallback policy — active whenever no other scheduled policy applies.",
+                            "Default schedule — active whenever no other schedule applies.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1899,7 +1899,7 @@ internal fun NativePolicyEditorScreen(
                                         schoolLon = "%.6f".format(java.util.Locale.US, pt.lon)
                                         schoolLocHint = "Set from $child’s latest GPS fix (±${pt.acc} m)."
                                     } else {
-                                        schoolLocHint = "No recent GPS fix yet for $child. Enter coordinates or tap Locate Now on the Map tab."
+                                        schoolLocHint = "No recent GPS fix yet for $child. Enter coordinates or tap Locate now on the Map tab."
                                     }
                                 },
                             ) {
@@ -1942,7 +1942,7 @@ internal fun NativePolicyEditorScreen(
                                 OutlinedTextField(
                                     value = schoolRadius,
                                     onValueChange = { schoolRadius = it.filter(Char::isDigit) },
-                                    label = { Text("Radius (m)") },
+                                    label = { Text("Distance (m)") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                                     keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                                     singleLine = true,
@@ -1951,7 +1951,7 @@ internal fun NativePolicyEditorScreen(
                                 OutlinedTextField(
                                     value = schoolGrace,
                                     onValueChange = { schoolGrace = it.filter(Char::isDigit) },
-                                    label = { Text("Grace (min)") },
+                                    label = { Text("Wait (min)") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                                     keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                                     singleLine = true,
@@ -1997,7 +1997,7 @@ internal fun NativePolicyEditorScreen(
                         }
                     }
                     Text(
-                        "Tap apps $child can use during ${name.ifBlank { "this policy" }}.",
+                        "Tap apps $child can use during ${name.ifBlank { "this schedule" }}.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -2091,9 +2091,9 @@ internal fun NativePolicyEditorScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Also update this policy for", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("Also update this schedule for", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Text(
-                            "Leave unselected to change only $child, or tap siblings to apply this policy together.",
+                            "Leave unselected to change only $child, or tap siblings to apply this schedule together.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -2133,7 +2133,7 @@ internal fun NativePolicyEditorScreen(
                         enabled = !busy,
                         onClick = { confirmDelete = true },
                     ) {
-                        Text("Delete Policy", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                        Text("Delete Schedule", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -2144,13 +2144,13 @@ internal fun NativePolicyEditorScreen(
     if (confirmDelete && onDelete != null) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete ${existing?.name ?: "policy"}?") },
+            title = { Text("Delete ${existing?.name ?: "schedule"}?") },
             text = {
                 Text(
                     if (alsoApplySiblings.isEmpty()) {
-                        "Removes this scheduled policy from $child’s weekly calendar."
+                        "Removes this schedule from $child’s weekly calendar."
                     } else {
-                        "Removes this scheduled policy from $child and ${alsoApplySiblings.joinToString(", ")}."
+                        "Removes this schedule from $child and ${alsoApplySiblings.joinToString(", ")}."
                     },
                 )
             },
@@ -2327,9 +2327,9 @@ internal fun NativeDnsSafetyDialog(
 ) {
     val presetOptions = listOf(
         "" to "Cloudflare Families (Default · Malware & adult)",
-        "security.cloudflare-dns.com" to "Cloudflare Security (Malware only)",
-        "one.one.one.one" to "Standard DNS (No content filter)",
-        "custom" to "Custom DNS Hostname",
+        "security.cloudflare-dns.com" to "Block unsafe sites only",
+        "one.one.one.one" to "No web filtering",
+        "custom" to "Custom filter hostname",
     )
     var selectedMode by remember {
         mutableStateOf(
@@ -2345,14 +2345,14 @@ internal fun NativeDnsSafetyDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Web & DNS Safety") },
+        title = { Text("Web Filter") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    "Choose DNS filtering for $child’s phones.",
+                    "Block adult and unsafe websites for $child’s phones.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2510,7 +2510,7 @@ internal fun NativePhoneHealthScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         CleanTopSheetBar(
             backLabel = "‹ Back",
-            title = "$child · Phone Health",
+            title = "$child · Phone Status",
             onBack = onBack,
             trailing = { HealthPill(pillText, pillKind) },
         )
@@ -2589,7 +2589,7 @@ internal fun NativePhoneHealthScreen(
                 val effectiveManagedKiosk = if (isThisPhone) {
                     aPrefs?.getBoolean("managedKiosk", false) == true
                 } else {
-                    info.optBoolean("managedKiosk", info.optString("status").lowercase().contains("locked kiosk"))
+                    info.optBoolean("managedKiosk", (info.optString("status").lowercase().contains("locked kiosk") || info.optString("status").lowercase().contains("child lock")))
                 }
                 val effectiveLockLost = if (isThisPhone) {
                     aPrefs?.getBoolean("lockTaskLost", false) == true
@@ -2650,7 +2650,7 @@ internal fun NativePhoneHealthScreen(
                 } else {
                     info.optString("activePolicy")
                 }
-                val subLine = listOf(syncTimeText, activePol.takeIf { it.isNotBlank() }?.let { "$it policy" }).filterNotNull().joinToString(" · ")
+                val subLine = listOf(syncTimeText, activePol.takeIf { it.isNotBlank() }?.let { "$it" }).filterNotNull().joinToString(" · ")
 
                 val pendingArr = info.optJSONArray("pendingActions")
                 val pendingActions = buildList {
@@ -2740,7 +2740,7 @@ internal fun NativePhoneHealthScreen(
                             ) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
-                                        "Enable Durable Kiosk Lock",
+                                        "Turn on Child Lock",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = Color(0xFF78350F),
@@ -2790,17 +2790,17 @@ internal fun NativePhoneHealthScreen(
                                                 if (ctx.agentOwner()) {
                                                     Thread {
                                                         val msg = runCatching { ctx.agentEnableFullProtection() }
-                                                            .getOrDefault("Durable Kiosk Lock enabled.")
+                                                            .getOrDefault("Child Lock turned on.")
                                                         onLocalStatusUpdated(msg)
                                                     }.start()
                                                 } else {
-                                                    onLocalStatusUpdated("Plug into a computer at familyphone.app/setup to activate Kiosk Lock, then tap Check Status.")
+                                                    onLocalStatusUpdated("Connect to a computer at familyphone.app/setup to turn on Child Lock, then tap Check Child Lock.")
                                                 }
                                             },
-                                        ) { Text("Check Kiosk Status", maxLines = 1, softWrap = false) }
+                                        ) { Text("Check Child Lock", maxLines = 1, softWrap = false) }
                                     } else {
                                         Text(
-                                            "Plug $friendlyName into a computer and open familyphone.app/setup in Chrome or Edge for 1-click Durable Kiosk Lock.",
+                                            "Connect $friendlyName to a computer and open familyphone.app/setup in Chrome or Edge to turn on Child Lock in 2 minutes.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = Color(0xFF78350F),
                                         )
@@ -2829,7 +2829,7 @@ internal fun NativePhoneHealthScreen(
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Text(
-                                            "Google account paused during setup?",
+                                            "Need to re-add Google account after setup?",
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.SemiBold,
                                             color = Color(0xFF004541),
@@ -2872,7 +2872,7 @@ internal fun NativePhoneHealthScreen(
                                                     onRemoteCommand(deviceId, "lock_kids_mode", JSONObject())
                                                 }
                                             },
-                                        ) { Text("Enable Full Protection", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
+                                        ) { Text("Turn on Child Lock", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
                                     }
                                     effectiveInParent -> {
                                         Button(
@@ -2886,7 +2886,7 @@ internal fun NativePhoneHealthScreen(
                                                     onRemoteCommand(deviceId, "lock_kids_mode", JSONObject())
                                                 }
                                             },
-                                        ) { Text("Lock Back into Kids Mode", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
+                                        ) { Text("Return to Kid Mode", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
                                     }
                                     else -> {
                                         OutlinedButton(
@@ -2920,13 +2920,13 @@ internal fun NativePhoneHealthScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Health Checklist", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("Phone Status", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
 
                         // Row 1: Durable Kiosk Lock
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Durable Kiosk Lock", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                            Text("Child Lock", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f).padding(end = 8.dp))
                             when {
-                                kioskFullyReady && !effectiveInParent -> HealthPill("✓ Locked", "ok")
+                                kioskFullyReady && !effectiveInParent -> HealthPill("✓ Child Lock On", "ok")
                                 kioskFullyReady && effectiveInParent -> HealthPill("Parent Mode", "info")
                                 effectiveIsOwner && canEdit -> {
                                     OutlinedButton(
@@ -2937,7 +2937,7 @@ internal fun NativePhoneHealthScreen(
                                                 runCatching { KioskSupervisor(ctx).acknowledgeInterruption() }
                                                 runCatching { ctx.agentEnsureKioskEnabled() }
                                                 localTick++
-                                                onLocalStatusUpdated("Kiosk lock prepared.")
+                                                onLocalStatusUpdated("Child Lock ready.")
                                             } else {
                                                 onRemoteCommand(deviceId, "lock_kids_mode", JSONObject())
                                             }
@@ -3017,7 +3017,7 @@ internal fun NativePhoneHealthScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text("Web & DNS Safety", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text("Web Filter", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                 Text(
                                     dnsSummary,
                                     style = MaterialTheme.typography.bodySmall,
@@ -3076,12 +3076,12 @@ internal fun NativePhoneHealthScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Parent Unlock PIN", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                    Text("Backup PIN", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                                     Text(
                                         when {
                                             !effectiveHasPin -> "Not set yet — required for offline unlock"
-                                            effectivePinIsPw -> "Offline password configured"
-                                            else -> "Offline PIN configured"
+                                            effectivePinIsPw -> "Backup password configured"
+                                            else -> "Backup PIN configured"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (!effectiveHasPin) Color(0xFF92400E) else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -3104,7 +3104,7 @@ internal fun NativePhoneHealthScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Policy Sync", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                Text("Rules Updated", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                                 Text(syncTimeText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
@@ -3131,7 +3131,7 @@ internal fun NativePhoneHealthScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text("Google & Device Accounts", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                                         Text(
-                                            "Add a 13+ or parent Google account here in Parent Mode for Play Store (Family Link supervised accounts require their own Device Owner).",
+                                            "Add a 13+ or parent Google account here in Parent Mode for Play Store (Google Family Link cannot share a phone with Child Lock).",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -3176,7 +3176,7 @@ internal fun NativePhoneHealthScreen(
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         TextButton(onClick = { showAdvanced = !showAdvanced; confirmDisconnect = false }) {
                             Text(
-                                if (showAdvanced) "Advanced & Unpair ⌃" else "Advanced & Unpair ⌄",
+                                if (showAdvanced) "Disconnect Phone ⌃" else "Disconnect Phone ⌄",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 softWrap = false,
@@ -3196,7 +3196,7 @@ internal fun NativePhoneHealthScreen(
                                         onClick = {
                                             ctx.startActivity(Intent().setClassName(ctx.packageName, "org.kidsphone.launcher.Home"))
                                         },
-                                    ) { Text("Preview Kids Launcher Unlocked", maxLines = 1, softWrap = false) }
+                                    ) { Text("Preview home screen", maxLines = 1, softWrap = false) }
                                 }
 
                                 if (effectiveIsOwner) {
@@ -3206,19 +3206,19 @@ internal fun NativePhoneHealthScreen(
                                         onClick = {
                                             if (isThisPhone) {
                                                 val msg = runCatching { KioskSupervisor(ctx).configure(false) }
-                                                    .getOrDefault("Kiosk paused.")
+                                                    .getOrDefault("Unlocked temporarily.")
                                                 localTick++
                                                 onLocalStatusUpdated(msg)
                                             } else {
                                                 phraseConfirmAction = Triple(
-                                                    "Pause Kiosk Lock on $friendlyName?",
-                                                    "Releases kiosk lockdown on $friendlyName on its next check-in until you re-enable protection.",
+                                                    "Unlock $friendlyName for 15 minutes?",
+                                                    "Temporarily unlocks $friendlyName on its next check-in until you turn Child Lock back on.",
                                                 ) { phrase ->
                                                     onRemoteCommand(deviceId, "release_kiosk", JSONObject().put("phrase", phrase))
                                                 }
                                             }
                                         },
-                                    ) { Text("Temporarily Pause Kiosk Lock", maxLines = 1, softWrap = false) }
+                                    ) { Text("Unlock for 15 minutes", maxLines = 1, softWrap = false) }
                                 }
 
                                 if (isOwner && effectiveIsOwner) {
@@ -3228,8 +3228,8 @@ internal fun NativePhoneHealthScreen(
                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
                                         onClick = {
                                             phraseConfirmAction = Triple(
-                                                "Remove Protection from $friendlyName?",
-                                                "Releases all kiosk and DNS protections so Family Phone can be uninstalled from $friendlyName.",
+                                                "Turn off Child Lock on $friendlyName?",
+                                                "Turns off Child Lock and web filtering so Family Phone can be uninstalled from $friendlyName.",
                                             ) { phrase ->
                                                 if (isThisPhone) {
                                                     Thread {
@@ -3242,7 +3242,7 @@ internal fun NativePhoneHealthScreen(
                                                 }
                                             }
                                         },
-                                    ) { Text("Remove Protection (Allow Uninstall)", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) }
+                                    ) { Text("Turn off Child Lock (allow uninstall)", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) }
                                 }
 
                                 if (isOwner) {
@@ -3257,9 +3257,9 @@ internal fun NativePhoneHealthScreen(
                                             if (effectiveIsOwner) {
                                                 Text(
                                                     if (isThisPhone) {
-                                                        "Releasing Kiosk Lock & DNS on this phone before disconnecting so it isn’t left locked."
+                                                        "Turning off Child Lock & web filter on this phone before disconnecting so it isn’t left locked."
                                                     } else {
-                                                        "Note: Disconnecting cuts cloud access while keeping local Kids Mode active on $friendlyName (unlockable via Offline PIN). Use Remove Protection above first to release Kiosk Lock remotely."
+                                                        "Note: Disconnecting removes $friendlyName from this profile while keeping local Kid Mode active (unlockable with your Backup PIN). To turn off Child Lock first, use the button above."
                                                     },
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -3324,7 +3324,7 @@ internal fun NativePhoneHealthScreen(
                                 enabled = !busy,
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = onPairThisPhone,
-                            ) { Text("Pair This Phone to $child", maxLines = 1, softWrap = false) }
+                            ) { Text("Connect This Phone to $child", maxLines = 1, softWrap = false) }
                         }
                         if (qrBitmap != null) {
                             Column(
@@ -3379,7 +3379,7 @@ internal fun NativePhoneHealthScreen(
         }
         AlertDialog(
             onDismissRequest = { pinDialogDevice = null },
-            title = { Text("Set Parent Unlock PIN") },
+            title = { Text("Set Backup PIN") },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),

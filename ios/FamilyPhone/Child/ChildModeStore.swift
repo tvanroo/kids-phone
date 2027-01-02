@@ -242,7 +242,7 @@ public final class ChildModeStore: ObservableObject {
             snapshot = snap
             SharedChildStore.saveSnapshot(snap)
             screenTimeManager.clearAll()
-            banner = "Household plan ended — restrictions have been released."
+            banner = "Your plan ended — Child Lock has been turned off."
             return
         }
 
@@ -258,7 +258,7 @@ public final class ChildModeStore: ObservableObject {
             confirmationCode = nil
             ChildKeychainStore.confirmed = true
             locationManager.startIfAuthorized()
-            banner = "Connected to your family household!"
+            banner = "Connected to your family!"
         }
 
         subscriptionEnded = false
@@ -358,7 +358,7 @@ public final class ChildModeStore: ObservableObject {
                 snap.parentModeUntil = 0
                 snap.extraTimeUntil = 0
                 enqueueAudit(event: "parent_mode_ended", detail: "locked remotely by parent")
-                banner = "Kids Mode is active again."
+                banner = "Kid Mode is active again."
             case "release_kiosk":
                 snap.parentModeUntil = nowSec + 3600
                 enqueueAudit(event: "kiosk_released", detail: "paused remotely by parent")
@@ -423,7 +423,7 @@ public final class ChildModeStore: ObservableObject {
         }
         guard let salt = ChildKeychainStore.recoverySalt,
               let verifier = ChildKeychainStore.recoveryVerifier else {
-            return (false, "No Parent Unlock PIN is set yet. Set yours in the Parent App under Settings → Account & Sign-In.")
+            return (false, "No Backup PIN is set yet. Set yours in Settings → Account & Sign-In.")
         }
         let ok = await Task.detached(priority: .userInitiated) {
             RecoveryPinVerifier.verify(
@@ -491,7 +491,7 @@ public final class ChildModeStore: ObservableObject {
                 msg = "Locked for 60 seconds after 5 incorrect attempts."
                 banner = msg
             } else {
-                msg = "Incorrect Parent Unlock PIN."
+                msg = "Incorrect Backup PIN."
             }
             Task { await syncNow(silent: true) }
             return (false, msg)
@@ -509,7 +509,7 @@ public final class ChildModeStore: ObservableObject {
         ChildKeychainStore.recoveryVerifier = verifier
         ChildKeychainStore.recoveryIsPassword = isPassword
         enqueueAudit(event: "recovery_pin_updated", detail: "updated locally on iPhone")
-        banner = "Parent Unlock PIN saved."
+        banner = "Backup PIN saved."
         Task { await syncNow(silent: true) }
         return true
     }
@@ -528,7 +528,7 @@ public final class ChildModeStore: ObservableObject {
         SharedChildStore.saveSnapshot(snap)
         screenTimeManager.applyEnforcement(snapshot: snap)
         enqueueAudit(event: "parent_mode_ended", detail: "locked locally on iPhone")
-        banner = "Kids Mode is active."
+        banner = "Kid Mode is active."
         Task { await syncNow(silent: true) }
     }
 

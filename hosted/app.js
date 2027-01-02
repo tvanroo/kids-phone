@@ -636,9 +636,9 @@ let homePreviewChild = null;
 let homePreviewPolicyId = null;
 
 const PROFILE_META = {
-  "Young Kids": { age: "Ages 6–9", desc: "Bedtime 7:30 PM · Safe starter apps · Strict DNS filter" },
-  "Older Kids": { age: "Ages 10–12", desc: "Bedtime 8:30 PM · Everyday, School & Bedtime routines" },
-  "Teens": { age: "Ages 13–17", desc: "Bedtime 10:00 PM · Flexible weekly policies & requests" }
+  "Young Kids": { age: "Ages 6–9", desc: "Bedtime 7:30 PM · Safe starter apps · Web filter on" },
+  "Older Kids": { age: "Ages 10–12", desc: "Bedtime 8:30 PM · Everyday, School Hours & Bedtime" },
+  "Teens": { age: "Ages 13–17", desc: "Bedtime 10:00 PM · Flexible weekly schedules & requests" }
 };
 function syncProfileCards() {
   const current = el("profiles").value;
@@ -850,15 +850,15 @@ function friendlyPhoneName(s, deviceId, fallbackChild) {
 
 function childProtectionState(s, child) {
   const phones = Object.entries(s.phones || {}).filter(([, d]) => d.child === child);
-  if (!phones.length) return { label: "Pair Phone", cls: "mutedPill", kind: "unpaired" };
+  if (!phones.length) return { label: "Connect Phone", cls: "mutedPill", kind: "unpaired" };
   if (phones.some(([, d]) => !d.confirmed)) return { label: "Confirm Code", cls: "warn", kind: "confirm" };
   if (phones.some(([, d]) => d.status === "Parent mode")) return { label: "Parent Mode", cls: "warn", kind: "parent" };
   const fullyLocked = phones.some(([, d]) =>
     typeof d.status === "string" &&
-    d.status.toLowerCase().includes("locked kiosk") &&
+    (d.status.toLowerCase().includes("locked kiosk") || d.status.toLowerCase().includes("child lock") || d.status.toLowerCase().includes("screen time protected")) &&
     (!s.rules[child]?.dns || d.network === "matched")
   );
-  if (fullyLocked) return { label: "Protected", cls: "ok", kind: "protected" };
+  if (fullyLocked) return { label: "Child Lock On", cls: "ok", kind: "protected" };
   return { label: "Setup Needed", cls: "warn", kind: "setup" };
 }
 
@@ -1051,12 +1051,12 @@ function openPolicyEditor(s, child, existingPol) {
       apps: ["com.samsung.android.dialer", "com.google.android.dialer", "com.sec.android.app.clockpackage", "com.google.android.deskclock"],
       windows: [{ days: [1, 2, 3, 4, 5], start: "15:00", end: "17:00" }]
     };
-  el("policyEditorTitle").textContent = isNew ? "Add Policy" : "Edit Policy";
+  el("policyEditorTitle").textContent = isNew ? "Add Schedule" : "Edit Schedule";
   el("wpName").value = draft.name || "";
   el("wpError").textContent = "";
-  el("wpAppsHint").textContent = "Tap apps " + child + " can use during " + (draft.name || "this policy") + ".";
+  el("wpAppsHint").textContent = "Tap apps " + child + " can use during " + (draft.name || "this schedule") + ".";
   el("wpName").oninput = () => {
-    el("wpAppsHint").textContent = "Tap apps " + child + " can use during " + (el("wpName").value.trim() || "this policy") + ".";
+    el("wpAppsHint").textContent = "Tap apps " + child + " can use during " + (el("wpName").value.trim() || "this schedule") + ".";
   };
 
   const selectedColor = { val: draft.color || "teal" };
@@ -1219,7 +1219,7 @@ function openPolicyEditor(s, child, existingPol) {
     };
   }
   el("wpName").oninput = () => {
-    el("wpAppsHint").textContent = "Tap apps " + child + " can use during " + (el("wpName").value.trim() || "this policy") + ".";
+    el("wpAppsHint").textContent = "Tap apps " + child + " can use during " + (el("wpName").value.trim() || "this schedule") + ".";
     syncSchoolSecVisibility();
   };
 
@@ -1234,7 +1234,7 @@ function openPolicyEditor(s, child, existingPol) {
   el("policyEditorForm").onsubmit = async e => {
     e.preventDefault();
     const name = el("wpName").value.trim();
-    if (!name) { el("wpError").textContent = "Enter a policy name."; return; }
+    if (!name) { el("wpError").textContent = "Enter a schedule name."; return; }
     const nextPol = {
       id: draft.id,
       name,
@@ -1254,11 +1254,11 @@ function openPolicyEditor(s, child, existingPol) {
       const latVal = parseFloat(schoolLatEl.value);
       const lonVal = parseFloat(schoolLonEl.value);
       if (!Number.isInteger(rVal) || rVal < 100 || rVal > 2000) {
-        el("wpError").textContent = "School radius must be between 100 and 2000 meters.";
+        el("wpError").textContent = "Distance from school must be between 100 and 2000 meters.";
         return;
       }
       if (!Number.isInteger(gVal) || gVal < 0 || gVal > 60) {
-        el("wpError").textContent = "Geofence delay must be between 0 and 60 minutes.";
+        el("wpError").textContent = "Wait before alerting must be between 0 and 60 minutes.";
         return;
       }
       if (schoolEnabledEl.checked) {
@@ -1300,7 +1300,7 @@ function renderWeeklyPolicies(host, s, child, edit) {
   wrap.className = "weeklyPolicyWrap";
   const head = append(wrap, "div", "");
   head.className = "weeklyPolicyHead";
-  append(head, "h2", "Policies & Weekly Schedule");
+  append(head, "h2", "Schedules & Apps");
 
   const pills = append(wrap, "div", "");
   pills.className = "weeklyPolicyPills";
@@ -1432,7 +1432,7 @@ function drawHomePreview(s) {
     const foot = append(body, "div", "");
     foot.className = "btnRow";
     foot.style.justifyContent = "flex-end";
-    control(foot, "Edit Policy", () => {
+    control(foot, "Edit Schedule", () => {
       el("homePreviewDialog").close();
       homePreviewChild = null;
       openPolicyEditor(s, child, chosenPol);
@@ -1540,12 +1540,12 @@ function renderSingleDeviceHealth(host, s, child, device, d, owner, edit) {
   const phoneName = friendlyPhoneName(s, device, child);
   const r = s.rules[child] || {};
   const dnsDesc = !r.dns || r.dns === "family.cloudflare-dns.com"
-    ? "Cloudflare Families (Malware & adult blocked)"
+    ? "Block adult & unsafe sites (Default)"
     : r.dns === "security.cloudflare-dns.com"
-      ? "Cloudflare Security (Malware blocked)"
+      ? "Block unsafe sites only"
       : r.dns === "one.one.one.one"
-        ? "Standard DNS (No content filter)"
-        : "Custom DNS · " + r.dns;
+        ? "No web filtering"
+        : "Custom filter · " + r.dns;
 
   // Card 1: Hero Device & Primary Protection Card
   const card = append(host, "div", "");
@@ -1557,12 +1557,20 @@ function renderSingleDeviceHealth(host, s, child, device, d, owner, edit) {
   icon.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>';
   const titleBox = append(head, "div", "");
   append(titleBox, "strong", phoneName);
-  const activePol = d.activePolicy ? " · " + d.activePolicy + " policy" : "";
+  const activePol = d.activePolicy ? " · " + d.activePolicy : "";
+  const friendlyStatus = typeof d.status === "string"
+    ? d.status
+        .replace(/Phone reported a locked kiosk/gi, "Child Lock On")
+        .replace(/Kiosk safeguards unconfirmed/gi, "Child Lock not confirmed")
+        .replace(/Screen Time protected/gi, "Child Lock On")
+        .replace(/Kiosk pause queued/gi, "Unlock queued")
+        .replace(/Protection removal queued/gi, "Turn off Child Lock queued")
+    : d.status;
   const subText = !d.confirmed
     ? "Awaiting 8-digit confirmation code"
     : d.last > 0
       ? "Last synced " + dateTime(d.last) + activePol
-      : "Paired · " + d.status;
+      : "Connected · " + friendlyStatus;
   append(titleBox, "div", subText).className = "mutedSmall";
 
   if (!d.confirmed) {
@@ -1591,7 +1599,7 @@ function renderSingleDeviceHealth(host, s, child, device, d, owner, edit) {
   }
 
   const isOrdinary = d.network === "ordinary" || d.isOwner === false;
-  const kioskGood = typeof d.status === "string" && d.status.toLowerCase().includes("locked kiosk");
+  const kioskGood = typeof d.status === "string" && (d.status.toLowerCase().includes("locked kiosk") || d.status.toLowerCase().includes("child lock") || d.status.toLowerCase().includes("screen time protected"));
   const inParentMode = d.inParentMode === true || d.status === "Parent mode";
   const callsOk = d.settingsReceipt === "current" && d.dialerReady === true && d.phoneStateAccess !== false;
   const alarmsOk = d.settingsReceipt === "current" && d.timerAccess !== false;
@@ -1600,24 +1608,24 @@ function renderSingleDeviceHealth(host, s, child, device, d, owner, edit) {
   if (isOrdinary) {
     const warnBox = append(card, "div", "");
     warnBox.className = "warning";
-    append(warnBox, "strong", "Enable Durable Kiosk Lock");
-    append(warnBox, "p", "Plug " + phoneName + " into a computer and open the 1-click USB setup guide in Chrome or Edge so apps, settings, and uninstalls stay locked.").className = "mtSm";
-    const setupLink = append(card, "a", "Open 1-Click USB Setup Guide");
+    append(warnBox, "strong", "Turn on Child Lock");
+    append(warnBox, "p", "Connect " + phoneName + " to a computer and open the 2-minute setup guide in Chrome or Edge so apps, settings, and uninstalls stay locked.").className = "mtSm";
+    const setupLink = append(card, "a", "Open Setup Guide");
     setupLink.href = "/setup";
     setupLink.className = "pill actionPill navPill";
     setupLink.style.alignSelf = "flex-start";
   } else if (edit) {
     if (inParentMode) {
-      control(card, "Lock Back into Kids Mode", () => send("deviceCommand", {
+      control(card, "Return to Kid Mode", () => send("deviceCommand", {
         child, device, command: "lock_kids_mode"
       }), "fullBtn");
     } else if (!kioskGood || !netOk || d.lockInterrupted) {
-      control(card, "Enable Full Protection", () => send("deviceCommand", {
+      control(card, "Turn on Child Lock", () => send("deviceCommand", {
         child, device, command: "lock_kids_mode"
       }), "fullBtn");
     } else {
-      control(card, "Unlock Parent Mode (15 min)", () => openDeviceActionModal({
-        title: "Unlock Parent Mode?",
+      control(card, "Unlock for 15 minutes", () => openDeviceActionModal({
+        title: "Unlock for 15 minutes?",
         desc: "Grants 15 minutes of Parent Mode on " + phoneName + " on its next check-in.",
         submitLabel: "Unlock 15 min",
         onSubmit: ({ phrase }) => send("deviceCommand", {
@@ -1627,17 +1635,17 @@ function renderSingleDeviceHealth(host, s, child, device, d, owner, edit) {
     }
   }
 
-  // Card 2: 4-Row Health Checklist
+  // Card 2: Phone Status Checklist
   const checkCard = append(host, "div", "");
   checkCard.className = "phoneHealthCard";
-  append(checkCard, "strong", "Health Checklist");
+  append(checkCard, "strong", "Phone Status");
   const rows = append(checkCard, "div", "");
   rows.className = "healthRowList";
 
   const r1 = append(rows, "div", "");
   r1.className = "healthCheckRow";
-  append(r1, "span", "Durable Kiosk Lock");
-  const p1 = append(r1, "span", kioskGood ? "✓ Locked" : inParentMode ? "Parent Mode" : isOrdinary ? "Setup Needed" : d.status);
+  append(r1, "span", "Child Lock");
+  const p1 = append(r1, "span", kioskGood ? "✓ Child Lock On" : inParentMode ? "Parent Mode" : isOrdinary ? "Setup Needed" : friendlyStatus);
   p1.className = "pill " + (kioskGood ? "ok" : inParentMode ? "actionPill" : "warn");
 
   const r2 = append(rows, "div", "");
@@ -1667,11 +1675,11 @@ function renderSingleDeviceHealth(host, s, child, device, d, owner, edit) {
   r4.className = "healthCheckRow";
   const dnsLeft = append(r4, "div", "");
   dnsLeft.className = "healthControlCopy";
-  append(dnsLeft, "strong", "Web & DNS Safety");
+  append(dnsLeft, "strong", "Web Filter");
   append(dnsLeft, "span", dnsDesc);
   const dnsRight = append(r4, "div", "");
   dnsRight.className = "btnRow";
-  const dnsLabel = netOk ? "✓ Strict DNS" : isOrdinary ? "Requires Kiosk" : (d.network === "setup" || d.network === "review") ? "Setup Needed" : "Waiting for Sync";
+  const dnsLabel = netOk ? "✓ Web filter on" : isOrdinary ? "Needs Child Lock" : (d.network === "setup" || d.network === "review") ? "Setup Needed" : "Waiting for Sync";
   append(dnsRight, "span", dnsLabel).className = "pill " + (netOk ? "ok" : (d.network === "setup" || d.network === "review" || isOrdinary) ? "warn" : "mutedPill");
   if (edit) control(dnsRight, "Change ›", () => editNetwork(child), "quiet smallBtn");
 
@@ -1685,13 +1693,13 @@ function renderSingleDeviceHealth(host, s, child, device, d, owner, edit) {
     pinRow.className = "healthControlRow";
     const pinCopy = append(pinRow, "div", "");
     pinCopy.className = "healthControlCopy";
-    append(pinCopy, "strong", "Parent Unlock PIN");
+    append(pinCopy, "strong", "Backup PIN");
     append(pinCopy, "span", d.hasPin === false
-      ? "Not set yet — set a backup PIN for offline unlock"
-      : (d.pinKind === "password" ? "Offline password configured" : "Offline PIN configured"));
+      ? "Not set yet — works even without internet"
+      : "Saved · works even without internet");
     control(pinRow, d.hasPin === false ? "Set PIN ›" : "Change ›", () => openDeviceActionModal({
-      title: "Set Parent Unlock PIN",
-      desc: "Sets a new offline Parent Mode PIN or password for " + phoneName + " (synced automatically, never stored in plaintext).",
+      title: "Set Backup PIN",
+      desc: "Works even without internet to unlock Parent Mode on " + phoneName + ".",
       submitLabel: "Save PIN",
       pinMode: true,
       initialPinKind: d.pinKind || "pin",
@@ -1705,7 +1713,7 @@ function renderSingleDeviceHealth(host, s, child, device, d, owner, edit) {
   syncRow.className = "healthControlRow";
   const syncCopy = append(syncRow, "div", "");
   syncCopy.className = "healthControlCopy";
-  append(syncCopy, "strong", "Policy Sync");
+  append(syncCopy, "strong", "Rules Updated");
   append(syncCopy, "span", d.last > 0 ? "Last synced " + dateTime(d.last) : "Waiting for first sync");
   control(syncRow, "Refresh", () => send("read"), "quiet smallBtn");
 
@@ -1717,28 +1725,28 @@ function renderSingleDeviceHealth(host, s, child, device, d, owner, edit) {
   append(prevCopy, "span", "Check visible apps for " + child);
   control(prevRow, "Preview ›", () => openHomePreview(s, child), "quiet smallBtn");
 
-  // Tucked Advanced & Unpair
+  // Tucked Disconnect Phone
   if (edit) {
     const manageDet = append(host, "details", "");
     manageDet.className = "deviceManageDetails phoneHealthCard";
-    append(manageDet, "summary", "Advanced & Unpair ⌄");
+    append(manageDet, "summary", "Disconnect Phone ⌄");
     const actions = append(manageDet, "div", "");
     actions.className = "sheetStack mtSm";
     if (!isOrdinary) {
-      control(actions, "Temporarily Pause Kiosk Lock", () => openDeviceActionModal({
-        title: "Pause Kiosk Lock?",
-        desc: "Releases kiosk lockdown on " + phoneName + " on its next check-in until you re-enable protection.",
-        submitLabel: "Pause Kiosk",
+      control(actions, "Unlock for 15 minutes", () => openDeviceActionModal({
+        title: "Unlock for 15 minutes?",
+        desc: "Temporarily unlocks " + phoneName + " on its next check-in until you turn Child Lock back on.",
+        submitLabel: "Unlock",
         onSubmit: ({ phrase }) => send("deviceCommand", {
           child, device, command: "release_kiosk", phrase
         })
       }), "quiet smallBtn fullBtn");
     }
     if (owner && !isOrdinary) {
-      control(actions, "Remove Protection (Allow Uninstall)", () => openDeviceActionModal({
-        title: "Remove Protection from " + phoneName + "?",
-        desc: "Releases all kiosk and DNS protections on " + phoneName + " so Family Phone can be uninstalled.",
-        submitLabel: "Remove Protection",
+      control(actions, "Turn off Child Lock (allow uninstall)", () => openDeviceActionModal({
+        title: "Turn off Child Lock on " + phoneName + "?",
+        desc: "Turns off Child Lock and web filtering on " + phoneName + " so Family Phone can be uninstalled.",
+        submitLabel: "Turn off Child Lock",
         onSubmit: ({ phrase }) => send("deviceCommand", {
           child, device, command: "remove_device_owner", phrase
         })
@@ -1748,8 +1756,8 @@ function renderSingleDeviceHealth(host, s, child, device, d, owner, edit) {
       control(actions, "Disconnect Phone from " + child, () => confirmAction(
         "Disconnect " + phoneName + "?",
         !isOrdinary
-          ? "Removes " + phoneName + " from " + child + "’s profile immediately while keeping local Kids Mode active on the phone (unlockable via Offline PIN). To release Kiosk Lock remotely first, use Remove Protection (Allow Uninstall) above and wait for the phone to check in."
-          : "Removes this device from " + child + "’s profile.",
+          ? "Removes " + phoneName + " from " + child + "’s profile immediately while keeping local Kid Mode active on the phone (unlockable with your Backup PIN). To turn off Child Lock first, use the button above and wait for the phone to check in."
+          : "Removes this phone from " + child + "’s profile.",
         "Disconnect",
         async () => {
           await send("revoke", { device });
@@ -1772,7 +1780,7 @@ function drawPhoneHealth(s) {
     return;
   }
   const pState = childProtectionState(s, child);
-  el("phoneHealthTitle").textContent = child + " · Phone Health";
+  el("phoneHealthTitle").textContent = child + " · Phone Status";
   el("phoneHealthPill").textContent = pState.label;
   el("phoneHealthPill").className = "pill " + pState.cls;
   const edit = s.available && s.role !== "viewer";
@@ -1790,8 +1798,8 @@ function drawPhoneHealth(s) {
   if (owner && s.enrollment) {
     const pairCard = append(body, "div", "");
     pairCard.className = "phoneHealthCard";
-    append(pairCard, "strong", phones.length ? "Add Another Phone" : "Pair " + child + "’s Phone");
-    append(pairCard, "p", "Install Family Phone on the child’s device and sign in to pair in one tap (no QR needed) — or scan a pairing QR code below.").className = "mutedSmall";
+    append(pairCard, "strong", phones.length ? "Connect Another Phone" : "Connect " + child + "’s Phone");
+    append(pairCard, "p", "Install Family Phone on the child’s phone and sign in to connect in one tap — or scan the QR code below.").className = "mutedSmall";
     if (activePair && activePair.child === child) {
       const qrWrap = append(pairCard, "div", "");
       qrWrap.className = "pairQrWrap";
@@ -1834,7 +1842,7 @@ function drawPhoneHealth(s) {
       }, "quiet fullBtn");
     }
   } else if (!phones.length) {
-    append(body, "div", "No phone is paired to " + child + " yet.").className = "emptyStateCard";
+    append(body, "div", "No phone is connected to " + child + " yet.").className = "emptyStateCard";
   }
 }
 
@@ -1851,11 +1859,12 @@ function editNetwork(child) {
   const dialog = el("network"), provider = el("resolver"), host = el("dnsHost"), vpn = el("vpnPackage");
   const { dns, vpn: pkg } = state.rules[child];
   const custom = Object.hasOwn(state.children[child].overrides, "dns");
-  el("networkTitle").textContent = child + " · Web & DNS Safety";
+  el("networkTitle").textContent = child + " · Web Filter";
   el("networkError").textContent = "";
   provider.value = !custom ? "" : [...provider.options].some(o => o.value === dns) ? dns : "custom";
   host.value = provider.value === "custom" ? dns : "";
   vpn.value = pkg;
+  if (el("advancedWebFilterDetails")) el("advancedWebFilterDetails").open = Boolean(custom || pkg);
   el("vpnOptions").open = !!pkg;
   function update() {
     const inherit = !provider.value;
@@ -1863,7 +1872,7 @@ function editNetwork(child) {
     host.required = provider.value === "custom";
     el("vpnOptions").hidden = inherit;
     el("dnsHint").textContent = inherit
-      ? "Cloudflare Families blocks malware and adult content automatically."
+      ? "Blocks adult and unsafe websites automatically."
       : provider.value === "custom"
         ? "Enter your DNS-over-TLS hostname (no https:// or paths)."
         : provider.value;
@@ -1875,7 +1884,7 @@ function editNetwork(child) {
     const chosenDns = provider.value === "custom" ? host.value.trim().toLowerCase() : provider.value;
     const fields = provider.value ? { child, dns: chosenDns, vpn: vpn.value.trim() } : { child, inherit: true };
     if (await send("network", fields)) dialog.close();
-    else el("networkError").textContent = "Check the DNS hostname and optional VPN package name.";
+    else el("networkError").textContent = "Check the custom DNS hostname and optional VPN package name.";
   };
   dialog.onclose = () => { dirty = false; host.value = ""; vpn.value = ""; };
   el("cancelNetwork").onclick = () => dialog.close();
@@ -1981,10 +1990,10 @@ function renderRequestsAndAudit(s) {
               ? item.child + " asked to install " + appTitle
               : item.child + " sent a request";
       append(titleRow, "strong", heading);
-      if (item.kind === "quarantine") append(titleRow, "span", "Quarantined").className = "pill warn";
+      if (item.kind === "quarantine") append(titleRow, "span", "Blocked").className = "pill warn";
       const phoneLabel = friendlyPhoneName(s, item.device, item.child);
       const sub = item.kind === "quarantine"
-        ? "Paused and hidden on " + phoneLabel + " until you decide."
+        ? "Blocked on " + phoneLabel + " until you approve it."
         : [
           phoneLabel,
           item.minutes ? "Up to " + item.minutes + " min" : "",
@@ -2118,24 +2127,24 @@ function renderRequestsAndAudit(s) {
     append(empty, "span", "New Play Store downloads, extra-time requests, and Parent Mode requests appear here.");
   }
 
-  // Security & Unlock Audit Log
+  // Activity History
   const auditHost = el("auditLogList");
   auditHost.replaceChildren();
   const auditEntries = (s.auditLog || []).slice().reverse();
   const labels = {
-    offline_unlock_success: "Parent Mode unlocked (Offline PIN)",
-    offline_unlock_failed: "Failed Parent PIN attempt",
+    offline_unlock_success: "Parent Mode unlocked (Backup PIN)",
+    offline_unlock_failed: "Failed Backup PIN attempt",
     online_unlock_approved: "Parent Mode approved remotely",
-    recovery_pin_updated: "Parent Unlock PIN updated",
-    kiosk_released: "Kiosk lock released",
-    kiosk_interrupted: "Kiosk lock interrupted",
-    device_owner_removed: "Device Owner protection removed",
-    network_restored: "Managed DNS settings restored",
-    subscription_released: "Kiosk auto-released (plan ended)",
-    parent_mode_ended: "Locked back into Kids Mode",
-    app_quarantined: "New Play Store download quarantined",
-    quarantine_approved: "Quarantined app approved",
-    quarantine_uninstall: "Quarantined app removed",
+    recovery_pin_updated: "Backup PIN updated",
+    kiosk_released: "Child Lock turned off",
+    kiosk_interrupted: "Child Lock stopped",
+    device_owner_removed: "Child Lock turned off (uninstall allowed)",
+    network_restored: "Web filter turned back on",
+    subscription_released: "Phone unlocked (plan ended)",
+    parent_mode_ended: "Returned to Kid Mode",
+    app_quarantined: "New app needs approval",
+    quarantine_approved: "App approved",
+    quarantine_uninstall: "App removed",
     school_alert_dismissed: "School alert dismissed"
   };
   const warnEvents = new Set(["offline_unlock_failed", "kiosk_released", "kiosk_interrupted", "device_owner_removed"]);
@@ -2143,7 +2152,7 @@ function renderRequestsAndAudit(s) {
   if (!auditEntries.length) {
     const row = append(auditHost, "div", "");
     row.className = "auditLogRow";
-    append(row, "span", "No Parent Mode unlocks or security events recorded yet.").className = "muted";
+    append(row, "span", "No unlocks or alerts yet.").className = "muted";
   } else {
     for (const ev of auditEntries.slice(0, 30)) {
       const row = append(auditHost, "div", "");
@@ -2217,7 +2226,7 @@ function renderKidsSection(s, kids) {
     copyWrap.hidden = kids.length === 0;
     const prevVal = copySel.value;
     copySel.replaceChildren(
-      ...kids.map((k, idx) => new Option("Copy schedule, apps & web safety from " + k + (idx === 0 ? " (Recommended)" : ""), k)),
+      ...kids.map((k, idx) => new Option("Copy schedules, apps & web filter from " + k + (idx === 0 ? " (Recommended)" : ""), k)),
       new Option("Start fresh from selected age profile preset", "")
     );
     if (prevVal && [...copySel.options].some(o => o.value === prevVal)) {
@@ -2250,10 +2259,10 @@ function renderKidsSection(s, kids) {
     const approvedApps = resolvedChildApps(s, child, defaultPol);
     const routine = childRoutineSummary(s, child);
     const dns = s.rules[child]?.dns || "";
-    const dnsShort = dns === "family.cloudflare-dns.com" ? "Strict DNS"
-      : dns === "security.cloudflare-dns.com" ? "Malware DNS"
-        : dns === "one.one.one.one" ? "Standard"
-          : dns ? "Custom DNS" : "Strict DNS";
+    const dnsShort = dns === "family.cloudflare-dns.com" ? "Blocked: Adult & unsafe"
+      : dns === "security.cloudflare-dns.com" ? "Blocked: Unsafe only"
+        : dns === "one.one.one.one" ? "Filter off"
+          : dns ? "Custom filter" : "On";
 
     // Card top row
     const top = append(card, "div", "");
@@ -2304,18 +2313,18 @@ function renderKidsSection(s, kids) {
     append(t1, "span", "Bedtime " + routine.bedtimeFormatted).className = "kidMetaValue";
     const t2 = append(metaGrid, "div", "");
     t2.className = "kidMetaTile";
-    append(t2, "span", "Web Safety").className = "kidMetaLabel";
+    append(t2, "span", "Web Filter").className = "kidMetaLabel";
     append(t2, "span", dnsShort).className = "kidMetaValue";
 
     // 2 Clean Action Buttons
     const actionsGrid = append(card, "div", "");
     actionsGrid.className = "kidActionsGrid";
-    control(actionsGrid, "Policies & Apps", () => {
+    control(actionsGrid, "Schedules & Apps", () => {
       selectedChild = child;
       render(s);
       window.scrollTo({ top: 0, behavior: "smooth" });
     }, "quiet");
-    control(actionsGrid, pState.kind === "unpaired" ? "Pair Phone" : "Phone Health", () => openPhoneHealth(s, child), pState.kind === "unpaired" ? "" : "quiet");
+    control(actionsGrid, pState.kind === "unpaired" ? "Connect Phone" : "Phone Status", () => openPhoneHealth(s, child), pState.kind === "unpaired" ? "" : "quiet");
   });
 }
 
@@ -2353,7 +2362,7 @@ function summarizeChildDiff(s, child, otherKids) {
     diffs.push("Bedtime");
   }
   if ((s.rules?.[child]?.dns || "") !== (s.rules?.[ref]?.dns || "")) {
-    diffs.push("Web Safety");
+    diffs.push("Web Filter");
   }
   const suffix = diffs.length ? " (" + diffs.join(", ") + " vs " + ref + ")" : "";
   return { matchesAll: false, text: "Individual settings for " + child + suffix };
@@ -2433,9 +2442,9 @@ function renderChildDetail(s, child, edit, owner) {
 
   const actions = append(head, "div", "");
   actions.className = "headerActions";
-  control(actions, pState.kind === "unpaired" ? "Pair Phone" : "Phone Health", () => openPhoneHealth(s, child), "quiet smallBtn");
+  control(actions, pState.kind === "unpaired" ? "Connect Phone" : "Phone Status", () => openPhoneHealth(s, child), "quiet smallBtn");
   if (edit) control(actions, "Edit Child", () => editPerson("child:" + child), "quiet smallBtn");
-  if (edit) control(actions, "+ Add Policy", () => openPolicyEditor(s, child, null), "pillBtn smallBtn");
+  if (edit) control(actions, "+ Add Schedule", () => openPolicyEditor(s, child, null), "pillBtn smallBtn");
 
   const otherKids = Object.keys(s.children || {}).filter(k => k !== child);
   if (otherKids.length > 0) {
@@ -2465,7 +2474,7 @@ function renderChildDetail(s, child, edit, owner) {
   psRow.className = "settingsRow staticRow";
   const psCopy = append(psRow, "div", "");
   append(psCopy, "strong", "Google Play Store");
-  append(psCopy, "span", isQ ? "Allowed · Auto-Quarantine new downloads" : "Blocked in Kids Mode").className = "rowSub";
+  append(psCopy, "span", isQ ? "Allowed · Block new apps until approved" : "Blocked in Kid Mode").className = "rowSub";
   if (edit) {
     const toggle = document.createElement("button");
     toggle.type = "button";
@@ -2481,14 +2490,14 @@ function renderChildDetail(s, child, edit, owner) {
   const dnsRow = append(controlsCard, "div", "");
   dnsRow.className = "settingsRow staticRow";
   const dnsCopy = append(dnsRow, "div", "");
-  append(dnsCopy, "strong", "Web & DNS Safety");
+  append(dnsCopy, "strong", "Web Filter");
   const dnsDesc = !r.dns || r.dns === "family.cloudflare-dns.com"
-    ? "Cloudflare Families (Malware & adult blocked)"
+    ? "Block adult & unsafe sites (Default)"
     : r.dns === "security.cloudflare-dns.com"
-      ? "Cloudflare Security (Malware blocked)"
+      ? "Block unsafe sites only"
       : r.dns === "one.one.one.one"
-        ? "No DNS content filter"
-        : "Custom DNS · " + r.dns;
+        ? "No web filtering"
+        : "Custom filter · " + r.dns;
   append(dnsCopy, "span", dnsDesc + (r.vpn ? " · VPN " + r.vpn : "")).className = "rowSub";
   if (edit) control(dnsRow, "Change ›", () => editNetwork(child), "quiet smallBtn");
 
@@ -2505,7 +2514,7 @@ function renderChildDetail(s, child, edit, owner) {
       szCopy,
       "span",
       z?.enabled
-        ? (z.label || "School") + " · " + (z.radiusMeters || 250) + " m · " + (z.graceMinutes ?? 10) + "m geofence delay"
+        ? (z.label || "School") + " · " + (z.radiusMeters || 250) + " m · " + (z.graceMinutes ?? 10) + "m wait"
         : "Off · Alert parents if away during School Hours"
     ).className = "rowSub";
     if (edit) control(szRow, z?.enabled ? "Edit ›" : "Set ›", () => openPolicyEditor(s, child, schoolPol), "quiet smallBtn");
@@ -2628,7 +2637,7 @@ function render(s) {
       const joinLink = location.origin + "/?invite=" + encodeURIComponent(invCode);
       const smsTarget = invMeta.phone || "";
       textLinkAnchor.href = "sms:" + smsTarget + "?body=" + encodeURIComponent(
-        "Join our Family Phone household (sign in with your email or phone — no username needed): " + joinLink
+        "Join our Family Phone account (sign in with your email or phone — no username needed): " + joinLink
       );
     }
   }
@@ -2636,10 +2645,10 @@ function render(s) {
   delete s.invitation;
   delete s.inviteMeta;
 
-  // Family & Guardians group
+  // Family group
   const membersList = s.members || [];
   const memberDetails = s.memberDetails || {};
-  el("guardiansSub").textContent = membersList.length + " guardian" + (membersList.length === 1 ? "" : "s");
+  el("guardiansSub").textContent = membersList.length + " parent" + (membersList.length === 1 ? "" : "s");
   el("invitePillBadge").hidden = !owner;
   el("invite").hidden = !owner;
   el("members").replaceChildren();
@@ -2716,7 +2725,7 @@ function render(s) {
         ? ("Licensed account: " + planOwner)
         : ("Plan inactive · Licensed account: " + planOwner);
       el("licensedPlanOwnerNote").textContent =
-        "This household is licensed under " + planOwner + ". Sign in as " + planOwner + " to manage subscription or payment details.";
+        "Your family plan is managed by " + planOwner + ". Sign in as " + planOwner + " to manage billing or payment details.";
     }
   }
   el("advancedSettings").hidden = !owner;
@@ -2957,7 +2966,7 @@ el("unlock").onclose = () => { el("unlockForm").reset(); el("unlockForm").onsubm
 el("link").onclick = () => send("link");
 el("unlink").onclick = () => send("unlink");
 el("erase").onclick = () => confirmAction(
-  "Delete this household?",
+  "Delete this family account?",
   "Permanently removes family settings and signs out every parent.",
   "Delete permanently",
   () => {
@@ -2999,7 +3008,7 @@ el("cancel").onclick = async () => {
   const quote = state.quote;
   confirmAction(
     "Cancel your subscription?",
-    "Cloud access ends immediately and paired child phones release kiosk restrictions on their next sync. Prorated refund: " + money(quote) + ".",
+    "Access ends immediately and connected child phones turn off Child Lock and return to normal on their next sync. Prorated refund: " + money(quote) + ".",
     "Cancel and refund " + money(quote),
     async () => {
       if (!await send("cancel", { quote })) {

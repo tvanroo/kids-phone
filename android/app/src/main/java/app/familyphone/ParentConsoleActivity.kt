@@ -158,7 +158,7 @@ class ParentConsoleActivity : ComponentActivity() {
                     refreshState(silent = true)
                 }
             } else if (hostCtx.hasForegroundLocationPermission()) {
-                banner = "Select 'Allow all the time' in Android Location settings so Family Map updates in Kids Mode."
+                banner = "Select 'Allow all the time' in Android Location settings so Family Map updates in Kid Mode."
             }
         }
     }
@@ -317,7 +317,7 @@ class ParentConsoleActivity : ComponentActivity() {
                                     onJoin = { user, pass, inviteCode ->
                                         runAsync {
                                             val res = api.join(user, pass, inviteCode)
-                                            applyState(res, "Joined family household.")
+                                            applyState(res, "Joined family account.")
                                             onSignedIn()
                                         }
                                     },
@@ -492,7 +492,7 @@ class ParentConsoleActivity : ComponentActivity() {
                     shape = RoundedCornerShape(999.dp),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     onClick = onLockKidsMode,
-                ) { Text("Lock Kids Mode", maxLines = 1, softWrap = false) }
+                ) { Text("Lock Kid Mode", maxLines = 1, softWrap = false) }
             }
         }
     }
@@ -773,7 +773,7 @@ class ParentConsoleActivity : ComponentActivity() {
                                     color = Color(0xFF004541),
                                 )
                                 Text(
-                                    if (fgGranted) "Tap Allow All Time so routes update while Kids Mode runs."
+                                    if (fgGranted) "Tap Allow All Time so routes update while Kid Mode runs."
                                     else "Turn on location for this child phone so it appears on the Family Map.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFF14532D),
@@ -849,19 +849,19 @@ class ParentConsoleActivity : ComponentActivity() {
 
         val auditLabels = remember {
             mapOf(
-                "offline_unlock_success" to "Parent Mode unlocked (Offline PIN)",
-                "offline_unlock_failed" to "Failed Parent PIN attempt",
+                "offline_unlock_success" to "Parent Mode unlocked (Backup PIN)",
+                "offline_unlock_failed" to "Failed Backup PIN attempt",
                 "online_unlock_approved" to "Parent Mode approved remotely",
-                "recovery_pin_updated" to "Parent Unlock PIN updated",
-                "kiosk_released" to "Kiosk lock released",
-                "kiosk_interrupted" to "Kiosk lock interrupted",
-                "device_owner_removed" to "Device Owner protection removed",
-                "network_restored" to "Managed DNS settings restored",
-                "subscription_released" to "Kiosk auto-released (plan ended)",
-                "parent_mode_ended" to "Locked back into Kids Mode",
-                "app_quarantined" to "New Play Store download quarantined",
-                "quarantine_approved" to "Quarantined app approved",
-                "quarantine_uninstall" to "Quarantined app removed",
+                "recovery_pin_updated" to "Backup PIN updated",
+                "kiosk_released" to "Child Lock turned off",
+                "kiosk_interrupted" to "Child Lock stopped",
+                "device_owner_removed" to "Child Lock turned off (uninstall allowed)",
+                "network_restored" to "Web filter turned back on",
+                "subscription_released" to "Phone unlocked (plan ended)",
+                "parent_mode_ended" to "Returned to Kid Mode",
+                "app_quarantined" to "New app needs approval",
+                "quarantine_approved" to "App approved",
+                "quarantine_uninstall" to "App removed",
                 "school_alert_dismissed" to "School alert dismissed",
             )
         }
@@ -913,7 +913,7 @@ class ParentConsoleActivity : ComponentActivity() {
                                     modifier = Modifier.weight(1f),
                                 )
                                 if (item.kind == "quarantine") {
-                                    ConsoleStatusPill("Quarantined", "warn")
+                                    ConsoleStatusPill("Blocked", "warn")
                                 }
                             }
                             Text(
@@ -945,7 +945,7 @@ class ParentConsoleActivity : ComponentActivity() {
 
             Spacer(Modifier.height(4.dp))
             Text(
-                "Security & Unlock Log",
+                "Activity History",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -958,7 +958,7 @@ class ParentConsoleActivity : ComponentActivity() {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (auditArr == null || auditArr.length() == 0) {
                         Text(
-                            "No Parent Mode unlocks or security events recorded yet.",
+                            "No unlocks or alerts yet.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1186,13 +1186,13 @@ class ParentConsoleActivity : ComponentActivity() {
             }
             val dns = rulesObj?.optJSONObject(child)?.optString("dns").orEmpty()
             return when {
-                childPhones.isEmpty() -> "Pair Phone" to "muted"
+                childPhones.isEmpty() -> "Connect Phone" to "muted"
                 childPhones.any { !it.second.optBoolean("confirmed") } -> "Confirm Code" to "warn"
                 childPhones.any { it.second.optString("status") == "Parent mode" } -> "Parent Mode" to "warn"
                 childPhones.any {
-                    it.second.optString("status").lowercase().contains("locked kiosk") &&
+                    (it.second.optString("status").lowercase().contains("locked kiosk") || it.second.optString("status").lowercase().contains("child lock")) &&
                         (dns.isEmpty() || it.second.optString("network") == "matched")
-                } -> "Protected" to "ok"
+                } -> "Child Lock On" to "ok"
                 else -> "Setup Needed" to "warn"
             }
         }
@@ -1285,10 +1285,10 @@ class ParentConsoleActivity : ComponentActivity() {
             val dns = childRule?.optString("dns").orEmpty()
             val vpn = childRule?.optString("vpn").orEmpty()
             val dnsDesc = when (dns) {
-                "", "family.cloudflare-dns.com" -> "Cloudflare Families (Malware & adult blocked)"
-                "security.cloudflare-dns.com" -> "Cloudflare Security (Malware blocked)"
-                "one.one.one.one" -> "Standard DNS (No content filter)"
-                else -> "Custom DNS · $dns"
+                "", "family.cloudflare-dns.com" -> "Block adult & unsafe sites (Default)"
+                "security.cloudflare-dns.com" -> "Block unsafe sites only"
+                "one.one.one.one" -> "No web filtering"
+                else -> "Custom filter · $dns"
             } + if (vpn.isNotBlank()) " · VPN" else ""
             val actionObj = state.optJSONObject("action")
             val actionQr = if (actionObj?.optString("child") == activeHealthChild) actionObj.optString("qr", "") else ""
@@ -1369,17 +1369,17 @@ class ParentConsoleActivity : ComponentActivity() {
                             runCatching { agentSync() }
                             val refreshed = runCatching { api.read() }.getOrDefault(res)
                             val okMsg = when (cmd) {
-                                "set_recovery_pin" -> "Updated Parent Unlock PIN on this phone."
+                                "set_recovery_pin" -> "Updated Backup PIN on this phone."
                                 "lock_kids_mode" -> "Protection enabled on this phone."
                                 else -> "Applied on this phone."
                             }
                             applyState(refreshed, okMsg)
                         } else {
                             val okMsg = when (cmd) {
-                                "set_recovery_pin" -> "New Parent Unlock PIN saved (applies on phone’s next check-in)."
+                                "set_recovery_pin" -> "New Backup PIN saved (updates on next check-in)."
                                 "unlock_parent_mode" -> "15-minute Parent Mode unlock queued for phone."
-                                "lock_kids_mode" -> "Lock into Kids Mode queued for phone."
-                                "release_kiosk" -> "Kiosk pause queued for phone."
+                                "lock_kids_mode" -> "Return to Kid Mode queued for phone."
+                                "release_kiosk" -> "Unlock queued for phone."
                                 "remove_device_owner" -> "Protection removal queued for phone."
                                 else -> "Command sent."
                             }
@@ -1404,10 +1404,10 @@ class ParentConsoleActivity : ComponentActivity() {
             val dns = childRule?.optString("dns").orEmpty()
             val vpn = childRule?.optString("vpn").orEmpty()
             val dnsDesc = when (dns) {
-                "", "family.cloudflare-dns.com" -> "Cloudflare Families (Malware & adult blocked)"
-                "security.cloudflare-dns.com" -> "Cloudflare Security (Malware blocked)"
-                "one.one.one.one" -> "No DNS content filter"
-                else -> "Custom DNS · $dns"
+                "", "family.cloudflare-dns.com" -> "Block adult & unsafe sites (Default)"
+                "security.cloudflare-dns.com" -> "Block unsafe sites only"
+                "one.one.one.one" -> "No web filtering"
+                else -> "Custom filter · $dns"
             } + if (vpn.isNotBlank()) " · VPN" else ""
 
             val siblings = remember(childNames, activeDetailChild) { childNames.filter { it != activeDetailChild } }
@@ -1436,7 +1436,7 @@ class ParentConsoleActivity : ComponentActivity() {
                         val diffs = mutableListOf<String>()
                         if (mine.first != theirs.first) diffs += "schedule"
                         if (mine.second != theirs.second) diffs += "apps"
-                        if (mine.third != theirs.third) diffs += "web safety"
+                        if (mine.third != theirs.third) diffs += "web filter"
                         if (diffs.isEmpty()) matching += sib else differing += "$sib (${diffs.joinToString(", ")})"
                     }
                     if (differing.isEmpty()) {
@@ -1488,7 +1488,7 @@ class ParentConsoleActivity : ComponentActivity() {
                         val changes = JSONObject().put("playStoreMode", if (enabled) "quarantine" else "blocked")
                         val res = api.call("rules", state, JSONObject().put("child", activeDetailChild).put("changes", changes))
                         if (childParentMode) runCatching { agentSync() }
-                        applyState(res, if (enabled) "Play Store Auto-Quarantine enabled." else "Play Store blocked in Kids Mode.")
+                        applyState(res, if (enabled) "New apps stay blocked until you approve them." else "Play Store blocked in Kid Mode.")
                     }
                 },
                 onOpenDnsSettings = { dnsChildTarget = activeDetailChild },
@@ -1535,7 +1535,7 @@ class ParentConsoleActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            "This phone isn’t linked yet — tap Pair Phone on a child below to pair it in one tap.",
+                            "This phone isn’t connected yet — tap Connect Phone on a child below.",
                             modifier = Modifier.padding(12.dp),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
@@ -1615,10 +1615,10 @@ class ParentConsoleActivity : ComponentActivity() {
                         }
                         val dns = rulesObj?.optJSONObject(child)?.optString("dns").orEmpty()
                         val dnsLabel = when (dns) {
-                            "", "family.cloudflare-dns.com" -> "Strict DNS"
-                            "security.cloudflare-dns.com" -> "Malware DNS"
+                            "", "family.cloudflare-dns.com" -> "Adult & unsafe"
+                            "security.cloudflare-dns.com" -> "Unsafe only"
                             "one.one.one.one" -> "Standard"
-                            else -> "Custom DNS"
+                            else -> "Custom filter"
                         }
                         val (pillText, pillKind) = childPillStatus(child)
 
@@ -1752,7 +1752,7 @@ class ParentConsoleActivity : ComponentActivity() {
                                         ) {
                                             Text(
                                                 if (childQuarantined > 0) {
-                                                    "$childQuarantined new Play Store download${if (childQuarantined > 1) "s" else ""} waiting"
+                                                    "$childQuarantined new app${if (childQuarantined > 1) "s" else ""} waiting for approval"
                                                 } else {
                                                     "${childPending.size} request${if (childPending.size > 1) "s" else ""} waiting"
                                                 },
@@ -1799,7 +1799,7 @@ class ParentConsoleActivity : ComponentActivity() {
                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
                                     ) {
                                         Column(modifier = Modifier.padding(10.dp)) {
-                                            Text("Web Safety", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("Web Filter", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             Text(
                                                 dnsLabel,
                                                 style = MaterialTheme.typography.bodyMedium,
@@ -1821,21 +1821,21 @@ class ParentConsoleActivity : ComponentActivity() {
                                         shape = RoundedCornerShape(12.dp),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                         onClick = { detailChild = child },
-                                    ) { Text("Policies & Apps", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                                    ) { Text("Schedules & Apps", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                                     if (childPhones.isEmpty()) {
                                         Button(
                                             modifier = Modifier.weight(1f),
                                             shape = RoundedCornerShape(12.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                             onClick = { phoneHealthChild = child },
-                                        ) { Text("Pair Phone", maxLines = 1, softWrap = false) }
+                                        ) { Text("Connect Phone", maxLines = 1, softWrap = false) }
                                     } else {
                                         OutlinedButton(
                                             modifier = Modifier.weight(1f),
                                             shape = RoundedCornerShape(12.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                             onClick = { phoneHealthChild = child },
-                                        ) { Text("Phone Health", maxLines = 1, softWrap = false) }
+                                        ) { Text("Phone Status", maxLines = 1, softWrap = false) }
                                     }
                                 }
                             }
@@ -1934,7 +1934,7 @@ class ParentConsoleActivity : ComponentActivity() {
                             previewChild = null
                             detailChild = targetChild
                             editingPolicyTarget = targetChild to targetPol
-                        }) { Text("Edit Policy", maxLines = 1, softWrap = false) }
+                        }) { Text("Edit Schedule", maxLines = 1, softWrap = false) }
                     }
                 },
                 dismissButton = {
@@ -2022,7 +2022,7 @@ class ParentConsoleActivity : ComponentActivity() {
                                 runCatching { agentSync() }
                             }
                         }
-                        applyState(res, "Updated Web Safety for $targetChild.")
+                        applyState(res, "Updated Web Filter for $targetChild.")
                     }
                 },
             )
@@ -2037,18 +2037,18 @@ class ParentConsoleActivity : ComponentActivity() {
                     val chosen = pin1
                     promptPinBeforeLock = false
                     runAsync {
-                        check(agentSaveRecoverySecret(chosen, false)) { "Could not save offline PIN. Please try again." }
+                        check(agentSaveRecoverySecret(chosen, false)) { "Could not save Backup PIN. Please try again." }
                         runOnUiThread { exitChildParentMode(lockNow = true) }
                     }
                 }
             }
             AlertDialog(
                 onDismissRequest = { promptPinBeforeLock = false },
-                title = { Text("Set Offline Backup PIN") },
+                title = { Text("Set Backup PIN") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            "Before locking Kids Mode, save a 4–16 digit backup PIN so you can always unlock this phone offline (even without Wi-Fi or cell service).",
+                            "Before turning on Kid Mode, save a 4–16 digit Backup PIN. It works even without internet.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -2106,7 +2106,7 @@ class ParentConsoleActivity : ComponentActivity() {
                             replaceTargetChild = null
                             if (state != null) pairThisPhone(state, targetChild)
                         },
-                    ) { Text("Pair This Phone", maxLines = 1, softWrap = false) }
+                    ) { Text("Set up this phone", maxLines = 1, softWrap = false) }
                 },
                 dismissButton = {
                     TextButton(onClick = { replaceTargetChild = null }) { Text("Cancel") }
@@ -2197,7 +2197,7 @@ class ParentConsoleActivity : ComponentActivity() {
                         }
                         if (newChildCopyFrom.isNotBlank()) {
                             Text(
-                                "Copies $newChildCopyFrom’s schedule, approved apps, and web safety — you can still customize ${newChildName.trim().ifBlank { "this child" }} individually anytime.",
+                                "Copies $newChildCopyFrom’s schedules, approved apps, and web filter — you can still customize ${newChildName.trim().ifBlank { "this child" }} individually anytime.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -2327,7 +2327,7 @@ class ParentConsoleActivity : ComponentActivity() {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Web Portal Link", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                            Text("Website Link", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                             Text("familyphone.app", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         OutlinedButton(
@@ -2338,7 +2338,7 @@ class ParentConsoleActivity : ComponentActivity() {
                                     putExtra("sms_body", "Family Phone web console: https://familyphone.app/")
                                 }
                                 runCatching { startActivity(smsIntent) }.onFailure {
-                                    banner = "Web portal link: https://familyphone.app/"
+                                    banner = "Website link: https://familyphone.app/"
                                 }
                             },
                         ) { Text("Text Link", maxLines = 1, softWrap = false) }
@@ -2379,13 +2379,13 @@ class ParentConsoleActivity : ComponentActivity() {
                                 startActivity(Intent().setClassName(packageName, "org.kidsphone.agent.Main"))
                                 finish()
                             },
-                        ) { Text("Switch this phone to Child Mode", maxLines = 1, softWrap = false) }
+                        ) { Text("Switch this phone to Kid Mode", maxLines = 1, softWrap = false) }
                     }
                 }
             }
 
             // Group 2: Family & Guardians (100% Native — NO WebView punt!)
-            Text("Family & Guardians", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Family", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -2403,7 +2403,7 @@ class ParentConsoleActivity : ComponentActivity() {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Parents & Co-Parents", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                             Text(
-                                "$membersCount guardian${if (membersCount == 1) "" else "s"}",
+                                "$membersCount parent${if (membersCount == 1) "" else "s"}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -2454,7 +2454,7 @@ class ParentConsoleActivity : ComponentActivity() {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Household Preferences", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                            Text("Family Settings", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                             Text(
                                 "$countryDisplay · $tzShort · $fmt",
                                 style = MaterialTheme.typography.bodySmall,
@@ -2502,7 +2502,7 @@ class ParentConsoleActivity : ComponentActivity() {
                             when {
                                 !available -> "This family plan has ended."
                                 kind == "trial" -> formatPlanHeadline(kind, interval, end, renew, available)
-                                else -> "Licensed household plan · Active for all family phones."
+                                else -> "One price for your whole family — active for unlimited phones."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -2647,7 +2647,7 @@ class ParentConsoleActivity : ComponentActivity() {
                             },
                         ) { Text("Restore Purchase", maxLines = 1, softWrap = false) }
                         Text(
-                            "14-day free trial for new subscribers, then \$2.99/month or \$19.99/year. Auto-renews until canceled in Google Play; access continues through the end of your billing period. Refunds follow Google Play's refund policy.",
+                            "14-day free trial, then one price for your whole family — \$2.99/month (or \$19.99/year), unlimited phones. Auto-renews until canceled in Google Play; phones go back to normal automatically when your plan ends.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -2920,7 +2920,7 @@ class ParentConsoleActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$pendingInvitePhone")).apply {
-                                    putExtra("sms_body", "Join our Family Phone household: $inviteLink (code: $code)")
+                                    putExtra("sms_body", "Join our Family Phone account: $inviteLink (code: $code)")
                                 }
                                 runCatching { startActivity(smsIntent) }.onFailure {
                                     val cb = getSystemService(ClipboardManager::class.java)
@@ -3138,7 +3138,7 @@ class ParentConsoleActivity : ComponentActivity() {
                                     .put("timeFormat", selFmt)
                                 val res = api.call("preferences", state, extra)
                                 if (childParentMode) runCatching { agentSync() }
-                                applyState(res, "Saved household preferences.")
+                                applyState(res, "Saved family settings.")
                             }
                         },
                     ) { Text("Save") }
@@ -3270,7 +3270,7 @@ private fun AuthScreen(
                 Text(
                     if (isChildPhone) {
                         if (isChildPaired) {
-                            "Sign in to manage policies, schedules, and Phone Health — or tap Offline Setup above."
+                            "Sign in to manage schedules, apps, and Phone Status — or tap Offline Setup above."
                         } else {
                             "Sign in with your parent account to pair this phone in one tap — no QR code needed."
                         }
@@ -3352,7 +3352,7 @@ private fun AuthScreen(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         onClick = submitJoin,
-                    ) { Text("Join Family Household", maxLines = 1, softWrap = false) }
+                    ) { Text("Join a Family", maxLines = 1, softWrap = false) }
                     TextButton(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { joinMode = false },

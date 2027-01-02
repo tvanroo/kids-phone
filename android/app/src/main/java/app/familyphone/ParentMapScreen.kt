@@ -458,7 +458,7 @@ internal fun NativeFamilyMapTab(
                         onLocateNow(focusedChild)
                         refreshHistoryTick++
                     },
-                ) { Text("Locate Now", maxLines = 1, softWrap = false) }
+                ) { Text("Locate now", maxLines = 1, softWrap = false) }
             }
         }
 
@@ -505,7 +505,7 @@ internal fun NativeFamilyMapTab(
                                     if (canEdit) onLocateNow(alert.child)
                                     refreshHistoryTick++
                                 },
-                            ) { Text("Locate Now", maxLines = 1, softWrap = false) }
+                            ) { Text("Locate now", maxLines = 1, softWrap = false) }
                             if (canEdit && onDismissAlert != null) {
                                 OutlinedButton(
                                     enabled = !busy,
@@ -878,7 +878,7 @@ internal fun NativeFamilyMapTab(
                                             onLocateNow(null)
                                             refreshHistoryTick++
                                         },
-                                    ) { Text("Request Live GPS Now", maxLines = 1, softWrap = false) }
+                                    ) { Text("Locate now", maxLines = 1, softWrap = false) }
                                 }
                             }
                         }

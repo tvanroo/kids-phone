@@ -76,10 +76,10 @@ internal object ParentNotifications {
         val mgr = ctx.getSystemService(NotificationManager::class.java) ?: return
         val channel = NotificationChannel(
             CHANNEL_SCHOOL_ALERTS,
-            "School Time Alerts",
+            "School Hours Alerts",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "Alerts when a child's phone is outside their school zone during School Hours."
+            description = "Alerts when a child leaves school during School Hours."
         }
         mgr.createNotificationChannel(channel)
     }

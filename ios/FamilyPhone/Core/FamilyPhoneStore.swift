@@ -87,7 +87,7 @@ public final class FamilyPhoneStore: ObservableObject {
     }
 
     public func join(identifier: String, phrase: String, code: String) async {
-        let ok = await perform("Joined family household.") {
+        let ok = await perform("Joined family.") {
             try await FamilyPhoneAPI.shared.join(identifier: identifier, phrase: phrase, code: code)
         }
         if ok { startPolling() }
@@ -165,7 +165,7 @@ public final class FamilyPhoneStore: ObservableObject {
     }
 
     public func confirmDevice(_ deviceId: String, code: String) async -> Bool {
-        let ok = await perform("Phone paired.") {
+        let ok = await perform("Phone connected.") {
             try await FamilyPhoneAPI.shared.call(op: "confirm", state: state, extra: ["device": deviceId, "confirmation": code])
         }
         if ok { pairingOffer = nil }
@@ -173,7 +173,7 @@ public final class FamilyPhoneStore: ObservableObject {
     }
 
     public func revokeDevice(_ deviceId: String) async -> Bool {
-        await perform("Phone unpaired.") {
+        await perform("Phone disconnected.") {
             try await FamilyPhoneAPI.shared.call(op: "revoke", state: state, extra: ["device": deviceId])
         }
     }
@@ -220,7 +220,7 @@ public final class FamilyPhoneStore: ObservableObject {
                     "graceMinutes": zone.graceMinutes,
                 ])
             }
-            apply(next, message: "Saved policy.")
+            apply(next, message: "Saved schedule.")
             return true
         } catch {
             banner = error.localizedDescription
@@ -243,7 +243,7 @@ public final class FamilyPhoneStore: ObservableObject {
     }
 
     public func setPlayStoreMode(child: String, quarantine: Bool) async {
-        _ = await perform(quarantine ? "Play Store Auto-Quarantine enabled." : "Play Store blocked in Kids Mode.") {
+        _ = await perform(quarantine ? "New apps stay blocked until you approve them." : "Play Store blocked in Kid Mode.") {
             try await FamilyPhoneAPI.shared.call(op: "rules", state: state, extra: [
                 "child": child,
                 "changes": ["playStoreMode": quarantine ? "quarantine" : "blocked"],
@@ -259,7 +259,7 @@ public final class FamilyPhoneStore: ObservableObject {
             extra["dns"] = dns
             extra["vpn"] = vpn
         }
-        return await perform("Web & DNS Safety updated.") {
+        return await perform("Web Filter updated.") {
             try await FamilyPhoneAPI.shared.call(op: "network", state: state, extra: extra)
         }
     }
@@ -287,7 +287,7 @@ public final class FamilyPhoneStore: ObservableObject {
             let mins = (extraFields["minutes"] as? Int) ?? 15
             message = "Parent Mode unlock queued (\(mins) min) — waiting for phone check-in."
         case "lock_kids_mode":
-            message = "Lock Kids Mode queued — waiting for phone check-in."
+            message = "Return to Kid Mode queued — waiting for check-in."
         default:
             message = "Command queued for next phone check-in."
         }
@@ -359,7 +359,7 @@ public final class FamilyPhoneStore: ObservableObject {
     }
 
     public func setParentPin(value: String, isPassword: Bool, phrase: String) async -> Bool {
-        await perform("Parent Unlock PIN saved. It will sync to all paired kids' phones.") {
+        await perform("Backup PIN saved. It works even without internet on all connected kids' phones.") {
             try await FamilyPhoneAPI.shared.call(op: "setParentPin", state: state, extra: [
                 "value": value,
                 "isPassword": isPassword,
@@ -369,7 +369,7 @@ public final class FamilyPhoneStore: ObservableObject {
     }
 
     public func clearParentPin(phrase: String) async -> Bool {
-        await perform("Parent Unlock PIN removed.") {
+        await perform("Backup PIN removed.") {
             try await FamilyPhoneAPI.shared.call(op: "setParentPin", state: state, extra: [
                 "clear": true,
                 "phrase": phrase,

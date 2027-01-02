@@ -208,15 +208,15 @@ public struct HouseholdState: Sendable {
     public func childProtectionPill(for child: String) -> (text: String, kind: String) {
         let list = phones(for: child)
         let dns = children.first(where: { $0.name == child })?.dns ?? ""
-        if list.isEmpty { return ("Pair Phone", "muted") }
+        if list.isEmpty { return ("Connect Phone", "muted") }
         if list.contains(where: { !$0.confirmed }) { return ("Confirm Code", "warn") }
         if list.contains(where: { $0.status == "Parent mode" }) { return ("Parent Mode", "warn") }
         if list.contains(where: {
             let lower = $0.status.lowercased()
             if lower.contains("screen time protected") { return true }
-            return lower.contains("locked kiosk") && (dns.isEmpty || $0.network == "matched")
+            return (lower.contains("locked kiosk") || lower.contains("child lock")) && (dns.isEmpty || $0.network == "matched")
         }) {
-            return ("Protected", "ok")
+            return ("Child Lock On", "ok")
         }
         return ("Setup Needed", "warn")
     }
@@ -635,11 +635,11 @@ public enum FamilyPhoneHelpers {
         case "unlock_parent_mode":
             return "Unlocking Parent Mode (waiting for phone check-in)"
         case "lock_kids_mode":
-            return "Locking into Kids Mode (waiting for phone check-in)"
+            return "Returning to Kid Mode (waiting for check-in)"
         case "locate_now":
             return "Requesting live GPS check-in"
         case "sync":
-            return "Syncing household rules"
+            return "Syncing schedules and settings"
         default:
             let cleaned = raw.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
             return cleaned.isEmpty ? "Pending update" : cleaned.prefix(1).uppercased() + cleaned.dropFirst()

@@ -124,7 +124,7 @@ public struct FamilyMapView: View {
                             alert: alert,
                             busy: store.busy,
                             canEdit: state.canEdit,
-                            primaryLabel: "Locate Now",
+                            primaryLabel: "Locate now",
                             onPrimary: {
                                 focusAndLocate(child: alert.child, fallbackAlert: alert)
                             },
@@ -203,7 +203,7 @@ public struct FamilyMapView: View {
                         Image(systemName: "location.circle.fill")
                             .font(.caption.weight(.semibold))
                     }
-                    Text("Locate Now")
+                    Text("Locate now")
                         .font(.caption.weight(.semibold))
                 }
                 .padding(.horizontal, 12)
@@ -425,7 +425,7 @@ public struct FamilyMapView: View {
             Button {
                 requestFreshLocate(child: focusedChild)
             } label: {
-                Text("Request Live GPS Now")
+                Text("Locate now")
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)

@@ -290,7 +290,7 @@ def test_workflow_catch22_guards():
 
     console_kt = (ROOT / "android/app/src/main/java/app/familyphone/ParentConsoleActivity.kt").read_text()
     assert "fun requestLockKidsMode()" in console_kt
-    assert "Set Offline Backup PIN" in console_kt
+    assert "Set Backup PIN" in console_kt
     assert "ensureParentModeUnrestricted()" in console_kt
 
     sub_kt = (ROOT / "android/app/src/main/java/app/familyphone/ParentSubScreens.kt").read_text()

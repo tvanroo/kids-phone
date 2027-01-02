@@ -74,7 +74,7 @@ public struct ChildHomeView: View {
                 await childStore.syncNow(silent: false)
             }
             .background(FamilyTheme.background.ignoresSafeArea())
-            .navigationTitle(childStore.childName.isEmpty ? "Kids Mode" : "\(childStore.childName)'s iPhone")
+            .navigationTitle(childStore.childName.isEmpty ? "Kid Mode" : "\(childStore.childName)'s iPhone")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -108,10 +108,10 @@ public struct ChildHomeView: View {
 
     private var subscriptionEndedCard: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Household Plan Ended")
+            Text("Family Plan Ended")
                 .font(.headline)
                 .foregroundColor(FamilyTheme.warnFg)
-            Text("Screen Time restrictions have been automatically released. Ask your parent to renew in Family Phone.")
+            Text("Child Lock has been turned off automatically. Ask your parent to renew in Family Phone.")
                 .font(.subheadline)
                 .foregroundColor(FamilyTheme.ink)
         }
@@ -132,7 +132,7 @@ public struct ChildHomeView: View {
                 Text("Parent Mode Active")
                     .font(.subheadline.weight(.bold))
                     .foregroundColor(FamilyTheme.warnFg)
-                Text("Shields paused · \(remMin)m remaining")
+                Text("Unlocked · \(remMin)m remaining")
                     .font(.caption)
                     .foregroundColor(FamilyTheme.alertSubtitle)
             }

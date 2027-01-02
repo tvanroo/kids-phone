@@ -52,7 +52,7 @@ public struct KidsTabView: View {
                     VStack(spacing: 12) {
                         ProgressView()
                             .tint(FamilyTheme.primary)
-                        Text("Loading family household…")
+                        Text("Loading your family…")
                             .font(.subheadline)
                             .foregroundColor(FamilyTheme.muted)
                     }
@@ -105,7 +105,7 @@ public struct KidsTabView: View {
             Text("No kids added yet")
                 .font(.headline)
                 .foregroundColor(FamilyTheme.ink)
-            Text("Add your first child to set schedules, allowed apps, and pair a phone.")
+            Text("Add your first child to set schedules, allowed apps, and connect a phone.")
                 .font(.subheadline)
                 .foregroundColor(FamilyTheme.muted)
                 .multilineTextAlignment(.center)

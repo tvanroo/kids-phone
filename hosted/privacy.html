@@ -22,34 +22,34 @@
     <p class="muted">Effective date: December 28, 2026 · Operated by vanRoojen LLC</p>
 
     <h2>1. Summary</h2>
-    <p>Family Phone helps parents manage approved apps, visual weekly schedules, kiosk protections, and live family GPS locations on their children's Android phones. We do not show ads or sell personal data to advertisers or data brokers.</p>
+    <p>Family Phone helps parents manage approved apps, visual weekly schedules, Child Lock, and live family GPS locations on their children's Android phones. We do not show ads or sell personal data to advertisers or data brokers.</p>
 
     <h2>2. Data We Collect</h2>
     <ul>
-      <li><strong>Parent &amp; co-parent account data:</strong> Handle, salted scrypt passphrase verifier, optional sign-in/recovery email address and mobile phone number, parent contact card details (name, phone, email synced to your child's contacts), and household role.</li>
-      <li><strong>Household configuration:</strong> Child first names/profiles, visual weekly schedules, bedtime hours, DNS filter choices, Google Play Store auto-quarantine settings, and approved/blocked app rules.</li>
-      <li><strong>Family GPS location &amp; movement history:</strong> Paired child phones periodically report GPS coordinates, accuracy, movement speed, and battery percentage (including in the background and buffered offline when out of coverage) so parents in your household can view live locations on the Family Map, replay past routes along the timeline, and review location-stamped security/unlock audit events. Location history is retained for up to 90 days and pruned automatically.</li>
-      <li><strong>Paired phone inventory:</strong> Installed launchable app labels and package IDs reported by a paired child phone strictly so parents can approve, quarantine, or remove apps.</li>
-      <li><strong>Device status, requests &amp; security audit log:</strong> Whether kiosk mode, calling, and network filtering are active, pending in-app requests (extra time, quarantined Play Store downloads, schedule exceptions, or Parent Mode), and a timestamped audit log of Parent Mode unlocks and restriction changes.</li>
+      <li><strong>Parent &amp; co-parent account data:</strong> Handle, salted scrypt password verifier, optional sign-in/recovery email address and mobile phone number, parent contact card details (name, phone, email synced to your child's contacts), and family role.</li>
+      <li><strong>Family settings:</strong> Child first names/profiles, visual weekly schedules, bedtime hours, web filter choices, Play Store "block new apps until approved" settings, and approved/blocked app rules.</li>
+      <li><strong>Family GPS location &amp; movement history:</strong> Connected child phones periodically report GPS coordinates, accuracy, movement speed, and battery percentage (including in the background and buffered offline when out of coverage) so parents in your family can view live locations on the Family Map, replay past routes along the timeline, and review location-stamped Activity History events. Location history is retained for up to 90 days and cleared automatically.</li>
+      <li><strong>Connected phone app list:</strong> Installed launchable app labels and package IDs reported by a connected child phone strictly so parents can approve, block until approved, or remove apps.</li>
+      <li><strong>Device status, requests &amp; Activity History:</strong> Whether Child Lock, calling, and web filtering are active, pending in-app requests (extra time, new Play Store apps waiting for approval, schedule exceptions, or Parent Mode), and a timestamped Activity History of Parent Mode unlocks and setting changes.</li>
       <li><strong>Subscription metadata:</strong> Plan interval, renewal state, licensed owner display handle, and a one-way cryptographic hash of any Google Play purchase token.</li>
     </ul>
 
     <h2>3. Permissions Used on Android</h2>
     <ul>
-      <li><code>ACCESS_COARSE_LOCATION</code>, <code>ACCESS_FINE_LOCATION</code> &amp; <code>ACCESS_BACKGROUND_LOCATION</code>: Used on paired child phones to power the parent-visible Live Family GPS Map, 90-day timeline replay, on-demand Locate Now check-ins, and Parent Mode unlock audit logs even while Kids Mode runs in the background.</li>
-      <li><code>QUERY_ALL_PACKAGES</code>: Lists installed apps and detects newly installed Play Store apps so parents can auto-quarantine, approve, or block them in Kids Mode.</li>
-      <li><code>BIND_DEVICE_ADMIN</code>: Enables optional Device Owner kiosk lockdown explicitly activated by a parent.</li>
-      <li><code>READ_PHONE_STATE</code>: Lets incoming calls display reliably during kiosk mode. Caller numbers and call history are not read or stored.</li>
+      <li><code>ACCESS_COARSE_LOCATION</code>, <code>ACCESS_FINE_LOCATION</code> &amp; <code>ACCESS_BACKGROUND_LOCATION</code>: Used on connected child phones to power the parent-visible Family Map, 90-day timeline replay, on-demand Locate Now check-ins, and Parent Mode unlock Activity History even while Kid Mode runs in the background.</li>
+      <li><code>QUERY_ALL_PACKAGES</code>: Lists installed apps and detects newly installed Play Store apps so parents can block them until approved, approve them, or remove them in Kid Mode.</li>
+      <li><code>BIND_DEVICE_ADMIN</code>: Enables optional Android Device Owner (Child Lock) protection explicitly activated by a parent.</li>
+      <li><code>READ_PHONE_STATE</code>: Lets incoming calls display reliably during Child Lock. Caller numbers and call history are not read or stored.</li>
       <li><code>SCHEDULE_EXACT_ALARM</code>: Enforces bedtime and screen-time schedule boundaries accurately.</li>
       <li><code>POST_NOTIFICATIONS</code>: Delivers in-app parent request alerts without relying on email or SMS.</li>
-      <li><code>CAMERA</code>: Used only when scanning a pairing QR code on a child phone.</li>
+      <li><code>CAMERA</code>: Used only when scanning a QR code to connect a child phone.</li>
     </ul>
 
     <h2>4. How Data Is Protected</h2>
-    <p>All traffic between the Family Phone app, child phones, and <code>https://familyphone.app</code> is encrypted with HTTPS/TLS. Passphrases are hashed with scrypt and are never stored in plaintext. Device proofs are sealed using Android Keystore. Database storage is isolated per household.</p>
+    <p>All traffic between the Family Phone app, child phones, and <code>https://familyphone.app</code> is encrypted with HTTPS/TLS. Passwords are hashed with scrypt and are never stored in plaintext. Device proofs are sealed using Android Keystore. Database storage is isolated per family.</p>
 
     <h2>5. Third-Party Sharing</h2>
-    <p>We do not sell or share household data with advertisers or data brokers. We use Cloudflare for HTTPS tunnel transport and transactional passphrase-reset emails (only when you request a reset link and have a recovery email on file), and Google Play Billing for Android subscription checkout.</p>
+    <p>We do not sell or share family data with advertisers or data brokers. We use Cloudflare for HTTPS tunnel transport and transactional password-reset emails (only when you request a reset link and have a recovery email on file), and Google Play Billing for Android subscription checkout.</p>
 
     <h2>6. Children's Privacy</h2>
     <p>Family Phone accounts are created and managed solely by parents or legal guardians (18+). Child devices do not create accounts, do not display ads, and do not upload browsing history or message content.</p>

@@ -239,6 +239,14 @@
     })
     .then((data) => {
       allVideos = Array.isArray(data.videos) ? data.videos : [];
+      const storyCount = allVideos.filter((v) => v.id.startsWith("S")).length;
+      const bumperCount = allVideos.filter((v) => v.id.startsWith("B")).length;
+      const allBtn = filterRow.querySelector('[data-filter="all"]');
+      const storiesBtn = filterRow.querySelector('[data-filter="stories"]');
+      const bumpersBtn = filterRow.querySelector('[data-filter="bumpers"]');
+      if (allBtn) allBtn.textContent = "All (" + allVideos.length + ")";
+      if (storiesBtn) storiesBtn.textContent = "30s Stories (" + storyCount + ")";
+      if (bumpersBtn) bumpersBtn.textContent = "15s Bumpers (" + bumperCount + ")";
       render();
       window.setTimeout(highlightFromHash, 80);
     })

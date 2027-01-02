@@ -1,5 +1,7 @@
 # Kids’ phone kiosk
 
+> **Terminology note:** User-facing apps, web console, setup guide, and marketing call this feature **Child Lock** (inside **Kid Mode**) and Play Store download holding **Blocked until approved**. Internal package/wire identifiers retain legacy names for compatibility.
+
 Build a custom Android launcher and messaging experience for young children. Manage one or more phones through the [hosted console](hosted.md) or self-hosted Home Assistant, with a separate Android management agent enforcing kiosk restrictions independently of legacy MDM.
 
 The [phased engineering plan](kids-phone-engineering.md) covers the repository, component responsibilities, dependencies, acceptance tests and release decisions. The first proof is a parent-controlled phone that can return safely to kids mode offline. Ordinary installation provides a limited experience. Full enforcement depends on a supported Device Owner enrollment path and physical validation.

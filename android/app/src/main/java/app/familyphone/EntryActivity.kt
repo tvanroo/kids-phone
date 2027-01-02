@@ -172,7 +172,7 @@ class EntryActivity : ComponentActivity() {
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    "Set up Kids Mode, screen time limits, and approved apps on this phone.",
+                                    "Set up Kid Mode, schedules, and approved apps on this phone.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

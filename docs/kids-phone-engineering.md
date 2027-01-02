@@ -1,5 +1,7 @@
 # Kids’ phone engineering plan
 
+> **Terminology note:** User-facing UI calls kiosk/Device Owner **Child Lock**, kid launcher/mode **Kid Mode**, and auto-quarantine **Blocked until approved**. Internal code/wire identifiers retain legacy names for compatibility.
+
 [Product brief and editable starter profiles](kids-phone-kiosk.md)
 
 The first milestone is a small, reversible demonstration on an Android emulator. A parent pairs a phone, applies the Young Kids profile, verifies a hidden text stays private, then unlocks and relocks the phone offline. Test the ability to recover before adding restrictions that could lock a family out.
